@@ -1,11 +1,9 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/components/Toast";
-import { WalletModal } from "@/components/wallet/WalletModal";
-import { useVerifyBySignature } from "@/lib/useSession";
 import { LINKS, short } from "@/lib/config";
 import {
   MONAD_CARD_ENABLED,
@@ -24,15 +22,19 @@ import {
 import {
   api,
   ApiError,
-  BUCKET_LABEL,
   countdown,
   fmt,
   KIND_LABEL,
+  localTime,
+  plain,
   POOL_LABEL,
   post,
   reasonLabel,
   REFUSAL_TITLE,
   retryPolicy,
+  rovingKeyDown,
+  shares,
+  sharesLabel,
   slipNo,
   stamp,
   useNow,
@@ -48,9 +50,29 @@ import s from "./portal.module.css";
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 const MAX_STREAK_DAYS =
   Math.round(POINTS_CONFIG.rewards.checkin.maxStreakBonus / POINTS_CONFIG.rewards.checkin.streakBonusPerDay) + 1;
+const CAP_PCT = Math.round(POINTS_CONFIG.pace.walletCapShare * 100);
+const WHO_CAN_EARN = MONAD_CARD_ENABLED
+  ? `Simp Cult holders · Monad Card holders · Monad users with ${POINTS_CONFIG.tx.activeUser}+ transactions`
+  : `Simp Cult holders · Monad users with ${POINTS_CONFIG.tx.activeUser}+ transactions`;
+const HOLDERS_ONLY = MONAD_CARD_ENABLED ? "Holders and Monad Card holders only" : "Holders only";
 
 function Spin() {
   return <span className={s.spin} aria-hidden />;
+}
+
+/** "5:30 AM (00:00 UTC)": when today's pot pays, in the viewer's clock */
+function potAt(now: number | null): string {
+  return now !== null ? `${localTime(nextUtcMidnight(now))} (00:00 UTC)` : "00:00 UTC";
+}
+
+/** scroll a section into view and move focus there (no smooth scroll under reduced motion) */
+export function goTo(id: string, focusId?: string) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+  const target = (focusId && document.getElementById(focusId)) || el;
+  (target as HTMLElement).focus({ preventScroll: true });
 }
 
 /* ───────────────────────────── masthead ───────────────────────────── */
@@ -68,272 +90,661 @@ export function Mast({ info }: { info?: SeasonInfo }) {
         <p className="t-eyebrow">The points desk</p>
         <h1 className={s.mastTitle}>SIMP Points</h1>
         <p className={s.mastLead}>
-          Check in, post about the cult, bring alpha. Every simp move stacks points, and every season the machine pays
-          out half of what’s left. Forever.
+          Check in, post on X and share alpha. Every move earns points, and each season pays out half of what’s left.
         </p>
       </div>
       <div className={s.clock}>
         <span className="t-eyebrow">Season {n}</span>
         <span className={s.clockTime} title={target ? new Date(target).toUTCString() : undefined}>
-          {target !== null && now !== null ? `${live ? "closes in" : "opens in"} ${countdown(target - now)}` : "—"}
+          {target !== null && now !== null ? `${live ? "Closes in" : "Opens in"} ${countdown(target - now)}` : "—"}
         </span>
       </div>
     </header>
   );
 }
 
-/* ───────────────────────────── balance plaque ───────────────────────────── */
+/* ───────────────────────────── signed out / signing in ───────────────────────────── */
 
-export function Plaque({ me, empty = "signedout" }: { me?: Me; empty?: "signedout" | "signin" }) {
+export function SignInCard({
+  variant,
+  closed,
+  pending,
+  onSignIn,
+}: {
+  variant: "signedout" | "signin";
+  closed: boolean;
+  pending: boolean;
+  onSignIn: () => void;
+}) {
   return (
-    <section className={s.plaque} aria-label="your balance">
-      <div className={s.plaqueTop}>
-        <h2 className="t-eyebrow">Your stack</h2>
-        <span className={cx(s.mono, s.mute)} style={{ fontSize: 12 }}>
-          {me ? short(me.address) : empty === "signin" ? "not signed in" : "no wallet"}
-        </span>
-      </div>
-      {me && (
-        <div style={{ marginTop: 10 }}>
-          <span className={me.category === "none" ? "pill pill-warn" : "pill pill-simp"}>{me.categoryLabel}</span>
-        </div>
-      )}
-      {me ? (
-        <p className={s.bignum}>
-          {fmt(me.balance)}
-          <span className={s.bignumUnit}>pts</span>
+    <section className={cx(s.velvet, s.signin)} aria-labelledby="signin-title">
+      <div className={s.signinMain}>
+        <h2 id="signin-title" className={s.panelTitle}>
+          Earn points every day
+        </h2>
+        <p className={s.signinLead}>
+          Three quick things a day: <b>check in</b>, <b>post on X</b> and <b>share alpha</b>. Each one earns points
+          right away, plus a share of the day’s pot.
         </p>
-      ) : (
-        <p className={s.bignumBlank}>
-          {empty === "signin" ? "Sign in to see your stack." : "Connect a wallet to see your stack."}
+        <p className={s.who}>
+          <span className={s.whoK}>Who can earn</span>
+          <span>{WHO_CAN_EARN}</span>
         </p>
-      )}
-      <div className={s.engraved}>
-        <div>
-          <div className={s.engravedK}>Earned this season</div>
-          <div className={s.engravedV}>{me ? fmt(me.rank.points) : "—"}</div>
-        </div>
-        <div>
-          <div className={s.engravedK}>Rank</div>
-          <div className={s.engravedV}>{me ? (me.rank.rank ? `#${me.rank.rank}` : "unranked") : "—"}</div>
-        </div>
-        <div>
-          <div className={s.engravedK}>Simps held</div>
-          <div className={s.engravedV}>{me ? me.nfts : "—"}</div>
-        </div>
+        {closed && <p className={s.signinNote}>Season 1 hasn’t started yet. Sign in now and you’re ready when it opens.</p>}
       </div>
-      <p className={s.wink}>Points for the record. Nothing more, nothing less.</p>
+      <div className={s.signinAct}>
+        <button
+          type="button"
+          className={cx("btn btn-primary btn-lg", s.wide)}
+          disabled={pending}
+          aria-busy={pending}
+          onClick={onSignIn}
+        >
+          {pending ? <Spin /> : null} Sign in to start earning
+        </button>
+        {variant === "signin" ? (
+          <>
+            <p className={s.signinNote}>One free signature proves the wallet is yours. No transaction, and it can’t move anything.</p>
+            <Link className={s.textBtn} href="/join">
+              Or use the self-transaction check
+            </Link>
+          </>
+        ) : (
+          <p className={s.signinNote}>Free. Connect a wallet, then sign one message.</p>
+        )}
+      </div>
     </section>
   );
 }
 
-/* ───────────────────────────── the check-in ticket ───────────────────────────── */
+/* ───────────────────────────── the X unlock step (shared) ───────────────────────────── */
 
-export type TicketVariant = "live" | "signedout" | "signin" | "members" | "closed";
+// steps 2 (post the code) and 3 (paste the link) look the same to the server:
+// remember "I've posted it" per handle, so step 3 survives a reload
+const postedMem = new Map<string, boolean>();
+const postedListeners = new Set<() => void>();
+const postedKey = (h: string) => `simp:x-code-posted:${h.toLowerCase()}`;
+function readPosted(h: string): boolean {
+  if (postedMem.has(h)) return postedMem.get(h)!;
+  try {
+    return localStorage.getItem(postedKey(h)) === "1";
+  } catch {
+    return false;
+  }
+}
+function setCodePosted(h: string, v: boolean) {
+  postedMem.set(h, v);
+  try {
+    if (v) localStorage.setItem(postedKey(h), "1");
+    else localStorage.removeItem(postedKey(h));
+  } catch {
+    /* private mode: the in-memory flag still works this visit */
+  }
+  postedListeners.forEach((l) => l());
+}
+const subscribePosted = (l: () => void) => {
+  postedListeners.add(l);
+  return () => postedListeners.delete(l);
+};
 
-export function CheckinTicket({ variant, me, season }: { variant: TicketVariant; me?: Me; season: number }) {
+/** which of the 3 unlock steps this wallet is on (3 once verified) */
+export function useUnlockStep(me: Me): 1 | 2 | 3 {
+  const x = me.profile.x;
+  const handle = x && !me.profile.ready ? x.handle : "";
+  const posted = useSyncExternalStore(
+    subscribePosted,
+    () => (handle ? readPosted(handle) : false),
+    () => false,
+  );
+  if (me.profile.ready) return 3;
+  if (!x) return 1;
+  return posted ? 3 : 2;
+}
+
+/* ───────────────────────────── today: the quest board ───────────────────────────── */
+
+type QuestState = "todo" | "done" | "locked";
+const STATE_LABEL: Record<QuestState, string> = { todo: "To do", done: "Done", locked: "Locked" };
+
+function Quest({
+  id,
+  name,
+  meta,
+  reward,
+  state,
+  reason,
+  note,
+  action,
+  children,
+  className,
+}: {
+  id: string;
+  name: string;
+  meta?: string;
+  reward: ReactNode;
+  state: QuestState;
+  reason?: string;
+  note?: ReactNode;
+  action?: ReactNode;
+  children?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <article className={cx(s.paper, s.quest, className)} data-state={state} aria-labelledby={`q-${id}`}>
+      <div className={s.questTop}>
+        <span className={s.questState} data-state={state}>
+          {STATE_LABEL[state]}
+        </span>
+        {meta && <span className={s.questMeta}>{meta}</span>}
+      </div>
+      <h3 id={`q-${id}`} className={s.questName}>
+        {name}
+      </h3>
+      <p className={s.questReward}>{reward}</p>
+      {state === "locked" && reason && <p className={s.questReason}>{reason}</p>}
+      {note && <p className={s.questNote}>{note}</p>}
+      {children}
+      {action && <div className={s.questAct}>{action}</div>}
+    </article>
+  );
+}
+
+export function TodayBoard({
+  me,
+  live,
+  season,
+  onOpen,
+}: {
+  me: Me;
+  live: boolean;
+  season: number;
+  onOpen: (kind: SubmissionKind) => void;
+}) {
   const qc = useQueryClient();
-  const now = useNow();
-  const [fresh, setFresh] = useState(false);
+  const now = useNow(30_000);
+  const step = useUnlockStep(me);
   const [paidNow, setPaidNow] = useState<number | null>(null);
-  const [walletOpen, setWalletOpen] = useState(false);
-  const sig = useVerifyBySignature();
-  const punch = useMutation({
+  const checkin = useMutation({
     mutationFn: () => post<{ amount: number; streak: number; balance: number }>("/api/points/checkin", {}),
     onSuccess: (d) => {
-      setFresh(true);
       setPaidNow(d.amount);
       toast.ok(
         `+${fmt(d.amount)} points now`,
-        `${d.streak > 1 ? `Day ${d.streak}.` : "Streak started."} Your share of today’s pool lands at 00:00 UTC.`,
+        `${d.streak > 1 ? `Day ${d.streak}.` : "Streak started."} Your share of today’s pot lands at ${potAt(Date.now())}.`,
       );
       qc.invalidateQueries({ queryKey: ["points"] });
     },
-    onError: (e) => toast.bad("Ticket didn’t punch", (e as Error).message),
+    onError: (e) => toast.bad("Check-in didn’t go through", plain((e as Error).message)),
   });
 
-  const c = me?.checkin;
-  const punched = variant === "live" && !!c?.checkedInToday;
-  const streak = c?.streak ?? 0;
+  const out = me.category === "none";
+  const t = me.today;
+  const ready = me.profile.ready;
+  const community = me.categories.card || me.categories.activeMonad;
+  const postKind: "x_post" | "simp_post" = me.holder || !community ? "x_post" : "simp_post";
+  const notYet = !live ? `Opens when Season ${Math.max(1, season)} starts` : null;
+  const notIn = out ? "Not in this season" : null;
+  const back = now !== null ? `Back at ${localTime(nextUtcMidnight(now))}.` : "Back after 00:00 UTC.";
+
+  // check-in
+  const c = me.checkin;
+  const streak = c.streak;
+  const checkedIn = c.checkedInToday;
   const holes = Math.min(streak, MAX_STREAK_DAYS);
-  const todayPays = c
-    ? punched
-      ? checkinReward(Math.max(1, season), streak)
-      : c.nextReward
-    : checkinReward(Math.max(1, season), 1);
-  const day = now !== null ? utcDay(now) : "";
+  const checkState: QuestState = notYet || notIn ? "locked" : checkedIn ? "done" : "todo";
+  // weights never print as points: without a live amount, say it in shares
+  const checkReward =
+    checkState === "done"
+      ? paidNow !== null
+        ? `+${fmt(paidNow)} pts paid`
+        : "Checked in today"
+      : t?.checkinNow != null
+        ? `+${fmt(t.checkinNow)} pts now`
+        : `${sharesLabel(checkState === "todo" ? c.nextReward : checkinReward(Math.max(1, season), 1))} in the pot`;
+  const yesterday = t?.yesterdayShare ? ` Yesterday you got +${fmt(t.yesterdayShare)}.` : "";
+  const checkNote =
+    checkState === "todo"
+      ? `Plus your share of today’s pot at ${potAt(now)}.${yesterday}`
+      : checkState === "done"
+        ? `Your share of today’s pot lands at ${potAt(now)}. Next check-in in ${now !== null ? countdown(nextUtcMidnight(now) - now).replace(/ \d+s$/, "") : "—"}.`
+        : undefined;
 
-  let note: ReactNode;
-  const mult = me?.telegram.multiplier ?? 1;
-  if (variant === "signedout")
-    note = "Connect a wallet to get today’s ticket. One per day, for every wallet in the season.";
-  else if (variant === "signin")
-    note = "One free signature proves the wallet is yours. No transaction, and it can’t move anything.";
-  else if (variant === "members")
-    note = `This wallet isn’t in the season. Hold a Simp${MONAD_CARD_ENABLED ? " or a Monad Card" : ""}, or make ${POINTS_CONFIG.tx.activeUser}+ transactions on Monad.`;
-  else if (variant === "closed") note = "The doors aren’t open yet. Season 1 starts soon.";
-  else if (punched)
-    note = (
-      <>
-        Punched. The rest of your ticket lands as a share of today’s pool at 00:00 UTC
-        {streak + 1 <= MAX_STREAK_DAYS ? "" : " (max streak)"}.
-      </>
-    );
-  else
-    note = (
-      <>
-        Check-in today: <b>{fmt(me?.today?.checkinNow ?? todayPays * mult)}</b> now, plus a share of today’s pool at
-        00:00 UTC
-        {me?.today ? ` (max ${fmt(me.today.maxToday)} a day)` : ""}. The fewer who show up, the bigger it gets. Streaks
-        weigh +10% a day, up to 2× on day {MAX_STREAK_DAYS}
-        {mult > 1 ? `, and Telegram weighs ${mult}×` : ""}.
-      </>
-    );
+  // post on X
+  const postLeft = me.caps[postKind] ?? 0;
+  const postState: QuestState = notYet || notIn || !ready ? "locked" : postLeft < 1 ? "done" : "todo";
+  const postReason = notYet ?? notIn ?? (!ready ? "Verify your X handle first" : undefined);
+  const postWeight = scaledReward(
+    postKind === "x_post" ? POINTS_CONFIG.rewards.xPost.reward : POINTS_CONFIG.rewards.simpPost.reward,
+    Math.max(1, season),
+  );
 
-  const stampFor = punched ? (
-    <span className={s.stamp} data-fresh={fresh} aria-hidden>
-      <small>paid</small>
-      <span className={s.stampBig}>{fresh && paidNow !== null ? `+${fmt(paidNow)}` : "in"}</span>
-      <small>{day}</small>
-    </span>
-  ) : variant === "members" ? (
-    <span className={s.stamp} aria-hidden>
-      <span className={s.stampBig}>not in</span>
-      <small>this season</small>
-    </span>
-  ) : variant === "signedout" ? (
-    <span className={s.stamp} data-tone="void" aria-hidden>
-      <span className={s.stampBig}>void</span>
-      <small>no wallet</small>
-    </span>
-  ) : null;
+  // alpha
+  const alphaAllowed = me.holder || me.categories.card;
+  const alphaLeft = me.caps.alpha;
+  const alphaState: QuestState = notYet || notIn || !alphaAllowed ? "locked" : alphaLeft < 1 ? "done" : "todo";
+  const inReview = me.submissions.filter((x) => x.kind === "alpha" && x.status === "pending").length;
+
+  // the claim post, only while the last 48 hours are open
+  const sp = me.seasonPost;
+  const claimOpen = sp.open && !out;
+  const claimState: QuestState = !ready
+    ? "locked"
+    : sp.state !== "none" || (me.caps.season_post ?? 0) < 1
+      ? "done"
+      : "todo";
+
+  // one lit key: the first quest still to do
+  const order: [string, QuestState][] = [
+    ["checkin", checkState],
+    ...(claimOpen ? ([["claim", claimState]] as [string, QuestState][]) : []),
+    ["post", postState],
+    ["alpha", alphaState],
+  ];
+  const lead = order.find(([, st]) => st === "todo")?.[0];
+  const key = (id: string) => (id === lead ? "btn btn-primary" : "btn btn-monad");
+  const goStep = (
+    <button type="button" className="btn btn-ghost btn-on-paper" onClick={() => goTo("unlock-x")}>
+      Go to step {step}
+    </button>
+  );
 
   return (
-    <section className={s.ticketWrap} aria-label="daily check-in">
-      <div className={cx(s.paper, s.ticket)}>
-        <div className={s.ticketMain}>
-          <div className={s.ticketHead}>
-            <span>Daily ticket</span>
-            <span>{day || "—"}</span>
-          </div>
-          <div>
-            <p className={s.admit}>Admit one simp</p>
-            <p className={s.ticketNote}>{note}</p>
-          </div>
-          <div>
-            <ol className={s.holes} aria-label={`streak: ${streak} day${streak === 1 ? "" : "s"}`}>
-              {Array.from({ length: MAX_STREAK_DAYS }, (_, i) => (
-                <li
-                  key={i}
-                  className={s.hole}
-                  data-punched={i < holes}
-                  data-today={variant === "live" && !punched && i === holes}
-                />
-              ))}
-            </ol>
-            <div className={s.holesKey}>
-              {variant === "live" || variant === "members"
-                ? `Streak ${streak} day${streak === 1 ? "" : "s"}${streak >= MAX_STREAK_DAYS ? ", max bonus" : ""}`
-                : `${MAX_STREAK_DAYS} punches to a 2× ticket`}
-            </div>
-          </div>
-          {stampFor}
-          {punched && <span className={s.srOnly}>checked in today</span>}
-        </div>
-        <div className={s.ticketStub}>
-          <span>no. {String(streak).padStart(4, "0")}</span>
-        </div>
+    <section className={s.today} aria-labelledby="today-title">
+      <div className={s.todayHead}>
+        <h2 id="today-title" className={s.panelTitle}>
+          Today
+        </h2>
+        <span className={s.todayDate}>{now !== null ? utcDay(now) : ""}</span>
       </div>
 
-      <div className={s.ctaRow}>
-        {variant === "live" && !punched && (
-          <button
-            className={cx("btn btn-primary btn-lg", s.wide)}
-            disabled={punch.isPending}
-            aria-busy={punch.isPending}
-            onClick={() => punch.mutate()}
+      {out && (
+        <p className={s.todayNote}>
+          This wallet can’t earn this season. To join, hold a Simp Cult NFT{MONAD_CARD_ENABLED ? " or a Monad Card" : ""}{" "}
+          or make {POINTS_CONFIG.tx.activeUser}+ transactions on Monad
+          {me.txCount !== null ? ` (you have ${fmt(me.txCount)})` : ""}.{" "}
+          <a className={s.goldLink} href={LINKS.opensea} target="_blank" rel="noreferrer">
+            Find a Simp
+          </a>
+        </p>
+      )}
+
+      <ul className={s.quests} data-cols={claimOpen ? 4 : 3}>
+        <li>
+          <Quest
+            id="checkin"
+            className={s.scallop}
+            name="Check in"
+            meta="Daily ticket"
+            reward={checkReward}
+            state={checkState}
+            reason={notYet ?? notIn ?? undefined}
+            note={checkNote}
+            action={
+              checkState === "todo" ? (
+                <button
+                  type="button"
+                  className={cx(key("checkin"), s.wide)}
+                  disabled={checkin.isPending}
+                  aria-busy={checkin.isPending}
+                  onClick={() => checkin.mutate()}
+                >
+                  {checkin.isPending ? <Spin /> : null} Check in today
+                </button>
+              ) : undefined
+            }
           >
-            {punch.isPending ? <Spin /> : null} punch today’s ticket
-          </button>
+            <div className={s.streak}>
+              <ol className={s.holes} aria-label={`Streak: ${streak} day${streak === 1 ? "" : "s"}`}>
+                {Array.from({ length: MAX_STREAK_DAYS }, (_, i) => (
+                  <li key={i} className={s.hole} data-punched={i < holes} data-today={checkState === "todo" && i === holes} />
+                ))}
+              </ol>
+              <span className={s.holesKey}>
+                Streak {streak} day{streak === 1 ? "" : "s"}
+                {streak >= MAX_STREAK_DAYS ? " · 2× shares" : ` · +10% shares a day, 2× on day ${MAX_STREAK_DAYS}`}
+              </span>
+            </div>
+            {checkState === "done" && (
+              <span className={s.stamp} data-fresh={paidNow !== null} aria-hidden>
+                <small>paid</small>
+                <span className={s.stampBig}>{paidNow !== null ? `+${fmt(paidNow)}` : "in"}</span>
+              </span>
+            )}
+          </Quest>
+        </li>
+
+        {/* profile first: right after the check-in on phones, a full-width row on wide screens */}
+        {!ready && !out && live && (
+          <li className={s.questWide}>
+            <UnlockX me={me} step={step} />
+          </li>
         )}
-        {variant === "live" && punched && (
-          <span className={s.under}>
-            Next ticket in {now !== null ? countdown(nextUtcMidnight(now) - now) : "—"}, at 00:00 UTC
+        {claimOpen && (
+          <li>
+            <Quest
+              id="claim"
+              name="Claim post (last 48h)"
+              meta="Season-end bonus"
+              reward="Your share of the season-end bonus"
+              state={claimState}
+              reason={!ready ? "Verify your X handle first" : undefined}
+              note={
+                sp.state === "approved"
+                  ? "You’re in the split. Nothing else to do."
+                  : sp.state === "pending"
+                    ? "Yours is in review."
+                    : claimState === "done"
+                      ? "No tries left."
+                      : `Post on X about next season to claim your share${now !== null ? `: ${countdown(sp.windowEnd - now)} left` : ""}.`
+              }
+              action={
+                claimState === "todo" ? (
+                  <button type="button" className={cx(key("claim"), s.wide)} onClick={() => onOpen("season_post")}>
+                    Submit claim post
+                  </button>
+                ) : claimState === "locked" ? (
+                  goStep
+                ) : undefined
+              }
+            />
+          </li>
+        )}
+
+        <li>
+          <Quest
+            id="post"
+            name="Post on X"
+            meta={postKind === "x_post" ? "Post about Simp Cult" : "Say simp on X"}
+            reward={t ? `+${fmt(t.postNow)} pts now` : `${sharesLabel(postWeight)} per post`}
+            state={postState}
+            reason={postReason}
+            note={
+              postState === "todo"
+                ? `Plus your share of today’s pot. ${postLeft} left today.`
+                : postState === "done"
+                  ? `That’s today’s ${postKind === "x_post" ? POINTS_CONFIG.rewards.xPost.dailyCap : POINTS_CONFIG.rewards.simpPost.dailyCap}. ${back}`
+                  : !ready && !notYet && !notIn
+                    ? "One-time, 3 steps. Then posts pay on the spot."
+                    : undefined
+            }
+            action={
+              postState === "todo" ? (
+                <button type="button" className={cx(key("post"), s.wide)} onClick={() => onOpen(postKind)}>
+                  Submit a post
+                </button>
+              ) : postState === "locked" && !ready && !notYet && !notIn ? (
+                goStep
+              ) : undefined
+            }
+          />
+        </li>
+
+        <li>
+          <Quest
+            id="alpha"
+            name="Share alpha"
+            meta="Reviewed by a person"
+            reward={`Up to ${sharesLabel(scaledReward(POINTS_CONFIG.rewards.alpha.max, Math.max(1, season)))}`}
+            state={alphaState}
+            reason={notYet ?? notIn ?? (!alphaAllowed ? HOLDERS_ONLY : undefined)}
+            note={
+              alphaState === "todo"
+                ? `Found, built or made something the cult should see? Points land once it’s approved.${inReview ? ` ${inReview} in review.` : ""}`
+                : alphaState === "done"
+                  ? `That’s today’s ${POINTS_CONFIG.rewards.alpha.dailyCap}. ${back}`
+                  : undefined
+            }
+            action={
+              alphaState === "todo" ? (
+                <button type="button" className={cx(key("alpha"), s.wide)} onClick={() => onOpen("alpha")}>
+                  Share alpha
+                </button>
+              ) : undefined
+            }
+          />
+        </li>
+
+      </ul>
+
+      <p className={s.summary}>
+        <span>
+          Your points: <b>{fmt(me.balance)}</b>
+        </span>
+        {t && (
+          <span>
+            Today’s pot: <b>{fmt(t.allowance)}</b>, paid at <b>{now !== null ? localTime(nextUtcMidnight(now)) : "00:00 UTC"}</b>
           </span>
         )}
-        {variant === "signedout" && (
-          <>
-            <button className={cx("btn btn-primary btn-lg", s.wide)} onClick={() => setWalletOpen(true)}>
-              connect wallet
-            </button>
-            <WalletModal open={walletOpen} onClose={() => setWalletOpen(false)} />
-          </>
-        )}
-        {variant === "signin" && (
-          <>
-            <button
-              className="btn btn-primary btn-lg"
-              disabled={sig.isPending}
-              aria-busy={sig.isPending}
-              onClick={() =>
-                sig.mutate(undefined, {
-                  onError: (e) => toast.bad("Signature didn’t go through", (e as Error).message.split("\n")[0]),
-                })
-              }
-            >
-              {sig.isPending ? <Spin /> : null} sign in (free)
-            </button>
-            <Link className={s.textBtn} href="/join">
-              or the self-transaction check
-            </Link>
-          </>
-        )}
-        {variant === "members" && (
-          <a className="btn btn-ghost" href={LINKS.opensea} target="_blank" rel="noreferrer">
-            find a simp
-          </a>
-        )}
-        {variant === "closed" && <span className={s.under}>Check back when the clock hits zero.</span>}
-      </div>
+      </p>
     </section>
   );
 }
 
-/* ───────────────────────────── drop your slip ───────────────────────────── */
+/* ───────────────────────────── unlock X posts (one quest card) ───────────────────────────── */
 
-export function SlipDesk({ me, hot }: { me: Me; hot: boolean }) {
-  const community = me.categories.card || me.categories.activeMonad;
-  const tabs: { id: SubmissionKind; label: string }[] = [
-    ...(me.seasonPost.open && me.category !== "none" ? [{ id: "season_post" as const, label: "season post" }] : []),
-    ...(me.holder || !community ? [{ id: "x_post" as const, label: "x post" }] : []),
-    ...(community ? [{ id: "simp_post" as const, label: "simp post" }] : []),
-    ...(me.holder || me.categories.card || !community ? [{ id: "alpha" as const, label: "alpha" }] : []),
-  ];
-  const [picked, setTab] = useState<SubmissionKind | null>(null);
-  const tab = picked && tabs.some((t) => t.id === picked) ? picked : tabs[0].id;
-  const [last, setLast] = useState<Submission | null>(null);
+function UnlockX({ me, step }: { me: Me; step: 1 | 2 | 3 }) {
+  const qc = useQueryClient();
+  const x = me.profile.x;
+  const [handle, setHandle] = useState("");
+  const [url, setUrl] = useState("");
+  const [switching, setSwitching] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const refresh = () => qc.invalidateQueries({ queryKey: ["points", "me"] });
+  const claim = useMutation({
+    mutationFn: () => post("/api/points/x-handle", { handle }),
+    onSuccess: () => {
+      setHandle("");
+      setSwitching(false);
+      refresh();
+    },
+  });
+  const verify = useMutation({
+    mutationFn: () => post("/api/points/x-handle", { url }),
+    onSuccess: () => {
+      if (x) setCodePosted(x.handle, false);
+      toast.ok("X handle verified", "Your posts now pay on the spot.");
+      setUrl("");
+      refresh();
+    },
+  });
+  const shown: 1 | 2 | 3 = switching || !x ? 1 : step;
+  const copy = () => {
+    if (!x?.code) return;
+    const done = () => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2400);
+    };
+    navigator.clipboard?.writeText(x.code).then(done, () => toast.info("Couldn’t copy", `Select ${x.code} and copy it by hand.`));
+  };
 
   return (
-    <section className={s.velvet} aria-labelledby="slip-title">
+    <article
+      id="unlock-x"
+      className={cx(s.paper, s.quest, s.unlock)}
+      data-state="todo"
+      aria-labelledby="q-unlock"
+      tabIndex={-1}
+    >
+      <div className={s.questTop}>
+        <span className={s.questState} data-state="todo">
+          To do
+        </span>
+        <span className={s.questMeta}>One-time, 3 steps</span>
+      </div>
+      <h3 id="q-unlock" className={s.questName}>
+        Unlock X posts
+      </h3>
+      <div className={s.stepLine}>
+        <span className={s.questReward}>Step {shown} of 3</span>
+        <span className={s.stepDots} aria-hidden>
+          {[1, 2, 3].map((i) => (
+            <span key={i} data-on={i <= shown} />
+          ))}
+        </span>
+      </div>
+
+      {shown === 1 && (
+        <form
+          className={s.unlockStep}
+          onSubmit={(e) => {
+            e.preventDefault();
+            claim.mutate();
+          }}
+        >
+          <label className={s.slipLabel} htmlFor="x-handle">
+            Your X handle
+          </label>
+          <div className={s.inline}>
+            <input
+              id="x-handle"
+              className={s.field}
+              placeholder="@yourhandle"
+              value={handle}
+              onChange={(e) => setHandle(e.target.value)}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+            <button className="btn btn-monad" disabled={!handle.trim() || claim.isPending} aria-busy={claim.isPending}>
+              {claim.isPending ? <Spin /> : null} Get my code
+            </button>
+          </div>
+          <span className={s.slipHint}>You’ll get a one-time code to post from that handle. It stays private.</span>
+          {switching && x && (
+            <button type="button" className={s.inkBtn} onClick={() => setSwitching(false)}>
+              Keep @{x.handle}
+            </button>
+          )}
+          <Refusal error={claim.error} />
+        </form>
+      )}
+
+      {shown === 2 && x && (
+        <div className={s.unlockStep}>
+          <p className={s.questNote}>
+            Post this code on X from <b>@{x.handle}</b>. Anything else in the post is fine.
+          </p>
+          {x.code && (
+            <div className={s.codeRow}>
+              <code className={s.codeBig}>{x.code}</code>
+              <button type="button" className="btn btn-ghost btn-on-paper" aria-label={`Copy code ${x.code}`} onClick={copy}>
+                Copy
+              </button>
+              <span className={s.copied} aria-live="polite" role="status">
+                {copied ? "Copied" : ""}
+              </span>
+            </div>
+          )}
+          <div className={s.inline}>
+            <a
+              className="btn btn-monad"
+              href={`https://x.com/intent/post?text=${encodeURIComponent(x.code ?? "")}`}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => setCodePosted(x.handle, true)}
+            >
+              Post it on X
+            </a>
+            <button type="button" className={s.inkBtn} onClick={() => setCodePosted(x.handle, true)}>
+              I’ve posted it
+            </button>
+          </div>
+          <button type="button" className={s.inkBtn} onClick={() => setSwitching(true)}>
+            Use another handle
+          </button>
+        </div>
+      )}
+
+      {shown === 3 && x && (
+        <form
+          className={s.unlockStep}
+          onSubmit={(e) => {
+            e.preventDefault();
+            verify.mutate();
+          }}
+        >
+          <label className={s.slipLabel} htmlFor="verify-url">
+            Link to your code post from @{x.handle}
+          </label>
+          <div className={s.inline}>
+            <input
+              id="verify-url"
+              className={s.field}
+              placeholder="x.com/you/status/…"
+              value={url}
+              onChange={(e) => {
+                setUrl(e.target.value);
+                if (verify.error) verify.reset();
+              }}
+              inputMode="url"
+              autoComplete="off"
+            />
+            <button className="btn btn-monad" disabled={!url.trim() || verify.isPending} aria-busy={verify.isPending}>
+              {verify.isPending ? <Spin /> : null} {verify.isPending ? "Reading X…" : "Verify"}
+            </button>
+          </div>
+          <span className={s.slipHint}>The machine reads it on X, then locks @{x.handle} to this wallet.</span>
+          <Refusal error={verify.error} />
+          <button type="button" className={s.inkBtn} onClick={() => setCodePosted(x.handle, false)}>
+            Back to the code
+          </button>
+        </form>
+      )}
+    </article>
+  );
+}
+
+/* ───────────────────────────── submit a post ───────────────────────────── */
+
+export function slipTabs(me: Me): { id: SubmissionKind; label: string }[] {
+  const community = me.categories.card || me.categories.activeMonad;
+  return [
+    ...(me.seasonPost.open && me.category !== "none" ? [{ id: "season_post" as const, label: "Claim post" }] : []),
+    ...(me.holder || !community ? [{ id: "x_post" as const, label: KIND_LABEL.x_post }] : []),
+    ...(community ? [{ id: "simp_post" as const, label: KIND_LABEL.simp_post }] : []),
+    ...(me.holder || me.categories.card || !community ? [{ id: "alpha" as const, label: "Share alpha" }] : []),
+  ];
+}
+
+export function SlipDesk({
+  me,
+  picked,
+  onPick,
+}: {
+  me: Me;
+  picked: SubmissionKind | null;
+  onPick: (k: SubmissionKind) => void;
+}) {
+  const tabs = slipTabs(me);
+  const tab = picked && tabs.some((t) => t.id === picked) ? picked : tabs[0].id;
+  const [last, setLast] = useState<Submission | null>(null);
+  const step = useUnlockStep(me);
+  const ids = tabs.map((t) => t.id);
+
+  return (
+    <section id="submit" className={s.velvet} aria-labelledby="slip-title" tabIndex={-1}>
       <div className={s.panelHead}>
         <h2 id="slip-title" className={s.panelTitle}>
-          Drop your slip
+          Submit a post
         </h2>
         <span className="t-label">
           {fmt(me.caps[tab] ?? 0)} {tab === "season_post" ? "tries left" : "left today"}
         </span>
       </div>
 
-      <div className={s.tabs} role="tablist" aria-label="slip type">
+      <div className={s.tabs} role="tablist" aria-label="What to submit">
         {tabs.map((t) => (
           <button
             key={t.id}
+            type="button"
             role="tab"
             id={`tab-${t.id}`}
             aria-selected={tab === t.id}
             aria-controls="slip-panel"
+            tabIndex={tab === t.id ? 0 : -1}
             className={s.tab}
-            onClick={() => setTab(t.id)}
+            onClick={() => onPick(t.id)}
+            onKeyDown={(e) => rovingKeyDown(e, ids, tab, onPick, (id) => `tab-${id}`)}
           >
             {t.label}
           </button>
@@ -341,13 +752,23 @@ export function SlipDesk({ me, hot }: { me: Me; hot: boolean }) {
       </div>
       <div id="slip-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className={cx(s.paper, s.slip)}>
         {tab === "alpha" ? (
-          <AlphaSlip me={me} hot={hot} onDone={setLast} />
+          <AlphaSlip me={me} onDone={setLast} />
+        ) : me.profile.ready ? (
+          <PostSlip key={tab} me={me} kind={tab} onDone={setLast} />
         ) : (
-          me.profile.ready ? (
-            <PostSlip me={me} kind={tab} hot={hot} onDone={setLast} />
-          ) : (
-            <ProfileFirst me={me} />
-          )
+          <p className={s.gotoLine}>
+            Verify your X handle first{" "}
+            <a
+              className={s.inkBtn}
+              href="#unlock-x"
+              onClick={(e) => {
+                e.preventDefault();
+                goTo("unlock-x");
+              }}
+            >
+              → Go to step {step}
+            </a>
+          </p>
         )}
       </div>
       {last && <PrintedReceipt sub={last} />}
@@ -362,7 +783,7 @@ function Refusal({ error }: { error: unknown }) {
   if (!error) return null;
   const code = error instanceof ApiError ? error.code : undefined;
   const title = (code && REFUSAL_TITLE[code]) || "That didn’t go through";
-  const message = (error as Error).message;
+  const message = plain((error as Error).message);
   // don't print the same sentence twice when the message opens with the title
   const lead = message.slice(0, title.length + 1).toLowerCase();
   const body = lead === `${title.toLowerCase()}.` ? message.slice(title.length + 1).trim() : message;
@@ -372,349 +793,25 @@ function Refusal({ error }: { error: unknown }) {
       {body && <span>{body}</span>}
       {code === "cant_read" && <span className={s.refusalHint}>X’s embed service can be slow. Nothing was used up.</span>}
       {code === "profile_required" && (
-        <a className={s.refusalHint} href="#profile">
-          Go to your profile
+        <a className={s.refusalHint} href="#unlock-x">
+          Go to Unlock X posts
         </a>
       )}
     </div>
   );
 }
-
-/* ───────────────────────────── your profile (private) ───────────────────────────── */
-
-const CATEGORY_SHORT: Record<Me["category"], string> = {
-  holder: "Simp Cult holder",
-  card: "Monad Card holder",
-  active_monad: "Active Monad user",
-  none: "None this season",
-};
-
-function Avatar({ handle, src }: { handle?: string; src: string | null }) {
-  const [broken, setBroken] = useState(false);
-  const letter = (handle ?? "").replace(/^_+/, "").charAt(0).toUpperCase() || "?";
-  return (
-    <span className={s.avatar} aria-hidden>
-      {src && !broken ? (
-        // a remote avatar proxy; next/image would need a next.config change for the host
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={src}
-          alt=""
-          width={72}
-          height={72}
-          referrerPolicy="no-referrer"
-          loading="lazy"
-          onError={() => setBroken(true)}
-        />
-      ) : (
-        <span className={s.monogram}>{letter}</span>
-      )}
-    </span>
-  );
-}
-
-/**
- * The member card: who this wallet is on the desk. Only its own signed-in
- * wallet ever gets this data (from /api/points/me). X posts unlock once the
- * handle is verified here, one time.
- */
-export function Profile({ me }: { me: Me }) {
-  const qc = useQueryClient();
-  const p = me.profile;
-  const x = p.x;
-  const step: 1 | 2 | 3 = p.ready ? 3 : x ? 2 : 1;
-  const [handle, setHandle] = useState("");
-  const [url, setUrl] = useState("");
-  const [switching, setSwitching] = useState(false);
-  const [confirmRelease, setConfirmRelease] = useState(false);
-  const refresh = () => qc.invalidateQueries({ queryKey: ["points", "me"] });
-  const claim = useMutation({
-    mutationFn: () => post("/api/points/x-handle", { handle }),
-    onSuccess: () => {
-      setHandle("");
-      setSwitching(false);
-      refresh();
-    },
-  });
-  const verify = useMutation({
-    mutationFn: () => post("/api/points/x-handle", { url }),
-    onSuccess: () => {
-      toast.ok("Profile verified", "Your X posts now pay on the spot.");
-      setUrl("");
-      refresh();
-    },
-  });
-  const release = useMutation({
-    mutationFn: () => post("/api/points/x-handle", { release: true }),
-    onSuccess: () => {
-      setConfirmRelease(false);
-      toast.info("Handle released", "Add a handle again any time.");
-      refresh();
-    },
-  });
-  const tg = p.telegram;
-  const showClaim = step === 1 || switching;
-  const verifying = step === 2 && !switching;
-
-  return (
-    <section id="profile" className={cx(s.paper, s.profile)} aria-labelledby="profile-title">
-      <div className={s.profileHead}>
-        <h2 id="profile-title" className={s.profileTitle}>
-          Your profile
-        </h2>
-        <span className={s.slipHint}>Private: only this wallet sees it</span>
-      </div>
-
-      <div className={s.profileBody}>
-        <div className={s.profileId}>
-          <Avatar handle={x?.handle} src={p.ready ? (x?.avatar ?? null) : null} />
-          <div className={s.profileWho}>
-            <span className={s.profileHandle}>{x ? `@${x.handle}` : "No X handle yet"}</span>
-            {p.ready && x?.name && <span className={s.profileName}>{x.name}</span>}
-            <span>
-              {p.ready ? (
-                <span className={s.verified}>verified</span>
-              ) : (
-                <span className={s.slipHint}>{x ? "Not verified yet" : "Add your handle to start"}</span>
-              )}
-            </span>
-          </div>
-        </div>
-
-        <dl className={s.profileGrid}>
-          <div>
-            <dt>Wallet</dt>
-            <dd title={me.address}>{short(me.address)}</dd>
-          </div>
-          <div>
-            <dt>Category</dt>
-            <dd>{CATEGORY_SHORT[me.category]}</dd>
-          </div>
-          <div>
-            <dt>Telegram</dt>
-            <dd>
-              {tg.bound ? (
-                `${tg.handle ? `@${tg.handle}` : "Bound"} · ${me.telegram.bonus}× on`
-              ) : (
-                <Link href="/join" className={s.inkLink}>
-                  Not bound ({me.telegram.bonus}× with it)
-                </Link>
-              )}
-            </dd>
-          </div>
-          <div>
-            <dt>Points</dt>
-            <dd>{fmt(me.balance)}</dd>
-          </div>
-          <div>
-            <dt>Slips</dt>
-            <dd>
-              {p.slips.total !== undefined && p.slips.total > 20 ? `${fmt(p.slips.total)} total · latest 20: ` : ""}
-              {fmt(p.slips.paid)} paid
-              {p.slips.review ? ` · ${fmt(p.slips.review)} in review` : ""}
-              {p.slips.void ? ` · ${fmt(p.slips.void)} void` : ""}
-            </dd>
-          </div>
-        </dl>
-      </div>
-
-      {step < 3 || switching ? (
-        <ol className={s.steps} aria-label="Verify your X handle">
-          <li className={s.step} data-state={showClaim ? "now" : "done"}>
-            <span className={s.stepNo}>1</span>
-            <div className={s.stepBody}>
-              <strong>Claim your X handle.</strong>
-              {showClaim ? (
-                <form
-                  className={s.inline}
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    claim.mutate();
-                  }}
-                >
-                  <label className={s.srOnly} htmlFor="x-handle">
-                    Your X handle
-                  </label>
-                  <input
-                    id="x-handle"
-                    className={s.field}
-                    placeholder="@yourhandle"
-                    value={handle}
-                    onChange={(e) => setHandle(e.target.value)}
-                    autoComplete="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                  />
-                  <button className="btn btn-primary" disabled={!handle.trim() || claim.isPending} aria-busy={claim.isPending}>
-                    {claim.isPending ? <Spin /> : null} get my code
-                  </button>
-                  {switching && x && (
-                    <button type="button" className={s.textBtn} style={{ color: "inherit" }} onClick={() => setSwitching(false)}>
-                      keep @{x.handle}
-                    </button>
-                  )}
-                </form>
-              ) : (
-                <span className={s.stepNote}>
-                  @{x?.handle}{" "}
-                  <button
-                    type="button"
-                    className={s.textBtn}
-                    style={{ color: "inherit", fontSize: 14, minHeight: 0 }}
-                    onClick={() => setSwitching(true)}
-                  >
-                    use another handle
-                  </button>
-                </span>
-              )}
-              <Refusal error={claim.error} />
-            </div>
-          </li>
-          <li className={s.step} data-state={verifying ? "now" : "todo"}>
-            <span className={s.stepNo}>2</span>
-            <div className={s.stepBody}>
-              <strong>Post your code from that handle.</strong>
-              {verifying && x?.code ? (
-                <span className={s.stepNote}>
-                  Post{" "}
-                  <button
-                    type="button"
-                    className={s.code}
-                    title="Copy"
-                    onClick={() => navigator.clipboard?.writeText(x.code!).then(() => toast.info("Copied", x.code))}
-                  >
-                    {x.code}
-                  </button>{" "}
-                  on X from @{x.handle}. Anything else in the post is fine.{" "}
-                  <a
-                    className={s.inkLink}
-                    href={`https://x.com/intent/post?text=${encodeURIComponent(x.code)}`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Open X
-                  </a>
-                </span>
-              ) : (
-                <span className={s.stepNote}>You get a one-time code like simp-4f2a9c.</span>
-              )}
-            </div>
-          </li>
-          <li className={s.step} data-state={verifying ? "now" : "todo"}>
-            <span className={s.stepNo}>3</span>
-            <div className={s.stepBody}>
-              <strong>Paste the link to that post.</strong>
-              {verifying ? (
-                <form
-                  className={s.inline}
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    verify.mutate();
-                  }}
-                >
-                  <label className={s.srOnly} htmlFor="verify-url">
-                    Link to your code post
-                  </label>
-                  <input
-                    id="verify-url"
-                    className={s.field}
-                    placeholder="x.com/you/status/…"
-                    value={url}
-                    onChange={(e) => {
-                      setUrl(e.target.value);
-                      if (verify.error) verify.reset();
-                    }}
-                    inputMode="url"
-                    autoComplete="off"
-                  />
-                  <button className="btn btn-primary" disabled={!url.trim() || verify.isPending} aria-busy={verify.isPending}>
-                    {verify.isPending ? <Spin /> : null} {verify.isPending ? "reading X…" : "verify"}
-                  </button>
-                </form>
-              ) : (
-                <span className={s.stepNote}>
-                  The machine reads it on X and checks it’s yours. Then the handle is locked to this wallet.
-                </span>
-              )}
-              <Refusal error={verify.error} />
-            </div>
-          </li>
-        </ol>
-      ) : (
-        <div className={s.profileFoot}>
-          <span className={s.slipHint}>
-            @{x?.handle} is locked to this wallet{x?.verifiedAt ? ` since ${stamp(x.verifiedAt)} UTC` : ""}. Posts from it that
-            say “simp” pay on the spot.
-          </span>
-          {confirmRelease ? (
-            <span className={s.inline} style={{ alignItems: "center" }}>
-              <span className={s.slipHint}>
-                Release @{x?.handle}? No other wallet can verify it for {p.releaseCooldownDays} days.
-              </span>
-              <button
-                type="button"
-                className="btn btn-ghost btn-on-paper"
-                disabled={release.isPending}
-                aria-busy={release.isPending}
-                onClick={() => release.mutate()}
-              >
-                {release.isPending ? <Spin /> : null} release
-              </button>
-              <button type="button" className={s.textBtn} style={{ color: "inherit" }} onClick={() => setConfirmRelease(false)}>
-                keep it
-              </button>
-            </span>
-          ) : (
-            <button type="button" className={cx(s.textBtn, s.rejectBtn)} onClick={() => setConfirmRelease(true)}>
-              release handle
-            </button>
-          )}
-          <Refusal error={release.error} />
-        </div>
-      )}
-    </section>
-  );
-}
-
-/** X slips without a verified profile: the steps, not a form */
-function ProfileFirst({ me }: { me: Me }) {
-  const x = me.profile.x;
-  return (
-    <div className={s.slipRow} style={{ gap: 12 }}>
-      <p className={s.slipBlurb}>
-        <strong>Set up your profile first.</strong> X posts pay on the spot, so the machine has to know which handle is
-        yours. It takes one post.
-      </p>
-      <ol className={s.miniSteps}>
-        <li data-done={!!x}>Claim your X handle on your profile{x ? ` (@${x.handle}, done)` : ""}.</li>
-        <li>Post the one-time code it gives you from that handle.</li>
-        <li>Paste that post’s link. Done, for good.</li>
-      </ol>
-      <div className={s.slipFoot}>
-        <span className={s.slipHint}>Your handle stays locked to this wallet until you release it.</span>
-        <a className="btn btn-primary" href="#profile">
-          set up my profile
-        </a>
-      </div>
-    </div>
-  );
-}
-
-const dailyCapOf = (kind: "x_post" | "simp_post") =>
-  kind === "x_post" ? POINTS_CONFIG.rewards.xPost.dailyCap : POINTS_CONFIG.rewards.simpPost.dailyCap;
 
 function PostSlip({
   me,
   kind,
-  hot,
   onDone,
 }: {
   me: Me;
   kind: "x_post" | "simp_post" | "season_post";
-  hot: boolean;
   onDone: (s: Submission) => void;
 }) {
   const qc = useQueryClient();
+  const now = useNow(60_000);
   const [url, setUrl] = useState("");
   const left = me.caps[kind];
   const done = kind === "season_post" && me.seasonPost.state === "approved";
@@ -725,8 +822,6 @@ function PostSlip({
         ? me.categories.card || me.categories.activeMonad
         : me.category !== "none" && me.seasonPost.open && !done;
   const r = POINTS_CONFIG.rewards;
-  const n = Math.max(1, seasonAt());
-  const mult = me.telegram.multiplier;
   const m = useMutation({
     mutationFn: () => post<{ submission: Submission }>("/api/points/submit", { kind, url }),
     onSuccess: ({ submission }) => {
@@ -737,6 +832,10 @@ function PostSlip({
   });
   const ready = eligible && me.profile.ready && left > 0;
   const maxAge = kind === "x_post" ? r.xPost.maxAgeDays : r.simpPost.maxAgeDays;
+  const pays = me.today
+    ? `+${fmt(me.today.postNow)} pts now, plus your share of today’s pot`
+    : `${sharesLabel(scaledReward(kind === "x_post" ? r.xPost.reward : r.simpPost.reward, Math.max(1, seasonAt())))} in today’s pot`;
+  const back = now !== null ? `Back at ${localTime(nextUtcMidnight(now))}.` : "Back after 00:00 UTC.";
 
   return (
     <form
@@ -755,10 +854,10 @@ function PostSlip({
       </div>
       <p className={s.slipBlurb}>
         {kind === "x_post"
-          ? `Post about Simp Cult on X. It has to say “simp” (simp cult, #simpcult and @monadsimpcult all count). The machine reads it and pays on the spot: ${fmt(me.today?.postNow ?? scaledReward(r.xPost.reward, n) * mult)} now, plus a share of today’s pool at 00:00 UTC. ${r.xPost.dailyCap} a day.`
+          ? `Post about Simp Cult on X. It has to say “simp” (simp cult, #simpcult and @monadsimpcult all count). It’s checked and paid on the spot: ${pays}. ${r.xPost.dailyCap} a day.`
           : kind === "simp_post"
-            ? `Any post that says “simp” counts (simps, simping, #simp and $simp too; “simple” doesn’t). The machine reads it and pays on the spot: ${fmt(me.today?.postNow ?? scaledReward(r.simpPost.reward, n) * mult)} now, plus a share of today’s pool at 00:00 UTC. ${r.simpPost.dailyCap} a day.`
-            : `The last 48 hours: post on X about next season (say “simp” and “season”), then drop the link. The machine reads it and counts it on the spot. Posters split the season pot; the fewer who post, the bigger each share. No post, no share.`}
+            ? `Any post that says “simp” counts (simps and simping too; “simple” doesn’t). It’s checked and paid on the spot: ${pays}. ${r.simpPost.dailyCap} a day.`
+            : "Claim post (last 48h): post on X about next season (say “simp” and “season”), then submit the link. Posters split the season-end bonus; the fewer who post, the bigger each share. No post, no share."}
       </p>
       <div>
         <label className={s.slipLabel} htmlFor={`url-${kind}`}>
@@ -777,41 +876,43 @@ function PostSlip({
           autoComplete="off"
           disabled={!ready}
           aria-invalid={!!m.error}
+          aria-describedby={`hint-${kind}`}
         />
       </div>
       <Refusal error={m.error} />
       <div className={s.slipFoot}>
-        <span className={s.slipHint}>
+        <span id={`hint-${kind}`} className={s.slipHint}>
           {done
-            ? "Season post is in. Your share is locked in."
+            ? "Your claim post is in. Your share is locked in."
             : !eligible
               ? kind === "x_post"
-                ? "X posts are for Simp Cult holders."
+                ? "Posts about Simp Cult are for Simp Cult holders."
                 : kind === "simp_post"
-                  ? `Simp posts are for Monad Card holders and active Monad users (${POINTS_CONFIG.tx.activeUser}+ txs).`
-                  : "The season post opens in the last 48 hours."
+                  ? `For ${MONAD_CARD_ENABLED ? "Monad Card holders and " : ""}Monad users with ${POINTS_CONFIG.tx.activeUser}+ transactions.`
+                  : "The claim post opens in the last 48 hours."
               : left < 1
                 ? kind === "season_post"
-                  ? "No season post tries left."
-                  : `That’s today’s ${dailyCapOf(kind)}. Back after 00:00 UTC.`
+                  ? "No claim post tries left."
+                  : `That’s today’s ${kind === "x_post" ? r.xPost.dailyCap : r.simpPost.dailyCap}. ${back}`
                 : kind === "season_post"
                   ? `From @${me.profile.x?.handle}, posted in the last 48 hours.`
-                  : `From @${me.profile.x?.handle}, posted in the last ${maxAge} days, never used before. Say simp early: X shows the first 280 characters.`}
+                  : `From @${me.profile.x?.handle}, posted in the last ${maxAge} days, never used before. Put “simp” early: only the first 280 characters are read.`}
         </span>
         <button
-          className={hot ? "btn btn-primary" : "btn btn-ghost btn-on-paper"}
+          className={ready ? "btn btn-monad" : "btn btn-ghost btn-on-paper"}
           disabled={!ready || !url.trim() || m.isPending}
           aria-busy={m.isPending}
         >
-          {m.isPending ? <Spin /> : null} {m.isPending ? "reading X…" : "drop it in"}
+          {m.isPending ? <Spin /> : null} {m.isPending ? "Reading X…" : "Submit link"}
         </button>
       </div>
     </form>
   );
 }
 
-function AlphaSlip({ me, hot, onDone }: { me: Me; hot: boolean; onDone: (s: Submission) => void }) {
+function AlphaSlip({ me, onDone }: { me: Me; onDone: (s: Submission) => void }) {
   const qc = useQueryClient();
+  const now = useNow(60_000);
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
   const [proof, setProof] = useState("");
@@ -834,11 +935,10 @@ function AlphaSlip({ me, hot, onDone }: { me: Me; hot: boolean; onDone: (s: Subm
       onDone(submission);
       qc.invalidateQueries({ queryKey: ["points"] });
     },
-    onError: (e) => toast.bad("Slip bounced", (e as Error).message),
+    onError: (e) => toast.bad("Alpha didn’t go through", plain((e as Error).message)),
   });
   const allowed = me.holder || me.categories.card;
   const off = !allowed || left < 1;
-  const max = scaledReward(POINTS_CONFIG.rewards.alpha.max, Math.max(1, seasonAt()));
 
   return (
     <form
@@ -850,8 +950,9 @@ function AlphaSlip({ me, hot, onDone }: { me: Me; hot: boolean; onDone: (s: Subm
       }}
     >
       <p className={s.slipBlurb}>
-        Found something the cult should know? Built a tool, made art, ran a space? Send it with proof. A human reads
-        every slip and good alpha pays up to {fmt(max)}.
+        Found something the cult should know? Built a tool, made art, ran a space? Send it with proof. A person reads every
+        one, and good alpha earns up to {sharesLabel(scaledReward(POINTS_CONFIG.rewards.alpha.max, Math.max(1, seasonAt())))} in
+        that day’s pot.
       </p>
       <div>
         <label className={s.slipLabel} htmlFor="alpha-title">
@@ -898,17 +999,17 @@ function AlphaSlip({ me, hot, onDone }: { me: Me; hot: boolean; onDone: (s: Subm
       <div className={s.slipFoot}>
         <span className={s.slipHint}>
           {!allowed
-            ? "Alpha slips are for holders and Monad Card holders."
+            ? `Alpha is for ${MONAD_CARD_ENABLED ? "holders and Monad Card holders" : "Simp Cult holders"}.`
             : left < 1
-              ? "Three a day. Back after 00:00 UTC."
-              : "Reviewed weekly."}
+              ? `Three a day. ${now !== null ? `Back at ${localTime(nextUtcMidnight(now))}.` : "Back after 00:00 UTC."}`
+              : "Reviewed weekly. Three a day."}
         </span>
         <button
-          className={hot ? "btn btn-primary" : "btn btn-ghost btn-on-paper"}
+          className={!off ? "btn btn-monad" : "btn btn-ghost btn-on-paper"}
           disabled={off || title.trim().length < 4 || !proof.trim() || m.isPending}
           aria-busy={m.isPending}
         >
-          {m.isPending ? <Spin /> : null} send it up
+          {m.isPending ? <Spin /> : null} Send for review
         </button>
       </div>
     </form>
@@ -920,28 +1021,169 @@ function PrintedReceipt({ sub }: { sub: Submission }) {
   return (
     <div className={cx(s.paper, s.printed)} role="status" key={sub.id}>
       <div className={s.printedHead}>
-        <span>slip no. {slipNo(sub.id)}</span>
-        <span>{stamp(sub.createdAt)} utc</span>
+        <span>Receipt no. {slipNo(sub.id)}</span>
+        <span>{stamp(sub.createdAt)} UTC</span>
       </div>
       <div>{KIND_LABEL[sub.kind]}</div>
-      <div
-        style={{
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
-        }}
-      >
-        {sub.url ? sub.url.replace(/^https:\/\//, "") : sub.title}
-      </div>
+      <div className={s.ellipsis}>{sub.url ? sub.url.replace(/^https:\/\//, "") : sub.title}</div>
       <span className={s.printedStatus} data-tone={paid ? "ok" : undefined}>
         {paid ? `paid +${fmt(sub.reward ?? 0)}` : "in review"}
       </span>
-      <div style={{ marginTop: 8, fontSize: 11.5, opacity: 0.7 }}>
+      <div className={s.printedNote}>
         {paid
           ? sub.kind === "season_post"
-            ? "X confirmed it. You’re in the season-pot split."
-            : "X confirmed it. That’s the instant slice; your share of today’s pool lands at 00:00 UTC."
-          : "Alpha is read by a human. Points land once it’s approved."}
+            ? "X confirmed it. You’re in the season-end bonus split."
+            : "X confirmed it. That’s the part paid now; your share of today’s pot lands at 00:00 UTC."
+          : "A person reads alpha. Points land once it’s approved."}
+      </div>
+    </div>
+  );
+}
+
+/* ───────────────────────────── folds (collapsible sections) ───────────────────────────── */
+
+/**
+ * A native <details>: keyboard and screen readers get the disclosure for
+ * free. Left uncontrolled so a refetch never snaps an open section shut.
+ */
+export function Fold({ id, title, peek, children }: { id: string; title: string; peek?: ReactNode; children: ReactNode }) {
+  return (
+    <details className={s.fold} id={id}>
+      <summary className={s.foldSum}>
+        <h2 className={s.foldTitle}>{title}</h2>
+        {peek && <span className={s.foldPeek}>{peek}</span>}
+        <span className={s.chev} aria-hidden />
+      </summary>
+      <div className={s.foldBody}>{children}</div>
+    </details>
+  );
+}
+
+/* ───────────────────────────── your profile (verified) ───────────────────────────── */
+
+const CATEGORY_SHORT: Record<Me["category"], string> = {
+  holder: "Simp Cult holder",
+  card: "Monad Card holder",
+  active_monad: "Active Monad user",
+  none: "Not in this season",
+};
+
+function Avatar({ handle, src }: { handle?: string; src: string | null }) {
+  const [broken, setBroken] = useState(false);
+  const letter = (handle ?? "").replace(/^_+/, "").charAt(0).toUpperCase() || "?";
+  return (
+    <span className={s.avatar} aria-hidden>
+      {src && !broken ? (
+        // a remote avatar proxy; next/image would need a next.config change for the host
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={src}
+          alt=""
+          width={72}
+          height={72}
+          referrerPolicy="no-referrer"
+          loading="lazy"
+          onError={() => setBroken(true)}
+        />
+      ) : (
+        <span className={s.monogram}>{letter}</span>
+      )}
+    </span>
+  );
+}
+
+/** the member card once the handle is verified: who this wallet is, plus release */
+export function ProfileCard({ me }: { me: Me }) {
+  const qc = useQueryClient();
+  const p = me.profile;
+  const x = p.x;
+  const [confirmRelease, setConfirmRelease] = useState(false);
+  const release = useMutation({
+    mutationFn: () => post("/api/points/x-handle", { release: true }),
+    onSuccess: () => {
+      setConfirmRelease(false);
+      toast.info("Handle released", "Add a handle again any time.");
+      qc.invalidateQueries({ queryKey: ["points", "me"] });
+    },
+  });
+  const tg = p.telegram;
+
+  return (
+    <div className={cx(s.paper, s.profile)}>
+      <div className={s.profileBody}>
+        <div className={s.profileId}>
+          <Avatar handle={x?.handle} src={x?.avatar ?? null} />
+          <div className={s.profileWho}>
+            <span className={s.profileHandle}>{x ? `@${x.handle}` : "No X handle yet"}</span>
+            {x?.name && <span className={s.profileName}>{x.name}</span>}
+            <span>
+              <span className={s.verified}>verified</span>
+            </span>
+          </div>
+        </div>
+
+        <dl className={s.profileGrid}>
+          <div>
+            <dt>Wallet</dt>
+            <dd title={me.address}>{short(me.address)}</dd>
+          </div>
+          <div>
+            <dt>Category</dt>
+            <dd>{CATEGORY_SHORT[me.category]}</dd>
+          </div>
+          <div>
+            <dt>Telegram</dt>
+            <dd>
+              {tg.bound ? (
+                `${tg.handle ? `@${tg.handle}` : "Linked"} · ${me.telegram.bonus}× on`
+              ) : (
+                <Link href="/join" className={cx(s.inkLink, s.tapLink)}>
+                  Not linked ({me.telegram.bonus}× with it)
+                </Link>
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt>Submissions</dt>
+            <dd>
+              {p.slips.total !== undefined && p.slips.total > 20 ? `${fmt(p.slips.total)} total · latest 20: ` : ""}
+              {fmt(p.slips.paid)} paid
+              {p.slips.review ? ` · ${fmt(p.slips.review)} in review` : ""}
+              {p.slips.void ? ` · ${fmt(p.slips.void)} void` : ""}
+            </dd>
+          </div>
+        </dl>
+      </div>
+
+      <div className={s.profileFoot}>
+        <span className={s.slipHint}>
+          @{x?.handle} is locked to this wallet{x?.verifiedAt ? ` since ${stamp(x.verifiedAt)} UTC` : ""}. Posts from it that
+          say “simp” pay on the spot. Only this wallet sees this card.
+        </span>
+        {confirmRelease ? (
+          <span className={s.inline} style={{ alignItems: "center" }}>
+            <span className={s.slipHint}>
+              Release @{x?.handle}? No other wallet can verify it for {p.releaseCooldownDays} days.
+            </span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-on-paper"
+              disabled={release.isPending}
+              aria-busy={release.isPending}
+              onClick={() => release.mutate()}
+            >
+              {release.isPending ? <Spin /> : null} Release
+            </button>
+            <button type="button" className={s.inkBtn} onClick={() => setConfirmRelease(false)}>
+              Keep it
+            </button>
+          </span>
+        ) : (
+          <button type="button" className={cx(s.inkBtn, s.rejectBtn)} onClick={() => setConfirmRelease(true)}>
+            Release handle
+          </button>
+        )}
+        <Refusal error={release.error} />
       </div>
     </div>
   );
@@ -966,137 +1208,115 @@ export function Standing({ me, info }: { me: Me; info?: SeasonInfo }) {
   const sp = me.seasonPost;
   const out = me.category === "none";
   const h = me.holding;
-  const shareRows = Object.entries(me.projected.share).filter(([b]) => b !== "holding") as [
-    keyof typeof BUCKET_LABEL,
-    number,
-  ][];
   const wl = me.welcome;
 
+  if (out)
+    return (
+      <p className={s.standNote} style={{ fontSize: 14, margin: 0 }}>
+        This wallet can’t earn this season. To join: hold a Simp Cult NFT
+        {MONAD_CARD_ENABLED ? ", hold a Monad Card" : ""}, or make {POINTS_CONFIG.tx.activeUser}+ transactions on Monad
+        {me.txCount !== null ? ` (you have ${fmt(me.txCount)})` : ""}.
+      </p>
+    );
+
   return (
-    <section className={s.velvet} aria-labelledby="standing-title">
-      <div className={s.panelHead}>
-        <h2 id="standing-title" className={s.panelTitle}>
-          Your season
-        </h2>
-        {me.telegram.bound ? (
-          <span className="pill pill-ok">Telegram {me.telegram.multiplier}× on</span>
-        ) : (
-          !out && <span className="pill">Telegram {me.telegram.bonus}× off</span>
-        )}
-      </div>
-
-      {out ? (
-        <p className={s.standNote} style={{ fontSize: 14 }}>
-          This wallet can’t earn this season. To join: hold a Simp Cult NFT
-          {MONAD_CARD_ENABLED ? ", hold a Monad Card" : ""}, or make {POINTS_CONFIG.tx.activeUser}+ transactions on
-          Monad
-          {me.txCount !== null ? ` (you have ${fmt(me.txCount)})` : ""}.
-        </p>
-      ) : (
-        <div className={s.standGrid}>
-          <div>
-            <div className="t-label">You earn in</div>
-            <div className={s.engravedV}>{CATEGORY_POOL[me.category]}</div>
-            {me.categories.holder && me.categories.card && (
-              <p className={s.standNote}>Your card also opens simp posts in the 9% pool.</p>
-            )}
-          </div>
-          {me.today && (
-            <div>
-              <div className="t-label">Today’s pool</div>
-              <div className={s.engravedV}>{fmt(me.today.allowance)} pts</div>
-              <p className={s.standNote}>
-                Shared by {fmt(me.today.participants)} simp
-                {me.today.participants === 1 ? "" : "s"} so far. Max today: {fmt(me.today.maxToday)}.{" "}
-                {me.today.mine.units === 0
-                  ? "Check in or post to get a share."
-                  : me.today.mine.roomLeft === 0
-                    ? // at the cap the close adds nothing more, so no "~0" share line
-                      "You’ve hit today’s max. More activity still counts toward your season-end share."
-                    : `Your share so far: ~${fmt(me.today.mine.provisional)}, paid at 00:00 UTC.`}
-                {me.today.yesterdayShare ? ` Yesterday’s share: +${fmt(me.today.yesterdayShare)}.` : ""}
-              </p>
-            </div>
-          )}
-          <div>
-            <div className="t-label">Season-end share, estimate</div>
-            <div className={s.engravedV}>
-              {shareRows.length
-                ? `${me.projected.basis === "if_all_post" ? "≥ " : "~"}${fmt(shareRows.reduce((a, [, v]) => a + v, 0))}`
-                : "—"}
-            </div>
-            <p className={s.standNote}>
-              {!shareRows.length
-                ? "Earn this season to get a cut of the season pot."
-                : me.projected.basis === "if_all_post"
-                  ? "If everyone who earned posts in the final 48h. It depends on how many post: fewer posters, bigger shares."
-                  : `Split with the ${fmt(me.projected.posters)} who’ve posted so far, if you post too. More posters, smaller shares.`}
-              {shareRows.length > 0 && me.projected.includesUnspentDaily === false
-                ? " Plus whatever of the daily budget goes unspent, added at season end."
-                : ""}
-            </p>
-          </div>
-          {(me.categories.holder || h.nftDays > 0) && (
-            <div>
-              <div className="t-label">Holding</div>
-              <div className={s.engravedV}>
-                {fmt(h.nftDays)} nft-day{h.nftDays === 1 ? "" : "s"}
-                {me.projected.share.holding ? ` · ~${fmt(me.projected.share.holding)}` : ""}
-              </div>
-              <p className={s.standNote}>
-                {h.missedSnapshot
-                  ? "Missed a snapshot: no holding share this season."
-                  : h.txOk === false
-                    ? "Make 1 Monad transaction to get your holding share."
-                    : `Snapshots ${h.snapshots.taken} of ${h.snapshots.total} passed. Hold through all of them.`}
-              </p>
-            </div>
-          )}
-          <div>
-            <div className="t-label">Welcome bonus</div>
-            <div className={s.engravedV}>
-              {wl.status === "granted" ? `+${fmt(wl.amount)} paid` : wl.status === "pending" ? fmt(wl.amount) : "—"}
-            </div>
-            <p className={s.standNote}>
-              {wl.status === "granted"
-                ? "One time, done."
-                : wl.status === "pending"
-                  ? wl.reason === "holding_time" && wl.eta && now !== null
-                    ? `Lands once you’ve held your Simp ${POINTS_CONFIG.welcome.holdMinutes} min: about ${countdown(wl.eta - now)}. Reopen the desk then.`
-                    : "On its way. Check back soon."
-                  : wl.reason === "tokens_used"
-                    ? "Your Simp already brought a welcome bonus to another wallet."
-                    : "For wallets in the season."}
-            </p>
-          </div>
-        </div>
-      )}
-
-      {!out && !me.telegram.bound && (
-        <p className={s.standNote} style={{ marginTop: 14 }}>
-          Bind Telegram on <Link href="/join">the join page</Link> and every ticket, post and alpha pays{" "}
-          {me.telegram.bonus}×. It weighs into your daily and season-end shares too. Optional.
-        </p>
-      )}
-
-      {!out && (
-        <div className={s.callout} data-hot={w.open && sp.state !== "approved"}>
-          <span className="t-label">Season post</span>
-          <p className={s.calloutText}>
-            {sp.state === "approved"
-              ? "Your season post is in. You’re splitting the season pot with the other posters."
-              : w.open
-                ? `It’s the last 48 hours. Post on X about next season and drop the link in the season post slip below${now !== null ? `: ${countdown(w.end - now)} left` : ""}. Posters split the season pot; the fewer who post, the bigger each share.`
-                : `Post in the final 48h to split the season pot; the fewer who post, the bigger each share${now !== null && w.start > now ? `. Opens in ${countdown(w.start - now)}` : ""}.`}
-            {sp.state === "pending" ? " Yours is in review." : ""}
+    <>
+      <div className={s.standGrid}>
+        <div>
+          <div className={s.standK}>You earn in</div>
+          <div className={s.engravedV}>{CATEGORY_POOL[me.category]}</div>
+          <p className={s.standNote}>
+            {CATEGORY_SHORT[me.category]}
+            {me.holder ? ` · ${me.nfts} Simp${me.nfts === 1 ? "" : "s"} held` : ""}
+            {me.categories.holder && me.categories.card ? ". Your card also opens “Say simp on X” in the 9% pool." : ""}
           </p>
         </div>
-      )}
-    </section>
+        <div>
+          <div className={s.standK}>This season</div>
+          <div className={s.engravedV}>{fmt(me.rank.points)} pts earned</div>
+          <p className={s.standNote}>{me.rank.rank ? `Rank #${me.rank.rank} on the leaderboard.` : "Not ranked yet."}</p>
+        </div>
+        {me.today && (
+          <div>
+            <div className={s.standK}>Today’s pot (paid at midnight UTC)</div>
+            <div className={s.engravedV}>{fmt(me.today.allowance)} pts</div>
+            <p className={s.standNote}>
+              Shared by {fmt(me.today.participants)} simp{me.today.participants === 1 ? "" : "s"} so far.{" "}
+              {me.today.mine.units === 0
+                ? "Check in or post to get a share."
+                : me.today.mine.roomLeft === 0
+                  ? // at the cap the close adds nothing more, so no "~0" share line
+                    "You’ve hit today’s limit. More activity still counts toward your season-end bonus."
+                  : `Your share so far: about ${fmt(me.today.mine.provisional)}, paid at ${potAt(now)}.`}
+              {me.today.yesterdayShare ? ` Yesterday you got +${fmt(me.today.yesterdayShare)}.` : ""}
+            </p>
+          </div>
+        )}
+        <div>
+          <div className={s.standK}>Season-end bonus</div>
+          <div className={s.engravedV}>
+            {sp.state === "approved" ? "Claimed" : sp.state === "pending" ? "In review" : w.open ? "Open now" : "Last 48 hours"}
+          </div>
+          <p className={s.standNote}>
+            {sp.state === "approved"
+              ? "Your claim post is in. You’re in the split."
+              : "Season-end bonus: post in the last 48 hours to claim your share."}
+            {sp.state === "none" && w.open && now !== null ? ` ${countdown(w.end - now)} left.` : ""}
+            {sp.state === "none" && !w.open && now !== null && w.start > now ? ` Opens in ${countdown(w.start - now)}.` : ""}
+            {w.open && me.projected.basis === "posters" && me.projected.posters > 0
+              ? ` ${fmt(me.projected.posters)} posted so far; fewer posters, bigger shares.`
+              : ""}
+          </p>
+        </div>
+        {(me.categories.holder || h.nftDays > 0) && (
+          <div>
+            <div className={s.standK}>Holding</div>
+            <div className={s.engravedV}>
+              {fmt(h.nftDays)} day{h.nftDays === 1 ? "" : "s"} held
+            </div>
+            <p className={s.standNote}>
+              Days you’ve held each NFT, added up. Paid once at season end.{" "}
+              {h.missedSnapshot
+                ? "Missed a check: no holding bonus this season."
+                : h.txOk === false
+                  ? "Make 1 Monad transaction to get it."
+                  : `Surprise checks ${h.snapshots.taken} of ${h.snapshots.total} passed. Hold through all of them.`}
+            </p>
+          </div>
+        )}
+        <div>
+          <div className={s.standK}>Welcome bonus</div>
+          <div className={s.engravedV}>
+            {wl.status === "granted" ? `+${fmt(wl.amount)} paid` : wl.status === "pending" ? `${fmt(wl.amount)} pts` : "—"}
+          </div>
+          <p className={s.standNote}>
+            {wl.status === "granted"
+              ? "One time, done."
+              : wl.status === "pending"
+                ? wl.reason === "holding_time" && wl.eta && now !== null
+                  ? `Lands once you’ve held your Simp ${POINTS_CONFIG.welcome.holdMinutes} min: about ${countdown(wl.eta - now)}.`
+                  : "On its way. Check back soon."
+                : wl.reason === "tokens_used"
+                  ? "Your Simp already brought a welcome bonus to another wallet."
+                  : "For wallets in the season."}
+          </p>
+        </div>
+      </div>
+      <p className={s.standNote} style={{ marginTop: 14 }}>
+        {me.telegram.bound ? (
+          `Telegram linked: every check-in, post and alpha counts ${me.telegram.multiplier}×.`
+        ) : (
+          <>
+            Link Telegram on <Link href="/join">the join page</Link> and every check-in, post and alpha counts{" "}
+            {me.telegram.bonus}×. Optional.
+          </>
+        )}
+      </p>
+    </>
   );
 }
 
-/* ───────────────────────────── receipt roll ───────────────────────────── */
+/* ───────────────────────────── history (receipt roll) ───────────────────────────── */
 
 export function ReceiptRoll({ me }: { me: Me }) {
   const [view, setView] = useState<"ledger" | "slips">("ledger");
@@ -1108,72 +1328,83 @@ export function ReceiptRoll({ me }: { me: Me }) {
   });
   const rows = ledger.data?.entries ?? [];
   const pending = me.submissions.filter((x) => x.status === "pending").length;
+  const views = ["ledger", "slips"] as const;
 
   return (
-    <section className={cx(s.paper, s.roll)} aria-label="your receipts">
+    <section className={cx(s.paper, s.roll)} aria-label="Your history">
       <div className={s.rollHead}>
         <strong>simp machine</strong>
         points desk · {short(me.address)}
       </div>
-      <div className={s.rollSwitch} role="tablist" aria-label="receipt view">
-        <button role="tab" aria-selected={view === "ledger"} onClick={() => setView("ledger")}>
-          ledger
-        </button>
-        <button role="tab" aria-selected={view === "slips"} onClick={() => setView("slips")}>
-          slips{pending ? ` (${pending})` : ""}
-        </button>
+      <div className={s.rollSwitch} role="tablist" aria-label="History view">
+        {views.map((v) => (
+          <button
+            key={v}
+            type="button"
+            role="tab"
+            id={`roll-${v}`}
+            aria-selected={view === v}
+            tabIndex={view === v ? 0 : -1}
+            onClick={() => setView(v)}
+            onKeyDown={(e) => rovingKeyDown(e, views, view, setView, (id) => `roll-${id}`)}
+          >
+            {v === "ledger" ? "Points" : `Submissions${pending ? ` (${pending})` : ""}`}
+          </button>
+        ))}
       </div>
       <hr className={s.rule} />
-      {view === "ledger" ? (
-        ledger.isLoading ? (
-          <p className={s.empty}>Printing…</p>
-        ) : ledger.error ? (
-          <p className={s.empty}>The printer jammed. Reload in a sec.</p>
-        ) : rows.length === 0 ? (
-          <p className={s.empty}>Nothing printed yet. Today’s ticket is the easiest first line.</p>
+      <div role="tabpanel" aria-labelledby={`roll-${view}`}>
+        {view === "ledger" ? (
+          ledger.isLoading ? (
+            <p className={s.empty}>Printing…</p>
+          ) : ledger.error ? (
+            <p className={s.empty}>Couldn’t load your history. Reload in a moment.</p>
+          ) : rows.length === 0 ? (
+            <p className={s.empty}>Nothing yet. Checking in is the easiest first line.</p>
+          ) : (
+            <ul className={s.lines}>
+              {rows.slice(0, shown).map((e) => (
+                <li key={`${e.id}-${e.ts}`} className={s.line}>
+                  <span className={s.lineWhen}>{stamp(e.ts)}</span>
+                  <span className={s.lineWhat} title={reasonLabel(e)}>
+                    {reasonLabel(e)}
+                  </span>
+                  <span className={s.lineAmt} data-neg={e.amount < 0}>
+                    {e.amount >= 0 ? "+" : "−"}
+                    {fmt(Math.abs(e.amount))}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )
+        ) : me.submissions.length === 0 ? (
+          <p className={s.empty}>Nothing submitted yet. Submit a post above.</p>
         ) : (
           <ul className={s.lines}>
-            {rows.slice(0, shown).map((e) => (
-              <li key={`${e.id}-${e.ts}`} className={s.line}>
-                <span className={s.lineWhen}>{stamp(e.ts)}</span>
-                <span className={s.lineWhat} title={reasonLabel(e)}>
-                  {reasonLabel(e)}
+            {me.submissions.map((x) => (
+              <li key={x.id} className={s.line}>
+                <span className={s.lineWhen}>{stamp(x.createdAt)}</span>
+                <span className={s.lineWhat} title={x.reviewNote ?? undefined}>
+                  {x.url ? (
+                    <a href={x.url} target="_blank" rel="noreferrer">
+                      {KIND_LABEL[x.kind]} · {x.url.replace(/^https:\/\/x\.com\//, "")}
+                    </a>
+                  ) : (
+                    `${KIND_LABEL[x.kind]} · ${x.title}`
+                  )}
                 </span>
-                <span className={s.lineAmt} data-neg={e.amount < 0}>
-                  {e.amount >= 0 ? "+" : "−"}
-                  {fmt(Math.abs(e.amount))}
+                <span className={cx(s.lineAmt, s.lineTag)} data-s={x.status}>
+                  {x.status === "approved" ? `+${fmt(x.reward ?? 0)}` : x.status === "pending" ? "review" : "void"}
                 </span>
               </li>
             ))}
           </ul>
-        )
-      ) : me.submissions.length === 0 ? (
-        <p className={s.empty}>No slips yet. Drop one on the left.</p>
-      ) : (
-        <ul className={s.lines}>
-          {me.submissions.map((x) => (
-            <li key={x.id} className={s.line}>
-              <span className={s.lineWhen}>{stamp(x.createdAt)}</span>
-              <span className={s.lineWhat} title={x.reviewNote ?? undefined}>
-                {x.url ? (
-                  <a href={x.url} target="_blank" rel="noreferrer">
-                    {KIND_LABEL[x.kind]} · {x.url.replace(/^https:\/\/x\.com\//, "")}
-                  </a>
-                ) : (
-                  `${KIND_LABEL[x.kind]} · ${x.title}`
-                )}
-              </span>
-              <span className={cx(s.lineAmt, s.lineTag)} data-s={x.status}>
-                {x.status === "approved" ? `+${fmt(x.reward ?? 0)}` : x.status === "pending" ? "review" : "void"}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+        )}
+      </div>
       {view === "ledger" && rows.length > shown && (
         <div style={{ textAlign: "center" }}>
-          <button className={s.textBtn} style={{ color: "inherit" }} onClick={() => setShown((n) => n + 12)}>
-            print more
+          <button type="button" className={s.inkBtn} onClick={() => setShown((n) => n + 12)}>
+            Show more
           </button>
         </div>
       )}
@@ -1186,7 +1417,7 @@ export function ReceiptRoll({ me }: { me: Me }) {
   );
 }
 
-/* ───────────────────────────── season machine ───────────────────────────── */
+/* ───────────────────────────── season gauge ───────────────────────────── */
 
 const CHIPS: Record<PoolId, { n: number; color: string }> = {
   active: { n: 7, color: "#d9a845" },
@@ -1213,7 +1444,7 @@ function Dial({ progress }: { progress: number | null }) {
       className={s.dial}
       viewBox="0 0 300 168"
       role="img"
-      aria-label={progress === null ? "season clock" : `season ${Math.round(p * 100)}% done`}
+      aria-label={progress === null ? "Season clock" : `Season ${Math.round(p * 100)}% done`}
     >
       <defs>
         <linearGradient id="brass" x1="0" x2="1" y1="0" y2="1">
@@ -1255,14 +1486,14 @@ function Dial({ progress }: { progress: number | null }) {
         );
       })}
       {Array.from({ length: 7 }, (_, w) => {
-        const [x, y] = pt(w / 6, r - 14);
+        const [x, y] = pt(w / 6, r - 16);
         return (
           <text
             key={w}
             x={x}
             y={y + 4}
             textAnchor="middle"
-            fontSize="10"
+            fontSize="12"
             className={s.dialWeek}
             fontFamily="var(--font-mono, monospace)"
           >
@@ -1281,6 +1512,20 @@ function Dial({ progress }: { progress: number | null }) {
   );
 }
 
+/** "Day 5 of 42" (or a fallback) for the season gauge and its fold */
+export function seasonDayLabel(info: SeasonInfo | undefined, now: number | null): string {
+  const progress = info && info.live && now !== null ? (now - info.start) / (info.end - info.start) : null;
+  const dayOf =
+    progress !== null
+      ? Math.min(POINTS_CONFIG.season.lengthDays, Math.floor(progress * POINTS_CONFIG.season.lengthDays) + 1)
+      : null;
+  return dayOf
+    ? `Day ${dayOf} of ${POINTS_CONFIG.season.lengthDays}`
+    : info && !info.live
+      ? "Not started"
+      : "Six weeks a season";
+}
+
 export function SeasonMachine({ info, warming }: { info?: SeasonInfo; warming?: boolean }) {
   const now = useNow(60_000);
   const n = info?.season ?? Math.max(1, seasonAt());
@@ -1288,28 +1533,16 @@ export function SeasonMachine({ info, warming }: { info?: SeasonInfo; warming?: 
   const total = pools.reduce((a, p) => a + p.budget, 0);
   const nextTotal = POOLS.reduce((a, p) => a + poolBudget(p, n + 1), 0);
   const progress = info && info.live && now !== null ? (now - info.start) / (info.end - info.start) : null;
-  const dayOf =
-    progress !== null
-      ? Math.min(POINTS_CONFIG.season.lengthDays, Math.floor(progress * POINTS_CONFIG.season.lengthDays) + 1)
-      : null;
 
   return (
-    <section className={s.velvet} aria-labelledby="season-title">
+    <div>
       <div className={s.panelHead}>
-        <h2 id="season-title" className={s.panelTitle}>
-          Season {n}
-        </h2>
+        <span className={s.foldSub}>Season {n}</span>
         <span className="t-label">{info ? `${fmt(info.simps)} simps earning` : warming ? "Warming up" : "—"}</span>
       </div>
       <div className={s.dialWrap}>
         <Dial progress={progress} />
-        <div className={s.dialLabel}>
-          {dayOf
-            ? `Day ${dayOf} of ${POINTS_CONFIG.season.lengthDays}`
-            : info && !info.live
-              ? "Not started"
-              : "Six weeks a season"}
-        </div>
+        <div className={s.dialLabel}>{seasonDayLabel(info, now)}</div>
       </div>
       <div className={s.onTable}>
         <span className="t-eyebrow">On the table this season</span>
@@ -1342,7 +1575,7 @@ export function SeasonMachine({ info, warming }: { info?: SeasonInfo; warming?: 
                 {fmt(p.budget)}
                 <small>
                   {p.pool === "active"
-                    ? "10% now, 90% at season end"
+                    ? "10% day by day, 90% at season end"
                     : p.pool === "holding"
                       ? "Once, at season end"
                       : MONAD_CARD_ENABLED
@@ -1358,7 +1591,7 @@ export function SeasonMachine({ info, warming }: { info?: SeasonInfo; warming?: 
         <span>Next season: half.</span>
         <b>{fmt(nextTotal)}</b>
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -1366,7 +1599,18 @@ export function SeasonMachine({ info, warming }: { info?: SeasonInfo; warming?: 
 
 const BOARD_SIZE = 12;
 
-export function Board({ me, myRank, warming }: { me?: string | null; myRank?: Me["rank"]; warming?: boolean }) {
+export function Board({
+  me,
+  myRank,
+  warming,
+  onSignIn,
+}: {
+  me?: string | null;
+  myRank?: Me["rank"];
+  warming?: boolean;
+  /** signed out: one "your name here" row that starts sign-in */
+  onSignIn?: () => void;
+}) {
   const lb = useQuery({
     queryKey: ["points", "leaderboard"],
     queryFn: () => api<{ season: number; rows: LeaderRow[] }>("/api/points/leaderboard"),
@@ -1379,25 +1623,20 @@ export function Board({ me, myRank, warming }: { me?: string | null; myRank?: Me
   const mine = me?.toLowerCase();
   const meOnBoard = rows.some((r) => r.address === mine);
   const extra = !meOnBoard && !!myRank?.rank && !!me;
-  // the board always shows its twelve places: empty ones print greyed, so the
-  // card keeps its height next to the season card and reads as "not yet"
-  const blanks = Math.max(0, BOARD_SIZE - rows.length - (extra ? 1 : 0));
   const status = warming
-    ? "The board is still being engraved."
+    ? "The board isn’t ready yet."
     : lb.isLoading
-      ? "Reading the board…"
+      ? "Loading the board…"
       : lb.error
-        ? "Couldn’t read the board. It’ll be back."
+        ? "Couldn’t load the board. It’ll be back."
         : rows.length === 0
           ? "Nobody on the board yet. The first simp to earn takes #1."
           : null;
 
   return (
-    <section className={s.board} aria-labelledby="board-title">
+    <div className={s.board}>
       <div className={s.panelHead}>
-        <h2 id="board-title" className={s.panelTitle}>
-          Top simps
-        </h2>
+        <span className={s.foldSub}>Top simps</span>
         <span className="t-label">Season {lb.data?.season ?? Math.max(1, seasonAt())}</span>
       </div>
       {status && (
@@ -1420,14 +1659,6 @@ export function Board({ me, myRank, warming }: { me?: string | null; myRank?: Me
             </li>
           );
         })}
-        {Array.from({ length: blanks }, (_, i) => (
-          <li key={`blank-${i}`} className={s.boardRow} data-blank="true" aria-hidden>
-            <span className={s.boardRank}>{rows.length + i + 1}</span>
-            <span>0x····…····</span>
-            <span className={s.dots} />
-            <span>—</span>
-          </li>
-        ))}
         {extra && (
           <li className={s.boardRow} data-me="true">
             <span className={s.boardRank}>{myRank!.rank}</span>
@@ -1439,83 +1670,82 @@ export function Board({ me, myRank, warming }: { me?: string | null; myRank?: Me
             <span>{fmt(myRank!.points)}</span>
           </li>
         )}
+        {!me && onSignIn && (
+          <li className={s.boardInvite}>
+            <button type="button" className={s.boardInviteBtn} onClick={onSignIn}>
+              <span className={s.boardRank}>{rows.length + 1}</span>
+              <span>Your name here · sign in</span>
+            </button>
+          </li>
+        )}
       </ol>
       <p className={s.boardFoot}>Ranked by points earned this season. Games don’t count.</p>
-    </section>
+    </div>
   );
 }
 
-/* ───────────────────────────── paytable ───────────────────────────── */
+/* ───────────────────────────── how points work ───────────────────────────── */
 
 export function Paytable() {
   const n = Math.max(1, seasonAt());
   const r = POINTS_CONFIG.rewards;
   const w = POINTS_CONFIG.welcome;
-  const rows: { k: string; n: string; v: string; off?: boolean }[] = [
+  const rows: { k: string; n: string; v: string }[] = [
     {
-      k: "Daily ticket",
-      n: "Every wallet in the season, once per UTC day",
-      v: `${fmt(checkinReward(n, 1))} to ${fmt(checkinReward(n, 99))}`,
+      k: "Check in",
+      n: `Every wallet in the season, once a day. Streaks add 10% a day, up to 2× on day ${MAX_STREAK_DAYS}.`,
+      v: `${shares(checkinReward(n, 1))}–${shares(checkinReward(n, 99))} shares`,
     },
     {
-      k: "X post",
-      n: `Holders, says “simp”, checked and paid on the spot, ${r.xPost.dailyCap} a day`,
-      v: fmt(scaledReward(r.xPost.reward, n)),
+      k: KIND_LABEL.x_post,
+      n: `Holders. Must say “simp”; checked and paid on the spot. ${r.xPost.dailyCap} a day.`,
+      v: `${sharesLabel(scaledReward(r.xPost.reward, n))} per post`,
     },
     {
-      k: "Simp post",
-      n: `${MONAD_CARD_ENABLED ? "Monad Card holders and active" : "Active"} Monad users (${POINTS_CONFIG.tx.activeUser}+ txs), paid on the spot`,
-      v: fmt(scaledReward(r.simpPost.reward, n)),
+      k: KIND_LABEL.simp_post,
+      n: `${MONAD_CARD_ENABLED ? "Monad Card holders and " : ""}Monad users with ${POINTS_CONFIG.tx.activeUser}+ transactions. Paid on the spot. ${r.simpPost.dailyCap} a day.`,
+      v: `${sharesLabel(scaledReward(r.simpPost.reward, n))} per post`,
     },
     {
-      k: "Alpha",
-      n: "A human reviews it",
-      v: `up to ${fmt(scaledReward(r.alpha.max, n))}`,
+      k: "Share alpha",
+      n: "A person reviews it.",
+      v: `up to ${sharesLabel(scaledReward(r.alpha.max, n))}`,
     },
     {
-      k: "Telegram bound",
-      n: "On every ticket, post and alpha",
-      v: `${POINTS_CONFIG.telegramMultiplier}×`,
+      k: "Telegram linked",
+      n: "Every check-in, post and alpha counts this many times.",
+      v: `${POINTS_CONFIG.telegramMultiplier}× shares`,
     },
     {
-      k: "Welcome",
-      n: `Once: holders after ${w.holdMinutes} min holding, community wallets right away`,
-      v: `${fmt(w.holder)} / ${fmt(w.community)}`,
+      k: "Welcome bonus",
+      n: `Once: holders after ${w.holdMinutes} min holding, community wallets right away.`,
+      v: `${fmt(w.holder)} / ${fmt(w.community)} pts`,
     },
-    { k: "Holding", n: "NFT-days, paid once at season end", v: "21% pool" },
+    { k: "Holding", n: "Paid once at season end, split by the days you’ve held each NFT.", v: "21% of the season" },
     {
-      k: "Daily pool",
-      n: "Each day’s budget, shared by that day’s simps at 00:00 UTC",
-      v: `max ${Math.round(POINTS_CONFIG.pace.walletCapShare * 100)}% each`,
+      k: "Today’s pot (paid at midnight UTC)",
+      n: `Each day’s budget, split by that day’s shares. No wallet gets more than ${CAP_PCT}% of a day’s pot.`,
+      v: `${CAP_PCT}% max each`,
     },
     {
-      k: "Season post",
-      n: "Last 48h: posters split the season pot, plus any unspent daily budget",
-      v: "90% of pool",
+      k: "Season-end bonus",
+      n: "Claim post (last 48h): posters split it, plus any unspent daily budget.",
+      v: "90% of the pool",
     },
-    { k: "The machine", n: "Spend them on the slot", v: "feed it" },
+    { k: "The machine", n: "Spend points on the slot.", v: "Play" },
   ];
   return (
-    <section className={cx(s.paper, s.paytable)} aria-labelledby="pay-title">
-      <h2 id="pay-title" className={s.payTitle}>
-        How the machine pays
-      </h2>
-      <p
-        className={s.tag}
-        style={{
-          textAlign: "center",
-          marginTop: 6,
-          color: "var(--paper-ink-2)",
-        }}
-      >
-        Season {n} weights. Each day, most of it is paid as a share of the daily pool.
+    <section className={cx(s.paper, s.paytable)} aria-label="How points work">
+      <p className={s.payLead}>
+        Every action earns <b>shares</b> in today’s pot: in Season {n}, one check-in is{" "}
+        {sharesLabel(checkinReward(n, 1))}. At midnight UTC the pot is split by shares, so quiet days pay more each.
       </p>
       <ul className={s.payRows}>
         {rows.map((x) => (
-          <li key={x.k} className={s.payRow} data-off={x.off}>
+          <li key={x.k} className={s.payRow}>
             <span>
               {x.k === "The machine" ? (
-                <Link href="/games/slot" style={{ color: "inherit" }}>
+                <Link href="/games/slot" className={s.tapLink}>
                   {x.k}
                 </Link>
               ) : (
@@ -1529,14 +1759,13 @@ export function Paytable() {
         ))}
       </ul>
       <p className={s.payFine}>
-        Each season the machine pays out half of what’s left and every rate halves with it. In the active and community
-        pools, 10% pays as you go, paced over the season: every day gets an even slice, a little pays the moment you act
-        and the rest is shared at 00:00 UTC by everyone who showed up that day, so quiet days pay more each. No wallet
-        takes more than {Math.round(POINTS_CONFIG.pace.walletCapShare * 100)}% of a day’s pool; anything left rolls into
-        the days after, and whatever is still unspent at season end goes to the season pot. The other 90% is split at
-        season end, by points earned, among the wallets that post in the last 48 hours. Holders split the holding pool
-        by NFT-days, if they hold through all 5 surprise snapshots and have made a Monad transaction. When a season
-        closes, what you earned settles onchain as soulbound XP: yours, non-transferable.
+        Each season pays out half of what’s left, and every reward halves with it. In the active and community pools, 10%
+        is paid day by day: each day gets an even slice, a little is paid the moment you act, and the rest is split at
+        00:00 UTC among everyone who showed up. No wallet gets more than {CAP_PCT}% of a day’s pot; anything left rolls
+        into the next days, and whatever is still unspent at season end joins the season-end bonus. The other 90% is the
+        season-end bonus, split by points earned among wallets that post a claim post in the last 48 hours. Holders split
+        the holding pool by the days they’ve held each NFT, if they hold through all 5 surprise checks and have made a
+        Monad transaction. When a season closes, what you earned is saved as a permanent record on your wallet.
       </p>
     </section>
   );
@@ -1550,40 +1779,43 @@ export function WarmingUp() {
       <p className="t-eyebrow">Notice</p>
       <p className={s.tube}>The machine is warming up</p>
       <p className={s.outText}>
-        The points desk isn’t plugged in yet, so tickets and slips are closed for a moment. Nothing’s lost and nothing’s
-        late. Pour a drink, come back soon.
+        The points desk isn’t plugged in yet, so check-ins and posts are closed for a moment. Nothing’s lost and nothing’s
+        late. Come back soon.
       </p>
     </section>
   );
 }
 
-export function Printing({ label = "Printing your ticket" }: { label?: string }) {
+export function Printing({ label = "Loading your quests" }: { label?: string }) {
   return (
-    <div className={s.rowA} aria-busy="true" aria-live="polite">
-      <section className={s.plaque} style={{ minHeight: 260 }}>
-        <p className="t-eyebrow">Your stack</p>
-        <p className={s.bignumBlank}>Counting your stack…</p>
-      </section>
-      <div className={cx(s.paper, s.printing)}>
-        <span>{label}…</span>
-        <span className={s.printingLine} style={{ width: "86%" }} />
-        <span className={s.printingLine} style={{ width: "64%" }} />
-        <span className={s.printingLine} style={{ width: "72%" }} />
+    <section className={s.today} aria-busy="true" aria-live="polite">
+      <div className={s.todayHead}>
+        <h2 className={s.panelTitle}>Today</h2>
       </div>
-    </div>
+      <ul className={s.quests}>
+        {[86, 64, 72].map((wd, i) => (
+          <li key={i}>
+            <div className={cx(s.paper, s.quest, s.printing)}>
+              {i === 0 ? <span>{label}…</span> : <span aria-hidden> </span>}
+              <span className={s.printingLine} style={{ width: `${wd}%` }} />
+              <span className={s.printingLine} style={{ width: `${wd - 20}%` }} />
+              <span className={s.printingLine} style={{ width: `${wd - 8}%` }} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
 export function Jammed({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <section className={cx(s.paper, s.slip)} style={{ maxWidth: 560 }} role="alert">
-      <p className={s.admit} style={{ fontSize: 32 }}>
-        The printer jammed
-      </p>
-      <p className={s.ticketNote}>{message}</p>
+      <p className={s.admit}>The printer jammed</p>
+      <p className={s.questNote}>{plain(message)}</p>
       <div>
-        <button className="btn btn-ghost btn-on-paper" onClick={onRetry}>
-          try again
+        <button type="button" className="btn btn-ghost btn-on-paper" onClick={onRetry}>
+          Try again
         </button>
       </div>
       <span className={s.stamp} style={{ top: 18, bottom: "auto" }} aria-hidden>

@@ -1,8 +1,12 @@
 /* ═══════════════════════════════════════════════════════════════
    /portal — the points desk, house lights up. plum panels (the same
-   surfaces as .glass), cream stock for anything printed (ticket, slips,
-   receipt roll, pay table), brass only as hardware. one pink key per
-   view. everything scoped under .desk; colours come from globals.css.
+   surfaces as .glass), cream stock for anything printed (quest tickets,
+   the post box, receipt roll, pay table), brass only as hardware. one
+   pink key per view (the first quest still to do), Monad purple keys
+   with white legends for the rest. everything scoped under .desk;
+   colours come from globals.css.
+   Order: Today (three quests + one points line) → the post box →
+   everything else folded into <details> (opacity/transform only).
    ═══════════════════════════════════════════════════════════════ */
 
 .desk {
@@ -19,7 +23,10 @@
   --d-paper: var(--paper, #f1e4cc);
   --d-paper-2: var(--paper-2, #e4d2b0);
   --d-paper-ink: var(--paper-ink, #2b1320);
+  /* secondary ink on cream: ≥ 5.7:1 (never below .7 alpha) */
+  --d-paper-ink-2: rgba(43, 19, 32, 0.76);
   --d-red: var(--paper-red, #b3263f);
+  --d-green: #1d5b40;
   --d-monad-text: var(--monad-text, #a898ff);
   --d-ok: var(--ok, #7fe0b0);
   --d-bad: var(--bad, #ff8a70);
@@ -32,6 +39,10 @@
   --d-panel:
     radial-gradient(120% 70% at 50% -10%, rgba(110, 84, 255, 0.16), transparent 62%),
     linear-gradient(180deg, #3d2156 0%, #321a47 100%);
+  --d-panel-shadow:
+    inset 0 0 0 1px rgba(246, 220, 149, 0.06),
+    inset 0 1px 0 rgba(246, 220, 149, 0.16),
+    var(--shadow-1);
   --serif: var(--font-bodoni, "Bodoni Moda", Didot, "Bodoni 72", Georgia, serif);
   --mono: var(--font-mono, ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace);
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
@@ -42,31 +53,30 @@
 
   color: var(--d-text);
   display: grid;
-  gap: clamp(28px, 4vw, 44px);
+  gap: clamp(26px, 3.6vw, 40px);
+}
+
+/* the global eyebrow is 11.5px; nothing in the portal prints under 12px */
+.desk :global(.t-eyebrow) {
+  font-size: 12px;
+}
+/* native feel on touch: no double-tap delay, no long-press text selection on controls */
+.desk button,
+.desk a,
+.desk summary {
+  touch-action: manipulation;
+}
+.desk button,
+.desk summary,
+.desk [role="tab"] {
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* ── type ─────────────────────────────────────────────────────── */
-.serif {
-  font-family: var(--serif);
-}
 .mono {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
-}
-/* a small serif aside ("Day 4 of 42"): lilac italic, sentence case */
-.tag {
-  font-family: var(--serif);
-  font-style: italic;
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 1.2;
-  color: var(--d-dim);
-}
-.dim {
-  color: var(--d-dim);
-}
-.mute {
-  color: var(--d-mute);
 }
 .srOnly {
   position: absolute;
@@ -76,6 +86,11 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* ── masthead ─────────────────────────────────────────────────── */
 .mast {
@@ -83,13 +98,13 @@
   flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 20px 32px;
-  padding-bottom: 26px;
+  gap: 16px 32px;
+  padding-bottom: 22px;
   border-bottom: 1px solid var(--d-line);
 }
 /* the page title: the same token as every h1 (globals .t-h1, --fs-h1) */
 .mastTitle {
-  margin: 14px 0 0;
+  margin: 12px 0 0;
   font-family: var(--serif);
   font-optical-sizing: auto;
   font-weight: 500;
@@ -100,14 +115,13 @@
   text-wrap: balance;
 }
 .mastLead {
-  max-width: 36rem;
-  margin: 18px 0 0;
+  max-width: 34rem;
+  margin: 14px 0 0;
   font-size: var(--fs-lead, 17px);
-  line-height: 1.6;
+  line-height: 1.55;
   color: var(--d-dim);
   text-wrap: pretty;
 }
-
 .clock {
   display: grid;
   justify-items: end;
@@ -121,47 +135,19 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ── layout rows (asymmetric on purpose) ─────────────────────── */
-.rowA,
-.rowB,
-.rowC {
-  display: grid;
-  gap: clamp(22px, 3vw, 36px);
-  align-items: start;
-}
-/* a long unbroken line (a printed post link) must not widen the column on phones */
-.rowA > *,
-.rowB > *,
-.rowC > * {
-  min-width: 0;
-}
-@media (min-width: 900px) {
-  .rowA {
-    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-    align-items: stretch;
-  }
-  .rowB {
-    grid-template-columns: minmax(0, 7fr) minmax(0, 4.6fr);
-  }
-  .rowC {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-    align-items: stretch; /* the board stands as tall as the season card */
-  }
-}
-
-/* ── plum panel: the global .glass stock, brass hairline ─────── */
-.velvet,
-.board {
+/* ── panels ───────────────────────────────────────────────────── */
+.velvet {
   position: relative;
   isolation: isolate;
-  padding: clamp(22px, 3vw, 32px);
+  padding: clamp(20px, 3vw, 30px);
   background: var(--d-panel);
   border: 1px solid var(--d-line-strong);
   border-radius: var(--key-radius, 8px);
-  box-shadow:
-    inset 0 0 0 1px rgba(246, 220, 149, 0.06),
-    inset 0 1px 0 rgba(246, 220, 149, 0.16),
-    var(--shadow-1);
+  box-shadow: var(--d-panel-shadow);
+  scroll-margin-top: 20px;
+}
+.velvet:focus {
+  outline: none;
 }
 .panelHead {
   display: flex;
@@ -180,105 +166,7 @@
   text-wrap: balance;
 }
 
-/* ── your stack (balance): a raised plum panel on four brass screws ── */
-.plaque {
-  --screw: radial-gradient(circle, #fff4cf 0 1px, var(--d-gold) 1.8px, var(--d-gold-lo) 3.6px, rgba(14, 9, 28, 0.6) 4.4px, transparent 5px);
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  padding: clamp(26px, 3.6vw, 40px) clamp(24px, 3.6vw, 44px);
-  border: 1px solid var(--d-line-strong);
-  border-radius: var(--key-radius, 8px);
-  background:
-    var(--screw) 12px 12px / 10px 10px no-repeat,
-    var(--screw) calc(100% - 12px) 12px / 10px 10px no-repeat,
-    var(--screw) 12px calc(100% - 12px) / 10px 10px no-repeat,
-    var(--screw) calc(100% - 12px) calc(100% - 12px) / 10px 10px no-repeat,
-    radial-gradient(90% 80% at 20% 0%, rgba(110, 84, 255, 0.1), transparent 70%), /* ≤0.1 keeps the purple eyebrow ≥4.5:1 */
-    linear-gradient(180deg, var(--d-raised-2), var(--d-raised));
-  box-shadow:
-    inset 0 0 0 1px rgba(246, 220, 149, 0.06),
-    inset 0 1px 0 rgba(246, 220, 149, 0.18),
-    var(--shadow-2);
-}
-.plaqueTop {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-.bignum {
-  display: block;
-  margin: clamp(18px, 2.6vw, 26px) 0 0;
-  font-family: var(--serif);
-  font-weight: 600;
-  font-size: clamp(56px, 9.4vw, 116px);
-  font-variation-settings: "opsz" 24; /* big Bodoni keeps its hairlines (see globals h1/h2) */
-  line-height: 0.9;
-  letter-spacing: -0.04em;
-  font-variant-numeric: lining-nums tabular-nums;
-  color: var(--d-text);
-  overflow-wrap: anywhere;
-}
-.bignumUnit {
-  margin-left: 0.18em;
-  font-family: var(--serif);
-  font-style: italic;
-  font-size: 0.3em;
-  letter-spacing: 0;
-  color: var(--d-monad-text);
-}
-/* no balance yet (signed out, signing in, loading): one quiet line, not a fake number */
-.bignumBlank {
-  margin: clamp(22px, 3vw, 30px) 0 clamp(6px, 1vw, 10px);
-  font-family: var(--serif);
-  font-style: italic;
-  font-weight: 500;
-  font-size: clamp(24px, 2.6vw, 32px);
-  line-height: 1.15;
-  letter-spacing: -0.01em;
-  color: var(--d-mute);
-}
-.engraved {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin-top: clamp(22px, 3vw, 32px);
-  border-top: 1px solid var(--d-line);
-}
-.engraved > div {
-  padding: 14px 12px 0 0;
-}
-.engraved > div + div {
-  padding-left: 14px;
-  border-left: 1px solid var(--d-line);
-}
-.engravedK {
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.3;
-  letter-spacing: 0;
-  color: var(--d-mute);
-}
-.engravedV {
-  margin-top: 6px;
-  font-family: var(--mono);
-  font-size: clamp(14px, 1.6vw, 17px);
-  color: var(--d-text);
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-.wink {
-  margin: auto 0 0;
-  padding-top: 22px;
-  font-family: var(--serif);
-  font-style: italic;
-  font-size: 15px;
-  color: var(--d-mute);
-}
-
-/* ── paper stock (tickets, slips, receipts, paytable) ────────── */
+/* ── paper stock ──────────────────────────────────────────────── */
 .paper {
   position: relative;
   color: var(--d-paper-ink);
@@ -286,21 +174,91 @@
   background-image:
     var(--fibre),
     linear-gradient(180deg, rgba(255, 255, 255, 0.35), transparent 30%, rgba(122, 84, 24, 0.08));
-  filter: drop-shadow(0 18px 26px rgba(0, 0, 0, 0.55));
+  filter: drop-shadow(0 14px 22px rgba(0, 0, 0, 0.5));
 }
 
-/* ── the check-in ticket ──────────────────────────────────────── */
-.ticketWrap {
+/* ── today: the quest board ───────────────────────────────────── */
+.today {
   display: grid;
-  grid-template-rows: 1fr auto;
-  gap: 18px;
-  height: 100%;
+  gap: 16px;
 }
-.ticket {
+.todayHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.todayDate {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--d-mute);
+  font-variant-numeric: tabular-nums;
+}
+.todayNote {
+  margin: 0;
+  padding: 14px 16px;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--d-text);
+  background: rgba(41, 19, 58, 0.72);
+  border: 1px solid var(--d-line-strong);
+  border-left: 3px solid var(--d-gold);
+  border-radius: var(--key-radius-sm, 6px);
+  text-wrap: pretty;
+}
+.goldLink {
+  color: var(--d-gold-hi);
+  text-decoration: underline;
+  text-decoration-color: rgb(217 168 69 / 0.55);
+  text-underline-offset: 0.2em;
+}
+.quests {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 76px;
-  min-height: 236px;
-  /* scalloped perforations on both short edges */
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.quests > li {
+  min-width: 0;
+}
+@media (min-width: 640px) {
+  .quests {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 980px) {
+  .quests {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .quests[data-cols="4"] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.questWide {
+  grid-column: 1 / -1;
+}
+@media (min-width: 640px) {
+  .questWide {
+    order: 10;
+  }
+}
+
+.quest {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  padding: 18px 20px 20px;
+  border-radius: 2px;
+}
+.quest[data-state="locked"] {
+  background-color: var(--d-paper-2);
+}
+/* the check-in keeps its ticket: scalloped short edges */
+.scallop {
+  padding-left: 24px;
+  padding-right: 24px;
   -webkit-mask:
     radial-gradient(circle 5px at 0 50%, #0000 96%, #000) left / 51% 16px repeat-y,
     radial-gradient(circle 5px at 100% 50%, #0000 96%, #000) right / 51% 16px repeat-y;
@@ -308,62 +266,104 @@
     radial-gradient(circle 5px at 0 50%, #0000 96%, #000) left / 51% 16px repeat-y,
     radial-gradient(circle 5px at 100% 50%, #0000 96%, #000) right / 51% 16px repeat-y;
 }
-.ticketMain {
-  position: relative;
-  display: grid;
-  align-content: space-between;
-  gap: 16px;
-  padding: 20px 18px 18px 26px;
-}
-.ticketStub {
+.questTop {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  border-left: 2px dashed rgba(43, 19, 32, 0.32);
-  background: rgba(122, 84, 24, 0.07);
-}
-.ticketStub span {
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-  color: rgba(43, 19, 32, 0.7);
-}
-.ticketHead {
-  display: flex;
   justify-content: space-between;
-  gap: 10px;
-  font-family: var(--mono);
-  font-size: 11.5px;
-  color: rgba(43, 19, 32, 0.72);
+  gap: 6px 10px;
 }
-.admit {
-  margin: 0;
+.questState {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px 5px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--d-red);
+  border: 1.5px solid currentColor;
+  border-radius: 4px;
+}
+.questState[data-state="done"] {
+  color: var(--d-green);
+}
+.questState[data-state="done"]::before {
+  content: "";
+  width: 7px;
+  height: 4px;
+  border-left: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-1px) rotate(-45deg);
+}
+.questState[data-state="locked"] {
+  color: var(--d-paper-ink-2);
+  border-style: dashed;
+}
+.questMeta {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--d-paper-ink-2);
+}
+.questName {
+  margin: 4px 0 0;
   font-family: var(--serif);
   font-style: italic;
-  font-weight: 500;
-  font-size: clamp(34px, 4.2vw, 46px);
-  line-height: 0.95;
+  font-weight: 600;
+  font-size: clamp(28px, 2.6vw, 34px);
+  line-height: 1;
   letter-spacing: -0.02em;
   color: var(--d-paper-ink);
 }
-.ticketNote {
-  margin: 6px 0 0;
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: rgba(43, 19, 32, 0.78);
-}
-.ticketNote b {
+.questReward {
+  margin: 0;
   font-family: var(--mono);
+  font-size: 17px;
   font-weight: 700;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  color: var(--d-paper-ink);
 }
+.questReason {
+  margin: 0;
+  padding-left: 10px;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #8f1d33; /* deeper than --d-red: ≥ 6:1 on the darker locked stock */
+  border-left: 2px solid currentColor;
+}
+.questNote {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--d-paper-ink-2);
+  text-wrap: pretty;
+}
+.questNote b {
+  color: var(--d-paper-ink);
+}
+.questAct {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+
 /* streak perforations: punched = a real hole */
+.streak {
+  display: grid;
+  gap: 8px;
+  margin-top: 2px;
+}
 .holes {
   display: flex;
   flex-wrap: wrap;
-  gap: 7px;
+  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -372,7 +372,7 @@
   width: 13px;
   height: 13px;
   border-radius: 50%;
-  border: 1.5px dotted rgba(43, 19, 32, 0.42);
+  border: 1.5px dotted rgba(43, 19, 32, 0.5);
 }
 .hole[data-punched="true"] {
   border: 0;
@@ -386,17 +386,17 @@
   border-style: solid;
 }
 .holesKey {
-  margin-top: 8px;
   font-family: var(--mono);
-  font-size: 11px;
-  color: rgba(43, 19, 32, 0.62);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--d-paper-ink-2);
 }
 
-/* rubber stamp */
+/* rubber stamp (decorative, aria-hidden) */
 .stamp {
   position: absolute;
-  right: 16px;
-  bottom: 16px;
+  top: 52px;
+  right: 18px;
   display: grid;
   justify-items: center;
   padding: 7px 14px 6px;
@@ -418,15 +418,12 @@
   pointer-events: none;
 }
 .stamp small {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.14em;
 }
 .stampBig {
   font-size: 22px;
-}
-.stamp[data-tone="void"] {
-  color: rgba(43, 19, 32, 0.55);
 }
 .stamp[data-fresh="true"] {
   animation: thunk 260ms var(--ease) both;
@@ -442,26 +439,169 @@
   }
 }
 
-.ctaRow {
+/* the one points line under the board */
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 22px;
+  margin: 4px 0 0;
+  padding: 14px 0 0;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--d-dim);
+  border-top: 1px solid var(--d-line);
+}
+.summary b {
+  font-family: var(--mono);
+  font-weight: 600;
+  color: var(--d-text);
+  font-variant-numeric: tabular-nums;
+}
+.summary > span + span::before {
+  content: "·";
+  margin-right: 22px;
+  margin-left: -11px;
+  color: var(--d-gold);
+}
+
+/* ── unlock X posts: one quest card, one step at a time ──────── */
+.unlock {
+  display: grid;
+  align-content: start;
+  gap: 8px 36px;
+  scroll-margin-top: 20px;
+}
+.unlock:focus {
+  outline: none;
+}
+@media (min-width: 900px) {
+  .unlock {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+  }
+  .unlock > :not(.unlockStep) {
+    grid-column: 1;
+  }
+  .unlock > .unlockStep {
+    grid-column: 2;
+    grid-row: 1 / span 4;
+    align-self: center;
+  }
+}
+.stepLine {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 16px;
+  gap: 8px 14px;
 }
-.under {
+.stepDots {
+  display: inline-flex;
+  gap: 5px;
+}
+.stepDots > span {
+  width: 26px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(43, 19, 32, 0.22);
+}
+.stepDots > span[data-on="true"] {
+  background: var(--d-red);
+}
+.unlockStep {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.codeRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+}
+.codeBig {
+  padding: 9px 12px;
   font-family: var(--mono);
-  font-size: 11.5px;
-  color: var(--d-mute);
-  font-variant-numeric: tabular-nums;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--d-red);
+  background: rgba(255, 255, 255, 0.5);
+  border: 1.5px dashed rgba(179, 38, 63, 0.6);
+  -webkit-user-select: all;
+  user-select: all;
+}
+.copied {
+  min-width: 4em;
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--d-green);
 }
 
-/* ── buttons: the global deck keys (.btn-primary lit, .btn-ghost unlit,
-   + .btn-on-paper on cream stock). only the quiet text link lives here. ── */
-.textBtn {
+/* ── signed out / signing in ──────────────────────────────────── */
+.signin {
+  display: grid;
+  gap: 22px 40px;
+  align-items: center;
+}
+@media (min-width: 900px) {
+  .signin {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  }
+}
+.signinMain {
+  display: grid;
+  gap: 12px;
+}
+.signinLead {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--d-dim);
+  text-wrap: pretty;
+}
+.signinLead b {
+  color: var(--d-text);
+  font-weight: 600;
+}
+.who {
+  display: grid;
+  gap: 4px;
+  margin: 2px 0 0;
+  padding: 12px 14px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--d-text);
+  background: rgba(41, 19, 58, 0.72);
+  border: 1px solid var(--d-line);
+  border-radius: var(--key-radius-sm, 6px);
+}
+.whoK {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--d-gold-hi);
+}
+.signinAct {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.signinNote {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--d-mute);
+}
+
+/* ── buttons: the global deck keys (.btn-primary lit, .btn-monad purple,
+   .btn-ghost unlit, + .btn-on-paper on cream). only quiet text links live here. ── */
+.textBtn,
+.inkBtn {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 2px 2px;
   border: 0;
   background: none;
@@ -477,14 +617,47 @@
   cursor: pointer;
   transition: color 160ms ease;
 }
+/* a link standing on its own line: a full-size tap target */
+.tapLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+}
+/* the same quiet link on cream stock */
+.inkBtn {
+  justify-self: start;
+  justify-content: center;
+  min-width: 44px;
+  color: var(--d-red);
+  font-weight: 600;
+}
 @media (hover: hover) and (pointer: fine) {
   .textBtn:hover {
     color: #fff6df;
   }
+  .inkBtn:hover {
+    color: #8c1a2e;
+  }
 }
-.textBtn:disabled {
+.textBtn:disabled,
+.inkBtn:disabled {
   cursor: not-allowed;
   opacity: 0.5;
+}
+.textBtn:focus-visible,
+.inkBtn:focus-visible,
+.tab:focus-visible,
+.rollSwitch button:focus-visible,
+.foldSum:focus-visible,
+.boardInviteBtn:focus-visible {
+  outline: 2px solid var(--d-gold-hi);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.inkBtn:focus-visible,
+.rollSwitch button:focus-visible {
+  outline-color: var(--d-red);
 }
 .wide {
   width: 100%;
@@ -503,27 +676,31 @@
   }
 }
 
-/* ── drop your slip ───────────────────────────────────────────── */
+/* ── submit a post ────────────────────────────────────────────── */
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
-  margin: 22px 0 0 14px;
+  margin: 20px 0 0 12px;
 }
 .tab {
   position: relative;
-  padding: 8px 16px 9px;
+  min-height: 44px;
+  padding: 0 16px 2px;
   font-family: var(--serif);
   font-style: italic;
   font-size: 16px;
   font-weight: 600;
-  line-height: 1;
-  color: rgba(43, 19, 32, 0.7);
+  line-height: 1.1;
+  color: var(--d-paper-ink-2);
   background: var(--d-paper-2);
   border: 0;
   border-radius: 6px 6px 0 0;
   cursor: pointer;
   transform: translateY(3px);
-  transition: transform 180ms var(--ease), background-color 180ms var(--ease);
+  transition:
+    transform 180ms var(--ease),
+    background-color 180ms var(--ease);
 }
 .tab[aria-selected="true"] {
   color: var(--d-paper-ink);
@@ -551,10 +728,10 @@
 }
 .slipLabel {
   font-family: var(--font-sans);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   letter-spacing: 0;
-  color: rgba(43, 19, 32, 0.7);
+  color: var(--d-paper-ink-2);
 }
 .field {
   width: 100%;
@@ -571,10 +748,11 @@
   transition: border-color 160ms var(--ease);
 }
 .field::placeholder {
-  color: rgba(43, 19, 32, 0.38);
+  color: rgba(43, 19, 32, 0.5);
 }
 .field:focus {
   border-bottom-color: var(--d-red);
+  box-shadow: 0 1.5px 0 var(--d-red);
 }
 .field:disabled {
   opacity: 0.5;
@@ -615,26 +793,10 @@ textarea.field {
   font-size: 15px;
   font-weight: 700;
   line-height: 1.2;
-  color: #1d5b40;
+  color: var(--d-green);
   border: 1.5px solid currentColor;
   border-radius: 4px;
   transform: rotate(-3deg);
-}
-.codeBox {
-  padding: 12px 14px;
-  font-size: 13.5px;
-  line-height: 1.5;
-  background: rgba(122, 84, 24, 0.09);
-  border-left: 3px solid var(--d-red);
-}
-.code {
-  padding: 1px 6px;
-  font-family: var(--mono);
-  font-weight: 700;
-  color: var(--d-red);
-  background: rgba(255, 255, 255, 0.5);
-  border: 1px dashed rgba(179, 38, 63, 0.55);
-  cursor: pointer;
 }
 .slipFoot {
   display: flex;
@@ -647,17 +809,30 @@ textarea.field {
 }
 .slipHint {
   font-family: var(--mono);
-  font-size: 11.5px;
-  color: rgba(43, 19, 32, 0.7);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--d-paper-ink-2);
 }
 .slipBlurb {
   margin: 0;
   font-size: 14px;
   line-height: 1.5;
-  color: rgba(43, 19, 32, 0.82);
+  color: rgba(43, 19, 32, 0.84);
+  text-wrap: pretty;
+}
+/* the post box before the handle is verified: one line, one link */
+.gotoLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
 }
 
-/* the receipt a dropped slip prints */
+/* the receipt a submission prints */
 .printed {
   margin: 0 18px;
   padding: 16px 18px 26px;
@@ -686,9 +861,9 @@ textarea.field {
   padding-bottom: 8px;
   margin-bottom: 8px;
   border-bottom: 1px dashed rgba(43, 19, 32, 0.4);
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  font-size: 11px;
+  font-size: 12px;
 }
 .printedStatus {
   display: inline-block;
@@ -702,14 +877,126 @@ textarea.field {
   transform: rotate(-4deg);
 }
 .printedStatus[data-tone="ok"] {
-  color: #1d5b40;
+  color: var(--d-green);
+}
+.printedNote {
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: var(--d-paper-ink-2);
 }
 
-/* ── the receipt roll (ledger) ────────────────────────────────── */
+/* ── below the post box: two columns of folds on wide screens ── */
+.lower {
+  display: grid;
+  gap: 14px clamp(22px, 3vw, 32px);
+  align-items: start;
+}
+.lowerCol {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+@media (min-width: 900px) {
+  .lower {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  }
+}
+
+/* ── folds: native <details>, the plum panel, opacity/transform only ── */
+.fold {
+  background: var(--d-panel);
+  border: 1px solid var(--d-line-strong);
+  border-radius: var(--key-radius, 8px);
+  box-shadow: var(--d-panel-shadow);
+  scroll-margin-top: 20px;
+}
+.foldSum {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 60px;
+  padding: 8px 20px 8px 22px;
+  list-style: none;
+  cursor: pointer;
+  border-radius: var(--key-radius, 8px);
+}
+.foldSum::-webkit-details-marker {
+  display: none;
+}
+.foldTitle {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: clamp(22px, 2.2vw, 26px);
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+}
+.foldPeek {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--d-mute);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.chev {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin: 0 4px 4px;
+  border-right: 1.5px solid var(--d-gold);
+  border-bottom: 1.5px solid var(--d-gold);
+  transform: rotate(45deg);
+  transition: transform 200ms var(--ease);
+}
+.fold[open] > .foldSum .chev {
+  transform: translateY(5px) rotate(-135deg);
+}
+@media (hover: hover) and (pointer: fine) {
+  .foldSum:hover .foldTitle {
+    color: #fff;
+  }
+  .foldSum:hover .chev {
+    border-color: var(--d-gold-hi);
+  }
+}
+.foldBody {
+  padding: 4px clamp(16px, 2.6vw, 22px) clamp(18px, 2.6vw, 24px);
+}
+.fold[open] > .foldBody {
+  animation: foldIn 220ms var(--ease) both;
+}
+@keyframes foldIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* a small serif label heading a fold's content ("Season 1", "Top simps") */
+.foldSub {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 18px;
+  color: var(--d-dim);
+}
+
+/* ── history: the receipt roll ────────────────────────────────── */
 .roll {
+  max-width: 560px;
+  margin: 8px auto 6px;
   padding: 22px clamp(16px, 2.4vw, 22px) 34px;
   font-family: var(--mono);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
   -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 14px 100%;
@@ -717,9 +1004,9 @@ textarea.field {
 }
 .rollHead {
   text-align: center;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.6;
 }
 .rollHead strong {
@@ -735,14 +1022,14 @@ textarea.field {
   display: flex;
   justify-content: center;
   gap: 4px;
-  margin: 12px 0 4px;
+  margin: 10px 0 2px;
 }
 .rollSwitch button {
-  min-height: 32px;
-  padding: 0 10px;
+  min-height: 44px;
+  padding: 0 12px;
   font: inherit;
-  font-size: 12px;
-  color: rgba(43, 19, 32, 0.6);
+  font-size: 13px;
+  color: var(--d-paper-ink-2);
   background: none;
   border: 0;
   cursor: pointer;
@@ -777,8 +1064,8 @@ textarea.field {
   padding: 4px 0;
 }
 .lineWhen {
-  color: rgba(43, 19, 32, 0.55);
-  font-size: 11.5px;
+  color: var(--d-paper-ink-2);
+  font-size: 12px;
 }
 .lineWhat {
   overflow: hidden;
@@ -796,13 +1083,13 @@ textarea.field {
   color: var(--d-red);
 }
 .lineTag {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 800;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 .lineTag[data-s="pending"] {
-  color: #8a5a0a;
+  color: #7a4f08;
 }
 .lineTag[data-s="rejected"] {
   color: var(--d-red);
@@ -817,14 +1104,14 @@ textarea.field {
 .empty {
   padding: 14px 0;
   text-align: center;
-  color: rgba(43, 19, 32, 0.6);
+  color: var(--d-paper-ink-2);
 }
 
-/* ── season machine: dial + chip rack ─────────────────────────── */
+/* ── season gauge: dial + chip rack ───────────────────────────── */
 .dialWrap {
   display: grid;
   justify-items: center;
-  margin-top: 18px;
+  margin-top: 14px;
 }
 .dial {
   width: min(100%, 300px);
@@ -845,14 +1132,14 @@ textarea.field {
   display: grid;
   justify-items: center;
   gap: 8px;
-  margin-top: 22px;
+  margin-top: 20px;
   text-align: center;
 }
 .onTableNum {
   display: block;
   font-family: var(--serif);
   font-weight: 600;
-  font-size: clamp(38px, 5vw, 54px);
+  font-size: clamp(36px, 4.4vw, 50px);
   line-height: 1;
   letter-spacing: -0.03em;
   font-variant-numeric: lining-nums tabular-nums;
@@ -861,15 +1148,15 @@ textarea.field {
 .rack {
   display: grid;
   gap: 0;
-  margin: 22px 0 0;
+  margin: 20px 0 0;
   padding: 0;
   list-style: none;
   border-top: 1px solid var(--d-line);
 }
 .rackRow {
   display: grid;
-  grid-template-columns: 58px minmax(0, 1fr) auto;
-  gap: 14px;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  gap: 12px;
   align-items: end;
   padding: 14px 0;
   border-bottom: 1px solid var(--d-line);
@@ -903,7 +1190,7 @@ textarea.field {
 .rackMeta {
   margin-top: 4px;
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--d-mute);
   font-variant-numeric: tabular-nums;
 }
@@ -940,14 +1227,14 @@ textarea.field {
   color: var(--d-text);
 }
 
-/* ── the leaderboard: the same plum panel as the season card ── */
+/* ── the leaderboard ──────────────────────────────────────────── */
 .board {
   display: flex;
   flex-direction: column;
 }
 .boardRows {
   display: grid;
-  margin: 18px 0 0;
+  margin: 14px 0 0;
   padding: 0;
   list-style: none;
   border-top: 1px solid var(--d-line);
@@ -972,11 +1259,6 @@ textarea.field {
   box-shadow: inset 2px 0 0 var(--d-monad-text);
   color: var(--d-text);
 }
-/* an empty place on the board: greyed, no data */
-.boardRow[data-blank="true"] {
-  color: var(--d-mute);
-  opacity: 0.45;
-}
 .boardRank {
   font-family: var(--serif);
   font-style: italic;
@@ -994,23 +1276,52 @@ textarea.field {
   font-size: 14px;
   color: var(--d-monad-text);
 }
+/* signed out: one open place on the board, and it starts sign-in */
+.boardInvite {
+  margin-top: 4px;
+}
+.boardInviteBtn {
+  display: grid;
+  grid-template-columns: 2.4em minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 6px;
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 16px;
+  text-align: left;
+  color: var(--d-gold-hi);
+  background: none;
+  border: 1px dashed var(--d-line-strong);
+  border-radius: 4px;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .boardInviteBtn:hover {
+    color: #fff6df;
+    border-color: var(--d-gold);
+  }
+}
 .boardEmpty {
-  margin: 14px 0 0;
+  margin: 12px 0 0;
   font-family: var(--serif);
   font-style: italic;
   font-size: 17px;
   color: var(--d-dim);
 }
 .boardFoot {
-  margin: auto 0 0;
-  padding-top: 16px;
-  font-size: 12.5px;
+  margin: 0;
+  padding-top: 14px;
+  font-size: 13px;
   line-height: 1.5;
   color: var(--d-mute);
 }
 
-/* ── paytable ─────────────────────────────────────────────────── */
+/* ── how points work (pay table) ──────────────────────────────── */
 .paytable {
+  margin-top: 8px;
   padding: clamp(22px, 3vw, 34px) clamp(20px, 3.4vw, 40px);
   border-radius: 2px;
 }
@@ -1020,21 +1331,32 @@ textarea.field {
   position: absolute;
   inset: 9px;
   border: 1px solid rgba(43, 19, 32, 0.45);
-  box-shadow: inset 0 0 0 3px var(--d-paper), inset 0 0 0 4px rgba(43, 19, 32, 0.3);
+  box-shadow:
+    inset 0 0 0 3px var(--d-paper),
+    inset 0 0 0 4px rgba(43, 19, 32, 0.3);
   pointer-events: none;
 }
 .payTitle {
   margin: 0;
-  text-align: center;
   font-family: var(--serif);
   font-style: italic;
   font-weight: 600;
   font-size: clamp(26px, 3vw, 34px);
 }
+.payLead {
+  max-width: 44rem;
+  margin: 4px auto 0;
+  text-align: center;
+  font-family: var(--serif);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--d-paper-ink);
+  text-wrap: pretty;
+}
 .payRows {
   display: grid;
   gap: 4px 48px;
-  margin: 20px 0 0;
+  margin: 18px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -1045,31 +1367,34 @@ textarea.field {
 }
 .payRow {
   display: grid;
-  grid-template-columns: auto minmax(12px, 1fr) auto;
+  grid-template-columns: minmax(0, auto) minmax(12px, 1fr) auto;
   gap: 8px;
   align-items: baseline;
-  padding: 7px 0;
+  padding: 8px 0;
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: 13.5px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .payRow small {
   display: block;
-  font-size: 10.5px;
-  color: rgba(43, 19, 32, 0.6);
+  margin-top: 2px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--d-paper-ink-2);
 }
 .payRow .dots {
   border-bottom-color: rgba(43, 19, 32, 0.4);
 }
-.payRow[data-off="true"] {
-  opacity: 0.5;
-}
 .payFine {
   margin: 18px 0 0;
   text-align: center;
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: rgba(43, 19, 32, 0.72);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--d-paper-ink-2);
+  text-wrap: pretty;
 }
 
 /* ── states: warming up, loading, jammed ─────────────────────── */
@@ -1120,12 +1445,23 @@ textarea.field {
   line-height: 1.55;
   color: var(--d-dim);
 }
+.admit {
+  margin: 0;
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 500;
+  font-size: clamp(30px, 3.6vw, 40px);
+  line-height: 0.95;
+  letter-spacing: -0.02em;
+  color: var(--d-paper-ink);
+}
 .printing {
   display: grid;
-  gap: 10px;
-  padding: 26px;
+  align-content: start;
+  gap: 12px;
+  min-height: 220px;
   font-family: var(--mono);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .printingLine {
   height: 9px;
@@ -1146,7 +1482,7 @@ textarea.field {
   gap: 6px 12px;
   padding: 8px 12px;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--d-mute);
   border: 1px dashed var(--d-line-strong);
   border-radius: var(--key-radius-sm, 6px);
@@ -1159,6 +1495,196 @@ textarea.field {
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* ── your season ──────────────────────────────────────────────── */
+.standGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  margin-top: 6px;
+  border-top: 1px solid var(--d-line);
+}
+.standGrid > div {
+  padding: 14px 14px 14px 0;
+  border-bottom: 1px solid var(--d-line);
+}
+.standK {
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--d-mute);
+}
+.standNote {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--d-dim);
+  text-wrap: pretty;
+}
+.standNote a {
+  color: var(--d-gold-hi);
+  text-decoration: underline;
+  text-decoration-color: rgb(217 168 69 / 0.45);
+  text-underline-offset: 0.2em;
+}
+.engravedK {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--d-mute);
+}
+.engravedV {
+  margin-top: 6px;
+  font-family: var(--mono);
+  font-size: clamp(14px, 1.6vw, 16px);
+  color: var(--d-text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* ── your profile: a member card on paper stock (private) ────── */
+.profile {
+  display: grid;
+  gap: 18px;
+  margin-top: 8px;
+  padding: clamp(20px, 3vw, 26px) clamp(16px, 3vw, 26px);
+  border-radius: 2px;
+}
+.profile::after {
+  /* perforated top edge, like the post box */
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 7px;
+  border-top: 2px dotted rgba(43, 19, 32, 0.22);
+}
+.profileBody {
+  display: grid;
+  gap: 18px;
+  align-items: center;
+}
+.profileId {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+.avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  overflow: hidden;
+  border-radius: 50%;
+  border: 1.5px dashed rgba(43, 19, 32, 0.5);
+  background: var(--d-paper-2);
+  box-shadow: inset 0 0 0 4px var(--d-paper);
+}
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  outline: 1px solid oklch(0 0 0 / 0.1);
+  outline-offset: -1px;
+}
+.monogram {
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 600;
+  font-size: 30px;
+  line-height: 1;
+  color: var(--d-red);
+}
+.profileWho {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.profileHandle {
+  font-family: var(--serif);
+  font-weight: 600;
+  font-size: clamp(22px, 2.2vw, 26px);
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.profileName {
+  font-size: 13.5px;
+  color: var(--d-paper-ink-2);
+  overflow-wrap: anywhere;
+}
+.profileGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  margin: 0;
+  border-top: 1px dashed rgba(43, 19, 32, 0.35);
+}
+.profileGrid > div {
+  padding: 10px 12px 10px 0;
+  border-bottom: 1px dashed rgba(43, 19, 32, 0.35);
+}
+.profileGrid dt {
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--d-paper-ink-2);
+}
+.profileGrid dd {
+  margin: 4px 0 0;
+  font-family: var(--mono);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.inkLink {
+  color: var(--d-red);
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+}
+.profileFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-top: 14px;
+  border-top: 1px dashed rgba(43, 19, 32, 0.28);
+}
+
+/* a refused try, stamped on the paper */
+.refusal {
+  display: grid;
+  gap: 4px;
+  padding: 10px 14px 12px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--d-paper-ink);
+  background: rgba(179, 38, 63, 0.07);
+  border-left: 3px solid var(--d-red);
+}
+.refusalTitle {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--d-red);
+}
+.refusalHint {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--d-paper-ink-2);
+}
+a.refusalHint {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--d-red);
 }
 
 /* ── admin (shares the desk) ──────────────────────────────────── */
@@ -1205,15 +1731,17 @@ textarea.field {
   color: var(--d-red);
 }
 .flag[data-tone="ok"] {
-  color: #1d5b40;
+  color: var(--d-green);
 }
 .flag[data-tone="warn"] {
-  color: #8a5a0a;
+  color: #7a4f08;
 }
 .selectField {
   appearance: none;
   background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position: calc(100% - 12px) 55%, calc(100% - 7px) 55%;
+  background-position:
+    calc(100% - 12px) 55%,
+    calc(100% - 7px) 55%;
   background-size: 5px 5px;
   background-repeat: no-repeat;
   padding-right: 24px;
@@ -1223,6 +1751,12 @@ textarea.field {
   --legend-hover: #8c1a2e;
   color: var(--d-red);
 }
+.under {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--d-mute);
+  font-variant-numeric: tabular-nums;
+}
 
 /* ── phones ───────────────────────────────────────────────────── */
 @media (max-width: 560px) {
@@ -1230,44 +1764,62 @@ textarea.field {
     justify-items: start;
     text-align: left;
   }
-  .ticket {
-    grid-template-columns: minmax(0, 1fr) 46px;
+  .mastLead {
+    font-size: 16px;
   }
-  .ticketMain {
-    padding: 18px 14px 16px 22px;
+  .quest {
+    padding: 16px 16px 18px;
   }
-  .ticketHead {
-    font-size: 11px;
+  .scallop {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+  .questName {
+    font-size: 28px;
   }
   .holes {
     gap: 5px;
   }
   .hole {
-    width: 11px;
-    height: 11px;
+    width: 12px;
+    height: 12px;
   }
   .stamp {
-    right: 10px;
-    bottom: 34px;
+    top: 46px;
+    right: 14px;
   }
   .stampBig {
-    font-size: 17px;
+    font-size: 18px;
   }
-  .engraved > div + div {
-    padding-left: 10px;
+  .summary {
+    display: grid;
+    gap: 4px;
   }
-  .velvet,
-  .board {
+  .summary > span + span::before {
+    content: none;
+  }
+  .velvet {
     padding: 20px 16px;
   }
+  .foldSum {
+    padding: 8px 16px 8px 18px;
+  }
   .tabs {
-    margin-left: 8px;
+    margin-left: 6px;
+  }
+  .tab {
+    padding: 0 12px 2px;
+    font-size: 15px;
   }
   .slip {
     padding: 20px 16px 20px;
   }
-  .slipFoot > button {
+  .slipFoot > button,
+  .unlockStep .inline > :global(.btn) {
     width: 100%;
+  }
+  .signinAct {
+    justify-items: stretch;
   }
 }
 
@@ -1276,283 +1828,21 @@ textarea.field {
   .printed,
   .tube,
   .printingLine,
-  .spin {
+  .spin,
+  .fold[open] > .foldBody {
     animation: none;
   }
+  .chev,
+  .tab {
+    transition: none;
+  }
 }
 
-/* ── your season: category, shares, holding, season post ─────── */
-.standGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  margin-top: 18px;
-  border-top: 1px solid var(--d-line);
-}
-.standGrid > div {
-  padding: 14px 14px 14px 0;
-  border-bottom: 1px solid var(--d-line);
-}
-.standNote {
-  margin: 6px 0 0;
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--d-dim);
-  text-wrap: pretty;
-}
-.standNote a {
-  color: var(--d-gold-hi);
-  text-decoration: underline;
-  text-decoration-color: rgb(217 168 69 / 0.45);
-  text-underline-offset: 0.2em;
-}
-.callout {
-  display: grid;
-  gap: 10px;
-  margin-top: 18px;
-  padding: 16px 18px;
-  border: 1px solid var(--d-line-strong);
-  border-radius: var(--key-radius-sm, 6px);
-  background: rgba(41, 19, 58, 0.72); /* sunk to the page plum */
-}
-.callout[data-hot="true"] {
-  border-color: var(--d-neon);
-  box-shadow: 0 0 0 1px rgba(255, 63, 174, 0.25);
-}
-.calloutText {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--d-text);
-}
-
-/* ── your profile: a member card on paper stock (private) ────── */
-.profile {
-  display: grid;
-  gap: 20px;
-  padding: clamp(22px, 3vw, 30px) clamp(18px, 3vw, 30px) clamp(24px, 3vw, 30px);
-  border-radius: 2px;
-  scroll-margin-top: 24px;
-}
-.profile::after {
-  /* perforated top edge, like the slips */
-  content: "";
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  top: 7px;
-  border-top: 2px dotted rgba(43, 19, 32, 0.22);
-}
-.profileHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px 16px;
-}
-.profileTitle {
-  margin: 0;
-  font-family: var(--serif);
-  font-weight: 500;
-  font-size: clamp(24px, 2.4vw, 30px);
-  line-height: 1.05;
-  letter-spacing: -0.02em;
-}
-.profileBody {
-  display: grid;
-  gap: 18px;
+/* a submitted link on an admin slip: its own line, a full-size tap target */
+.proofLink {
+  display: inline-flex;
   align-items: center;
-}
-@media (min-width: 900px) {
-  .profileBody {
-    grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
-  }
-}
-.profileId {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  min-width: 0;
-}
-.avatar {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 72px;
-  height: 72px;
-  overflow: hidden;
-  border-radius: 50%;
-  border: 1.5px dashed rgba(43, 19, 32, 0.5);
-  background: var(--d-paper-2);
-  box-shadow: inset 0 0 0 4px var(--d-paper);
-}
-.avatar img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  border-radius: 50%;
-}
-.monogram {
-  font-family: var(--serif);
-  font-style: italic;
-  font-weight: 600;
-  font-size: 34px;
-  line-height: 1;
-  color: var(--d-red);
-}
-.profileWho {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-.profileHandle {
-  font-family: var(--serif);
-  font-weight: 600;
-  font-size: clamp(22px, 2.2vw, 28px);
-  line-height: 1.1;
-  letter-spacing: -0.01em;
+  min-height: 44px;
+  color: inherit;
   overflow-wrap: anywhere;
-}
-.profileName {
-  font-size: 13.5px;
-  color: rgba(43, 19, 32, 0.7);
-  overflow-wrap: anywhere;
-}
-.profileGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  margin: 0;
-  border-top: 1px dashed rgba(43, 19, 32, 0.35);
-}
-.profileGrid > div {
-  padding: 10px 12px 10px 0;
-  border-bottom: 1px dashed rgba(43, 19, 32, 0.35);
-}
-.profileGrid > div:last-child {
-  grid-column: span 2;
-}
-.profileGrid dt {
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 500;
-  color: rgba(43, 19, 32, 0.7);
-}
-.profileGrid dd {
-  margin: 4px 0 0;
-  font-family: var(--mono);
-  font-size: 13.5px;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-.inkLink {
-  color: var(--d-red);
-  text-decoration: underline;
-  text-decoration-style: dotted;
-  text-underline-offset: 3px;
-}
-.steps {
-  display: grid;
-  gap: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-top: 1px dashed rgba(43, 19, 32, 0.35);
-}
-.step {
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
-  gap: 12px;
-  padding: 14px 0;
-  border-bottom: 1px dashed rgba(43, 19, 32, 0.35);
-}
-.step[data-state="todo"] {
-  opacity: 0.6;
-}
-.stepNo {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  font-family: var(--mono);
-  font-weight: 700;
-  font-size: 13px;
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
-}
-.step[data-state="now"] .stepNo {
-  color: var(--d-paper);
-  background: var(--d-red);
-  border-color: var(--d-red);
-}
-.step[data-state="done"] .stepNo {
-  color: #1d5b40;
-}
-.stepBody {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-  font-size: 14px;
-  line-height: 1.5;
-}
-.stepNote {
-  color: rgba(43, 19, 32, 0.82);
-  overflow-wrap: anywhere;
-}
-.profileFoot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
-  padding-top: 14px;
-  border-top: 1px dashed rgba(43, 19, 32, 0.28);
-}
-.miniSteps {
-  margin: 0;
-  padding-left: 22px;
-  font-size: 14px;
-  line-height: 1.6;
-  color: rgba(43, 19, 32, 0.82);
-}
-.miniSteps li[data-done="true"] {
-  text-decoration: line-through;
-  text-decoration-color: rgba(43, 19, 32, 0.45);
-}
-
-/* a refused try, stamped on the slip */
-.refusal {
-  display: grid;
-  gap: 4px;
-  padding: 10px 14px 12px;
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: var(--d-paper-ink);
-  background: rgba(179, 38, 63, 0.07);
-  border-left: 3px solid var(--d-red);
-}
-.refusalTitle {
-  font-family: var(--serif);
-  font-style: italic;
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--d-red);
-}
-.refusalHint {
-  font-family: var(--mono);
-  font-size: 11.5px;
-  color: rgba(43, 19, 32, 0.7);
-}
-a.refusalHint {
-  color: var(--d-red);
-}
-@media (max-width: 560px) {
-  .profile {
-    padding: 20px 16px 22px;
-  }
-  .avatar {
-    width: 60px;
-    height: 60px;
-  }
-  .step .inline > button {
-    width: 100%;
-  }
 }

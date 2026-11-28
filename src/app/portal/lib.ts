@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import type { LedgerEntry } from "@/lib/points/ledger";
 import type { Submission, SubmissionKind } from "@/lib/points/submissions";
 import type { BucketId, PoolId } from "@/lib/points/config";
@@ -156,7 +156,7 @@ export async function api<T>(url: string, init?: RequestInit): Promise<T> {
 
 /** what a refused X post or verification try says, by error code (sentence case, shown on the slip) */
 export const REFUSAL_TITLE: Record<string, string> = {
-  profile_required: "Set up your profile first",
+  profile_required: "Verify your X handle first",
   not_your_handle: "Not your handle",
   no_simp: "No “simp” in that post",
   no_season: "No season in that post",
@@ -171,11 +171,11 @@ export const REFUSAL_TITLE: Record<string, string> = {
   cap: "That’s today’s limit",
   tokens_used: "Your simps are spent today",
   rate_limited: "Slow down a little",
-  pool_exhausted: "The instant budget is used up",
+  pool_exhausted: "Today’s instant budget is used up",
   not_eligible: "Not in this season",
   not_holder: "Not for this wallet",
   not_community: "Not for this wallet",
-  window_closed: "The season post isn’t open",
+  window_closed: "The claim post isn’t open yet",
   already: "Already in",
   season_frozen: "The season is closed",
 };
@@ -197,36 +197,99 @@ export const POOL_LABEL: Record<PoolId, string> = {
 export const BUCKET_LABEL: Record<BucketId, string> = {
   active: "active simps",
   holding: "holding",
-  card: "monad card holders",
-  amu: "active monad users",
+  card: "Monad Card holders",
+  amu: "active Monad users",
 };
 
+/** one glossary for the whole portal (receipts, admin, tabs) */
 export const KIND_LABEL: Record<SubmissionKind, string> = {
-  x_post: "x post",
-  simp_post: "simp post",
-  alpha: "alpha",
-  season_post: "season post",
+  x_post: "Post about Simp Cult",
+  simp_post: "Say simp on X",
+  alpha: "Alpha",
+  season_post: "Claim post",
 };
 
 export function reasonLabel(e: LedgerEntry): string {
   const r = e.reason;
-  const x3 = Number(e.meta?.multiplier ?? 1) > 1 ? ` · ${e.meta?.multiplier}× telegram` : "";
-  if (r === "checkin") return `check-in${e.meta?.streak ? ` · day ${e.meta.streak}` : ""}${x3}`;
-  if (r === "holding") return `holding · ${e.meta?.tokens ?? "?"} simp${e.meta?.tokens === 1 ? "" : "s"}`;
-  if (r === "holding_drop") return `holding drop · season ${e.season}`;
-  if (r === "season_share") return `season ${e.season} share · ${e.bucket ? BUCKET_LABEL[e.bucket] : "pool"}`;
-  if (r === "welcome") return "welcome bonus";
-  if (r === "dayshare") return `daily share · ${String(e.meta?.day ?? "").slice(5)}`;
-  if (r === "x_post") return `x post paid${x3}`;
-  if (r === "simp_post") return `simp post paid${x3}`;
-  if (r === "alpha") return `alpha paid${x3}`;
-  if (r === "admin:grant") return `bonus${e.meta?.note ? ` · ${String(e.meta.note)}` : ""}`;
-  if (r === "admin:revoke") return `correction${e.meta?.note ? ` · ${String(e.meta.note)}` : ""}`;
+  const x3 = Number(e.meta?.multiplier ?? 1) > 1 ? ` · ${e.meta?.multiplier}× Telegram` : "";
+  if (r === "checkin") return `Check-in${e.meta?.streak ? ` · day ${e.meta.streak}` : ""}${x3}`;
+  if (r === "holding") return `Holding · ${e.meta?.tokens ?? "?"} simp${e.meta?.tokens === 1 ? "" : "s"}`;
+  if (r === "holding_drop") return `Holding bonus · season ${e.season}`;
+  if (r === "season_share") return `Season-end bonus · season ${e.season}${e.bucket ? ` · ${BUCKET_LABEL[e.bucket]}` : ""}`;
+  if (r === "welcome") return "Welcome bonus";
+  if (r === "dayshare") return `Share of the pot · ${String(e.meta?.day ?? "").slice(5)}`;
+  if (r === "x_post") return `Post about Simp Cult${x3}`;
+  if (r === "simp_post") return `Said simp on X${x3}`;
+  if (r === "alpha") return `Alpha approved${x3}`;
+  if (r === "admin:grant") return `Bonus${e.meta?.note ? ` · ${String(e.meta.note)}` : ""}`;
+  if (r === "admin:revoke") return `Correction${e.meta?.note ? ` · ${String(e.meta.note)}` : ""}`;
   if (r.startsWith("game:")) {
     const [, game, what] = r.split(":");
-    return `${game.replace(/[-_]/g, " ")}${what ? ` · ${what}` : ""}`;
+    const g = game.replace(/[-_]/g, " ");
+    return `${g.charAt(0).toUpperCase()}${g.slice(1)}${what ? ` · ${what}` : ""}`;
   }
   return r;
+}
+
+const sharesNf = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+/**
+ * Reward weights read as shares of the pot: 1,000 weight = 1 share. Only the
+ * wording changes; every server value stays a weight.
+ */
+export const shares = (weight: number) => sharesNf.format(weight / 1000);
+export const sharesLabel = (weight: number) => `${shares(weight)} share${weight === 1000 ? "" : "s"}`;
+
+/** a timestamp as the viewer's local clock time ("5:30 AM"); call after mount only */
+export function localTime(ts: number): string {
+  return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(ts);
+}
+
+/**
+ * Server refusals still use a few old words (season post, drop the link,
+ * slips, $simp). Rewrite them to the portal glossary before printing.
+ */
+const PLAIN: [RegExp, string][] = [
+  [/\(simps, simping, #simp and \$simp count; “simple” doesn’t\)/g, "(simps and simping count; “simple” doesn’t)"],
+  [/,? ?#simp and \$simp( too)?/g, ""],
+  [/\$simp/gi, "simp"],
+  [/season posts?/gi, "claim post"],
+  [/\bdrop (that|the new|the|it)( link)?/gi, "submit $1 link"],
+  [/today’s pool/gi, "today’s pot"],
+  [/season pot/gi, "season-end bonus"],
+  [/season-end share/gi, "season-end bonus"],
+  [/Alpha slips/g, "Alpha"],
+  [/Set up your profile first: verify your X handle on your profile, then your posts pay on the spot\./g, "Verify your X handle first. Then your posts pay on the spot."],
+];
+export function plain(message: string): string {
+  let out = message;
+  for (const [re, to] of PLAIN) {
+    out = out.replace(re, (m, ...g) => {
+      const rep = to.replace(/\$(\d)/g, (_, i) => String(g[Number(i) - 1] ?? ""));
+      // keep a capital at the start of a sentence
+      return m.charAt(0) === m.charAt(0).toUpperCase() && /[a-z]/i.test(m.charAt(0)) ? rep.charAt(0).toUpperCase() + rep.slice(1) : rep;
+    });
+  }
+  return out.replace(/link link/g, "link").replace(/\s{2,}/g, " ");
+}
+
+/** arrow-key roving focus for a role=tablist: ←/→ (and ↑/↓), Home, End */
+export function rovingKeyDown<T extends string>(
+  e: KeyboardEvent,
+  ids: readonly T[],
+  current: T,
+  select: (id: T) => void,
+  domId: (id: T) => string,
+) {
+  const i = ids.indexOf(current);
+  let n = -1;
+  if (e.key === "ArrowRight" || e.key === "ArrowDown") n = (i + 1) % ids.length;
+  else if (e.key === "ArrowLeft" || e.key === "ArrowUp") n = (i - 1 + ids.length) % ids.length;
+  else if (e.key === "Home") n = 0;
+  else if (e.key === "End") n = ids.length - 1;
+  if (n < 0) return;
+  e.preventDefault();
+  select(ids[n]);
+  document.getElementById(domId(ids[n]))?.focus();
 }
 
 /** ticking clock — `null` until mounted so SSR and first paint agree */

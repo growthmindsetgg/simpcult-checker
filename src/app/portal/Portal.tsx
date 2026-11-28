@@ -1,39 +1,47 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useAccount } from "wagmi";
 import { useQuery } from "@tanstack/react-query";
-import { useSession } from "@/lib/useSession";
+import { toast } from "@/components/Toast";
+import { WalletModal } from "@/components/wallet/WalletModal";
+import { useSession, useVerifyBySignature } from "@/lib/useSession";
 import { useMounted } from "@/lib/useMounted";
 import { seasonAt } from "@/lib/points/config";
-import { api, isWarming, retryPolicy, type Me, type SeasonInfo } from "./lib";
+import { api, fmt, isWarming, retryPolicy, useNow, type Me, type SeasonInfo, type SubmissionKind } from "./lib";
 import { FIXTURES_ENABLED, FIXTURE_NAMES, fixtureSession, useFixture } from "./fixtures";
 import {
   Board,
-  CheckinTicket,
+  Fold,
+  goTo,
   Jammed,
   Mast,
   Paytable,
-  Plaque,
   Printing,
-  Profile,
+  ProfileCard,
   ReceiptRoll,
   SeasonMachine,
+  seasonDayLabel,
+  SignInCard,
   SlipDesk,
+  slipTabs,
   Standing,
+  TodayBoard,
   WarmingUp,
 } from "./parts";
 import s from "./portal.module.css";
 
 /**
  * The points desk. Which view shows:
- *   loading   → a ticket being printed
+ *   loading   → quest cards being printed
  *   warming   → the API says storage / sign-in isn't configured (503)
- *   signedout → no wallet: a void ticket + "connect wallet"
- *   signin    → wallet, no session: "sign in (free)"
+ *   signedout → no wallet: "sign in to start earning" (wallet modal)
+ *   signin    → wallet, no session: the same card, a free signature
  *   jammed    → /me failed
- *   desk      → the real thing (wallets out of the season get a "not in this season" stamp)
- * The one neon button is the ticket's until it's punched, then the slip's.
+ *   desk      → Today (three quests + one points line), the post box, then
+ *               everything else folded away
+ * The one pink key is the first quest still to do.
  */
 export function Portal() {
   const mounted = useMounted();
@@ -41,6 +49,10 @@ export function Portal() {
   const wallet = useAccount();
   const real = useSession();
   const fs = fx ? fixtureSession(fx) : null;
+  const sig = useVerifyBySignature();
+  const [walletOpen, setWalletOpen] = useState(false);
+  const [slipTab, setSlipTab] = useState<SubmissionKind | null>(null);
+  const now = useNow(60_000);
 
   // signed in = a connected wallet OR a valid server session: "send and set"
   // (self-transaction) users never connect a wallet here. useSession drops the
@@ -83,58 +95,110 @@ export function Portal() {
   const n = season.data?.season ?? Math.max(1, seasonAt());
   const live = season.data ? season.data.live : seasonAt() >= 1;
   const m = view === "desk" ? me.data : undefined;
-  const eligible = !!m && m.category !== "none";
-  const ticketVariant = !live ? "closed" : m && !eligible ? "members" : "live";
-  const profileFirst = eligible && !m.profile.ready;
-  const slipHot = !!m && (!eligible || !live || m.checkin.checkedInToday || (m.seasonPost.open && m.seasonPost.state === "none"));
+
+  const signIn =
+    view === "signin"
+      ? () =>
+          sig.mutate(undefined, {
+            onError: (e) => toast.bad("Signature didn’t go through", (e as Error).message.split("\n")[0]),
+          })
+      : () => setWalletOpen(true);
+
+  // a quest's button: pick that tab in the post box, then take the eye (and focus) there
+  const openSlip = (kind: SubmissionKind) => {
+    setSlipTab(kind);
+    requestAnimationFrame(() => goTo("submit", `tab-${kind}`));
+  };
+
+  const myRank = m?.rank;
+  const pending = m ? m.submissions.filter((x) => x.status === "pending").length : 0;
+
+  const leaderboard = (
+    <Fold
+      id="leaderboard"
+      title="Leaderboard"
+      peek={myRank?.rank ? `You’re #${myRank.rank}` : season.data ? `${fmt(season.data.simps)} earning` : undefined}
+    >
+      <Board me={address} myRank={myRank} warming={warming} onSignIn={address ? undefined : signIn} />
+    </Fold>
+  );
+  const gauge = (
+    <Fold id="season-gauge" title="Season gauge" peek={seasonDayLabel(season.data, now)}>
+      <SeasonMachine info={season.data} warming={warming} />
+    </Fold>
+  );
+  const howItWorks = (
+    <Fold id="how-points-work" title="How points work" peek="Shares and pots">
+      <Paytable />
+    </Fold>
+  );
 
   return (
     <div className={s.desk}>
       {FIXTURES_ENABLED && <DevFixtures current={fx} />}
       <Mast info={season.data} />
 
-      {view === "loading" && <Printing label={mounted ? "Printing your ticket" : "Warming the printer"} />}
+      {view === "loading" && <Printing label={mounted ? "Loading your quests" : "Warming up"} />}
       {view === "warming" && <WarmingUp />}
       {(view === "signedout" || view === "signin") && (
-        <div className={s.rowA}>
-          <Plaque empty={view} />
-          <CheckinTicket variant={!live ? "closed" : view} season={n} />
-        </div>
+        <SignInCard variant={view} closed={!live} pending={sig.isPending} onSignIn={signIn} />
       )}
       {view === "jammed" && (
         <Jammed message={(me.error as Error)?.message ?? "Try again in a moment."} onRetry={() => me.refetch()} />
       )}
-      {view === "desk" && m && (
+
+      {view === "desk" && m ? (
         <>
-          {/* profile first: until the X handle is verified, it leads the desk */}
-          {profileFirst && <Profile me={m} />}
-          <div className={s.rowA}>
-            <Plaque me={m} />
-            <CheckinTicket variant={ticketVariant} me={m} season={n} />
+          <TodayBoard me={m} live={live} season={n} onOpen={openSlip} />
+          <div className={s.lower}>
+            <div className={s.lowerCol}>
+              {m.category !== "none" && slipTabs(m).length > 0 && (
+                <SlipDesk me={m} picked={slipTab} onPick={setSlipTab} />
+              )}
+              <Fold id="history" title="History" peek={pending ? `${pending} in review` : "Points and submissions"}>
+                <ReceiptRoll me={m} />
+              </Fold>
+              {m.profile.ready && (
+                <Fold id="profile" title="Your profile" peek={m.profile.x ? `@${m.profile.x.handle} · verified` : undefined}>
+                  <ProfileCard me={m} />
+                </Fold>
+              )}
+            </div>
+            <div className={s.lowerCol}>
+              <Fold
+                id="your-season"
+                title="Your season"
+                peek={m.rank.rank ? `Rank #${m.rank.rank} · ${fmt(m.rank.points)} pts` : `${fmt(m.rank.points)} pts this season`}
+              >
+                <Standing me={m} info={season.data} />
+              </Fold>
+              {leaderboard}
+              {gauge}
+            </div>
           </div>
-          {!profileFirst && <Profile me={m} />}
-          <Standing me={m} info={season.data} />
-          <div className={s.rowB}>
-            <SlipDesk me={m} hot={slipHot && eligible} />
-            <ReceiptRoll me={m} />
-          </div>
+          {howItWorks}
         </>
+      ) : (
+        view !== "loading" &&
+        view !== "jammed" && (
+          <>
+            <div className={s.lower}>
+              <div className={s.lowerCol}>{leaderboard}</div>
+              <div className={s.lowerCol}>{gauge}</div>
+            </div>
+            {howItWorks}
+          </>
+        )
       )}
-
-      <div className={s.rowC}>
-        <SeasonMachine info={season.data} warming={warming} />
-        <Board me={address} myRank={m?.rank} warming={warming} />
-      </div>
-
-      <Paytable />
 
       {m?.admin && (
         <div>
           <Link className="btn btn-ghost" href={`/portal/admin${fx ? `?fixture=${fx}` : ""}`}>
-            admin queue
+            Admin queue
           </Link>
         </div>
       )}
+      {view === "signedout" && <WalletModal open={walletOpen} onClose={() => setWalletOpen(false)} />}
     </div>
   );
 }

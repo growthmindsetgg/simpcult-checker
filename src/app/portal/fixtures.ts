@@ -347,7 +347,8 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
   if (path === "/api/points/checkin" && method === "POST") {
     if (s.checkedIn) throw new ApiError("already checked in today — back after midnight UTC", 409, "already");
     s.streak += 1;
-    const amount = checkinReward(season, s.streak);
+    // the instant part, as the live API pays it (matches today.checkinNow below)
+    const amount = s.holder ? 41 : 3;
     s.checkedIn = true;
     s.balance += amount;
     s.ledger = [entry(amount, "checkin", 0, { streak: s.streak }), ...s.ledger];
@@ -395,7 +396,8 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
       }
       s.used.add(id);
     }
-    const reward = kind === "simp_post" ? POINTS_CONFIG.rewards.simpPost.reward : POINTS_CONFIG.rewards.xPost.reward;
+    // the instant part, as the live API pays it (matches today.postNow below)
+    const reward = s.holder ? 172 : 8;
     const next =
       kind === "alpha"
         ? sub({ kind, status: "pending", title: String(body.title ?? "") }, 0)

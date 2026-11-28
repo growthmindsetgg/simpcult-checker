@@ -19,6 +19,8 @@ import {
   POOL_LABEL,
   post,
   retryPolicy,
+  rovingKeyDown,
+  shares,
   slipNo,
   timeAgo,
   useNow,
@@ -65,6 +67,7 @@ type Settlement = {
 };
 type Payout = { credited: number; total: number; done: boolean };
 
+const MODES = ["grant", "revoke"] as const;
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
 export function AdminQueue() {
@@ -89,7 +92,7 @@ export function AdminQueue() {
           <p className={s.mastLead}>Review alpha, hand out bonuses, count holding, close a season for settlement.</p>
         </div>
         <Link className="btn btn-ghost" href={`/portal${fx ? `?fixture=${fx}` : ""}`}>
-          back to the desk
+          Back to points
         </Link>
       </header>
 
@@ -144,12 +147,12 @@ function StatsPanel({ fx }: { fx: string | null }) {
     mutationFn: () => post<{ tokensCounted: number; snapshotsTaken: number; errors: string[] }>("/api/admin/points/holding", {}),
     onSuccess: (r) => {
       toast.ok(
-        "holding counted",
-        `${r.tokensCounted} nft-days added${r.snapshotsTaken ? ` · ${r.snapshotsTaken} snapshot taken` : ""}${r.errors.length ? ` · ${r.errors.length} errors` : ""}`,
+        "Holding counted",
+        `${r.tokensCounted} NFT holding days added${r.snapshotsTaken ? ` · ${r.snapshotsTaken} snapshot taken` : ""}${r.errors.length ? ` · ${r.errors.length} errors` : ""}`,
       );
       qc.invalidateQueries({ queryKey: ["admin", "stats"] });
     },
-    onError: (e) => toast.bad("holding run failed", (e as Error).message),
+    onError: (e) => toast.bad("Holding run failed", (e as Error).message),
   });
   const d = stats.data;
   const stat = (k: string, v: string) => (
@@ -171,22 +174,22 @@ function StatsPanel({ fx }: { fx: string | null }) {
             </span>
           )}
           <button className="btn btn-ghost" disabled={run.isPending} aria-busy={run.isPending} onClick={() => run.mutate()}>
-            {run.isPending ? <span className={s.spin} aria-hidden /> : null} count holding now
+            {run.isPending ? <span className={s.spin} aria-hidden /> : null} Count holding now
           </button>
         </span>
       </div>
       {d && (
         <div className={s.statGrid}>
           {d.overview.pools.map((p) => stat(POOL_LABEL[p.pool], `${fmt(p.emitted)} / ${fmt(p.budget)}`))}
-          {stat("earners", fmt(d.overview.simps))}
+          {stat("Earners", fmt(d.overview.simps))}
           {stat(
-            "snapshots taken",
+            "Surprise checks taken",
             `${d.snapshots.length} / 5${d.snapshots.length ? ` · last ${new Date(d.snapshots[d.snapshots.length - 1].takenAt).toISOString().slice(5, 16).replace("T", " ")}` : ""}`,
           )}
-          {stat("games in / out", `${fmt(d.overview.house.in)} / ${fmt(d.overview.house.out)}`)}
+          {stat("Games in / out", `${fmt(d.overview.house.in)} / ${fmt(d.overview.house.out)}`)}
           {stat(
-            "last holding run",
-            d.lastHoldingRun ? `${d.lastHoldingRun.tokensCounted} nft-days` : "not today",
+            "Last holding run",
+            d.lastHoldingRun ? `${d.lastHoldingRun.tokensCounted} NFT holding days` : "Not today",
           )}
         </div>
       )}
@@ -220,11 +223,11 @@ function Pending({ q }: { q: Queue }) {
         <>
           <div className={s.panelHead} style={{ marginTop: 24 }}>
             <h3 className="t-label" style={{ margin: 0 }}>
-              Older X slips ({q.legacy.length})
+              Older X posts ({q.legacy.length})
             </h3>
           </div>
           <p className={s.standNote} style={{ marginBottom: 14 }}>
-            Sent before X posts were checked automatically. Clear them once; a pending season post blocks the season close.
+            Sent before X posts were checked automatically. Clear them once; a pending claim post blocks the season close.
           </p>
           <ul className={s.queue}>
             {q.legacy.map((x) => (
@@ -258,17 +261,17 @@ function PendingSlip({
         ...(action === "approve" ? { amount: Number(amount) } : {}),
       }),
     onSuccess: (_, action) => {
-      toast.ok(action === "approve" ? "paid" : "voided");
+      toast.ok(action === "approve" ? "Paid" : "Voided");
       qc.invalidateQueries({ queryKey: ["admin"] });
     },
-    onError: (e) => toast.bad("review failed", (e as Error).message),
+    onError: (e) => toast.bad("Review failed", (e as Error).message),
   });
 
   return (
     <li className={cx(s.paper, s.queueSlip)}>
       <div className={s.printedHead} style={{ margin: 0, flexWrap: "wrap" }}>
         <span>
-          {KIND_LABEL[sub.kind]} · slip no. {slipNo(sub.id)}
+          {KIND_LABEL[sub.kind]} · no. {slipNo(sub.id)}
         </span>
         <span>
           {short(sub.address)} · {now !== null ? timeAgo(sub.createdAt, now) : ""}
@@ -278,7 +281,7 @@ function PendingSlip({
         {sub.handle && <span className={s.mono} style={{ fontSize: 13 }}>@{sub.handle}</span>}
         {sub.handle && !sub.handleVerified && (
           <span className={s.flag} data-tone="warn" title="this wallet never proved it owns the handle">
-            handle unverified
+            Handle unverified
           </span>
         )}
         {sub.check && (
@@ -289,7 +292,7 @@ function PendingSlip({
       </div>
       <div className={s.slipBlurb} style={{ overflowWrap: "anywhere" }}>
         {sub.url ? (
-          <a href={sub.url} target="_blank" rel="noreferrer" style={{ color: "inherit" }}>
+          <a href={sub.url} target="_blank" rel="noreferrer" className={s.proofLink}>
             {sub.url}
           </a>
         ) : (
@@ -298,7 +301,7 @@ function PendingSlip({
             {sub.note && <p style={{ margin: "6px 0 0", whiteSpace: "pre-wrap" }}>{sub.note}</p>}
             {(sub.proof ?? []).map((p) => (
               <div key={p}>
-                <a href={p} target="_blank" rel="noreferrer nofollow" style={{ color: "inherit" }}>
+                <a href={p} target="_blank" rel="noreferrer nofollow" className={s.proofLink}>
                   {p}
                 </a>
               </div>
@@ -308,7 +311,7 @@ function PendingSlip({
       </div>
       <div className={s.inline}>
         <label className={s.srOnly} htmlFor={`amt-${sub.id}`}>
-          reward
+          Reward (1,000 = 1 share)
         </label>
         <input
           id={`amt-${sub.id}`}
@@ -322,27 +325,28 @@ function PendingSlip({
           onChange={(e) => setAmount(e.target.value)}
         />
         <label className={s.srOnly} htmlFor={`note-${sub.id}`}>
-          note to the simp
+          Note to the simp
         </label>
         <input
           id={`note-${sub.id}`}
           className={s.field}
-          placeholder="note (optional, they see it)"
+          placeholder="Note (optional, they see it)"
           value={note}
           onChange={(e) => setNote(e.target.value)}
         />
         <button className="btn btn-ghost btn-on-paper" disabled={review.isPending} onClick={() => review.mutate("approve")}>
-          pay
+          Pay
         </button>
-        <button className={cx(s.textBtn, s.rejectBtn)} disabled={review.isPending} onClick={() => review.mutate("reject")}>
-          void
+        <button className={cx(s.inkBtn, s.rejectBtn)} disabled={review.isPending} onClick={() => review.mutate("reject")}>
+          Void
         </button>
       </div>
       <span className={s.slipHint}>
-        range {fmt(bounds.min)}–{fmt(bounds.max)}
+        Range {fmt(bounds.min)}–{fmt(bounds.max)} ({shares(bounds.min)}–{shares(bounds.max)} shares)
+        {Number(amount) > 0 ? `. This pays ${shares(Number(amount))} share${Number(amount) === 1000 ? "" : "s"}` : ""}
         {sub.kind === "alpha"
-          ? ". The amount is a weight in today’s pool; the wallet’s day total is capped at 5% of the pool."
-          : ""}
+          ? " in today’s pot; 1,000 = 1 share, and the wallet’s day total is capped at 5% of the pot."
+          : "."}
       </span>
     </li>
   );
@@ -363,13 +367,13 @@ function GrantForm() {
   const m = useMutation({
     mutationFn: () => post<{ balance: number }>("/api/admin/points/grant", { address, amount: Number(amount), bucket, note, mode, refId }),
     onSuccess: (r) => {
-      toast.ok(mode === "grant" ? "granted" : "revoked", `new balance ${fmt(r.balance)}`);
+      toast.ok(mode === "grant" ? "Granted" : "Revoked", `New balance ${fmt(r.balance)}`);
       setAmount("");
       setNote("");
       setRefId(newRef());
       qc.invalidateQueries({ queryKey: ["admin"] });
     },
-    onError: (e) => toast.bad("failed", (e as Error).message),
+    onError: (e) => toast.bad("That didn’t go through", (e as Error).message),
   });
   return (
     <form
@@ -381,32 +385,41 @@ function GrantForm() {
     >
       <div className={s.member}>
         <span className={s.payTitle} style={{ fontSize: 26 }}>
-          grant / revoke
+          Grant / revoke
         </span>
-        <span className={s.rollSwitch} role="tablist" style={{ margin: 0 }}>
-          {(["grant", "revoke"] as const).map((x) => (
-            <button type="button" role="tab" key={x} aria-selected={mode === x} onClick={() => setMode(x)}>
-              {x}
+        <span className={s.rollSwitch} role="tablist" aria-label="Grant or revoke" style={{ margin: 0 }}>
+          {MODES.map((x) => (
+            <button
+              type="button"
+              role="tab"
+              key={x}
+              id={`mode-${x}`}
+              aria-selected={mode === x}
+              tabIndex={mode === x ? 0 : -1}
+              onClick={() => setMode(x)}
+              onKeyDown={(e) => rovingKeyDown(e, MODES, mode, setMode, (id) => `mode-${id}`)}
+            >
+              {x === "grant" ? "Grant" : "Revoke"}
             </button>
           ))}
         </span>
       </div>
       <div>
         <label className={s.slipLabel} htmlFor="g-addr">
-          wallet
+          Wallet
         </label>
         <input id="g-addr" className={s.field} placeholder="0x…" value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="off" />
       </div>
       <div className={s.inline}>
         <div style={{ flex: "1 1 140px" }}>
           <label className={s.slipLabel} htmlFor="g-amt">
-            amount
+            Amount (points)
           </label>
           <input id="g-amt" className={s.field} type="number" inputMode="numeric" min={1} value={amount} onChange={(e) => setAmount(e.target.value)} />
         </div>
         <div style={{ flex: "1 1 140px" }}>
           <label className={s.slipLabel} htmlFor="g-pool">
-            pool
+            Pool
           </label>
           <select id="g-pool" className={cx(s.field, s.selectField)} value={bucket} onChange={(e) => setBucket(e.target.value as BucketId)}>
             {(["active", "card", "amu"] as const).map((b) => (
@@ -419,18 +432,18 @@ function GrantForm() {
       </div>
       <div>
         <label className={s.slipLabel} htmlFor="g-note">
-          note (shows in their ledger)
+          Note (shows in their history)
         </label>
         <input id="g-note" className={s.field} value={note} onChange={(e) => setNote(e.target.value)} />
       </div>
       <div className={s.slipFoot}>
-        <span className={s.slipHint}>grants come out of the pool’s 10% instant budget (no telegram bonus); revokes put points back.</span>
+        <span className={s.slipHint}>Grants come out of the pool’s 10% day-by-day budget (no Telegram bonus); revokes put points back.</span>
         <button
           className={cx("btn btn-ghost btn-on-paper", mode === "revoke" && s.rejectBtn)}
           disabled={m.isPending || !address || !amount || note.length < 3}
           aria-busy={m.isPending}
         >
-          {mode}
+          {mode === "grant" ? "Grant" : "Revoke"}
         </button>
       </div>
     </form>
@@ -451,10 +464,10 @@ function SettlePanel({ fx }: { fx: string | null }) {
   const freeze = useMutation({
     mutationFn: () => post<{ settlement: Settlement; payout: Payout }>("/api/admin/points/settle", { season: Number(season), force }),
     onSuccess: (r) => {
-      toast.ok("season frozen", r.payout.done ? "season-end shares all credited" : `credited ${r.payout.credited} of ${r.payout.total}, press again`);
+      toast.ok("Season frozen", r.payout.done ? "Season-end bonuses all credited" : `Credited ${r.payout.credited} of ${r.payout.total}, press again`);
       qc.invalidateQueries({ queryKey: ["admin", "settle"] });
     },
-    onError: (e) => toast.bad("freeze failed", (e as Error).message),
+    onError: (e) => toast.bad("Freeze failed", (e as Error).message),
   });
   const st = snap.data?.settlement;
   const payout = snap.data?.payout;
@@ -473,13 +486,13 @@ function SettlePanel({ fx }: { fx: string | null }) {
         Settle a season
       </h2>
       <p className={s.outText} style={{ margin: "10px 0 0", fontSize: 14 }}>
-        Computes the season-end shares (90% to final-48h posters, the rest burnt) and the holding drop, then freezes
-        everything into a Merkle root for the soulbound XP contract and credits the shares. Review pending season posts
-        first. One way: a frozen season never changes.
+        Computes the season-end bonus (90% to wallets with a claim post in the last 48h, the rest burnt) and the holding
+        bonus, then freezes everything into a Merkle root for the permanent on-wallet record and credits the bonuses.
+        Review pending claim posts first. One way: a frozen season never changes.
       </p>
       <div className={s.inline} style={{ marginTop: 16 }}>
         <label className={s.srOnly} htmlFor="settle-season">
-          season
+          Season
         </label>
         <input
           id="settle-season"
@@ -496,12 +509,12 @@ function SettlePanel({ fx }: { fx: string | null }) {
           aria-busy={freeze.isPending}
           onClick={() => freeze.mutate()}
         >
-          {st ? "credit shares" : "close season"}
+          {st ? "Credit bonuses" : "Close season"}
         </button>
       </div>
       {Number(season) >= current && !st && (
         <label className={s.under} style={{ display: "flex", gap: 8, marginTop: 12, color: "var(--d-bad)" }}>
-          <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> Season still running, freeze anyway (testing only: burns every 90% share whose season post isn’t in yet, and closes the season post)
+          <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> Season still running, freeze anyway (testing only: burns every 90% share whose claim post isn’t in yet, and closes the claim post)
         </label>
       )}
       {st ? (
@@ -509,8 +522,8 @@ function SettlePanel({ fx }: { fx: string | null }) {
           <div className={s.engravedK}>
             {fmt(st.count)} simps · {fmt(st.total)} xp
             {st.burnt !== undefined ? ` · ${fmt(st.burnt)} burnt` : ""}
-            {st.posters !== undefined ? ` · ${fmt(st.posters)} season posts` : ""}
-            {payout ? ` · shares credited ${payout.credited}/${payout.total}` : ""}
+            {st.posters !== undefined ? ` · ${fmt(st.posters)} claim posts` : ""}
+            {payout ? ` · bonuses credited ${payout.credited}/${payout.total}` : ""}
           </div>
           {st.drops && (
             <ul className={s.under} style={{ margin: "8px 0 0", paddingLeft: 16 }}>
@@ -526,8 +539,8 @@ function SettlePanel({ fx }: { fx: string | null }) {
           <p className={s.mono} style={{ margin: "8px 0", fontSize: 12, overflowWrap: "anywhere", color: "var(--d-gold-hi)" }}>
             {st.root}
           </p>
-          <button className={s.textBtn} onClick={download}>
-            download rows
+          <button type="button" className={s.textBtn} onClick={download}>
+            Download rows
           </button>
           <p className={s.under} style={{ margin: "8px 0 0" }}>
             onchain: setSeasonRoot({st.season}, root, {st.total})
@@ -548,7 +561,7 @@ function Reviewed({ rows }: { rows: Submission[] }) {
   return (
     <section className={cx(s.paper, s.roll)}>
       <div className={s.rollHead}>
-        <strong>recently reviewed</strong>
+        <strong>Recently reviewed</strong>
       </div>
       <hr className={s.rule} />
       <ul className={s.lines}>
