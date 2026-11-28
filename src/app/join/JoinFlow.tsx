@@ -11,6 +11,7 @@ import {
   api,
   ApiError,
   humanError,
+  useAdoptSession,
   useLogout,
   useSession,
   useVerifyBySignature,
@@ -21,12 +22,13 @@ import {
 } from "@/lib/useSession";
 import { useMounted } from "@/lib/useMounted";
 import { CHAIN, CHAIN_ID, SITE, short } from "@/lib/config";
-import { WalletList, FreeNote } from "@/components/wallet/WalletModal";
-import { StalledNote, WalletWaiting, STALLED_COPY, WAITING_COPY } from "@/components/wallet/StalledNote";
+import { WalletList, FreeNote, SignInStatus } from "@/components/wallet/WalletModal";
+import { StalledNote, STALLED_COPY } from "@/components/wallet/StalledNote";
 import { useCoarsePointer } from "@/components/motion";
 import { useStalled } from "@/components/wallet/useStalled";
 import { Icon } from "@/components/Icon";
 import { toast } from "@/components/Toast";
+import { copyText } from "@/app/portal/lib";
 
 /*
  * /join
@@ -240,8 +242,9 @@ function SignIn({
   const { disconnectAsync } = useDisconnect();
   const [cantSign, setCantSign] = useState(false);
   // a prompt the wallet never answered (dismissed, or the app was closed): offer a way out, never a forever spinner
-  const sigStalled = useStalled(sig.isPending, sig.submittedAt, 10000);
-  const txStalled = useStalled(tx.isPending, tx.submittedAt, 45000);
+  // the clock starts once the wallet is actually asked (not while the site fetches the one-time code)
+  const sigStalled = useStalled(sig.phase === "wallet", sig.walletAt, 10000);
+  const txStalled = useStalled(tx.phase === "wallet" || tx.phase === "confirm", tx.walletAt, 45000);
   const sigBusy = sig.isPending && !sigStalled;
   const txBusy = tx.isPending && !txStalled;
   const busy = sigBusy || txBusy;
@@ -280,13 +283,13 @@ function SignIn({
           >
             {sigBusy ? (
               <>
-                <Icon name="spinner" /> Check your wallet
+                <Icon name="spinner" /> {sig.phase === "wallet" ? "Check your wallet" : sig.phase === "verify" ? "Checking" : "Getting ready"}
               </>
             ) : (
               "Sign in (free)"
             )}
           </button>
-          {sigBusy && <WalletWaiting />}
+          <SignInStatus sig={sig.phase} tx="idle" sigStalled={sigStalled} txStalled={false} />
           <p className="text-[13px] text-mute">
             Wallet can&rsquo;t sign messages?{" "}
             <button type="button" className="link tap" onClick={() => setCantSign(true)}>
@@ -304,7 +307,7 @@ function SignIn({
             <button type="button" className="btn btn-primary" onClick={() => tx.mutate()} disabled={busy} aria-busy={txBusy}>
               {txBusy ? (
                 <>
-                  <Icon name="spinner" /> Waiting for Monad
+                  <Icon name="spinner" /> {tx.phase === "prep" ? "Getting ready" : tx.phase === "wallet" ? "Check your wallet" : "Waiting for Monad"}
                 </>
               ) : (
                 "Send the 0 MON check"
@@ -314,11 +317,7 @@ function SignIn({
               Back to signing
             </button>
           </div>
-          {txBusy && (
-            <p className="text-[13px] text-dim" role="status" aria-live="polite">
-              {WAITING_COPY} Then it takes a few seconds to confirm on Monad.
-            </p>
-          )}
+          <SignInStatus sig="idle" tx={tx.phase} sigStalled={false} txStalled={txStalled} />
           <p className="text-[13px] text-mute">
             Rather send it yourself?{" "}
             <button type="button" className="link tap" onClick={onSendInstead}>
@@ -356,7 +355,7 @@ function SignIn({
 
 /* ─── step 1b: a 0 MON check to yourself — no wallet connection at all ── */
 function SendAndSet({ prefill }: { prefill?: string }) {
-  const qc = useQueryClient();
+  const adopt = useAdoptSession();
   const ids = useId();
   const [challenge, setChallenge] = useState<SelfTxChallenge | null>(() => (typeof window === "undefined" ? null : savedChallenge()));
   const [addr, setAddr] = useState(() => challenge?.tx.from ?? prefill ?? "");
@@ -379,19 +378,27 @@ function SendAndSet({ prefill }: { prefill?: string }) {
     },
   });
 
+  // "not on Monad yet" answers in a row: after a few, the hash itself is the likelier problem
+  const notYet = useRef(0);
   const verify = useMutation({
     mutationFn: () =>
-      api<{ address: string; balance: number }>("/api/auth/verify-tx", {
+      api<SessionInfo>("/api/auth/verify-tx", {
         method: "POST",
         body: JSON.stringify({ hash, nonce: challenge!.nonce, address: challenge!.tx.from }),
       }),
     onMutate: () => setNote(null),
     onSuccess: (d) => {
+      notYet.current = 0;
       store.del(CHALLENGE_KEY);
       toast.ok("Signed in", `${short(d.address)} is yours`);
-      qc.invalidateQueries({ queryKey: ["session"] });
+      adopt(d);
     },
-    onError: (e) => setNote({ tone: e instanceof ApiError && e.status === 409 ? "wait" : "bad", text: humanError(e) }),
+    onError: (e) => {
+      const wait = e instanceof ApiError && e.status === 409;
+      notYet.current = wait ? notYet.current + 1 : 0;
+      const hint = wait && notYet.current >= 3 ? " Still nothing? Double-check the hash is from Monad mainnet." : "";
+      setNote({ tone: wait ? "wait" : "bad", text: humanError(e) + hint });
+    },
   });
 
   const reset = () => {
@@ -565,12 +572,12 @@ function CopyButton({ value, label }: { value: string; label: string }) {
     if (timer.current) clearTimeout(timer.current);
   }, []);
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(value);
+    // falls back to execCommand where the async clipboard is missing (insecure origin, old in-app browser)
+    if (await copyText(value)) {
       setCopied(true);
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => setCopied(false), 1800);
-    } catch {
+    } else {
       toast.warn("Couldn’t copy", "Select the text and copy it by hand.");
     }
   }

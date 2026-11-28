@@ -489,8 +489,27 @@
 .side {
   justify-self: end;
   display: flex;
+  flex-wrap: wrap; /* 320px with the 3D key: the row breaks instead of running off the edge */
+  justify-content: flex-end;
   align-items: center;
   gap: 8px;
+}
+/* tablets (761-1100px, iPad portrait and landscape): three columns squeezed the plaque and pushed
+   the side keys over Spin. The plaque and the console share the first row, the side keys get
+   their own row underneath */
+@media (min-width: 761px) and (max-width: 1100px) {
+  .hudRow {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 12px;
+  }
+  .console {
+    justify-content: flex-end;
+  }
+  .side {
+    grid-column: 1 / -1;
+    justify-self: center;
+    justify-content: center;
+  }
 }
 
 .bet {
@@ -543,11 +562,28 @@
   text-underline-offset: 3px;
   text-decoration-color: rgb(217 168 69 / 0.5);
 }
+/* the intro's Skip: drawn as a word in the sentence, hit as a 44px key (a transparent ::after,
+   so the line of text never moves) */
+.skip {
+  position: relative;
+}
+.skip::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100% + 24px, 44px);
+  height: 44px;
+  /* nudged down: centred, it reached 5px into the key row above on phones */
+  transform: translate(-50%, calc(-50% + 6px));
+}
 
 .hint {
   margin: 12px auto 0;
   max-width: 560px;
-  min-height: 18px;
+  /* one line held open whether or not there's a hint, so the HUD doesn't jump when the intro's
+     "Skip" line goes */
+  min-height: calc(12.5px * 1.45);
   font-size: 12.5px;
   line-height: 1.45;
   text-align: center;
@@ -664,6 +700,9 @@
   display: flex;
   flex-direction: column;
   width: min(460px, 100vw);
+  /* the notch / home bar / rounded corners: the panel paints edge to edge, its content stays clear */
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 0;
+  contain: layout paint;
   background: var(--noise), linear-gradient(180deg, #3a1f52, #271338);
   box-shadow:
     -1px 0 0 var(--gold-lo),
@@ -700,7 +739,7 @@
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 20px 22px 32px;
+  padding: 20px 22px calc(32px + env(safe-area-inset-bottom, 0px));
 }
 
 /* the pay card: cream stock */
@@ -992,6 +1031,7 @@
   }
   .side {
     justify-self: center;
+    justify-content: center;
   }
   .domWrap {
     padding-top: 96px;
@@ -1008,7 +1048,6 @@
   }
   .hint {
     margin-top: 8px;
-    min-height: 0;
   }
   .slip {
     width: 100%;

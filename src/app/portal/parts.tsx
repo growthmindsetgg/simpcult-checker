@@ -22,6 +22,7 @@ import {
 import {
   api,
   ApiError,
+  copyText,
   countdown,
   fmt,
   KIND_LABEL,
@@ -110,11 +111,14 @@ export function SignInCard({
   closed,
   pending,
   onSignIn,
+  status,
 }: {
   variant: "signedout" | "signin";
   closed: boolean;
   pending: boolean;
   onSignIn: () => void;
+  /** what the wallet prompt is doing, and the way out when it never answers */
+  status?: ReactNode;
 }) {
   return (
     <section className={cx(s.velvet, s.signin)} aria-labelledby="signin-title">
@@ -142,6 +146,7 @@ export function SignInCard({
         >
           {pending ? <Spin /> : null} Sign in to start earning
         </button>
+        {status}
         {variant === "signin" ? (
           <>
             <p className={s.signinNote}>One free signature proves the wallet is yours. No transaction, and it can’t move anything.</p>
@@ -554,7 +559,13 @@ function UnlockX({ me, step }: { me: Me; step: 1 | 2 | 3 }) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2400);
     };
-    navigator.clipboard?.writeText(x.code).then(done, () => toast.info("Couldn’t copy", `Select ${x.code} and copy it by hand.`));
+    const code = x.code;
+    void copyText(code).then((ok) => {
+      if (ok) {
+        done();
+        toast.ok("Code copied", "Paste it into a post on X.");
+      } else toast.info("Couldn’t copy", `Select ${code} and copy it by hand.`);
+    });
   };
 
   return (
@@ -1343,6 +1354,7 @@ export function ReceiptRoll({ me }: { me: Me }) {
             type="button"
             role="tab"
             id={`roll-${v}`}
+            aria-controls="roll-panel"
             aria-selected={view === v}
             tabIndex={view === v ? 0 : -1}
             onClick={() => setView(v)}
@@ -1353,7 +1365,7 @@ export function ReceiptRoll({ me }: { me: Me }) {
         ))}
       </div>
       <hr className={s.rule} />
-      <div role="tabpanel" aria-labelledby={`roll-${view}`}>
+      <div role="tabpanel" id="roll-panel" aria-labelledby={`roll-${view}`} tabIndex={0}>
         {view === "ledger" ? (
           ledger.isLoading ? (
             <p className={s.empty}>Printing…</p>

@@ -748,7 +748,8 @@
   transition: border-color 160ms var(--ease);
 }
 .field::placeholder {
-  color: rgba(43, 19, 32, 0.5);
+  /* 0.68 of the ink on cream: 5.4:1 (0.5 was 3.2:1) */
+  color: rgba(43, 19, 32, 0.68);
 }
 .field:focus {
   border-bottom-color: var(--d-red);
@@ -1759,11 +1760,15 @@ a.refusalHint {
 }
 
 /* ── phones ───────────────────────────────────────────────────── */
-@media (max-width: 560px) {
+/* the clock drops under the title on phones, portrait or landscape (812×375 is wider than 560):
+   there it lines up with the title's left edge */
+@media (max-width: 560px), (orientation: landscape) and (max-height: 500px) {
   .clock {
     justify-items: start;
     text-align: left;
   }
+}
+@media (max-width: 560px) {
   .mastLead {
     font-size: 16px;
   }

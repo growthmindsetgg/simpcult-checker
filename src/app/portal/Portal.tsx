@@ -2,11 +2,13 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useAccount } from "wagmi";
+import { useAccount, useDisconnect } from "wagmi";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "@/components/Toast";
-import { WalletModal } from "@/components/wallet/WalletModal";
-import { useSession, useVerifyBySignature } from "@/lib/useSession";
+import { SignInStatus, WalletModal } from "@/components/wallet/WalletModal";
+import { StalledNote, STALLED_COPY } from "@/components/wallet/StalledNote";
+import { useStalled } from "@/components/wallet/useStalled";
+import { humanError, useSession, useVerifyBySignature } from "@/lib/useSession";
 import { useMounted } from "@/lib/useMounted";
 import { seasonAt } from "@/lib/points/config";
 import { api, fmt, isWarming, retryPolicy, useNow, type Me, type SeasonInfo, type SubmissionKind } from "./lib";
@@ -50,6 +52,9 @@ export function Portal() {
   const real = useSession();
   const fs = fx ? fixtureSession(fx) : null;
   const sig = useVerifyBySignature();
+  const { disconnectAsync } = useDisconnect();
+  // a signature prompt the wallet never answered: a way out instead of a forever spinner
+  const sigStalled = useStalled(sig.phase === "wallet", sig.walletAt, 10000);
   const [walletOpen, setWalletOpen] = useState(false);
   const [slipTab, setSlipTab] = useState<SubmissionKind | null>(null);
   const now = useNow(60_000);
@@ -96,13 +101,33 @@ export function Portal() {
   const live = season.data ? season.data.live : seasonAt() >= 1;
   const m = view === "desk" ? me.data : undefined;
 
-  const signIn =
-    view === "signin"
-      ? () =>
-          sig.mutate(undefined, {
-            onError: (e) => toast.bad("Signature didn’t go through", (e as Error).message.split("\n")[0]),
-          })
-      : () => setWalletOpen(true);
+  const sign = () =>
+    sig.mutate(undefined, {
+      onError: (e) => toast.bad("Signature didn’t go through", humanError(e)),
+    });
+  const signIn = view === "signin" ? sign : () => setWalletOpen(true);
+  // under the button: "check your wallet" once it's asked, then a way out if it never answers
+  const signStatus =
+    view === "signin" ? (
+      <>
+        <SignInStatus sig={sig.phase} tx="idle" sigStalled={sigStalled} txStalled={false} />
+        {sigStalled && (
+          <StalledNote
+            onRetry={() => {
+              sig.reset();
+              sign();
+            }}
+            onStartOver={() => {
+              sig.reset();
+              // disconnecting also ends a WalletConnect session, so the next attempt starts clean
+              void disconnectAsync().catch(() => {});
+            }}
+          >
+            <p>{STALLED_COPY}</p>
+          </StalledNote>
+        )}
+      </>
+    ) : null;
 
   // a quest's button: pick that tab in the post box, then take the eye (and focus) there
   const openSlip = (kind: SubmissionKind) => {
@@ -141,7 +166,7 @@ export function Portal() {
       {view === "loading" && <Printing label={mounted ? "Loading your quests" : "Warming up"} />}
       {view === "warming" && <WarmingUp />}
       {(view === "signedout" || view === "signin") && (
-        <SignInCard variant={view} closed={!live} pending={sig.isPending} onSignIn={signIn} />
+        <SignInCard variant={view} closed={!live} pending={sig.isPending && !sigStalled} onSignIn={signIn} status={signStatus} />
       )}
       {view === "jammed" && (
         <Jammed message={(me.error as Error)?.message ?? "Try again in a moment."} onRetry={() => me.refetch()} />

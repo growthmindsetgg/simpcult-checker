@@ -4,9 +4,11 @@ import type { NextConfig } from "next";
  * Security headers. CSP is deliberately strict: scripts only from this origin;
  * connections only to our API, Monad RPCs and WalletConnect relays.
  */
+const isProd = process.env.NODE_ENV === "production";
 const csp = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'", // next.js inline runtime bootstrap
+  // next.js inline runtime bootstrap; dev only: React's dev tooling (stack reconstruction) uses eval
+  `script-src 'self' 'unsafe-inline'${isProd ? "" : " 'unsafe-eval'"}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "media-src 'self'",
@@ -17,7 +19,8 @@ const csp = [
   "base-uri 'self'",
   "form-action 'self'",
   "object-src 'none'",
-  "upgrade-insecure-requests",
+  // production only: in dev it would turn a phone's http://<LAN IP>:3050 requests into https and break them
+  ...(isProd ? ["upgrade-insecure-requests"] : []),
 ].join("; ");
 
 const nextConfig: NextConfig = {

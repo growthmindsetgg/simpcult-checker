@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAccount, useSignMessage, useSendTransaction, usePublicClient } from "wagmi";
 import { createSiweMessage } from "viem/siwe";
@@ -146,14 +147,62 @@ export function useSession() {
   return { ...q, session, serverSession: q.data ?? null, isHolder: (session?.balance ?? 0) > 0 };
 }
 
+/**
+ * Where a sign-in attempt is: `prep` (asking the site for a one-time code), `wallet` (the wallet
+ * prompt is open), `confirm` (a sent transaction is being mined), `verify` (the site is checking).
+ * `walletAt` is when the wallet prompt was actually sent, so "check your wallet" copy and the stall
+ * timer start there and never while the site is still fetching the code.
+ */
+export type SignInPhase = "idle" | "prep" | "wallet" | "confirm" | "verify";
+
+const SESSION_TTL_SEC = 60 * 60 * 24 * 7; // mirrors src/lib/server/session.ts
+
+/** the verify routes return the session they just set: show it now, refetch the live one quietly */
+function useAdoptSession() {
+  const qc = useQueryClient();
+  return (s: Pick<SessionInfo, "address" | "balance" | "method">) => {
+    const next: SessionInfo = {
+      address: s.address,
+      balance: s.balance,
+      method: s.method,
+      exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SEC,
+    };
+    qc.setQueryData(["session"], next);
+    // not awaited: a slow /api/auth/session must never hold a finished sign-in
+    void qc.invalidateQueries({ queryKey: ["session"] });
+  };
+}
+
+function usePhase() {
+  const [state, setState] = useState<{ phase: SignInPhase; walletAt: number }>({ phase: "idle", walletAt: 0 });
+  const runRef = useRef(0);
+  /** a new attempt: returns a setter that goes quiet once a later attempt (or a reset) replaces it */
+  const begin = useCallback(() => {
+    const run = ++runRef.current;
+    setState({ phase: "prep", walletAt: 0 });
+    return (phase: SignInPhase) => {
+      if (runRef.current !== run) return;
+      setState((s) => ({ phase, walletAt: phase === "wallet" ? Date.now() : s.walletAt }));
+    };
+  }, []);
+  const clear = useCallback(() => {
+    runRef.current++;
+    setState({ phase: "idle", walletAt: 0 });
+  }, []);
+  return { ...state, begin, clear };
+}
+
 /** SIWE: sign a human-readable message. No gas, no approvals. */
 export function useVerifyBySignature() {
-  const qc = useQueryClient();
+  const adopt = useAdoptSession();
   const { address } = useAccount();
   const { signMessageAsync } = useSignMessage();
+  const p = usePhase();
+  const { clear } = p;
 
-  return useMutation({
+  const m = useMutation({
     mutationFn: async () => {
+      const step = p.begin();
       if (!address) throw new Error("Choose a wallet first.");
       dropPendingSelfTx();
       const { nonce } = await api<{ nonce: string }>("/api/auth/nonce");
@@ -169,25 +218,41 @@ export function useVerifyBySignature() {
         issuedAt: new Date(),
         expirationTime: new Date(Date.now() + 5 * 60 * 1000),
       });
+      step("wallet");
       const signature = await walletPrompt(() => signMessageAsync({ message }));
+      step("verify");
       return api<SessionInfo>("/api/auth/verify", { method: "POST", body: JSON.stringify({ message, signature }) });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["session"] }),
+    onSuccess: adopt,
   });
+  const reset = m.reset;
+  return {
+    ...m,
+    phase: m.isPending ? p.phase : ("idle" as SignInPhase),
+    walletAt: m.isPending ? p.walletAt : 0,
+    reset: useCallback(() => {
+      clear();
+      reset();
+    }, [clear, reset]),
+  };
 }
 
 /** Self-transaction from the connected wallet: 0 MON from you → to you, nonce in calldata. */
 export function useVerifyByTransaction() {
-  const qc = useQueryClient();
+  const adopt = useAdoptSession();
   const { address } = useAccount();
   const { sendTransactionAsync } = useSendTransaction();
   const client = usePublicClient();
+  const p = usePhase();
+  const { clear } = p;
 
-  return useMutation({
+  const m = useMutation({
     mutationFn: async () => {
+      const step = p.begin();
       if (!address || !client) throw new Error("Choose a wallet first.");
       dropPendingSelfTx();
       const c = await api<SelfTxChallenge>("/api/auth/nonce", { method: "POST", body: JSON.stringify({ address }) });
+      step("wallet");
       const hash = await walletPrompt(() =>
         sendTransactionAsync({
           to: c.tx.to,
@@ -196,20 +261,38 @@ export function useVerifyByTransaction() {
           chainId: CHAIN_ID,
         }),
       );
+      step("confirm");
       await client.waitForTransactionReceipt({ hash, confirmations: 1 });
+      step("verify");
       return api<SessionInfo>("/api/auth/verify-tx", {
         method: "POST",
         body: JSON.stringify({ hash, nonce: c.nonce, address }),
       });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["session"] }),
+    onSuccess: adopt,
   });
+  const reset = m.reset;
+  return {
+    ...m,
+    phase: m.isPending ? p.phase : ("idle" as SignInPhase),
+    walletAt: m.isPending ? p.walletAt : 0,
+    reset: useCallback(() => {
+      clear();
+      reset();
+    }, [clear, reset]),
+  };
 }
+
+/** set the session a verify route just returned (the "send and set" form calls the route itself) */
+export { useAdoptSession };
 
 export function useLogout() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => api("/api/auth/logout", { method: "POST" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["session"] }),
+    onSuccess: () => {
+      qc.setQueryData(["session"], null);
+      void qc.invalidateQueries({ queryKey: ["session"] });
+    },
   });
 }

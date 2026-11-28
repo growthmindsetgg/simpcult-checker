@@ -331,3 +331,33 @@ export function stamp(ts: number): string {
 
 /** short slip number from a submission id: "a1b2c3" */
 export const slipNo = (id: string) => id.replace(/-/g, "").slice(0, 6);
+
+/**
+ * Copy text, with a fallback for browsers without the async clipboard (insecure origins such as a
+ * phone on the dev server over LAN, older in-app wallet browsers): a hidden textarea + execCommand.
+ * Resolves false only when both fail, so the caller can say "copy it by hand".
+ */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {}
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px;pointer-events:none";
+    document.body.appendChild(ta);
+    const prev = document.activeElement as HTMLElement | null;
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    ta.remove();
+    prev?.focus({ preventScroll: true });
+    return ok;
+  } catch {
+    return false;
+  }
+}

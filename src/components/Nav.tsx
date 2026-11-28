@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { LINKS } from "@/lib/config";
 import { WalletButton } from "./wallet/WalletButton";
 import { Logo } from "./Logo";
+import { inertOutside } from "./motion";
 import s from "./chrome.module.css";
 
 function subscribeScroll(cb: () => void) {
@@ -36,22 +37,39 @@ export function Nav() {
     setOpen(false);
   }
 
-  // menu open: lock scroll, Escape closes, focus moves in and back out
+  // menu open: everything but the menu and its Close goes inert (focus and screen readers stay in
+  // the menu), Escape closes, focus moves in and back out. No overflow lock on <html>: flipping it
+  // relaid the whole page on every tap. The menu is its own full-screen scroller with
+  // overscroll-behavior: contain, so a swipe on it never reaches the page (chrome.module.css).
+  const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const root = document.documentElement;
-    const prev = root.style.overflow;
-    root.style.overflow = "hidden";
     // page-level floating controls (the hero's "skip intro") hide while the menu is up
     root.dataset.menu = "open";
-    firstLink.current?.focus({ preventScroll: true });
     const btn = toggle.current;
+    firstLink.current?.focus({ preventScroll: true });
+    // inert after the menu's first frame: it restyles the whole page (20-60 ms on a slow phone), and
+    // the tap should paint the menu first. Focus is already inside, so nothing slips through meanwhile
+    let restore = () => {};
+    let t = 0;
+    const raf = requestAnimationFrame(() => {
+      t = window.setTimeout(() => (restore = inertOutside([menu.current, btn])), 0);
+    });
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     window.addEventListener("keydown", onKey);
+    // rotated or resized past the desktop bar: the menu and its Close vanish (display: none), so it
+    // must close too, or the inert page would have no way back
+    const wide = window.matchMedia("(min-width: 820px)");
+    const onWide = () => wide.matches && setOpen(false);
+    wide.addEventListener("change", onWide);
     return () => {
-      root.style.overflow = prev;
+      cancelAnimationFrame(raf);
+      clearTimeout(t);
       delete root.dataset.menu;
+      restore();
       window.removeEventListener("keydown", onKey);
+      wide.removeEventListener("change", onWide);
       btn?.focus({ preventScroll: true });
     };
   }, [open]);
@@ -100,7 +118,7 @@ export function Nav() {
       </div>
 
       {/* the mobile menu: a drinks card, not a drawer */}
-      <div id="site-menu" className={s.menu} data-open={open} inert={!open}>
+      <div id="site-menu" ref={menu} className={s.menu} data-open={open} inert={!open}>
         <div className={s.menuCard}>
           <p className={s.menuKicker}>Served all night</p>
           <ul className={s.menuList}>
@@ -120,7 +138,8 @@ export function Nav() {
             ))}
           </ul>
           <div className={s.menuWallet}>
-            <WalletButton className="w-full" />
+            {/* the menu closes first, so the picker never opens over (or under) it */}
+            <WalletButton className="w-full" onOpen={() => setOpen(false)} />
           </div>
           <p className={s.menuSmall}>
             <a href={LINKS.x} target="_blank" rel="noreferrer" className="link">@monadsimpcult</a>

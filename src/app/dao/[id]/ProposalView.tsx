@@ -49,13 +49,21 @@ export function ProposalView({ id }: { id: number }) {
   const [pendingChoice, setPendingChoice] = useState<0 | 1 | 2 | null>(null);
   const [pendingHash, setPendingHash] = useState<string | null>(null);
 
-  if (!mounted || isLoading) return <Wrap><p className="text-sm text-dim">loading proposal…</p></Wrap>;
-  if (error || !p) return <Wrap><p className="text-sm text-bad">proposal #{id} not found.</p></Wrap>;
+  if (!mounted || isLoading) return <Wrap><p className="text-sm text-dim" role="status">Loading proposal…</p></Wrap>;
+  // the server already 404s ids the DAO says don't exist; this is the chain not answering here
+  if (error || !p)
+    return (
+      <Wrap>
+        <Link href="/dao" className="link text-[13px]">All proposals</Link>
+        <h1 className="t-h1 mt-3 text-[clamp(28px,4vw,40px)]">Proposal #{id}</h1>
+        <p className="mt-3 text-sm text-bad" role="alert">Couldn’t load this proposal from Monad. Try again in a moment.</p>
+      </Wrap>
+    );
 
   const s = deriveState(p, quorum);
   return (
     <Wrap>
-      <Link href="/dao" className="link text-[13px]">all proposals</Link>
+      <Link href="/dao" className="link text-[13px]">All proposals</Link>
       <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="text-xs text-mute">

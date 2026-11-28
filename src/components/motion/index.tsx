@@ -1,7 +1,7 @@
 "use client";
 
 import { motion, AnimatePresence, type Variants } from "motion/react";
-import { useEffect, useEffectEvent, useRef, useSyncExternalStore, type ReactNode, type MouseEvent, type ComponentProps } from "react";
+import { useEffect, useEffectEvent, useRef, useSyncExternalStore, type ReactNode, type MouseEvent, type ComponentProps, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useMounted } from "@/lib/useMounted";
 
@@ -105,10 +105,100 @@ export function useCoarsePointer() {
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
+ * Make everything outside `keep` inert (no focus, no clicks, hidden from screen readers) and return
+ * the undo. Walks down from <body> only along the branches that hold a kept element, so it works
+ * whatever wrappers the layout has. The toast host always stays live so toasts are still announced,
+ * and custom elements (Next's route announcer, dev overlays) are left alone. Anything already inert
+ * (a closed drawer, an earlier dialog's work) is skipped, so nested dialogs undo in any order.
+ */
+export function inertOutside(keep: (Element | null | undefined)[]): () => void {
+  const keepers = keep.filter((k): k is Element => !!k);
+  const host = document.querySelector(".toast-host");
+  if (host) keepers.push(host);
+  const changed: HTMLElement[] = [];
+  const walk = (parent: Element) => {
+    for (const child of Array.from(parent.children)) {
+      if (keepers.includes(child)) continue;
+      if (keepers.some((k) => child.contains(k))) {
+        walk(child);
+        continue;
+      }
+      if (!(child instanceof HTMLElement) || child.inert || child.tagName.includes("-")) continue;
+      if (/^(SCRIPT|STYLE|LINK|TEMPLATE|NOSCRIPT)$/.test(child.tagName)) continue;
+      child.inert = true;
+      changed.push(child);
+    }
+  };
+  walk(document.body);
+  return () => {
+    for (const el of changed) el.inert = false;
+  };
+}
+
+/**
+ * The dialog contract, for any panel: focus moves in on open (the first control, or the panel),
+ * Tab stays inside, Escape closes, the rest of the page goes inert, and focus goes back to whatever
+ * opened it. `onClose` may be an inline closure: the listeners never re-subscribe because of it.
+ */
+export function useDialog(
+  open: boolean,
+  panel: RefObject<HTMLElement | null>,
+  onClose: () => void,
+  /** a sibling that must stay clickable, e.g. a scrim that closes on tap */
+  scrim?: RefObject<HTMLElement | null>,
+) {
+  const close = useEffectEvent(() => onClose());
+  useEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement as HTMLElement | null;
+    // no panel yet (first paint before mount): never inert the page around nothing
+    const restore = panel.current ? inertOutside([panel.current, scrim?.current]) : () => {};
+    // after the portal commits: the first control, or the panel itself
+    const t = window.setTimeout(() => {
+      const el = panel.current;
+      if (el && !el.contains(document.activeElement)) (el.querySelector<HTMLElement>(FOCUSABLE) ?? el).focus({ preventScroll: true });
+    }, 0);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        // the dialog's alone: page-level Escape handlers on window (the intro's skip, the menu)
+        // never see this press, whatever order they subscribed in
+        e.stopPropagation();
+        close();
+        return;
+      }
+      if (e.key !== "Tab" || !panel.current) return;
+      const items = [...panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((n) => n.offsetParent !== null);
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      // the focused control unmounted (the picker swapped steps): pull focus back inside
+      if (!panel.current.contains(document.activeElement)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    // capture on document: runs before any bubbling listener on window
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      clearTimeout(t);
+      restore();
+      document.removeEventListener("keydown", onKey, true);
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [open, panel, scrim]);
+}
+
+/**
  * Portalled to <body> so no ancestor (the nav, the mobile menu's clip-path) can clip or cover it.
  * `sheet`: on touch screens the panel becomes a bottom sheet (full width, safe-area padding, solid
- * plum, no blur; it slides on transform only). Focus moves in on open, Tab stays inside, and focus
- * goes back to whatever opened it.
+ * plum, no blur; it slides on transform only), and it always has a visible close button. Focus,
+ * Escape and inertness: useDialog. `contain` keeps its layout and paint from touching the page.
  */
 export function ModalShell({
   open,
@@ -130,42 +220,7 @@ export function ModalShell({
   const coarse = useCoarsePointer();
   const asSheet = sheet && coarse;
   const panel = useRef<HTMLDivElement>(null);
-  // callers pass inline closures: read the latest without re-running the focus effect
-  const close = useEffectEvent(() => onClose());
-  useEffect(() => {
-    if (!open) return;
-    const opener = document.activeElement as HTMLElement | null;
-    // after the portal commits: the first control, or the panel itself
-    const t = window.setTimeout(() => {
-      const el = panel.current;
-      if (el && !el.contains(document.activeElement)) (el.querySelector<HTMLElement>(FOCUSABLE) ?? el).focus({ preventScroll: true });
-    }, 0);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
-      if (e.key !== "Tab" || !panel.current) return;
-      const items = [...panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((n) => n.offsetParent !== null);
-      if (!items.length) return;
-      const first = items[0];
-      const last = items[items.length - 1];
-      // the focused control unmounted (the picker swapped steps): pull focus back inside
-      if (!panel.current.contains(document.activeElement)) {
-        e.preventDefault();
-        (e.shiftKey ? last : first).focus();
-      } else if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      clearTimeout(t);
-      window.removeEventListener("keydown", onKey);
-      if (opener?.isConnected) opener.focus({ preventScroll: true });
-    };
-  }, [open]);
+  useDialog(open, panel, onClose);
   if (!mounted) return null;
   return createPortal(
     <AnimatePresence>
@@ -181,6 +236,7 @@ export function ModalShell({
           <motion.div
             ref={panel}
             tabIndex={-1}
+            style={{ contain: "layout paint" }}
             className={
               asSheet
                 ? "glass max-h-[calc(100dvh-1.5rem)] w-full overflow-y-auto overscroll-contain !rounded-b-none !rounded-t-[var(--key-radius-xl)] !border-x-0 !border-b-0 !bg-[linear-gradient(180deg,#3d2156_0%,var(--ink-2)_100%)] px-5 pt-6 pb-[calc(24px+env(safe-area-inset-bottom,0px))] outline-none"
@@ -195,8 +251,8 @@ export function ModalShell({
             exit={asSheet ? { y: "100%", transition: { duration: 0.2, ease: EASE } } : { opacity: 0, y: 6, scale: 0.98, transition: { duration: 0.15 } }}
             transition={asSheet ? { duration: 0.32, ease: [0.32, 0.72, 0, 1] } : { duration: 0.26, ease: EASE }}
           >
-            {/* a sheet's only other way out is the thin strip of room above it */}
-            {asSheet && (
+            {/* a visible way out on every screen: on a phone the room above a sheet is a thin strip */}
+            {sheet && (
               <button
                 type="button"
                 className="btn btn-ghost btn-sm btn-icon !absolute right-4 top-4 z-10"

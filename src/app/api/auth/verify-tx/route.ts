@@ -33,47 +33,47 @@ const MAX_AGE_MS = 30 * 60 * 1000;
  *      one session, and only in the browser that asked.
  */
 export const POST = guard(async (req: Request) => {
-  if (crossSite(req)) return fail(403, "cross-site request refused");
+  if (crossSite(req)) return fail(403, "Cross-site request refused.");
   if (!(await rateLimit("verify-tx", clientIp(req), 10, 60))) return tooMany();
 
   const body = (await req.json().catch(() => null)) as { hash?: unknown; nonce?: unknown; address?: unknown } | null;
   const hash = typeof body?.hash === "string" ? body.hash.trim() : "";
   const nonce = typeof body?.nonce === "string" ? body.nonce : "";
   const claimed = typeof body?.address === "string" && body.address ? body.address.trim() : null;
-  if (!HASH_RE.test(hash)) return fail(400, "paste the full transaction hash: 0x followed by 64 hex characters");
-  if (!NONCE_RE.test(nonce)) return fail(400, "bad request");
-  if (claimed !== null && !isAddress(claimed, { strict: false })) return fail(400, "that doesn’t look like a wallet address");
+  if (!HASH_RE.test(hash)) return fail(400, "Paste the full transaction hash: 0x followed by 64 hex characters.");
+  if (!NONCE_RE.test(nonce)) return fail(400, "Bad request.");
+  if (claimed !== null && !isAddress(claimed, { strict: false })) return fail(400, "That doesn’t look like a wallet address.");
 
   const rec = await peekNonce(nonce);
-  if (!rec) return fail(401, "this code expired or belongs to another browser. get a new code and send a new transaction.");
+  if (!rec) return fail(401, "This code expired or belongs to another browser. Get a new code and send a new transaction.");
   const expected = rec.a ?? (claimed ? getAddress(claimed) : null);
 
   // give a just-sent transaction a moment to land; the nonce is still unspent
   const receipt: TransactionReceipt | null = await publicClient
     .waitForTransactionReceipt({ hash: hash as Hex, timeout: 8_000, pollingInterval: 1_000 })
     .catch(() => null);
-  if (!receipt) return fail(409, "that transaction isn’t on monad yet. wait a few seconds and press verify again.");
-  if (receipt.status !== "success") return fail(400, "that transaction failed on chain. send a new one with the same details.");
+  if (!receipt) return fail(409, "That transaction isn’t on Monad yet. Wait a few seconds, then check it again.");
+  if (receipt.status !== "success") return fail(400, "That transaction failed on chain. Send a new one with the same details.");
 
   const tx: Transaction | null = await publicClient.getTransaction({ hash: hash as Hex }).catch(() => null);
-  if (!tx) return fail(409, "couldn’t read that transaction yet. press verify again in a few seconds.");
+  if (!tx) return fail(409, "Couldn’t read that transaction yet. Wait a few seconds, then check it again.");
 
-  if (tx.chainId !== undefined && tx.chainId !== CHAIN_ID) return fail(400, `that transaction isn’t on monad (chain ${CHAIN_ID})`);
+  if (tx.chainId !== undefined && tx.chainId !== CHAIN_ID) return fail(400, `That transaction isn’t on Monad (chain ${CHAIN_ID}).`);
   const from = getAddress(tx.from);
-  if (!tx.to || getAddress(tx.to) !== from) return fail(400, "that transaction isn’t sent to its own address. the “to” must equal the “from”.");
-  if (tx.value !== 0n) return fail(400, "that transaction sends MON. it must send 0.");
+  if (!tx.to || getAddress(tx.to) !== from) return fail(400, "That transaction isn’t sent to its own address. The “to” must equal the “from”.");
+  if (tx.value !== 0n) return fail(400, "That transaction sends MON. It must send 0.");
   if (tx.input.toLowerCase() !== stringToHex(`simpcult:${nonce}`).toLowerCase()) {
-    return fail(400, "that transaction’s data doesn’t match your code. copy the data field exactly.");
+    return fail(400, "That transaction’s data doesn’t match your code. Copy the data field exactly.");
   }
   if (expected && from !== expected) {
-    return fail(400, `that transaction was sent from ${short(from)}, not ${short(expected)}`);
+    return fail(400, `That transaction was sent from ${short(from)}, not ${short(expected)}.`);
   }
 
   // belt and braces: the nonce TTL already bounds this
   const block = await publicClient.getBlock({ blockNumber: receipt.blockNumber });
-  if (Number(block.timestamp) * 1000 < Date.now() - MAX_AGE_MS) return fail(400, "that transaction is too old. send a new one.");
+  if (Number(block.timestamp) * 1000 < Date.now() - MAX_AGE_MS) return fail(400, "That transaction is too old. Send a new one.");
 
-  if (!(await consumeNonce(nonce))) return fail(401, "this code was just used. get a new code to verify again.");
+  if (!(await consumeNonce(nonce))) return fail(401, "This code was just used. Get a new code to verify again.");
 
   const balance = await nftBalance(from).catch(() => 0);
   await setSessionCookie({ address: from, method: "tx", balance });

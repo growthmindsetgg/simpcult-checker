@@ -17,28 +17,38 @@ export function WalletButton({
   className = "",
   variant = "primary",
   label: signedOutLabel = "Sign in",
+  onOpen,
 }: {
   className?: string;
   variant?: "primary" | "quiet";
   /** the signed-out legend, e.g. "Sign in to vote" */
   label?: string;
+  /** runs before the picker opens (the mobile menu closes itself first) */
+  onOpen?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const mounted = useMounted();
   const { address, isConnected } = useAccount();
-  const { session, isHolder } = useSession();
+  const { session, isHolder, isPending: sessionPending } = useSession();
 
   const shown = mounted && (isConnected || !!session);
-  const label = !shown ? signedOutLabel : session ? short(session.address) : `${short(address)} · sign in`;
-  const dot = session ? (isHolder ? "bg-ok" : "bg-warn") : "bg-gold";
+  // a connected wallet while the session is still loading: just the address, no "sign in" yet
+  // (it would flash for as long as /api/auth/session takes after every reload)
+  const checking = shown && !session && sessionPending;
+  const label = !shown ? signedOutLabel : session ? short(session.address) : checking ? short(address) : `${short(address)} · sign in`;
+  const dot = session ? (isHolder ? "bg-ok" : "bg-warn") : checking ? "bg-mute motion-safe:animate-pulse" : "bg-gold";
 
   return (
     <>
       <button
         type="button"
         className={`btn ${shown || variant === "quiet" ? "btn-ghost" : "btn-primary"} ${className}`}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          onOpen?.();
+          setOpen(true);
+        }}
         aria-haspopup="dialog"
+        aria-busy={checking || undefined}
       >
         {shown && <span className={`h-1.5 w-1.5 rounded-full ${dot}`} aria-hidden />}
         {shown ? <span className="mono">{label}</span> : label}

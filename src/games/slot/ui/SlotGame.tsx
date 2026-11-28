@@ -7,6 +7,7 @@ import { BET_STEPS } from "../config";
 import { CasinoLazy } from "@/casino/CasinoLazy";
 import { setDowngradeHold, useQuality } from "@/casino/quality";
 import { ThreeDToggle } from "@/casino/ThreeDToggle";
+import { useDialog } from "@/components/motion";
 import { DomMachine } from "./DomMachine";
 import { Paytable } from "./Paytable";
 import { Fairness } from "./Fairness";
@@ -299,7 +300,7 @@ function Hud({
             The lights are coming up.{" "}
             {/* the slot's one skip control (the stage shows its own only on the home hero) */}
             {controls && (
-              <button type="button" className={`${styles.textBtn} tap`} onClick={() => controls.skipIntro()}>
+              <button type="button" className={`${styles.textBtn} ${styles.skip}`} onClick={() => controls.skipIntro()}>
                 Skip
               </button>
             )}
@@ -356,18 +357,11 @@ const noopSubscribe = () => () => {};
 
 function Sheet({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
-  const opener = useRef<Element | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    opener.current = document.activeElement;
-    ref.current?.querySelector<HTMLElement>("button")?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      (opener.current as HTMLElement | null)?.focus?.();
-    };
-  }, [open, onClose]);
+  const scrim = useRef<HTMLDivElement>(null);
+  // the wallet picker's contract: focus in (the close key first), Tab trapped, the room behind inert,
+  // focus back to the opener. Escape's listener holds still across re-renders (onClose is inline and
+  // the HUD re-renders through the intro), so the first press closes the drawer.
+  useDialog(open, ref, onClose, scrim);
   // portalled to <body>: the page template animates a transform, which would trap position: fixed
   const mounted = useSyncExternalStore(
     noopSubscribe,
@@ -377,7 +371,7 @@ function Sheet({ open, title, onClose, children }: { open: boolean; title: strin
   if (!mounted) return null;
   return createPortal(
     <div className={styles.portal}>
-      <div className={styles.scrim} data-open={open} onClick={onClose} aria-hidden />
+      <div ref={scrim} className={styles.scrim} data-open={open} onClick={onClose} aria-hidden />
       <div ref={ref} className={styles.sheet} data-open={open} role="dialog" aria-modal="true" aria-label={title} inert={!open}>
         <div className={styles.sheetHead}>
           <h2 className={styles.sheetTitle}>{title}</h2>

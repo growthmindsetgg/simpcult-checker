@@ -74,7 +74,8 @@ export function DaoHome({ archive }: { archive: ArchivedProposal[] }) {
         {(["live", "past", "archive"] as const).map((t) => (
           <button key={t} type="button" onClick={() => setTab(t)} data-active={tab === t} aria-pressed={tab === t}>
             {t[0].toUpperCase() + t.slice(1)}
-            <span className="num">{t === "live" ? live.length : t === "past" ? past.length : shownArchive.length}</span>
+            {/* full strength: 0.7 white on the lit purple segment fell under 4.5:1 */}
+            <span className="num opacity-100">{t === "live" ? live.length : t === "past" ? past.length : shownArchive.length}</span>
           </button>
         ))}
       </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAccount, useConnect, useConnectors, useDisconnect, useSwitchChain, type Connector } from "wagmi";
@@ -14,6 +14,7 @@ import {
   humanError,
   isPendingRequestError,
   PENDING_REQUEST_MSG,
+  type SignInPhase,
 } from "@/lib/useSession";
 import { enableWalletConnect } from "@/lib/wagmi";
 import { Icon } from "../Icon";
@@ -169,7 +170,9 @@ export function WalletList({
   const injected = noWallet ? [] : connectors.filter((c) => c.type === "injected" && !(c.id === "injected" && announced));
   // present only when NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID is set (src/lib/wagmi.ts)
   const wc = connectors.find((c) => c.type === "walletConnect");
-  const links = walletLinks(path || "/");
+  // the whole address, query string included (a deep link to /portal?tab=… must land on the same view).
+  // read at render: this block only shows on touch screens, which are known only after hydration
+  const links = walletLinks(`${path || "/"}${coarse && typeof window !== "undefined" ? window.location.search : ""}`);
 
   async function connect(c: Connector) {
     setErr(null);
@@ -407,25 +410,19 @@ function Verify({
   const logout = useLogout();
   const { disconnect, disconnectAsync } = useDisconnect();
   const [mode, setMode] = useState<"sig" | "tx">("sig");
-  // a signature / transaction prompt the wallet never answered: offer a way out instead of a forever spinner
-  const sigStalled = useStalled(sig.isPending, sig.submittedAt, 10000);
-  const txStalled = useStalled(tx.isPending, tx.submittedAt, 45000);
+  // a signature / transaction prompt the wallet never answered: offer a way out instead of a forever
+  // spinner. The clock starts when the wallet is actually asked, not while the site fetches the code.
+  const sigStalled = useStalled(sig.phase === "wallet", sig.walletAt, 10000);
+  const txStalled = useStalled(tx.phase === "wallet" || tx.phase === "confirm", tx.walletAt, 45000);
   const busy = (sig.isPending && !sigStalled) || (tx.isPending && !txStalled);
   const anyErr = sig.error ?? tx.error;
   const err = anyErr ? humanError(anyErr) : null;
+  const signingOut = logout.isPending;
 
-  // toast once per session appearance (side effect on external store — no React state)
-  const toastedFor = useRef<string | null>(null);
-  useEffect(() => {
-    if (!session) {
-      toastedFor.current = null;
-      return;
-    }
-    const key = `${session.address}:${session.method}`;
-    if (toastedFor.current === key) return;
-    toastedFor.current = key;
-    toast.ok("Signed in", isHolder ? `Holding ${session.balance} Simp Cult NFT${session.balance === 1 ? "" : "s"}` : "This wallet holds no Simp Cult NFT.");
-  }, [session, isHolder]);
+  // one toast per sign-in, from the sign-in itself: reopening the picker never repeats it
+  const signedIn = (s: { balance: number }) =>
+    toast.ok("Signed in", s.balance > 0 ? `Holding ${s.balance} Simp Cult NFT${s.balance === 1 ? "" : "s"}` : "This wallet holds no Simp Cult NFT.");
+  const start = (m: "sig" | "tx") => (m === "sig" ? sig.mutate(undefined, { onSuccess: signedIn }) : tx.mutate(undefined, { onSuccess: signedIn }));
 
   return (
     <>
@@ -501,8 +498,15 @@ function Verify({
             </Link>
           </div>
           <div className="flex justify-between text-[13px] text-mute">
-            <button type="button" className="-mx-2 min-h-11 px-2 hover:text-white" onClick={() => logout.mutate()}>
-              Sign out
+            <button
+              type="button"
+              className="-mx-2 inline-flex min-h-11 items-center gap-2 px-2 hover:text-white disabled:cursor-wait disabled:opacity-60"
+              onClick={() => logout.mutate()}
+              disabled={signingOut}
+              aria-busy={signingOut}
+            >
+              {signingOut && <Icon name="spinner" className="h-3.5 w-3.5" />}
+              {signingOut ? "Signing out…" : "Sign out"}
             </button>
             {onConnect ? (
               <button type="button" className="-mx-2 min-h-11 px-2 hover:text-white" onClick={onConnect}>
@@ -511,7 +515,8 @@ function Verify({
             ) : (
               <button
                 type="button"
-                className="-mx-2 min-h-11 px-2 hover:text-white"
+                className="-mx-2 min-h-11 px-2 hover:text-white disabled:cursor-wait disabled:opacity-60"
+                disabled={signingOut}
                 onClick={() => {
                   logout.mutate();
                   disconnect();
@@ -551,23 +556,17 @@ function Verify({
             className="btn btn-primary w-full"
             disabled={busy || isLoading}
             aria-busy={busy}
-            onClick={() => (mode === "sig" ? sig.mutate() : tx.mutate())}
+            onClick={() => start(mode)}
           >
             {busy ? <Icon name="spinner" /> : mode === "sig" ? "Sign in (free)" : "Send the 0 MON check"}
           </button>
-          {sig.isPending && !sigStalled && <WalletWaiting className="text-center" />}
-          {tx.isPending && !txStalled && (
-            <p className="text-center text-[13px] text-dim" role="status" aria-live="polite">
-              {WAITING_COPY} Then it takes a few seconds to confirm on Monad.
-            </p>
-          )}
+          <SignInStatus sig={sig.phase} tx={tx.phase} sigStalled={sigStalled} txStalled={txStalled} className="text-center" />
           {(sigStalled || txStalled) && (
             <StalledNote
               onRetry={() => {
                 sig.reset();
                 tx.reset();
-                if (mode === "sig") sig.mutate();
-                else tx.mutate();
+                start(mode);
               }}
               onStartOver={() => {
                 sig.reset();
@@ -595,10 +594,48 @@ function Verify({
 }
 
 /* ── bits ─────────────────────────────────────────────────── */
+/**
+ * One status line under a sign-in button, per phase: nothing while the site fetches the code (the
+ * button spins), "check your wallet" only once the wallet has been asked, then what the site is doing.
+ */
+export function SignInStatus({
+  sig,
+  tx,
+  sigStalled,
+  txStalled,
+  className = "",
+}: {
+  sig: SignInPhase;
+  tx: SignInPhase;
+  sigStalled: boolean;
+  txStalled: boolean;
+  className?: string;
+}) {
+  const line =
+    sig === "wallet" && !sigStalled
+      ? WAITING_COPY
+      : sig === "verify"
+        ? "Signed. Checking it now…"
+        : tx === "wallet" && !txStalled
+          ? `${WAITING_COPY} Then it takes a few seconds to confirm on Monad.`
+          : tx === "confirm" && !txStalled
+            ? "Sent. Waiting for Monad to confirm it…"
+            : tx === "verify"
+              ? "Confirmed. Checking it now…"
+              : null;
+  // the live region stays mounted so each new line is announced
+  return (
+    <p className={`text-[13px] leading-relaxed text-dim empty:hidden ${className}`} role="status" aria-live="polite">
+      {line}
+    </p>
+  );
+}
+
 function Header({ title, sub }: { title: string; sub: React.ReactNode }) {
   return (
     <div>
-      <h2 className="t-h2 text-[30px]">{title}</h2>
+      {/* pr: clear of the dialog's close button in the corner */}
+      <h2 className="t-h2 pr-11 text-[30px]">{title}</h2>
       <div className="mt-2 text-[13px] text-dim">{sub}</div>
     </div>
   );

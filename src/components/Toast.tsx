@@ -1,13 +1,22 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Icon } from "./Icon";
+import s from "./chrome.module.css";
 
-/** tiny dep-free toast store: bottom-right cream slips, auto-dismiss */
+/**
+ * tiny dep-free toast store: cream slips, bottom-right (under the nav on touch screens and narrow
+ * windows, clear of bottom sheets).
+ * One polite live region for the whole stack. Timers pause while the stack is hovered or holds
+ * focus, and while the tab is hidden. Errors stay at least 8 s.
+ */
 
 export type ToastTone = "info" | "ok" | "bad" | "warn";
 export type ToastItem = { id: number; tone: ToastTone; title: string; body?: string; ttl: number };
+
+/** an error is read, not glanced at: never shorter than this (0 = until dismissed) */
+const MIN_ERROR_TTL = 8000;
 
 let seq = 1;
 let items: ToastItem[] = [];
@@ -36,10 +45,9 @@ function serverSnapshot() {
 export const toast = {
   show(t: Omit<ToastItem, "id">) {
     const id = seq++;
-    const item = { ...t, id };
-    items = [...items, item];
+    const ttl = t.tone === "bad" && t.ttl > 0 ? Math.max(t.ttl, MIN_ERROR_TTL) : t.ttl;
+    items = [...items, { ...t, ttl, id }];
     emit();
-    if (t.ttl > 0) setTimeout(() => toast.dismiss(id), t.ttl);
     return id;
   },
   info(title: string, body?: string, ttl = 4200) {
@@ -48,7 +56,7 @@ export const toast = {
   ok(title: string, body?: string, ttl = 4200) {
     return toast.show({ tone: "ok", title, body, ttl });
   },
-  bad(title: string, body?: string, ttl = 6000) {
+  bad(title: string, body?: string, ttl = 10000) {
     return toast.show({ tone: "bad", title, body, ttl });
   },
   warn(title: string, body?: string, ttl = 5000) {
@@ -71,10 +79,41 @@ const TONE_ICON: Record<ToastTone, "check" | "warn" | "close" | "shield"> = {
   info: "shield",
 };
 
+function subscribeHidden(cb: () => void) {
+  document.addEventListener("visibilitychange", cb);
+  return () => document.removeEventListener("visibilitychange", cb);
+}
+const PHONE = "(pointer: coarse), (max-width: 640px)";
+function subscribePhone(cb: () => void) {
+  const mq = window.matchMedia(PHONE);
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+}
+
 export function Toaster() {
   const list = useSyncExternalStore(subscribe, snapshot, serverSnapshot);
+  const hidden = useSyncExternalStore(subscribeHidden, () => document.hidden, () => false);
+  // phones: slips drop from the top (and leave upward), so they never sit on a sheet's bottom row
+  const top = useSyncExternalStore(subscribePhone, () => window.matchMedia(PHONE).matches, () => false);
+  const [hover, setHover] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const paused = hover || focus || hidden;
+  const dy = top ? -12 : 12;
+
   return (
-    <div className="toast-host" aria-live="polite" aria-atomic="false">
+    <div
+      className={`toast-host ${s.toastHost}`}
+      aria-live="polite"
+      aria-relevant="additions text"
+      aria-label="Notifications"
+      role="region"
+      onPointerEnter={() => setHover(true)}
+      onPointerLeave={() => setHover(false)}
+      onFocus={() => setFocus(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocus(false);
+      }}
+    >
       <AnimatePresence initial={false}>
         {list.map((t) => (
           <motion.div
@@ -82,12 +121,12 @@ export function Toaster() {
             layout
             className="toast"
             data-tone={t.tone}
-            role="status"
-            initial={{ opacity: 0, y: 12, rotate: -1.2 }}
+            initial={{ opacity: 0, y: dy, rotate: -1.2 }}
             animate={{ opacity: 1, y: 0, rotate: 0 }}
-            exit={{ opacity: 0, y: 10, transition: { duration: 0.16 } }}
+            exit={{ opacity: 0, y: dy * 0.8, transition: { duration: 0.16 } }}
             transition={{ duration: 0.26, ease: [0.23, 1, 0.32, 1] }}
           >
+            <Countdown id={t.id} ttl={t.ttl} paused={paused} />
             <span className="toast-icon" aria-hidden>
               <Icon name={TONE_ICON[t.tone]} className="h-4 w-4" />
             </span>
@@ -95,11 +134,7 @@ export function Toaster() {
               <div className="toast-title">{t.title}</div>
               {t.body && <div className="toast-body">{t.body}</div>}
             </div>
-            <button
-              className="toast-close"
-              aria-label="dismiss"
-              onClick={() => toast.dismiss(t.id)}
-            >
+            <button type="button" className={`toast-close ${s.toastClose}`} aria-label="Dismiss notification" onClick={() => toast.dismiss(t.id)}>
               <Icon name="close" className="h-3 w-3" />
             </button>
           </motion.div>
@@ -107,4 +142,19 @@ export function Toaster() {
       </AnimatePresence>
     </div>
   );
+}
+
+/** the slip's own timer: counts down only while nothing holds the stack, keeps what's left between pauses */
+function Countdown({ id, ttl, paused }: { id: number; ttl: number; paused: boolean }) {
+  const left = useRef(ttl);
+  useEffect(() => {
+    if (ttl <= 0 || paused) return;
+    const from = Date.now();
+    const t = window.setTimeout(() => toast.dismiss(id), left.current);
+    return () => {
+      clearTimeout(t);
+      left.current = Math.max(0, left.current - (Date.now() - from));
+    };
+  }, [id, ttl, paused]);
+  return null;
 }
