@@ -160,7 +160,7 @@ async function bumpCap(kind: SubmissionKind, a: string, tokens: number[] | null)
     throw new HttpError(
       429,
       kind === "season_post"
-        ? `That’s all ${dailyCap(kind)} season post tries used this season.`
+        ? `That’s all ${dailyCap(kind)} claim post tries used this season.`
         : `Daily limit reached (${dailyCap(kind)} a day). Come back after 00:00 UTC.`,
       "cap",
     );
@@ -178,7 +178,7 @@ async function bumpCap(kind: SubmissionKind, a: string, tokens: number[] | null)
   if (!took) {
     throw new HttpError(
       429,
-      "Your simps already used today’s slips from another wallet. Come back after 00:00 UTC.",
+      "Your NFTs already submitted today from another wallet. Come back after 00:00 UTC.",
       "tokens_used",
     );
   }
@@ -293,7 +293,7 @@ export async function submit(addr: string, input: SubmitInput): Promise<Submissi
     } else if (profile.card) {
       bucket = "card";
     } else {
-      throw new HttpError(403, "Alpha slips are for holders and Monad Card holders.", "not_holder");
+      throw new HttpError(403, "Alpha is for Simp Cult holders and Monad Card holders.", "not_holder");
     }
   } else if (kind === "simp_post") {
     const b = communityBucket(profile);
@@ -311,10 +311,10 @@ export async function submit(addr: string, input: SubmitInput): Promise<Submissi
     const w = finalWindow(season);
     const now = Date.now();
     if (now < w.start || now >= w.end) {
-      throw new HttpError(409, "The season post opens in the last 48 hours of the season.", "window_closed");
+      throw new HttpError(409, "The claim post opens in the last 48 hours of the season.", "window_closed");
     }
     if (await store().get<string>(K.seasonPost(season, a))) {
-      throw new HttpError(409, "Your season post is already in. You’re set for the season-end share.", "already");
+      throw new HttpError(409, "Your claim post is in. You’re set for the season-end bonus.", "already");
     }
     bucket = holder ? "active" : (communityBucket(profile) ?? "active");
   }
@@ -375,7 +375,7 @@ async function submitPost(
   if (postedAt > Date.now() + 60_000) refuse(400, "That post link looks off.", "bad_url");
   if (postedAt < seasonBounds(season).start) refuse(400, "That post is from before this season.", "too_old");
   if (kind === "season_post" && postedAt < finalWindow(season).start) {
-    refuse(400, "The season post has to be posted inside the last 48 hours. Post a new one, then drop that link.", "too_old");
+    refuse(400, "The claim post has to be posted inside the last 48 hours. Post a new one, then submit that link.", "too_old");
   }
   if (Date.now() - postedAt > maxAge * 86_400_000) refuse(400, `Posts older than ${maxAge} days don’t count.`, "too_old");
 
@@ -385,7 +385,7 @@ async function submitPost(
     refuse(
       429,
       kind === "season_post"
-        ? `That’s all ${dailyCap(kind)} season post tries used this season.`
+        ? `That’s all ${dailyCap(kind)} claim post tries used this season.`
         : `Daily limit reached (${dailyCap(kind)} a day). Come back after 00:00 UTC.`,
       "cap",
     );
@@ -408,12 +408,12 @@ async function submitPost(
   if (!hasSimp(o.text)) {
     refuse(
       400,
-      "No “simp” in that post. Say simp (simps, simping, #simp and $simp count; “simple” doesn’t), early on: X’s embed only shows about the first 280 characters.",
+      "No “simp” in that post. Say simp (simps, simping and #simp count; “simple” doesn’t), early on: X’s embed only shows about the first 280 characters.",
       "no_simp",
     );
   }
   if (kind === "season_post" && !hasKeyword(o.text, POINTS_CONFIG.x.seasonKeywords)) {
-    refuse(400, "The season post has to mention the season. Say “season” and “simp”, then drop the new link.", "no_season");
+    refuse(400, "The claim post has to mention the season. Say “season” and “simp”, then submit the new link.", "no_season");
   }
   if (kind === "season_post" && (await store().get<unknown>(K.settle(season)))) {
     refuse(409, `Season ${season} is already closed.`, "season_frozen");
