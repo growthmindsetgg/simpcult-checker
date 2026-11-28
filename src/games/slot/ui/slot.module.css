@@ -517,7 +517,7 @@
   color: var(--text);
 }
 .betValue span {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-3);
   white-space: nowrap;
 }
@@ -630,6 +630,16 @@
   display: grid;
   padding-bottom: 4px; /* room for the key's skirt */
 }
+/* two keys: they sit in a row under the text instead of squeezing it */
+.slip[data-stack] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.slip[data-stack] .slipAction {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
 
 /* ── drawers ────────────────────────────────────────────── */
 .scrim {
@@ -718,7 +728,7 @@
 }
 .payBet {
   font-family: var(--f-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   color: #7a5262;
 }
 .payIntro {
@@ -779,13 +789,13 @@
 }
 .payAmt small {
   display: block;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 500;
   color: #7a5262;
 }
 .payFoot {
   margin-top: 10px;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.5;
   color: #6a4f5d;
 }
@@ -898,7 +908,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   gap: 3px 12px;
   font-family: var(--f-mono);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.45;
 }
 .receiptRows dt {
@@ -932,7 +942,7 @@
   position: relative;
   z-index: 3;
   padding: 6px 16px 14px;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
   text-align: center;
   color: var(--text-3);
@@ -1024,7 +1034,7 @@
   }
   .room[data-mode="stage"] .credits {
     padding: 4px 16px 10px;
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.4;
   }
 }

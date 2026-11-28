@@ -47,6 +47,19 @@
     padding-bottom: clamp(56px, 9vh, 104px);
   }
 }
+.heroEyebrow {
+  display: block;
+  margin-bottom: 14px;
+  max-width: 34ch;
+  line-height: 1.5;
+  color: var(--gold-hi);
+  text-shadow: 0 1px 12px rgb(14 9 28 / 0.8);
+}
+@media (min-width: 900px) {
+  .heroEyebrow {
+    max-width: none;
+  }
+}
 .heroTitle {
   max-width: 9ch;
   font-family: var(--display);
@@ -246,7 +259,7 @@
 }
 .ticketSerial {
   font-family: var(--font-sans);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -300,9 +313,9 @@
   writing-mode: vertical-rl;
   rotate: 180deg;
   font-family: var(--font-sans);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 500;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--paper-ink-2);
 }
@@ -404,7 +417,7 @@
 }
 .plaqueKicker {
   font-family: var(--font-sans);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -663,7 +676,7 @@
 }
 .chipVal {
   font-family: var(--font-mono), monospace;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--paper-ink);
@@ -672,7 +685,7 @@
 .chipSeason {
   margin-top: -4px;
   font-family: var(--font-sans);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -802,6 +815,13 @@
   gap: 8px 22px;
   font-size: 15px;
 }
+@media (pointer: coarse) {
+  /* each link's 44px target (.tap) needs its own row: no overlapping hit areas */
+  .doors {
+    row-gap: 26px;
+    padding-block: 6px;
+  }
+}
 .wall {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -857,6 +877,7 @@
     letter-spacing: 0.02em;
   }
   .chipVal {
-    font-size: 10.5px;
+    font-size: 12px;
+    letter-spacing: -0.04em;
   }
 }

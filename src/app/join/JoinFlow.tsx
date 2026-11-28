@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useAccount } from "wagmi";
+import { useAccount, useDisconnect } from "wagmi";
 import { isAddress } from "viem";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "motion/react";
@@ -21,18 +21,18 @@ import {
 } from "@/lib/useSession";
 import { useMounted } from "@/lib/useMounted";
 import { CHAIN, CHAIN_ID, SITE, short } from "@/lib/config";
-import { WalletButton } from "@/components/wallet/WalletButton";
-import { StalledNote } from "@/components/wallet/StalledNote";
+import { WalletList, FreeNote } from "@/components/wallet/WalletModal";
+import { StalledNote, WalletWaiting, STALLED_COPY, WAITING_COPY } from "@/components/wallet/StalledNote";
+import { useCoarsePointer } from "@/components/motion";
 import { useStalled } from "@/components/wallet/useStalled";
 import { Icon } from "@/components/Icon";
 import { toast } from "@/components/Toast";
 
 /*
  * /join
- *   1. how do you want to verify?   connect a wallet | send a transaction
- *   2. prove it                      SIWE signature  | "send and set" self-tx
- *   3. telegram (optional)           @handle for 3x points, skippable
- *   4. you're in
+ *   1. prove the wallet is yours     connect a wallet (SIWE signature) | send a 0 MON check to yourself
+ *   2. telegram (optional)           @handle for 3x points, skippable
+ *   then a success screen            "you're in", telegram controls, sign out
  * Non-holders can finish too: points have categories beyond holders.
  */
 
@@ -108,7 +108,7 @@ export function JoinFlow() {
 
   const chosen: Via | null = !mounted ? null : (via ?? (connected ? "wallet" : null));
   const tgOpen = verified && (editingTg || (!tg.isLoading && !link && !skipped));
-  const step = !verified ? (chosen ? 2 : 1) : tgOpen || tg.isLoading ? 3 : 4;
+  const step = !verified ? 1 : tgOpen || tg.isLoading ? 2 : 3;
 
   const skip = () => {
     const who = session?.address.toLowerCase() ?? null;
@@ -118,85 +118,77 @@ export function JoinFlow() {
   };
 
   return (
-    <div className="mt-12">
-      <ol
-        className="relative space-y-4"
-        aria-label="join steps"
-        onPointerDown={(e) => (e.currentTarget.dataset.touched = "1")}
-        onKeyDown={(e) => (e.currentTarget.dataset.touched = "1")}
-      >
-        <div className="step-track" aria-hidden>
-          <motion.span
-            initial={false}
-            animate={{ height: `${((step - 1) / 3) * 100}%` }}
-            transition={{ duration: 0.9, ease: [0.23, 1, 0.32, 1] }}
-          />
-        </div>
-
-        <StepCard
-          n={1}
-          step={step}
-          title="How do you want to verify?"
-          summary={
-            verified ? (
-              <>Verified {session!.method === "siwe" ? "with a signature" : "with a self-transaction"}</>
-            ) : chosen ? (
-              <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                {chosen === "wallet" ? "With a connected wallet" : "By sending a transaction"}
-                <button type="button" className="link text-[13px]" onClick={() => setVia(chosen === "wallet" ? "send" : "wallet")}>
-                  {chosen === "wallet" ? "Send a transaction instead" : "Connect a wallet instead"}
-                </button>
-              </span>
-            ) : null
-          }
-        >
-          <ChooseVia onPick={setVia} />
-        </StepCard>
-
-        <StepCard
-          n={2}
-          step={step}
-          title={chosen === "send" ? "Send and set" : "Prove it’s yours"}
-          summary={verified ? <span className="mono">{short(session!.address)}</span> : null}
-        >
-          {chosen === "send" ? (
-            <SendAndSet prefill={connected ? address : undefined} />
-          ) : (
-            <SignIn
-              connected={connected}
-              address={address}
-              other={serverSession && !session ? serverSession : null}
-              loading={isLoading}
-              onSendInstead={() => setVia("send")}
+    <div
+      className="mt-12"
+      onPointerDown={(e) => (e.currentTarget.dataset.touched = "1")}
+      onKeyDown={(e) => (e.currentTarget.dataset.touched = "1")}
+    >
+      {step === 3 && session ? (
+        <Done session={session} status={tg.data ?? null} onEditTg={() => setEditingTg(true)} />
+      ) : (
+        <ol className="relative space-y-4" aria-label="Join steps">
+          <div className="step-track" aria-hidden>
+            <motion.span
+              initial={false}
+              animate={{ height: `${(step - 1) * 100}%` }}
+              transition={{ duration: 0.9, ease: [0.23, 1, 0.32, 1] }}
             />
-          )}
-        </StepCard>
+          </div>
 
-        <StepCard
-          n={3}
-          step={step}
-          title="Telegram for 3x (optional)"
-          summary={link ? <>@{link.handle} · 3x on</> : skipped ? "Skipped" : null}
-        >
-          {tg.isLoading ? (
-            <p className="flex items-center gap-2 text-sm text-mute">
-              <Icon name="spinner" /> Checking…
-            </p>
-          ) : (
-            <TelegramForm
-              current={link}
-              holder={tg.data?.holder ?? false}
-              onDone={() => setEditingTg(false)}
-              onSkip={skip}
-              editing={editingTg}
-            />
-          )}
-        </StepCard>
+          <StepCard
+            n={1}
+            step={step}
+            title="Prove the wallet is yours"
+            summary={
+              verified ? (
+                <>
+                  <span className="mono">{short(session!.address)}</span> ·{" "}
+                  {session!.method === "siwe" ? "signed in with a signature" : "signed in with a 0 MON check"}
+                </>
+              ) : null
+            }
+          >
+            <ChooseVia chosen={chosen} onPick={setVia} />
+            {chosen && (
+              <div className="mt-6">
+                {chosen === "send" ? (
+                  <SendAndSet prefill={connected ? address : undefined} />
+                ) : (
+                  <SignIn
+                    connected={connected}
+                    address={address}
+                    other={serverSession && !session ? serverSession : null}
+                    loading={isLoading}
+                    onSendInstead={() => setVia("send")}
+                  />
+                )}
+              </div>
+            )}
+          </StepCard>
 
-        <StepCard n={4} step={step} title="You’re in">
-          {session && <Done session={session} status={tg.data ?? null} onEditTg={() => setEditingTg(true)} />}
-        </StepCard>
-      </ol>
+          <StepCard
+            n={2}
+            step={step}
+            title="Add Telegram"
+            note="Optional, 3× points"
+            summary={link ? <>@{link.handle} · 3× on</> : skipped ? "Skipped" : null}
+          >
+            {tg.isLoading ? (
+              <p className="flex items-center gap-2 text-sm text-mute">
+                <Icon name="spinner" /> Checking…
+              </p>
+            ) : (
+              <TelegramForm
+                current={link}
+                holder={tg.data?.holder ?? false}
+                onDone={() => setEditingTg(false)}
+                onSkip={skip}
+                editing={editingTg}
+              />
+            )}
+          </StepCard>
+        </ol>
+      )}
 
       <SafetyAccordion />
     </div>
@@ -204,24 +196,24 @@ export function JoinFlow() {
 }
 
 /* ─── step 1: pick a path ─────────────────────────────────────────────── */
-function ChooseVia({ onPick }: { onPick: (v: Via) => void }) {
+function ChooseVia({ chosen, onPick }: { chosen: Via | null; onPick: (v: Via) => void }) {
   const opt =
-    "glass glass-hover flex w-full items-start gap-3 rounded-[var(--r-lg)] px-4 py-4 text-left focus-visible:outline-2 focus-visible:outline-offset-2";
+    "glass glass-hover flex min-h-[88px] w-full items-start gap-3 rounded-[var(--r-lg)] px-4 py-4 text-left data-[on=true]:border-[var(--gold-hi)] data-[on=true]:shadow-[inset_0_0_0_1px_var(--gold-hi),var(--shadow-1)]";
   return (
-    <div className="grid gap-2.5 sm:grid-cols-2">
-      <button type="button" className={opt} onClick={() => onPick("wallet")}>
+    <div className="grid gap-2.5 sm:grid-cols-2" role="group" aria-label="How to prove it">
+      <button type="button" className={opt} data-on={chosen === "wallet"} aria-pressed={chosen === "wallet"} onClick={() => onPick("wallet")}>
         <Icon name="wallet" className="mt-0.5 h-5 w-5 shrink-0 text-gold" />
         <span>
-          <span className="block text-[15px] font-medium text-text">Connect a wallet</span>
-          <span className="mt-1 block text-[13px] leading-snug text-dim">Sign a message. Free, no transaction.</span>
+          <span className="block text-[16px] font-medium text-text">Connect a wallet</span>
+          <span className="mt-1 block text-[13px] leading-snug text-dim">Sign a free message. No transaction, no gas.</span>
         </span>
       </button>
-      <button type="button" className={opt} onClick={() => onPick("send")}>
-        <Icon name="external" className="mt-0.5 h-5 w-5 shrink-0 text-gold" />
+      <button type="button" className={opt} data-on={chosen === "send"} aria-pressed={chosen === "send"} onClick={() => onPick("send")}>
+        <Icon name="chip" className="mt-0.5 h-5 w-5 shrink-0 text-gold" />
         <span>
-          <span className="block text-[15px] font-medium text-text">Send a transaction</span>
+          <span className="block text-[16px] font-medium text-text">Send a 0 MON check to yourself</span>
           <span className="mt-1 block text-[13px] leading-snug text-dim">
-            No connection here. Send 0 MON to yourself from any wallet app.
+            Nothing to connect. Works from any wallet app. Only gas is spent.
           </span>
         </span>
       </button>
@@ -245,9 +237,10 @@ function SignIn({
 }) {
   const sig = useVerifyBySignature();
   const tx = useVerifyByTransaction();
+  const { disconnectAsync } = useDisconnect();
   const [cantSign, setCantSign] = useState(false);
   // a prompt the wallet never answered (dismissed, or the app was closed): offer a way out, never a forever spinner
-  const sigStalled = useStalled(sig.isPending, sig.submittedAt);
+  const sigStalled = useStalled(sig.isPending, sig.submittedAt, 10000);
   const txStalled = useStalled(tx.isPending, tx.submittedAt, 45000);
   const sigBusy = sig.isPending && !sigStalled;
   const txBusy = tx.isPending && !txStalled;
@@ -257,8 +250,8 @@ function SignIn({
   if (!connected || !address) {
     return (
       <div className="space-y-3">
-        <p className="text-sm text-dim">Monad mainnet only. We never ask for approvals.</p>
-        <WalletButton />
+        <p className="text-[13px] text-dim">Choose your wallet. Monad mainnet only, and we never ask for approvals.</p>
+        <WalletList onSendInstead={onSendInstead} showSend={false} />
       </div>
     );
   }
@@ -274,9 +267,10 @@ function SignIn({
       {!cantSign ? (
         <>
           <p className="text-sm leading-relaxed text-dim">
-            Sign a plain-text message with <span className="mono text-text">{short(address)}</span>. It&rsquo;s not a
-            transaction: no gas, and it can&rsquo;t move or approve anything.
+            Sign a plain-text message with <span className="mono text-text">{short(address)}</span> to prove it&rsquo;s
+            yours.
           </p>
+          <FreeNote />
           <button
             type="button"
             className="btn btn-primary"
@@ -286,16 +280,17 @@ function SignIn({
           >
             {sigBusy ? (
               <>
-                <Icon name="spinner" /> check your wallet
+                <Icon name="spinner" /> Check your wallet
               </>
             ) : (
-              "sign in (free)"
+              "Sign in (free)"
             )}
           </button>
+          {sigBusy && <WalletWaiting />}
           <p className="text-[13px] text-mute">
             Wallet can&rsquo;t sign messages?{" "}
-            <button type="button" className="link" onClick={() => setCantSign(true)}>
-              verify with a transaction
+            <button type="button" className="link tap" onClick={() => setCantSign(true)}>
+              Send a 0 MON check instead
             </button>
           </p>
         </>
@@ -309,20 +304,25 @@ function SignIn({
             <button type="button" className="btn btn-primary" onClick={() => tx.mutate()} disabled={busy} aria-busy={txBusy}>
               {txBusy ? (
                 <>
-                  <Icon name="spinner" /> waiting for monad
+                  <Icon name="spinner" /> Waiting for Monad
                 </>
               ) : (
-                "send the 0-MON transaction"
+                "Send the 0 MON check"
               )}
             </button>
             <button type="button" className="btn btn-ghost" onClick={() => setCantSign(false)} disabled={busy}>
-              back to signing
+              Back to signing
             </button>
           </div>
+          {txBusy && (
+            <p className="text-[13px] text-dim" role="status" aria-live="polite">
+              {WAITING_COPY} Then it takes a few seconds to confirm on Monad.
+            </p>
+          )}
           <p className="text-[13px] text-mute">
             Rather send it yourself?{" "}
-            <button type="button" className="link" onClick={onSendInstead}>
-              copy the details instead
+            <button type="button" className="link tap" onClick={onSendInstead}>
+              Copy the details instead
             </button>
           </p>
         </>
@@ -335,19 +335,18 @@ function SignIn({
             if (sigStalled) sig.mutate();
             else tx.mutate();
           }}
-          onCancel={() => {
+          onStartOver={() => {
             sig.reset();
             tx.reset();
+            // disconnecting also ends a WalletConnect session, so the next attempt starts clean
+            void disconnectAsync().catch(() => {});
           }}
         >
-          <p>
-            Still waiting for your wallet. Open it (extension or app) to approve or reject the{" "}
-            {sigStalled ? "signature" : "transaction"}, or try again.
-          </p>
+          <p>{STALLED_COPY}</p>
         </StalledNote>
       )}
       {err && (
-        <p role="alert" className="text-xs text-bad">
+        <p role="alert" className="text-[13px] text-bad">
           {humanError(err)}
         </p>
       )}
@@ -355,7 +354,7 @@ function SignIn({
   );
 }
 
-/* ─── step 2b: "send and set" — no wallet connection at all ───────────── */
+/* ─── step 1b: a 0 MON check to yourself — no wallet connection at all ── */
 function SendAndSet({ prefill }: { prefill?: string }) {
   const qc = useQueryClient();
   const ids = useId();
@@ -389,7 +388,7 @@ function SendAndSet({ prefill }: { prefill?: string }) {
     onMutate: () => setNote(null),
     onSuccess: (d) => {
       store.del(CHALLENGE_KEY);
-      toast.ok("verified", `${short(d.address)} is yours`);
+      toast.ok("Signed in", `${short(d.address)} is yours`);
       qc.invalidateQueries({ queryKey: ["session"] });
     },
     onError: (e) => setNote({ tone: e instanceof ApiError && e.status === 409 ? "wait" : "bad", text: humanError(e) }),
@@ -435,14 +434,14 @@ function SendAndSet({ prefill }: { prefill?: string }) {
             aria-describedby={`${ids}-addr-hint`}
           />
           <button type="submit" className="btn btn-primary shrink-0" disabled={!addrOk || issue.isPending} aria-busy={issue.isPending}>
-            {issue.isPending ? <Icon name="spinner" /> : "get my code"}
+            {issue.isPending ? <Icon name="spinner" /> : "Get my code"}
           </button>
         </div>
-        <p id={`${ids}-addr-hint`} className={`text-xs ${addrTrim.length > 0 && !addrOk ? "text-bad" : "text-mute"}`}>
+        <p id={`${ids}-addr-hint`} className={`text-[13px] ${addrTrim.length > 0 && !addrOk ? "text-bad" : "text-mute"}`}>
           {addrTrim.length > 0 && !addrOk ? "That’s not a wallet address. It’s 0x plus 40 characters." : "Your public address, the one you receive to."}
         </p>
         {issue.error && (
-          <p role="alert" className="text-xs text-bad">
+          <p role="alert" className="text-[13px] text-bad">
             {humanError(issue.error)}
           </p>
         )}
@@ -461,29 +460,31 @@ function SendAndSet({ prefill }: { prefill?: string }) {
       <div className="rounded-[3px] bg-[linear-gradient(168deg,#f8efdd,var(--paper)_45%,var(--paper-2))] px-4 py-4 text-[var(--paper-ink)] shadow-[0_14px_30px_-16px_rgba(0,0,0,0.9)] sm:px-5">
         <dl className="space-y-3.5 text-[13px]">
           <SlipRow label="Network">
-            {CHAIN.name.toLowerCase()} · chain id {CHAIN_ID}
+            {CHAIN.name} · chain ID {CHAIN_ID}
           </SlipRow>
-          <SlipRow label="To (your own address)" copy={challenge.tx.to} copyLabel="copy the to address">
+          <SlipRow label="To (your own address)" copy={challenge.tx.to} copyLabel="Copy the to address">
             <span className="mono break-all">{challenge.tx.to}</span>
           </SlipRow>
           <SlipRow label="Amount">
             <span className="mono">0 MON</span>
           </SlipRow>
-          <SlipRow label="Data (hex)" copy={challenge.tx.data} copyLabel="copy the data">
+          <SlipRow label="Data (hex)" copy={challenge.tx.data} copyLabel="Copy the data">
             <span className="mono break-all">{challenge.tx.data}</span>
           </SlipRow>
         </dl>
-        <p className="mt-4 border-t border-[rgba(43,19,32,0.15)] pt-3 text-[12.5px] leading-relaxed text-[rgba(43,19,32,0.75)]">
-          Paste the data into your wallet&rsquo;s <i>hex data</i> or <i>data</i> field. Some wallets hide it under
-          advanced settings. Code {expired ? "expired" : <>expires in <span className="mono">{remaining}</span></>}.
+        <p className="mt-4 border-t border-[rgba(43,19,32,0.15)] pt-3 text-[13px] leading-relaxed text-[var(--paper-ink-2)]">
+          Paste the data into your wallet&rsquo;s <i>hex data</i> or <i>data</i> field. Code{" "}
+          {expired ? "expired" : <>expires in <span className="mono">{remaining}</span></>}.
         </p>
       </div>
+
+      <WalletHelp data={challenge.tx.data} />
 
       {expired ? (
         <div role="alert" className="space-y-3">
           <p className="text-sm text-bad">This code expired. Get a new one and send a new transaction with it.</p>
           <button type="button" className="btn btn-primary" onClick={() => issue.mutate()} disabled={issue.isPending} aria-busy={issue.isPending}>
-            {issue.isPending ? <Icon name="spinner" /> : "get a new code"}
+            {issue.isPending ? <Icon name="spinner" /> : "Get a new code"}
           </button>
         </div>
       ) : (
@@ -514,20 +515,20 @@ function SendAndSet({ prefill }: { prefill?: string }) {
             <button type="submit" className="btn btn-primary shrink-0" disabled={!hash || verify.isPending} aria-busy={verify.isPending}>
               {verify.isPending ? (
                 <>
-                  <Icon name="spinner" /> checking
+                  <Icon name="spinner" /> Checking
                 </>
               ) : (
-                "verify"
+                "Check it"
               )}
             </button>
           </div>
-          <p id={`${ids}-hash-hint`} className={`text-xs ${hashRaw.trim().length > 0 && !hash ? "text-bad" : "text-mute"}`}>
+          <p id={`${ids}-hash-hint`} className={`text-[13px] ${hashRaw.trim().length > 0 && !hash ? "text-bad" : "text-mute"}`}>
             {hashRaw.trim().length > 0 && !hash
               ? "A hash is 0x plus 64 characters. An explorer link works too."
               : "From your wallet’s activity list or an explorer link."}
           </p>
           {note && (
-            <p role="alert" className={`text-xs ${note.tone === "bad" ? "text-bad" : "text-warn"}`}>
+            <p role="alert" className={`text-[13px] ${note.tone === "bad" ? "text-bad" : "text-warn"}`}>
               {note.text}
             </p>
           )}
@@ -536,8 +537,8 @@ function SendAndSet({ prefill }: { prefill?: string }) {
 
       <p className="text-[13px] text-mute">
         Wrong address?{" "}
-        <button type="button" className="link" onClick={reset} disabled={verify.isPending}>
-          start over
+        <button type="button" className="link tap" onClick={reset} disabled={verify.isPending}>
+          Start over
         </button>{" "}
         (a transaction already sent with this code won&rsquo;t count after that).
       </p>
@@ -551,7 +552,7 @@ function SlipRow({ label, copy, copyLabel, children }: { label: string; copy?: s
       <dt className="font-serif text-[13.5px] italic text-[rgba(43,19,32,0.7)]">{label}</dt>
       <dd className="flex items-start justify-between gap-3 text-[var(--paper-ink)]">
         <span className="min-w-0 flex-1 pt-1.5">{children}</span>
-        {copy && <CopyButton value={copy} label={copyLabel ?? `copy ${label}`} />}
+        {copy && <CopyButton value={copy} label={copyLabel ?? `Copy ${label}`} />}
       </dd>
     </div>
   );
@@ -576,11 +577,114 @@ function CopyButton({ value, label }: { value: string; label: string }) {
   return (
     <button type="button" className="btn btn-ghost btn-on-paper btn-sm shrink-0" onClick={copy} aria-label={label}>
       <Icon name={copied ? "check" : "copy"} className="h-3.5 w-3.5" />
-      <span aria-hidden>{copied ? "copied" : "copy"}</span>
+      <span aria-hidden>{copied ? "Copied" : "Copy"}</span>
       <span className="sr-only" aria-live="polite">
-        {copied ? "copied" : ""}
+        {copied ? "Copied" : ""}
       </span>
     </button>
+  );
+}
+
+/*
+ * "Which wallet?": where the hex data field lives. Only MetaMask is spelled out, because only its
+ * steps are confirmed in official docs:
+ *   https://support.metamask.io/configure/transactions/how-to-add-a-memo-to-a-transaction/
+ *   ("Settings > Transactions > Show hex data", extension only; checked 2026-11-28)
+ * Every other wallet gets the generic pointer until its own docs are checked.
+ */
+const WALLET_HELP = {
+  metamask: {
+    name: "MetaMask",
+    steps: [
+      "In the MetaMask browser extension, open Settings → Transactions and turn on Show hex data.",
+      "Start a send to your own address for 0 MON.",
+      "Paste the data into the Hex data field and confirm.",
+    ],
+    note: "MetaMask’s docs list this for the extension only. On the MetaMask phone app, connect the wallet instead.",
+  },
+  other: {
+    name: "Another wallet",
+    steps: [
+      "Start a send to your own address for 0 MON.",
+      "Check your wallet’s advanced send options for a field called data, hex data or input data, and paste the data there.",
+    ],
+    note: "No data field? Your wallet can’t send this check. Connect it instead and sign a free message.",
+  },
+} as const;
+
+function WalletHelp({ data }: { data: string }) {
+  const [w, setW] = useState<keyof typeof WALLET_HELP>("metamask");
+  const coarse = useCoarsePointer();
+  const help = WALLET_HELP[w];
+  return (
+    <div className="glass px-4 py-4 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-[15px] font-medium text-text">Which wallet?</p>
+        <div className="segment pointer-coarse:[&>button]:h-11" role="group" aria-label="Which wallet">
+          {(Object.keys(WALLET_HELP) as (keyof typeof WALLET_HELP)[]).map((k) => (
+            <button key={k} type="button" data-active={w === k} aria-pressed={w === k} onClick={() => setW(k)}>
+              {WALLET_HELP[k].name}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-start">
+        <div className="min-w-0 flex-1">
+          <ol className="list-decimal space-y-1.5 pl-5 text-[14px] leading-relaxed text-dim marker:text-mute">
+            {help.steps.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ol>
+          <p className="mt-2 text-[13px] leading-relaxed text-mute">{help.note}</p>
+        </div>
+        {/* desktop → phone: scan the data instead of retyping it (no QR on the phone itself) */}
+        {!coarse && <QrData value={data} />}
+      </div>
+    </div>
+  );
+}
+
+type QrModules = { size: number; get(row: number, col: number): number | boolean };
+
+/**
+ * The data as a QR code. `qrcode` is already in node_modules (a WalletConnect dependency) and is
+ * loaded on demand, on desktop only, so it costs nothing anywhere else. Drawn as one SVG path:
+ * no data: URL, no innerHTML, nothing for the CSP to allow.
+ */
+function QrData({ value }: { value: string }) {
+  const [qr, setQr] = useState<{ value: string; d: string; size: number } | null>(null);
+  useEffect(() => {
+    let live = true;
+    import("qrcode")
+      .then((m) => {
+        // CommonJS: the bundler hands it over as the default export
+        const create = (m.create ?? (m as unknown as { default: typeof m }).default.create) as typeof m.create;
+        const modules: QrModules = create(value, { errorCorrectionLevel: "M" }).modules;
+        let d = "";
+        for (let y = 0; y < modules.size; y++)
+          for (let x = 0; x < modules.size; x++) if (modules.get(y, x)) d += `M${x} ${y}h1v1h-1z`;
+        if (live) setQr({ value, d, size: modules.size });
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [value]);
+  if (!qr || qr.value !== value) return null;
+  const q = 4; // quiet zone, in modules (the QR spec's minimum)
+  return (
+    <figure className="shrink-0 text-center">
+      <svg
+        viewBox={`${-q} ${-q} ${qr.size + q * 2} ${qr.size + q * 2}`}
+        className="h-32 w-32 rounded-[4px] bg-[var(--paper-hi)]"
+        shapeRendering="crispEdges"
+        role="img"
+        aria-label="QR code of the data"
+      >
+        <path d={qr.d} fill="var(--paper-ink)" />
+      </svg>
+      <figcaption className="mt-1.5 max-w-32 text-[12px] leading-snug text-mute">Scan with your phone to copy the data there.</figcaption>
+    </figure>
   );
 }
 
@@ -654,22 +758,22 @@ function TelegramForm({
         aria-invalid={handle.length > 0 && !valid}
         aria-describedby={`${ids}-tg-hint`}
       />
-      <p id={`${ids}-tg-hint`} className={`text-xs ${handle.length > 0 && !valid ? "text-bad" : "text-mute"}`}>
+      <p id={`${ids}-tg-hint`} className={`text-[13px] ${handle.length > 0 && !valid ? "text-bad" : "text-mute"}`}>
         {handle.length > 0 && !valid
           ? "5–32 letters, digits or _, starting with a letter and not ending with _."
           : "The @name in your Telegram settings."}
       </p>
-      <label className="flex cursor-pointer items-start gap-2.5 py-1 text-sm text-text">
+      <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-text">
         <input
           type="checkbox"
-          className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--gold)]"
+          className="h-5 w-5 shrink-0 accent-[var(--gold)]"
           checked={mine}
           onChange={(e) => setMine(e.target.checked)}
         />
         <span>This is my Telegram account</span>
       </label>
       {save.error && (
-        <p role="alert" className="text-xs text-bad">
+        <p role="alert" className="text-[13px] text-bad">
           {humanError(save.error)}
         </p>
       )}
@@ -679,17 +783,17 @@ function TelegramForm({
             <Icon name="spinner" />
           ) : (
             <>
-              <Icon name="telegram" className="h-4 w-4" /> {current ? "save handle" : "add telegram"}
+              <Icon name="telegram" className="h-4 w-4" /> {current ? "Save handle" : "Add Telegram"}
             </>
           )}
         </button>
         {editing && current ? (
           <button type="button" className="btn btn-ghost" onClick={onDone} disabled={save.isPending}>
-            cancel
+            Cancel
           </button>
         ) : (
           <button type="button" className="btn btn-ghost" onClick={onSkip} disabled={save.isPending}>
-            skip for now
+            Skip for now
           </button>
         )}
       </div>
@@ -697,12 +801,19 @@ function TelegramForm({
   );
 }
 
-/* ─── step 4: done ────────────────────────────────────────────────────── */
+/* ─── success screen ──────────────────────────────────────────────────── */
 function Done({ session, status, onEditTg }: { session: SessionInfo; status: TgStatus | null; onEditTg: () => void }) {
   const qc = useQueryClient();
   const logout = useLogout();
   const link = status?.link ?? null;
   const holder = session.balance > 0;
+  const heading = useRef<HTMLHeadingElement>(null);
+  // arriving here from the steps: move focus to the news (never on a plain page load)
+  useEffect(() => {
+    const h = heading.current;
+    const box = h?.closest<HTMLElement>("[data-touched]");
+    if (h && box && (document.activeElement === document.body || box.contains(document.activeElement))) h.focus({ preventScroll: true });
+  }, []);
 
   const remove = useMutation({
     mutationFn: () => api("/api/telegram/link", { method: "DELETE" }),
@@ -720,13 +831,21 @@ function Done({ session, status, onEditTg }: { session: SessionInfo; status: TgS
   });
 
   return (
-    <div className="space-y-5">
+    <section className="glass space-y-5 p-5 sm:p-7" aria-labelledby="join-done">
+      <div className="grid h-12 w-12 place-items-center rounded-full border-2 border-gold text-gold-hi shadow-[inset_0_0_0_4px_var(--ink-2),inset_0_0_0_5px_var(--gold-lo)]" aria-hidden>
+        <Icon name="check" className="h-5 w-5" />
+      </div>
+      <h2 id="join-done" ref={heading} tabIndex={-1} className="t-h2 outline-none">
+        You&rsquo;re in. Your welcome points land soon.
+      </h2>
       <div className="flex flex-wrap items-center gap-2">
         <span className="pill pill-ok">
-          Verified · <span className="mono">{short(session.address)}</span>
+          Signed in · <span className="mono">{short(session.address)}</span>
         </span>
-        <span className={`pill ${holder ? "pill-simp" : ""}`}>{holder ? `Holder · ${session.balance} Simp` : "No Simp NFT"}</span>
-        {link && <span className="pill pill-ok">Telegram 3x</span>}
+        <span className={`pill ${holder ? "pill-simp" : ""}`}>
+          {holder ? `Holder · ${session.balance} NFT${session.balance === 1 ? "" : "s"}` : "No Simp Cult NFT"}
+        </span>
+        {link && <span className="pill pill-ok">Telegram 3×</span>}
       </div>
 
       <div className="space-y-2 text-sm text-dim">
@@ -734,13 +853,13 @@ function Done({ session, status, onEditTg }: { session: SessionInfo; status: TgS
           <>
             <p>
               Telegram: <span className="mono text-text">@{link.handle}</span>
-              {link.method === "bot" ? " · verified with the bot" : ""}. 3x is on for every activity.
+              {link.method === "bot" ? " · verified with the bot" : ""}. 3× is on for every activity.
             </p>
             <p className="flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
-              <button type="button" className="link" onClick={onEditTg}>
+              <button type="button" className="link tap" onClick={onEditTg}>
                 Change handle
               </button>
-              <button type="button" className="link" onClick={() => remove.mutate()} disabled={remove.isPending}>
+              <button type="button" className="link tap" onClick={() => remove.mutate()} disabled={remove.isPending}>
                 {remove.isPending ? "Removing…" : "Remove"}
               </button>
             </p>
@@ -754,19 +873,19 @@ function Done({ session, status, onEditTg }: { session: SessionInfo; status: TgS
                   disabled={botVerify.isPending}
                   aria-busy={botVerify.isPending}
                 >
-                  {botVerify.isPending ? <Icon name="spinner" /> : <><Icon name="telegram" className="h-4 w-4" /> verify with the bot</>}
+                  {botVerify.isPending ? <Icon name="spinner" /> : <><Icon name="telegram" className="h-4 w-4" /> Verify with the bot</>}
                 </button>
                 {botVerify.data && (
-                  <p className="mt-2 text-xs">
+                  <p className="mt-2 text-[13px]">
                     Didn&rsquo;t open?{" "}
-                    <a className="link" href={botVerify.data.url} target="_blank" rel="noreferrer">
+                    <a className="link tap" href={botVerify.data.url} target="_blank" rel="noreferrer">
                       Open Telegram
                     </a>
                     . The code works once, for 10 minutes, from @{link.handle}.
                   </p>
                 )}
                 {botVerify.error && (
-                  <p role="alert" className="mt-2 text-xs text-bad">
+                  <p role="alert" className="mt-2 text-[13px] text-bad">
                     {humanError(botVerify.error)}
                   </p>
                 )}
@@ -776,22 +895,22 @@ function Done({ session, status, onEditTg }: { session: SessionInfo; status: TgS
         ) : (
           <p>
             No Telegram yet.{" "}
-            <button type="button" className="link" onClick={onEditTg}>
-              Add it for 3x points
+            <button type="button" className="link tap" onClick={onEditTg}>
+              Add it for 3× points
             </button>
           </p>
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <Link href="/portal" className="btn btn-primary">
-          open the portal
+      <div className="flex flex-wrap items-center gap-4">
+        <Link href="/portal" className="btn btn-primary btn-lg">
+          Go to my points
         </Link>
-        <button type="button" className="py-2 text-xs text-mute hover:text-text" onClick={() => logout.mutate()} disabled={logout.isPending}>
+        <button type="button" className="min-h-11 px-1 text-[13px] text-mute hover:text-text" onClick={() => logout.mutate()} disabled={logout.isPending}>
           Sign out
         </button>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -827,8 +946,8 @@ function SafetyAccordion() {
           >
             <ul className="glass mt-3 list-disc space-y-2 px-7 py-4 text-[13.5px] leading-relaxed text-dim marker:text-mute">
               <li>
-                <b className="text-text">No approvals, ever.</b> The only writes this site asks for are DAO propose/vote and
-                your own 0-MON self-transaction.
+                <b className="text-text">No approvals, ever.</b> The only transactions this site asks for are DAO votes and
+                proposals, and your own 0 MON check.
               </li>
               <li>
                 <b className="text-text">One chain.</b> Monad ({CHAIN_ID}) only. Nothing here asks you to switch.
@@ -839,10 +958,10 @@ function SafetyAccordion() {
               </li>
               <li>
                 <b className="text-text">One-time codes.</b> Each code works once, and only in the browser that asked for
-                it. A transaction code lasts 15 minutes.
+                it. A 0 MON check code lasts 15 minutes.
               </li>
               <li>
-                <b className="text-text">Telegram is optional.</b> Your handle earns 3x. Holders&rsquo; chat invites are
+                <b className="text-text">Telegram is optional.</b> Your handle earns 3×. Holders&rsquo; chat invites are
                 single-use and holders are re-checked hourly.
               </li>
             </ul>
@@ -858,12 +977,15 @@ function StepCard({
   n,
   step,
   title,
+  note,
   summary,
   children,
 }: {
   n: number;
   step: number;
   title: string;
+  /** a quiet aside after the title, e.g. "optional" */
+  note?: string;
   /** one line shown under a finished step */
   summary?: React.ReactNode;
   children: React.ReactNode;
@@ -877,9 +999,9 @@ function StepCard({
   // flow and focus was in it (never on load, when the session simply arrives)
   useEffect(() => {
     const h = heading.current;
-    const ol = h?.closest("ol");
+    const box = h?.closest<HTMLElement>("[data-touched]");
     const focus = document.activeElement;
-    if (prev.current !== step && active && h && ol?.dataset.touched && (focus === document.body || ol.contains(focus))) {
+    if (prev.current !== step && active && h && box && (focus === document.body || box.contains(focus))) {
       h.focus({ preventScroll: true });
       h.closest("li")?.scrollIntoView({ block: "nearest" });
     }
@@ -907,6 +1029,7 @@ function StepCard({
         <h2 ref={heading} tabIndex={-1} className={`t-h3 text-[19px] outline-none ${!active && !done ? "!text-mute" : ""}`}>
           <span className="sr-only">step {n}: </span>
           {title}
+          {note && <span className="ml-2 font-sans text-[13px] font-normal not-italic tracking-normal text-mute">· {note}</span>}
           {done && <span className="sr-only"> (done)</span>}
         </h2>
       </div>

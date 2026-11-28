@@ -36,12 +36,13 @@ export function DaoHome({ archive }: { archive: ArchivedProposal[] }) {
         title="Simp DAO"
         lead="One NFT, one vote. Holders open proposals, holders decide. Every vote is a Monad transaction, so nobody edits history."
         aside={
-          mounted && session && isHolder && isConnected ? (
-            <button className="btn btn-primary" onClick={() => setCreating(true)} disabled={!DAO_DEPLOYED}>
+          // nothing to sign in for until voting opens (a "sign in to vote" key beside "not open yet" contradicts itself)
+          !DAO_DEPLOYED ? null : mounted && session && isHolder && isConnected ? (
+            <button className="btn btn-primary" onClick={() => setCreating(true)}>
               New proposal
             </button>
           ) : (
-            <WalletButton />
+            <WalletButton label="Sign in to vote" />
           )
         }
       />
@@ -53,7 +54,7 @@ export function DaoHome({ archive }: { archive: ArchivedProposal[] }) {
         <div className="on-light mt-10 flex flex-wrap items-baseline gap-x-5 gap-y-1.5 rounded-[var(--key-radius-xl)] bg-[var(--lav)] px-6 py-5 shadow-[0_24px_50px_-28px_rgba(14,9,28,0.8)]">
           <span className="t-caps text-[var(--lav-ink-2)]">Not open yet</span>
           <p className="font-serif text-[19px] italic leading-snug text-[var(--lav-ink)]">
-            Voting opens when the DAO contract is live on Monad.
+            Voting opens when the DAO contract goes live on Monad. Proposals will show here.
           </p>
         </div>
       )}
@@ -69,9 +70,9 @@ export function DaoHome({ archive }: { archive: ArchivedProposal[] }) {
 
       </Reveal>
 
-      <div className="segment mt-12">
+      <div className="segment mt-12 pointer-coarse:[&>button]:h-11" role="group" aria-label="Proposals">
         {(["live", "past", "archive"] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)} data-active={tab === t}>
+          <button key={t} type="button" onClick={() => setTab(t)} data-active={tab === t} aria-pressed={tab === t}>
             {t[0].toUpperCase() + t.slice(1)}
             <span className="num">{t === "live" ? live.length : t === "past" ? past.length : shownArchive.length}</span>
           </button>
@@ -79,19 +80,21 @@ export function DaoHome({ archive }: { archive: ArchivedProposal[] }) {
       </div>
 
       <Stagger key={tab} className="mt-7 grid gap-5 md:grid-cols-2">
-        {tab === "live" && (live.length ? live.map((p) => <ProposalCard key={p.id} p={p} quorum={quorum} />) : <Empty text={!mounted || props.isLoading ? "Loading proposals…" : "No live proposals. Holders can open one."} />)}
+        {tab === "live" && (live.length ? live.map((p) => <ProposalCard key={p.id} p={p} quorum={quorum} />) : <Empty text={!DAO_DEPLOYED ? "No proposals yet. They’ll show here once voting opens." : !mounted || props.isLoading ? "Loading proposals…" : "No live proposals right now."} />)}
         {tab === "past" && (past.length ? past.map((p) => <ProposalCard key={p.id} p={p} quorum={quorum} />) : <Empty text="Nothing has closed yet." />)}
         {tab === "archive" && (shownArchive.length ? shownArchive.map((a) => <ArchiveCard key={a.id} a={a} />) : <Empty text="Votes held before the on-chain DAO will be listed here." />)}
       </Stagger>
 
       <NewProposal open={creating} onClose={() => setCreating(false)} />
-      <p className="mt-12 text-[13px] text-mute">
-        Not verified yet? Sign in from the wallet menu or on the{" "}
-        <Link href="/join" className="link">
-          join page
-        </Link>
-        .
-      </p>
+      {!session && (
+        <p className="mt-12 text-[13px] text-mute">
+          Not signed in yet?{" "}
+          <Link href="/join" className="link tap">
+            Sign in and start earning
+          </Link>
+          .
+        </p>
+      )}
     </section>
   );
 }

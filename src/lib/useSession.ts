@@ -46,10 +46,10 @@ export async function api<T>(input: string, init?: RequestInit): Promise<T> {
   try {
     r = await fetch(input, { ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
   } catch {
-    throw new ApiError("can’t reach the site. check your connection and try again.", 0);
+    throw new ApiError("Can’t reach the site. Check your connection and try again.", 0);
   }
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new ApiError((data as { error?: string }).error ?? `request failed (${r.status})`, r.status);
+  if (!r.ok) throw new ApiError((data as { error?: string }).error ?? `Request failed (${r.status})`, r.status);
   return data as T;
 }
 
@@ -76,7 +76,7 @@ function errorChain(e: unknown): NonNullable<ErrLike>[] {
 
 /** the one line for a wallet that's still holding an earlier request (EIP-1193 -32002) */
 export const PENDING_REQUEST_MSG =
-  "Your wallet already has a request open. Open your wallet (extension or app), approve or reject it, then try again.";
+  "Your wallet still has an old request open, maybe from a tab you closed. Open your wallet, reject it, then tap Try again.";
 
 const PENDING_WORDS = /already pending|already processing|request (is )?(already )?in progress|previous request/i;
 
@@ -120,14 +120,14 @@ export function humanError(e: unknown): string {
   if (isPendingRequestError(e)) return PENDING_REQUEST_MSG;
   for (const x of chain) {
     if (x.code === 4001 || x.name === "UserRejectedRequestError" || /user (rejected|denied)|rejected the request/i.test(x.message ?? "")) {
-      return "you cancelled it in your wallet.";
+      return "You cancelled it in your wallet.";
     }
     if (x.name === "ProviderNotFoundError" || /provider not found/i.test(x.message ?? "")) {
-      return "no browser wallet found. install one, or verify by sending a transaction instead.";
+      return "No browser wallet found. Open this site in your wallet app, or send a transaction instead.";
     }
   }
   const err = chain[0];
-  const msg = err?.shortMessage ?? err?.message ?? "something went wrong. try again.";
+  const msg = err?.shortMessage ?? err?.message ?? "Something went wrong. Try again.";
   return msg.split("\n")[0];
 }
 
@@ -154,7 +154,7 @@ export function useVerifyBySignature() {
 
   return useMutation({
     mutationFn: async () => {
-      if (!address) throw new Error("connect a wallet first");
+      if (!address) throw new Error("Choose a wallet first.");
       dropPendingSelfTx();
       const { nonce } = await api<{ nonce: string }>("/api/auth/nonce");
       const message = createSiweMessage({
@@ -185,7 +185,7 @@ export function useVerifyByTransaction() {
 
   return useMutation({
     mutationFn: async () => {
-      if (!address || !client) throw new Error("connect a wallet first");
+      if (!address || !client) throw new Error("Choose a wallet first.");
       dropPendingSelfTx();
       const c = await api<SelfTxChallenge>("/api/auth/nonce", { method: "POST", body: JSON.stringify({ address }) });
       const hash = await walletPrompt(() =>

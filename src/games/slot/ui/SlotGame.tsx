@@ -184,13 +184,19 @@ function Hud({
           <Slip
             stamp="Members only"
             title="Take a seat, simp."
+            stack
             action={
-              <Link href="/join" className="btn btn-primary btn-lg">
-                Sign in
-              </Link>
+              <>
+                <Link href="/join" className="btn btn-primary">
+                  Sign in
+                </Link>
+                <Link href="/#earn" className="btn btn-ghost btn-on-paper">
+                  How to earn points
+                </Link>
+              </>
             }
           >
-            Prove your wallet to play. Spins use the SIMP Points you earn in the <Link href="/portal">portal</Link>.
+            Sign in to play. Spins use SIMP Points you earn by checking in and posting.
           </Slip>
         ) : status === "error" ? (
           <Slip
@@ -293,7 +299,7 @@ function Hud({
             The lights are coming up.{" "}
             {/* the slot's one skip control (the stage shows its own only on the home hero) */}
             {controls && (
-              <button type="button" className={styles.textBtn} onClick={() => controls.skipIntro()}>
+              <button type="button" className={`${styles.textBtn} tap`} onClick={() => controls.skipIntro()}>
                 Skip
               </button>
             )}
@@ -302,7 +308,11 @@ function Hud({
           "Opening the room…"
         ) : ready && !canAfford ? (
           <>
-            Not enough points for this spin. Lower it, or earn more in the <Link href="/portal">portal</Link>.
+            Not enough points for this spin. Lower it, or earn more in the{" "}
+            <Link href="/portal" className="tap">
+              portal
+            </Link>
+            .
           </>
         ) : ready ? (
           <span data-howto>{stage ? "Pull the lever, or press Space." : "Spin when ready. Space works too."}</span>
@@ -314,10 +324,22 @@ function Hud({
   );
 }
 
-/** a cream pit slip: title and one short line on the left, the single action on the right */
-function Slip({ stamp, title, action, children }: { stamp: string; title: string; action: ReactNode; children: ReactNode }) {
+/** a cream pit slip: title and one short line, the action on the right (or below, `stack`, for two keys) */
+function Slip({
+  stamp,
+  title,
+  action,
+  stack = false,
+  children,
+}: {
+  stamp: string;
+  title: string;
+  action: ReactNode;
+  stack?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <div className={styles.slip}>
+    <div className={styles.slip} data-stack={stack || undefined}>
       <span className={styles.slipStamp}>{stamp}</span>
       <div className={styles.slipText}>
         <p className={styles.slipTitle}>{title}</p>

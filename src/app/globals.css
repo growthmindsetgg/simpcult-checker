@@ -255,6 +255,18 @@ button,
 a {
   touch-action: manipulation;
 }
+/* inline text controls (a link or link-button inside a sentence): a 44px touch target on coarse
+   pointers without moving a single line of text. the hit area is a transparent ::after. */
+@media (pointer: coarse) {
+  .tap {
+    position: relative;
+  }
+  .tap::after {
+    content: "";
+    position: absolute;
+    inset: -14px -6px;
+  }
+}
 [id] {
   scroll-margin-top: 88px;
 }
@@ -362,7 +374,7 @@ a {
     align-items: center;
     font-family: var(--font-sans);
     font-style: normal;
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 500;
     line-height: 1.2;
     letter-spacing: 0.14em;
@@ -625,8 +637,12 @@ a {
   }
   /* small keys keep a 44px touch target on coarse pointers */
   @media (pointer: coarse) {
+    /* the ::after sits on the padding box: reach past the bezel too, or a 36px key gets a 41px target */
     .btn-sm::after {
-      inset: -4px calc(-1 * var(--bw));
+      inset: calc(-4px - var(--bw)) calc(-1 * var(--bw));
+    }
+    .btn-sm.btn-icon::after {
+      inset: calc(-4px - var(--bw));
     }
   }
 

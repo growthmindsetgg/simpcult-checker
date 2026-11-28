@@ -13,7 +13,7 @@ export function FooterCall() {
       <p>Check in today and your streak starts today. Tomorrow it’s a day shorter.</p>
       <div className={s.footKeys}>
         <Link href="/portal" className="btn btn-primary">
-          Say gsimp
+          Check in today
         </Link>
         <Link href="/games/slot" className={s.footQuiet}>
           or pull the lever

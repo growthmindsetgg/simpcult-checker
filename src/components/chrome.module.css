@@ -68,7 +68,7 @@
   display: inline-flex;
   align-items: center;
   margin-right: auto;
-  padding-block: 8px;
+  padding-block: 9px;
   color: var(--text);
   border-radius: 4px;
 }
@@ -177,8 +177,9 @@
 
 .toggle {
   position: relative;
-  height: 40px;
-  padding: 0 4px 0 12px;
+  height: 44px;
+  margin-inline-end: -4px;
+  padding: 0 8px 0 14px;
   font-family: var(--display);
   font-style: italic;
   font-size: 18px;
@@ -259,7 +260,7 @@
 }
 .menuKicker {
   font-family: var(--font-sans);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -326,8 +327,11 @@
   display: flex;
   justify-content: space-between;
   gap: 16px;
-  margin-top: 18px;
+  margin-top: 6px;
   font-size: 13px;
+}
+.menuSmall a {
+  padding-block: 12px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -430,7 +434,7 @@
 .footCols h2 {
   margin-bottom: 14px;
   font-family: var(--font-sans);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -461,6 +465,28 @@
 }
 .crew span {
   color: var(--text-3);
+}
+/* touch: every footer link row is a 44px target. the rows get taller here (and only here):
+   stacked links can't reach 44px each without overlapping their neighbours */
+@media (pointer: coarse) {
+  .footCols li + li {
+    margin-top: 0;
+  }
+  .footCols a {
+    display: inline-block;
+    padding-block: 12px;
+  }
+  .footQuiet {
+    padding-block: 12px;
+  }
+  .crew ul {
+    gap: 0 22px;
+  }
+  .contract {
+    display: inline-block;
+    padding-block: 13px;
+    margin-block: -13px;
+  }
 }
 .fine {
   display: grid;

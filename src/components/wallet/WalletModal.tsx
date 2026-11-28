@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useAccount, useConnect, useConnectors, useDisconnect, useSwitchChain, type Connector } from "wagmi";
 import { motion } from "motion/react";
-import { CHAIN, CHAIN_ID, short, explorerAddress, LINKS } from "@/lib/config";
+import { CHAIN, CHAIN_ID, short, explorerAddress, LINKS, SITE } from "@/lib/config";
 import {
   useSession,
   useVerifyBySignature,
@@ -16,14 +17,14 @@ import {
 } from "@/lib/useSession";
 import { enableWalletConnect } from "@/lib/wagmi";
 import { Icon } from "../Icon";
-import { ModalShell } from "../motion";
+import { ModalShell, useCoarsePointer } from "../motion";
 import { toast } from "../Toast";
-import { StalledNote } from "./StalledNote";
+import { StalledNote, WalletWaiting, STALLED_COPY, WAITING_COPY } from "./StalledNote";
 import { useStalled } from "./useStalled";
 
 export function WalletModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
-    <ModalShell open={open} onClose={onClose}>
+    <ModalShell open={open} onClose={onClose} sheet label="Sign in with your wallet">
       <Body onClose={onClose} />
     </ModalShell>
   );
@@ -34,12 +35,12 @@ function Body({ onClose }: { onClose: () => void }) {
   const { session } = useSession();
   const [connecting, setConnecting] = useState(false);
 
-  // verified by self-transaction with no wallet connected here ("send and set")
+  // signed in with a 0 MON check, no wallet connected here
   if ((!isConnected || !address) && session && !connecting) {
     return (
       <>
         <StepIndicator step={3} />
-        <Verify address={session.address} connectorName="no wallet connected" onClose={onClose} onConnect={() => setConnecting(true)} />
+        <Verify address={session.address} connectorName="No wallet connected" onClose={onClose} onConnect={() => setConnecting(true)} />
       </>
     );
   }
@@ -62,15 +63,15 @@ function Body({ onClose }: { onClose: () => void }) {
 
 /* "Injected" is wagmi's word, not a person's: name it for what it is */
 function connectorLabel(id: string, name: string, type?: string) {
-  if (type === "walletConnect") return "walletconnect";
-  return id === "injected" ? "browser wallet" : name.toLowerCase();
+  if (type === "walletConnect") return "WalletConnect";
+  return id === "injected" ? "Browser wallet" : name;
 }
 
-/* ── indicator: connect → verify → done ─────────────────────── */
+/* ── indicator: choose wallet → sign → done ─────────────────── */
 function StepIndicator({ step }: { step: 1 | 2 | 3 }) {
-  const labels = ["connect", "verify"];
+  const labels = ["Choose wallet", "Sign (free)"];
   return (
-    <ol className="mb-6 flex items-center gap-2 font-serif text-[15px] italic text-mute" aria-label="progress">
+    <ol className="mb-6 flex items-center gap-2 font-serif text-[15px] italic text-mute" aria-label="Progress">
       {labels.map((label, i) => {
         const idx = (i + 1) as 1 | 2;
         const active = step === idx;
@@ -78,7 +79,7 @@ function StepIndicator({ step }: { step: 1 | 2 | 3 }) {
         return (
           <li key={label} className="flex items-center gap-2" aria-current={active ? "step" : undefined}>
             <span
-              className={`mono grid h-6 w-6 place-items-center rounded-full not-italic text-[11px] font-semibold transition-colors ${
+              className={`mono grid h-6 w-6 shrink-0 place-items-center rounded-full not-italic !text-[12px] font-semibold transition-colors ${
                 done ? "bg-ok/15 text-ok ring-1 ring-ok/40" : active ? "bg-gold text-ink" : "text-mute ring-1 ring-line-strong"
               }`}
               aria-hidden
@@ -89,7 +90,7 @@ function StepIndicator({ step }: { step: 1 | 2 | 3 }) {
               {label}
               {done && <span className="sr-only"> (done)</span>}
             </span>
-            {i < labels.length - 1 && <span className="mx-1 h-px w-8 bg-line-strong" aria-hidden />}
+            {i < labels.length - 1 && <span className="mx-1 h-px w-6 bg-line-strong" aria-hidden />}
           </li>
         );
       })}
@@ -106,20 +107,69 @@ let wcDirty = false;
 type Eip1193 = { request(args: { method: string }): Promise<unknown> };
 
 function Connect({ onClose }: { onClose: () => void }) {
+  return (
+    <>
+      <Header title="Sign in with your wallet" sub="Monad mainnet only. No approvals, ever." />
+      <div className="mt-6">
+        <WalletList onClose={onClose} />
+      </div>
+      <SafetyToggle />
+    </>
+  );
+}
+
+/*
+ * Wallet deep links: open this page inside the wallet app's own browser, where it has an injected
+ * provider and the normal list works. UNTESTED ON A DEVICE: the formats follow the wallets' public
+ * universal-link docs (MetaMask: metamask.app.link/dapp/<host+path>; Phantom: phantom.app/ul/browse/
+ * <encoded url>?ref=<encoded origin>). Check both on a real iPhone and Android before relying on them.
+ */
+function walletLinks(path: string) {
+  const origin = SITE.url.replace(/\/$/, "");
+  const host = origin.replace(/^https?:\/\//, "");
+  return {
+    metamask: `https://metamask.app.link/dapp/${host}${path}`,
+    phantom: `https://phantom.app/ul/browse/${encodeURIComponent(`${origin}${path}`)}?ref=${encodeURIComponent(origin)}`,
+  };
+}
+
+/**
+ * The wallet choices, used in the modal and inline on /join.
+ *  - a browser with a wallet (desktop extension, or a wallet app's in-app browser): the wallets it announced
+ *  - a phone browser with no wallet: open this page in a wallet app, WalletConnect, or a 0 MON check
+ *  - a desktop with no extension: says so, then WalletConnect / 0 MON check
+ * `onSendInstead` replaces the link to /join?via=send; `showSend={false}` drops that row where the
+ * page already offers the 0 MON check beside the list (/join).
+ */
+export function WalletList({
+  onClose,
+  onSendInstead,
+  showSend = true,
+}: {
+  onClose?: () => void;
+  onSendInstead?: () => void;
+  showSend?: boolean;
+}) {
   const connectors = useConnectors();
   const { connectAsync, isPending, variables, reset, submittedAt } = useConnect();
   const { disconnectAsync } = useDisconnect();
+  const coarse = useCoarsePointer();
+  const path = usePathname();
   const [err, setErr] = useState<string | null>(null);
   // a wallet still holding an earlier connect prompt (EIP-1193 -32002), e.g. from a closed tab
   const [blocked, setBlocked] = useState<Connector | null>(null);
-  const stalled = useStalled(isPending, submittedAt);
+  const stalled = useStalled(isPending, submittedAt, 10000);
 
-  // the generic "injected" entry only when no EIP-6963 wallet announced itself
-  const injected = connectors.filter(
-    (c) => c.type === "injected" && !(c.id === "injected" && connectors.some((o) => o.type === "injected" && o.id !== "injected")),
-  );
+  // a wallet that announced itself (EIP-6963), or any injected provider at all
+  const announced = connectors.some((c) => c.type === "injected" && c.id !== "injected");
+  const hasProvider = typeof window !== "undefined" && !!(window as Window & { ethereum?: unknown }).ethereum;
+  const noWallet = !announced && !hasProvider;
+  // the generic "injected" entry only when no EIP-6963 wallet announced itself, and never when there
+  // is no provider at all (it could only fail)
+  const injected = noWallet ? [] : connectors.filter((c) => c.type === "injected" && !(c.id === "injected" && announced));
   // present only when NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID is set (src/lib/wagmi.ts)
   const wc = connectors.find((c) => c.type === "walletConnect");
+  const links = walletLinks(path || "/");
 
   async function connect(c: Connector) {
     setErr(null);
@@ -130,22 +180,22 @@ function Connect({ onClose }: { onClose: () => void }) {
       enableWalletConnect();
       // the QR modal is its own dialog: close ours first so the two never fight
       // over focus, Escape or scroll lock. results come back as toasts.
-      onClose();
+      onClose?.();
       if (wcDirty) await disconnectAsync({ connector: c }).catch(() => {});
       wcDirty = true;
       try {
         await connectAsync({ connector: c, chainId: CHAIN_ID });
         wcDirty = false;
-        toast.ok("wallet connected", "sign in to finish verifying");
+        toast.ok("Wallet connected", "Sign the message to finish.");
       } catch (e) {
         const msg = humanError(e);
         if (/cancelled|closed|rejected|request reset/i.test(msg)) return; // they shut the QR modal
         toast.bad(
-          "walletconnect didn’t connect",
+          "WalletConnect didn’t connect",
           isPendingRequestError(e, { fromWallet: true })
             ? PENDING_REQUEST_MSG
             : WC_MISSING.test(msg)
-              ? "it isn’t available right now. use a browser wallet, or verify by sending a transaction."
+              ? "It isn’t available right now. Send a transaction instead, or open this site in your wallet app."
               : msg,
         );
       }
@@ -192,15 +242,60 @@ function Connect({ onClose }: { onClose: () => void }) {
   const stalledConnector = variables && typeof variables.connector !== "function" ? variables.connector : null;
   const locked = isPending && !stalled;
 
+  // drop the stuck request and any half-made session (a never-started WalletConnect throws: ignored)
+  async function startOver() {
+    const c = stalledConnector ?? blocked;
+    reset();
+    setErr(null);
+    setBlocked(null);
+    if (c) await disconnectAsync({ connector: c }).catch(() => {});
+    if (c?.type === "walletConnect") wcDirty = false;
+  }
+
   const row =
-    "glass glass-hover flex w-full items-center gap-3 px-4 py-3.5 text-left disabled:cursor-not-allowed disabled:opacity-60";
+    "glass glass-hover flex min-h-[64px] w-full items-center gap-3 px-4 py-3.5 text-left disabled:cursor-not-allowed disabled:opacity-60";
   const pendingOn = (c: (typeof connectors)[number]) => locked && variables?.connector === c;
+  const sendInner = (
+    <>
+      <span className="grid h-7 w-7 shrink-0 place-items-center" aria-hidden>
+        <Icon name="chip" className="h-5 w-5 text-gold" />
+      </span>
+      <span className="flex-1">
+        <span className="block text-[15px] font-medium text-text">Send a transaction instead</span>
+        <span className="block text-[13px] text-mute">Works with any wallet. Send 0 MON to yourself, nothing to connect.</span>
+      </span>
+    </>
+  );
 
   return (
     <>
-      <Header title="connect wallet" sub="monad mainnet only. no approvals, ever." />
-      <div className="mt-6 space-y-2.5">
-        {injected.length === 0 && <p className="text-sm text-dim">no browser wallet found here.</p>}
+      <div className="space-y-2.5">
+        {noWallet && !coarse && (
+          <p className="text-[13px] text-dim">
+            No wallet extension found in this browser.{!showSend && " Install one, or send the 0 MON check instead."}
+          </p>
+        )}
+        {noWallet && coarse && (
+          <div className="glass px-4 py-3.5" data-testid="open-in-wallet">
+            <div className="flex items-center gap-3">
+              <span className="grid h-7 w-7 shrink-0 place-items-center" aria-hidden>
+                <Icon name="external" className="h-5 w-5 text-gold" />
+              </span>
+              <span className="flex-1">
+                <span className="block text-[15px] font-medium text-text">Open in my wallet app</span>
+                <span className="block text-[13px] text-mute">This page opens in the wallet’s own browser. Sign in there.</span>
+              </span>
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <a className="btn btn-ghost" href={links.metamask} rel="noreferrer">
+                MetaMask
+              </a>
+              <a className="btn btn-ghost" href={links.phantom} rel="noreferrer">
+                Phantom
+              </a>
+            </div>
+          </div>
+        )}
         {injected.map((c) => (
           <button key={c.uid} type="button" disabled={locked} aria-busy={pendingOn(c)} onClick={() => connect(c)} className={row}>
             {c.icon ? (
@@ -212,11 +307,7 @@ function Connect({ onClose }: { onClose: () => void }) {
               </span>
             )}
             <span className="flex-1 text-[15px] font-medium text-text">{connectorLabel(c.id, c.name, c.type)}</span>
-            {pendingOn(c) ? (
-              <Icon name="spinner" className="h-4 w-4 text-gold" />
-            ) : (
-              <span className="mono text-[11.5px] text-mute">extension</span>
-            )}
+            {pendingOn(c) && <Icon name="spinner" className="h-4 w-4 text-gold" />}
           </button>
         ))}
         {wc && (
@@ -225,41 +316,44 @@ function Connect({ onClose }: { onClose: () => void }) {
               <Icon name="wallet" className="h-5 w-5 text-gold" />
             </span>
             <span className="flex-1">
-              <span className="block text-[15px] font-medium text-text">scan with phone</span>
-              <span className="block text-[12px] text-mute">walletconnect · mobile wallets / qr code</span>
+              <span className="block text-[15px] font-medium text-text">Use a wallet app (WalletConnect)</span>
+              <span className="block text-[13px] text-mute">{coarse ? "Pick your wallet app from a list." : "Scan a QR code with your phone."}</span>
             </span>
-            {pendingOn(wc) ? <Icon name="spinner" className="h-4 w-4 text-gold" /> : <span className="mono text-[11.5px] text-mute">qr</span>}
+            {pendingOn(wc) && <Icon name="spinner" className="h-4 w-4 text-gold" />}
           </button>
         )}
+        {showSend &&
+          (onSendInstead ? (
+            <button type="button" className={row} onClick={onSendInstead}>
+              {sendInner}
+            </button>
+          ) : (
+            <Link href="/join?via=send" onClick={onClose} className={row}>
+              {sendInner}
+            </Link>
+          ))}
       </div>
+      {locked && <WalletWaiting className="mt-3" />}
       {err && (
-        <p role="alert" className="mt-3 text-xs text-bad">
+        <p role="alert" className="mt-3 text-[13px] text-bad">
           {err}
         </p>
       )}
       {blocked && (
         <div className="mt-4">
-          <StalledNote onRetry={() => void connect(blocked)}>
+          <StalledNote onRetry={() => void connect(blocked)} onStartOver={() => void startOver()}>
             <p>{PENDING_REQUEST_MSG}</p>
-            <p className="mt-1 text-[12px] text-mute">approve it there and this page picks it up by itself.</p>
+            <p className="mt-1 text-[12px] text-mute">If you approve it instead, this page carries on by itself.</p>
           </StalledNote>
         </div>
       )}
       {stalled && !blocked && (
         <div className="mt-4">
-          <StalledNote onRetry={() => stalledConnector && void connect(stalledConnector)} onCancel={() => reset()}>
-            <p>still waiting for your wallet. open it (extension or app) to approve or reject the request, or try again.</p>
+          <StalledNote onRetry={() => stalledConnector && void connect(stalledConnector)} onStartOver={() => void startOver()}>
+            <p>{STALLED_COPY}</p>
           </StalledNote>
         </div>
       )}
-      <p className="mt-5 text-[13px] leading-relaxed text-dim">
-        rather not connect?{" "}
-        <Link href="/join?via=send" onClick={onClose} className="link">
-          verify by sending a transaction
-        </Link>{" "}
-        from any wallet app instead.
-      </p>
-      <SecurityNote />
     </>
   );
 }
@@ -270,7 +364,7 @@ function WrongChain() {
   const { disconnect } = useDisconnect();
   return (
     <>
-      <Header title="switch to monad" sub={`this site only works on ${CHAIN.name} (chain id ${CHAIN_ID}).`} />
+      <Header title="Switch to Monad" sub={`This site only works on ${CHAIN.name} (chain ID ${CHAIN_ID}).`} />
       <div className="mt-5 flex gap-2">
         <button
           type="button"
@@ -279,14 +373,14 @@ function WrongChain() {
           aria-busy={isPending}
           onClick={() => switchChainAsync({ chainId: CHAIN_ID }).catch(() => {})}
         >
-          {isPending ? <Icon name="spinner" /> : "switch network"}
+          {isPending ? <Icon name="spinner" /> : "Switch network"}
         </button>
         <button type="button" className="btn btn-ghost" onClick={() => disconnect()}>
-          disconnect
+          Disconnect
         </button>
       </div>
       {error && (
-        <p role="alert" className="mt-3 text-xs text-bad">
+        <p role="alert" className="mt-3 text-[13px] text-bad">
           {humanError(error)}
         </p>
       )}
@@ -311,10 +405,10 @@ function Verify({
   const sig = useVerifyBySignature();
   const tx = useVerifyByTransaction();
   const logout = useLogout();
-  const { disconnect } = useDisconnect();
+  const { disconnect, disconnectAsync } = useDisconnect();
   const [mode, setMode] = useState<"sig" | "tx">("sig");
   // a signature / transaction prompt the wallet never answered: offer a way out instead of a forever spinner
-  const sigStalled = useStalled(sig.isPending, sig.submittedAt);
+  const sigStalled = useStalled(sig.isPending, sig.submittedAt, 10000);
   const txStalled = useStalled(tx.isPending, tx.submittedAt, 45000);
   const busy = (sig.isPending && !sigStalled) || (tx.isPending && !txStalled);
   const anyErr = sig.error ?? tx.error;
@@ -330,23 +424,23 @@ function Verify({
     const key = `${session.address}:${session.method}`;
     if (toastedFor.current === key) return;
     toastedFor.current = key;
-    toast.ok("verified", isHolder ? `holding ${session.balance} simp` : "wallet holds 0 simp");
+    toast.ok("Signed in", isHolder ? `Holding ${session.balance} Simp Cult NFT${session.balance === 1 ? "" : "s"}` : "This wallet holds no Simp Cult NFT.");
   }, [session, isHolder]);
 
   return (
     <>
       <Header
-        title={session ? "verified" : "verify it’s you"}
+        title={session ? "You’re signed in" : "Sign the message"}
         sub={
           <span className="flex flex-wrap items-center gap-2">
             <span className="mono">{short(address)}</span>
             <a
-              className="text-mute hover:text-white"
+              className="-my-3.5 -ml-2.5 inline-flex h-11 w-11 items-center justify-center text-mute hover:text-white"
               href={explorerAddress(address)}
               target="_blank"
               rel="noreferrer"
-              title="explorer"
-              aria-label="view on explorer"
+              title="View on the explorer"
+              aria-label="View on the explorer"
             >
               <Icon name="external" className="h-3.5 w-3.5" />
             </a>
@@ -385,74 +479,73 @@ function Verify({
 
           <div className="flex flex-wrap items-center gap-3">
             <span className={`pill ${isHolder ? "pill-ok" : "pill-warn"}`}>
-              {isHolder ? `holder · ${session.balance} simp` : "not a holder"}
+              {isHolder ? `Holder · ${session.balance} NFT${session.balance === 1 ? "" : "s"}` : "Not a holder"}
             </span>
-            <span className="pill">{session.method === "siwe" ? "signature" : "self-tx"}</span>
+            <span className="pill">{session.method === "siwe" ? "Signature" : "0 MON check"}</span>
           </div>
           {!isHolder && (
             <p className="text-sm text-dim">
-              this wallet holds no simp cult nft. grab one on{" "}
-              <a className="link" href={LINKS.opensea} target="_blank" rel="noreferrer">
-                opensea
+              This wallet holds no Simp Cult NFT. You can still earn points. Find one on{" "}
+              <a className="link tap" href={LINKS.opensea} target="_blank" rel="noreferrer">
+                OpenSea
               </a>{" "}
               or use a different wallet.
             </p>
           )}
           <div className="grid grid-cols-2 gap-2">
             <Link href="/portal" onClick={onClose} className="btn btn-primary">
-              portal
+              Go to my points
             </Link>
             <Link href="/join" onClick={onClose} className="btn btn-ghost">
-              telegram 3x
+              Telegram 3×
             </Link>
           </div>
-          <div className="flex justify-between text-xs text-mute">
-            <button type="button" className="py-2 hover:text-white" onClick={() => logout.mutate()}>
-              sign out
+          <div className="flex justify-between text-[13px] text-mute">
+            <button type="button" className="-mx-2 min-h-11 px-2 hover:text-white" onClick={() => logout.mutate()}>
+              Sign out
             </button>
             {onConnect ? (
-              <button type="button" className="py-2 hover:text-white" onClick={onConnect}>
-                connect a wallet
+              <button type="button" className="-mx-2 min-h-11 px-2 hover:text-white" onClick={onConnect}>
+                Connect a wallet
               </button>
             ) : (
               <button
                 type="button"
-                className="py-2 hover:text-white"
+                className="-mx-2 min-h-11 px-2 hover:text-white"
                 onClick={() => {
                   logout.mutate();
                   disconnect();
                 }}
               >
-                disconnect
+                Disconnect
               </button>
             )}
           </div>
         </div>
       ) : (
         <div className="mt-6 space-y-5">
-          <div className="segment w-full" role="group" aria-label="how to verify">
+          <div className="segment w-full pointer-coarse:[&>button]:h-11" role="group" aria-label="How to sign in">
             <button type="button" className="flex-1" data-active={mode === "sig"} aria-pressed={mode === "sig"} onClick={() => setMode("sig")}>
-              sign message (free)
+              Sign (free)
             </button>
             <button type="button" className="flex-1" data-active={mode === "tx"} aria-pressed={mode === "tx"} onClick={() => setMode("tx")}>
-              self-transaction
+              0 MON check
             </button>
           </div>
 
           {mode === "sig" ? (
             <p className="text-sm leading-relaxed text-dim">
-              you&rsquo;ll sign a plain-text message (sign-in with ethereum). it&rsquo;s not a transaction: no gas, and a
-              signature <em>cannot</em> move or approve any asset. the message names this domain, your address, the
-              monad chain id and a one-time code that expires in 5 minutes.
+              You&rsquo;ll sign a plain-text message (Sign-In with Ethereum). It names this site, your address, the
+              Monad chain ID and a one-time code that expires in 5 minutes.
             </p>
           ) : (
             <p className="text-sm leading-relaxed text-dim">
-              for wallets that can&rsquo;t sign messages: send <span className="text-text">0 MON from your address to your own
-              address</span> with a one-time code in the data field. only gas is spent. we check the mined transaction.
-              nothing else touches your wallet.
+              For wallets that can&rsquo;t sign messages: send <span className="text-text">0 MON from your address to your own
+              address</span> with a one-time code in the data field. Only gas is spent. We check the mined transaction.
             </p>
           )}
 
+          {mode === "sig" && <FreeNote />}
           <button
             type="button"
             className="btn btn-primary w-full"
@@ -460,11 +553,12 @@ function Verify({
             aria-busy={busy}
             onClick={() => (mode === "sig" ? sig.mutate() : tx.mutate())}
           >
-            {busy ? <Icon name="spinner" /> : mode === "sig" ? "sign & verify" : "send self-tx & verify"}
+            {busy ? <Icon name="spinner" /> : mode === "sig" ? "Sign in (free)" : "Send the 0 MON check"}
           </button>
+          {sig.isPending && !sigStalled && <WalletWaiting className="text-center" />}
           {tx.isPending && !txStalled && (
-            <p className="text-center text-xs text-mute" aria-live="polite">
-              waiting for confirmation on monad…
+            <p className="text-center text-[13px] text-dim" role="status" aria-live="polite">
+              {WAITING_COPY} Then it takes a few seconds to confirm on Monad.
             </p>
           )}
           {(sigStalled || txStalled) && (
@@ -475,26 +569,25 @@ function Verify({
                 if (mode === "sig") sig.mutate();
                 else tx.mutate();
               }}
-              onCancel={() => {
+              onStartOver={() => {
                 sig.reset();
                 tx.reset();
+                // disconnecting also ends a WalletConnect session, so the next attempt starts clean
+                void disconnectAsync().catch(() => {});
               }}
             >
-              <p>
-                still waiting for your wallet. open it (extension or app) to approve or reject the{" "}
-                {sigStalled ? "signature" : "transaction"}, or try again.
-              </p>
+              <p>{STALLED_COPY}</p>
             </StalledNote>
           )}
           {err && (
-            <p role="alert" className="text-xs text-bad">
+            <p role="alert" className="text-[13px] text-bad">
               {err}
             </p>
           )}
-          <button type="button" className="w-full py-2 text-center text-xs text-mute hover:text-white" onClick={() => disconnect()}>
-            disconnect
+          <button type="button" className="min-h-11 w-full text-center text-[13px] text-mute hover:text-white" onClick={() => disconnect()}>
+            Disconnect
           </button>
-          <SecurityNote />
+          <SafetyToggle />
         </div>
       )}
     </>
@@ -510,15 +603,38 @@ function Header({ title, sub }: { title: string; sub: React.ReactNode }) {
     </div>
   );
 }
-function SecurityNote() {
+/** right above every sign button: what a signature is, in one line */
+export function FreeNote({ className = "" }: { className?: string }) {
   return (
-    <p className="mt-6 flex items-start gap-2.5 text-[12px] leading-relaxed text-mute">
+    <p className={`flex items-start gap-2 text-[13px] leading-snug text-text ${className}`}>
       <Icon name="shield" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gold" />
-      <span>
-        we never request token approvals. if a wallet prompt ever asks for <em>setApprovalForAll</em> or a
-        different chain, reject it. it isn&rsquo;t us. run a simulation extension like pocket universe for an extra
-        layer.
-      </span>
+      <span>Free signature, not a transaction. No gas, nothing moves.</span>
     </p>
+  );
+}
+
+/** the security note, one tap away instead of a paragraph under every step */
+export function SafetyToggle() {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="mt-5">
+      <button
+        type="button"
+        className="-mx-1 inline-flex min-h-11 items-center gap-2 px-1 text-[13px] text-dim hover:text-text"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <Icon name="shield" className="h-3.5 w-3.5 text-gold" />
+        Is this safe?
+        <span className={`text-gold transition-transform duration-200 ${open ? "rotate-45" : ""}`} aria-hidden>
+          +
+        </span>
+      </button>
+      <p id={id} hidden={!open} className="mt-1 text-[13px] leading-relaxed text-mute">
+        We never ask for approvals. If a prompt asks to approve tokens or switch networks, reject it.
+      </p>
+    </div>
   );
 }

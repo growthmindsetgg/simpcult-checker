@@ -17,7 +17,7 @@ export const NAV_ITEMS = [
   { href: "/games/slot", match: "/games", label: "Machine", note: "Spin your points" },
   { href: "/portal", match: "/portal", label: "Earn", note: "Check in, post, bring alpha" },
   { href: "/dao", match: "/dao", label: "DAO", note: "One NFT, one vote" },
-  { href: "/join", match: "/join", label: "Join", note: "The holders’ chat" },
+  { href: "/join", match: "/join", label: "Join", note: "Start earning" },
 ];
 
 const isActive = (path: string, match: string) => path === match || path.startsWith(`${match}/`);

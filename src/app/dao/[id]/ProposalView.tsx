@@ -183,8 +183,8 @@ function VotePanel({
 
       {!isConnected || !session ? (
         <>
-          <p className="mb-3 text-xs text-dim">Connect and verify to vote.</p>
-          <WalletButton className="w-full" />
+          <p className="mb-3 text-xs text-dim">Sign in with the wallet that holds your NFT to vote.</p>
+          <WalletButton className="w-full" label="Sign in to vote" />
         </>
       ) : !isHolder ? (
         <p className="text-xs text-dim">This wallet holds no Simp Cult NFT.</p>
@@ -238,7 +238,7 @@ function VotePanel({
           {free.length === 0 && tokens.data && tokens.data.length > 0 && (
             <p className="mt-3 text-xs text-ok">All your NFTs have voted on this proposal.</p>
           )}
-          <p className="mt-3 text-[11px] text-mute">
+          <p className="mt-3 text-[12px] text-mute">
             One transaction to <span className="mono">{short(DAO_ADDRESS)}</span>: castVote({id}, choice, your NFT ids). No approvals.
           </p>
         </>

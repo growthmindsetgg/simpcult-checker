@@ -61,7 +61,7 @@ export function NewProposal({ open, onClose }: { open: boolean; onClose: () => v
         <div className="mt-6 space-y-3">
           <input className="input" name="title" aria-label="proposal title" autoComplete="off" placeholder="Title (120 characters max)…" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} />
           <textarea className="input min-h-36 resize-y" name="description" aria-label="proposal description" placeholder="What are we deciding? Be specific: what, why, cost, who executes." value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={4000} />
-          <div className="text-right text-[11px] text-mute">{desc.length}/4000</div>
+          <div className="text-right text-[12px] text-mute">{desc.length}/4000</div>
         </div>
         {err && <p className="mt-2 text-xs text-bad">{err}</p>}
         <div className="mt-5 flex gap-2.5">

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { CasinoLazy } from "@/casino/CasinoLazy";
 import { ThreeDToggle } from "@/casino/ThreeDToggle";
 import { HeroPoster } from "./HeroPoster";
+import { HeroStart } from "./HeroStart";
 import s from "./home.module.css";
 
 /**
@@ -20,20 +21,19 @@ export function Hero() {
       <div className={s.scrim} aria-hidden />
 
       <div className={`shell ${s.heroCopy}`}>
+        <p className={`t-eyebrow ${s.heroEyebrow}`}>Fan-made · for Simp Cult NFT holders on Monad</p>
         <h1 id="hero-title" className={s.heroTitle}>
           <span className="sr-only">simp machine. </span>
           let&rsquo;s go simping.
         </h1>
         <p className={s.heroLead}>
-          Check in, post about the cult, bring alpha. It all pays in SIMP&nbsp;Points, and there&rsquo;s one machine in
-          here that takes them.
+          Check in daily, post about Simp Cult on X and share alpha to earn SIMP&nbsp;Points. Spend them on the machine.
+          Free to join with your Monad wallet.
         </p>
         <div className={s.heroActions}>
-          <Link href="/games/slot" className="btn btn-primary btn-lg">
-            play the machine
-          </Link>
-          <Link href="/portal" className={s.quietCta}>
-            start earning
+          <HeroStart />
+          <Link href="/games/slot" className={s.quietCta}>
+            Play the machine
           </Link>
           {/* phones open on the poster; this brings the live room up (and a laggy desktop can turn it off) */}
           <ThreeDToggle className={s.toggle3d} />

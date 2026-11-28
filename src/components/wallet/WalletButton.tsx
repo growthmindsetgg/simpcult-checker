@@ -13,14 +13,23 @@ import { WalletModal } from "./WalletModal";
  * Someone verified by self-transaction has a session but no connected wallet:
  * they see their address too.
  */
-export function WalletButton({ className = "", variant = "primary" }: { className?: string; variant?: "primary" | "quiet" }) {
+export function WalletButton({
+  className = "",
+  variant = "primary",
+  label: signedOutLabel = "Sign in",
+}: {
+  className?: string;
+  variant?: "primary" | "quiet";
+  /** the signed-out legend, e.g. "Sign in to vote" */
+  label?: string;
+}) {
   const [open, setOpen] = useState(false);
   const mounted = useMounted();
   const { address, isConnected } = useAccount();
   const { session, isHolder } = useSession();
 
   const shown = mounted && (isConnected || !!session);
-  const label = !shown ? "connect" : session ? short(session.address) : `${short(address)} · verify`;
+  const label = !shown ? signedOutLabel : session ? short(session.address) : `${short(address)} · sign in`;
   const dot = session ? (isHolder ? "bg-ok" : "bg-warn") : "bg-gold";
 
   return (
