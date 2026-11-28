@@ -8,17 +8,15 @@ import { Footer } from "@/components/Footer";
 import { Toaster } from "@/components/Toast";
 import { SITE } from "@/lib/config";
 
-/* body text: the full InterVariable (344KB, every script), kept because the body's
-   cv11/ss01/ss03 (single-storey a, open digits, round quotes) are part of the look and Google's
-   Inter subsets strip them (checked: the features change nothing there). Still preloaded: measured
-   without the preload, the late swap re-laid the page out after first paint, and on a slow phone
-   (Slow 4G, 6x CPU) the home LCP went from ~6-7 s to ~9.4 s; on a mid phone it made no difference.
-   A Latin subset that keeps those features (~50KB) is the real fix; it needs a font subsetter. */
+/* body text: Inter cut to Latin (+ the few arrows/maths symbols the site uses), weights 400–800,
+   both axes (opsz, wght) and the cv11/ss01/ss03 look features kept: 68KB instead of the full
+   344KB InterVariable. Cut with fonttools pyftsubset + varLib.instancer from InterVariable 4.x.
+   Preloaded: without it the late swap re-laid the page out after first paint on slow phones. */
 const inter = localFont({
-  src: "./fonts/InterVariable.woff2",
+  src: "./fonts/InterLatin.woff2",
   variable: "--font-inter",
   display: "swap",
-  weight: "100 900",
+  weight: "400 800",
 });
 
 /* casino signage: Bodoni Moda, variable (opsz 6–96 + wght 400–900) */
