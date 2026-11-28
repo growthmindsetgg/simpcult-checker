@@ -245,7 +245,8 @@ export async function paintAtlas(atlas: Atlas, art: SymbolArtMap, onLate?: () =>
   const cg = cell.getContext("2d");
   if (!sharp || !blur || !cg) return 0;
 
-  let painted = false;
+  // cells already drawn: art that turns up later repaints just its own cell
+  const painted = new Set<number>();
   const late = new Map<number, HTMLImageElement>();
   const [imgs] = await Promise.all([
     Promise.all(
@@ -253,7 +254,7 @@ export async function paintAtlas(atlas: Atlas, art: SymbolArtMap, onLate?: () =>
         loadArt(art, id, (img) => {
           // first paint not done yet: it will pick this up; otherwise paint just this cell now
           late.set(i, img);
-          if (painted && paintCell(i, img)) onLate?.();
+          if (painted.has(i) && paintCell(i, img)) onLate?.();
         }),
       ),
     ),
@@ -297,10 +298,13 @@ export async function paintAtlas(atlas: Atlas, art: SymbolArtMap, onLate?: () =>
     return ok;
   }
 
+  // one cell per task: the 24-tap smear makes the whole sheet ~0.35 s of canvas work at full CPU
+  // speed, which landed in the same frames as the 3D stage's first draws
   let fallbacks = 0;
-  SYMBOL_IDS.forEach((_, i) => {
+  for (let i = 0; i < SYMBOL_IDS.length; i++) {
+    if (i > 0) await new Promise((r) => setTimeout(r, 0));
     if (!paintCell(i, imgs[i] ?? late.get(i) ?? null)) fallbacks++;
-  });
-  painted = true;
+    painted.add(i);
+  }
   return fallbacks;
 }

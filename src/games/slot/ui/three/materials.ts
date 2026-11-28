@@ -62,6 +62,24 @@ export function buildCabinetEnv(gl: THREE.WebGLRenderer): THREE.Texture {
 }
 
 /**
+ * The env, built at most once per renderer. The casino stage builds it in a step of its own before
+ * the cabinet mounts (PMREM renders and links its blur programs synchronously), so it is not one
+ * more piece of the cabinet's mount task; the cabinet then just picks it up.
+ */
+let envFor: { gl: THREE.WebGLRenderer; tex: THREE.Texture } | null = null;
+export function cabinetEnv(gl: THREE.WebGLRenderer): THREE.Texture {
+  if (envFor?.gl !== gl) {
+    envFor?.tex.dispose();
+    envFor = { gl, tex: buildCabinetEnv(gl) };
+  }
+  return envFor.tex;
+}
+export function releaseCabinetEnv(tex: THREE.Texture) {
+  if (envFor?.tex === tex) envFor = null;
+  tex.dispose();
+}
+
+/**
  * Cap the direct (punctual-light) specular, clearcoat included, under the
  * stage's bloom threshold (1.1, linear). The key spot is very bright; on a
  * polished bevel or lacquer facing it, its glint would sit far above the

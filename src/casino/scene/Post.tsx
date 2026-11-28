@@ -20,7 +20,8 @@
  */
 import { useThree } from "@react-three/fiber";
 import { Bloom, EffectComposer, Noise, SMAA, ToneMapping, Vignette } from "@react-three/postprocessing";
-import { BlendFunction, ToneMappingMode } from "postprocessing";
+import { BlendFunction, ToneMappingMode, type EffectComposer as Composer } from "postprocessing";
+import type { Ref } from "react";
 import type { Quality } from "../contract";
 
 /**
@@ -41,11 +42,20 @@ function toneMapper(): ToneMappingMode {
   return ToneMappingMode.NEUTRAL;
 }
 
-export function Post({ quality, constrained = false }: { quality: Exclude<Quality, "low">; constrained?: boolean }) {
+/** `composerRef`: the stage compiles the chain's programs ahead of its first frame (see Stage) */
+export function Post({
+  quality,
+  constrained = false,
+  composerRef,
+}: {
+  quality: Exclude<Quality, "low">;
+  constrained?: boolean;
+  composerRef?: Ref<Composer>;
+}) {
   const mode = toneMapper();
   if (quality === "mid" && constrained) {
     return (
-      <EffectComposer multisampling={0}>
+      <EffectComposer ref={composerRef} multisampling={0}>
         <Bloom mipmapBlur luminanceThreshold={BLOOM_THRESHOLD} luminanceSmoothing={0.15} intensity={0.75} radius={0.62} levels={4} />
         <ToneMapping mode={mode} />
       </EffectComposer>
@@ -53,22 +63,22 @@ export function Post({ quality, constrained = false }: { quality: Exclude<Qualit
   }
   if (quality === "mid") {
     return (
-      <EffectComposer multisampling={0}>
+      <EffectComposer ref={composerRef} multisampling={0}>
         <Bloom mipmapBlur luminanceThreshold={BLOOM_THRESHOLD} luminanceSmoothing={0.15} intensity={0.75} radius={0.62} levels={6} />
         <ToneMapping mode={mode} />
         <SMAA />
       </EffectComposer>
     );
   }
-  return <HighPost mode={mode} />;
+  return <HighPost mode={mode} composerRef={composerRef} />;
 }
 
-function HighPost({ mode }: { mode: ToneMappingMode }) {
+function HighPost({ mode, composerRef }: { mode: ToneMappingMode; composerRef?: Ref<Composer> }) {
   // MSAA resolves geometry edges (brass rims, the cabinet's silhouette) better than SMAA; at DPR 2
   // the edges are already fine and 4x samples would cost four times the pixels, so SMAA there
   const msaa = useThree((s) => s.viewport.dpr) < 2;
   return (
-    <EffectComposer multisampling={msaa ? 4 : 0}>
+    <EffectComposer ref={composerRef} multisampling={msaa ? 4 : 0}>
       <Bloom mipmapBlur luminanceThreshold={BLOOM_THRESHOLD} luminanceSmoothing={0.15} intensity={0.8} radius={0.62} levels={7} />
       <ToneMapping mode={mode} />
       <Vignette offset={0.3} darkness={0.45} />

@@ -881,3 +881,41 @@
     letter-spacing: -0.04em;
   }
 }
+
+/* ═══ below the fold: not laid out or painted until it nears the viewport ═══
+   The first layout on a phone shapes every line of text on the page with fonts still arriving;
+   skipping the four sections under the hero leaves it the hero alone. The sizes are phone-width
+   estimates (only used until a section has rendered once: "auto" remembers the real height).
+   Paint containment clips at the section box: the slips deal from 24px down inside its padding. */
+.earn,
+.house,
+.lore,
+.wallSection {
+  content-visibility: auto;
+}
+.earn {
+  contain-intrinsic-size: auto 1050px;
+}
+.house {
+  contain-intrinsic-size: auto 1300px;
+}
+.lore {
+  contain-intrinsic-size: auto 480px;
+}
+.wallSection {
+  contain-intrinsic-size: auto 720px;
+}
+@media (min-width: 900px) {
+  .earn {
+    contain-intrinsic-size: auto 720px;
+  }
+  .house {
+    contain-intrinsic-size: auto 970px;
+  }
+  .lore {
+    contain-intrinsic-size: auto 290px;
+  }
+  .wallSection {
+    contain-intrinsic-size: auto 640px;
+  }
+}

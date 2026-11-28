@@ -15,10 +15,11 @@
  * program one by one on the main thread (measured: a 10-12 s freeze on an Iris Xe).
  * Rendering pauses whenever the stage is offscreen or the tab is hidden.
  *
- * No shader compile on the main thread's critical path: the frame loop stays off until every
- * program the scene needs has been built through compileAsync (KHR_parallel_shader_compile where
- * the browser has it), so the page keeps scrolling and taking taps while the GPU compiles, and the
- * canvas only fades in over the poster once it has drawn.
+ * No long freeze when it mounts: the scene goes up a step at a time (PHASE), one task each, never
+ * mid-scroll, and the frame loop stays off until every program the scene and the post chain need
+ * has been built, object by object, and linked (KHR_parallel_shader_compile where the browser has
+ * it), so the page keeps scrolling and taking taps while the GPU compiles, and the canvas only
+ * fades in over the poster once it has drawn.
  *
  * Hero mode is transparent until its first frame: the home page paints a poster of the resting
  * frame underneath (HeroPoster), and the canvas fades in over it. Play mode lifts a plum curtain.
@@ -27,11 +28,13 @@
  */
 import { PerformanceMonitor } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, startTransition, useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { HalfFloatType, WebGLRenderTarget } from "three";
+import { HalfFloatType, WebGLRenderTarget, type Camera, type Material, type Object3D, type Scene } from "three";
+import type { EffectComposer as Composer } from "postprocessing";
 import { Keone } from "../character/Keone";
-import { Cabinet3D } from "@/games/slot/ui/three/Cabinet3D";
+import { Cabinet3D, warmCabinetGeometry } from "@/games/slot/ui/three/Cabinet3D";
+import { cabinetEnv } from "@/games/slot/ui/three/materials";
 import { casino, type CabinetHandle, type CharacterHandle, type Quality } from "../contract";
 import { isQualityForced, requestLow, setQuality } from "../quality";
 import { Director, type DirectorApi } from "./Director";
@@ -83,46 +86,214 @@ function Ready({ onReady }: { onReady(): void }) {
 }
 
 /**
+ * The stage's work is handed to the browser in slices so that turning 3D on never freezes the
+ * page: each slice runs in a task of its own, after a painted frame, and never while the visitor
+ * is scrolling (a slice landing mid-fling is the one that shows).
+ */
+let lastScroll = -Infinity;
+const SCROLL_QUIET_MS = 250;
+function onAnyScroll() {
+  lastScroll = performance.now();
+}
+/** run `fn` in a fresh task after the next frame, once scrolling has been quiet for a moment */
+function nextSlot(fn: () => void): () => void {
+  let raf = 0;
+  let timer = 0;
+  let done = false;
+  const attempt = () => {
+    raf = requestAnimationFrame(() => {
+      timer = window.setTimeout(() => {
+        if (done) return;
+        const quietFor = performance.now() - lastScroll;
+        if (quietFor < SCROLL_QUIET_MS) {
+          timer = window.setTimeout(attempt, SCROLL_QUIET_MS - quietFor);
+          return;
+        }
+        done = true;
+        fn();
+      }, 0);
+    });
+  };
+  attempt();
+  return () => {
+    done = true;
+    cancelAnimationFrame(raf);
+    clearTimeout(timer);
+  };
+}
+const slot = () => new Promise<void>((r) => nextSlot(r));
+
+/**
+ * The scene mounts in steps, one React commit each, instead of all at once (which held the main
+ * thread for 2 s on a laptop at full speed, 7 s on a phone-speed CPU): the bare canvas, the room and
+ * its lights, the sign and stool, the cabinet's reflection studio, its geometry (one box per task),
+ * the cabinet, Keone and the director, the post chain, and last the compile.
+ */
+const PHASE = { canvas: 0, room: 1, props: 2, env: 3, geometry: 4, cabinet: 5, cast: 6, post: 7, compile: 8 } as const;
+
+/**
+ * Lives inside the Canvas, so its effect runs after the R3F tree has committed the current step
+ * (the R3F root renders on its own schedule: stepped from outside, two steps could land in one
+ * commit). Asks for the next step in a later task.
+ */
+function PhaseStep({ phase, advance }: { phase: number; advance(from: number): void }) {
+  useEffect(() => {
+    if (phase >= PHASE.compile) return;
+    if (phase !== PHASE.geometry) return nextSlot(() => advance(phase));
+    // the cabinet's geometry: one rounded box per task, then the cabinet itself
+    const steps = warmCabinetGeometry();
+    let cancel = () => {};
+    const step = () => {
+      cancel = nextSlot(() => {
+        if (steps.next().done) advance(phase);
+        else step();
+      });
+    };
+    step();
+    return () => cancel();
+  }, [phase, advance]);
+  return null;
+}
+
+/** builds the cabinet's PMREM studio in a step of its own (it renders and links synchronously) */
+function WarmCabinetEnv() {
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    cabinetEnv(gl);
+  }, [gl]);
+  return null;
+}
+
+/** an object whose subtree holds a light can't be compiled on its own: compile() would count the light twice */
+function holdsLight(o: Object3D): boolean {
+  let found = false;
+  o.traverse((c) => {
+    if ((c as Object3D & { isLight?: boolean }).isLight) found = true;
+  });
+  return found;
+}
+
+/** a postprocessing pass, as far as compiling its full-screen programs goes */
+type PassLike = { scene: Scene | null; camera: Camera | null; fullscreenMaterial: Material | null; renderToScreen?: boolean };
+const isPassLike = (v: object): v is PassLike => "fullscreenMaterial" in v && "scene" in v && "camera" in v;
+
+/**
+ * Every full-screen program the post chain will draw with: each pass's material and the extra
+ * shader materials its effects keep for their own passes (bloom's luminance and mip-blur passes),
+ * with whether it draws to the canvas (the program key depends on the render target).
+ */
+function postPrograms(composer: Composer): { pass: PassLike; material: Material; toScreen: boolean }[] {
+  const out: { pass: PassLike; material: Material; toScreen: boolean }[] = [];
+  const seen = new Set<object>();
+  const visit = (o: unknown, depth: number) => {
+    if (!o || typeof o !== "object" || seen.has(o) || depth > 4) return;
+    seen.add(o);
+    if (Array.isArray(o)) return o.forEach((x) => visit(x, depth + 1));
+    const values = Object.values(o as Record<string, unknown>);
+    if (isPassLike(o) && o.scene && o.camera) {
+      const own = o.fullscreenMaterial;
+      for (const v of [own, ...values]) {
+        const m = v as (Material & { isShaderMaterial?: boolean }) | null;
+        if (m && m.isShaderMaterial && !out.some((x) => x.material === m)) out.push({ pass: o, material: m, toScreen: !!o.renderToScreen && m === own });
+      }
+    }
+    for (const v of values) if (v && typeof v === "object" && (Array.isArray(v) || "fullscreenMaterial" in v || "blendMode" in v)) visit(v, depth + 1);
+  };
+  composer.passes.forEach((p) => visit(p, 0));
+  return out;
+}
+
+/**
  * Build every program the scene uses before the first frame, off the critical path. The composer
  * draws the scene into a linear half-float target with tone mapping off, and the program cache is
  * keyed on that state, so the compile runs under the same kind of target: compiled against the
  * canvas, the first composer frame would build every lit program a second time.
+ * It goes object by object, a few milliseconds per task (renderer.compile(object, camera, scene)
+ * keys each program on the whole scene's lights), and then waits for the driver to finish linking
+ * (KHR_parallel_shader_compile; without it the first frame finishes the job). compileAsync did the
+ * same in one synchronous pass: ~1.8 s of program building in a single task at full CPU speed.
  * Resolves after `CAP_MS` at the latest (a driver that never reports completion must not leave
  * the stage dark; the first frame then finishes whatever is left).
- * Not covered: the post chain's handful of full-screen programs. postprocessing re-keys them on its
- * first frame (compiling them here only built them twice), so they still cost ~1 s there on an Iris Xe.
+ * The post chain's full-screen programs go the same way, each compiled on its own pass's screen
+ * quad under the render target it will draw into (the canvas for the last one): compiled against
+ * another target their keys differ and the first frame built them again (~1 s on an Iris Xe).
  */
-function Precompile({ onDone }: { onDone(): void }) {
+function Precompile({ onDone, composerRef }: { onDone(): void; composerRef: RefObject<Composer | null> }) {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
   const camera = useThree((s) => s.camera);
   useEffect(() => {
     let live = true;
     const CAP_MS = 25000;
+    const SLICE_MS = 6;
+    const deadline = performance.now() + CAP_MS;
     const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType });
-    const prev = gl.getRenderTarget();
-    let job: Promise<unknown>;
-    try {
-      gl.setRenderTarget(target);
-      job = gl.compileAsync(scene, camera);
-    } catch {
-      job = Promise.resolve(); // an odd driver: the first frame compiles what's left
-    } finally {
-      gl.setRenderTarget(prev);
-    }
-    let timer = 0;
-    const cap = new Promise((r) => (timer = window.setTimeout(r, CAP_MS)));
-    Promise.race([job, cap])
+    const run = async () => {
+      const objects: Object3D[] = [];
+      scene.traverse((o) => {
+        const m = o as Object3D & { isMesh?: boolean; isPoints?: boolean; isLine?: boolean; isSprite?: boolean };
+        if ((m.isMesh || m.isPoints || m.isLine || m.isSprite) && !holdsLight(o)) objects.push(o);
+      });
+      const materials = new Set<Material>();
+      let i = 0;
+      while (i < objects.length) {
+        await slot();
+        if (!live) return;
+        const t0 = performance.now();
+        const prev = gl.getRenderTarget();
+        try {
+          gl.setRenderTarget(target);
+          while (i < objects.length && performance.now() - t0 < SLICE_MS) {
+            gl.compile(objects[i++], camera, scene).forEach((m) => materials.add(m));
+          }
+        } catch {
+          i = objects.length; // an odd driver: the first frame compiles what's left
+        } finally {
+          gl.setRenderTarget(prev);
+        }
+      }
+      const composer = composerRef.current;
+      for (const { pass, material, toScreen } of composer ? postPrograms(composer) : []) {
+        await slot();
+        if (!live) return;
+        const prev = gl.getRenderTarget();
+        const prevMaterial = pass.fullscreenMaterial;
+        try {
+          pass.fullscreenMaterial = material;
+          gl.setRenderTarget(toScreen ? null : target);
+          gl.compile(pass.scene!, pass.camera!).forEach((m) => materials.add(m));
+        } catch {
+          // the first frame builds it instead
+        } finally {
+          pass.fullscreenMaterial = prevMaterial;
+          gl.setRenderTarget(prev);
+        }
+      }
+      // wait for the links without blocking: the same check compileAsync makes
+      if (!gl.extensions.has("KHR_parallel_shader_compile")) return;
+      await new Promise<void>((resolve) => {
+        const check = () => {
+          if (!live || performance.now() > deadline) return resolve();
+          for (const m of materials) {
+            const program = (gl.properties.get(m) as { currentProgram?: { isReady(): boolean } }).currentProgram;
+            if (!program || program.isReady()) materials.delete(m);
+          }
+          if (materials.size === 0) resolve();
+          else window.setTimeout(check, 16);
+        };
+        check();
+      });
+    };
+    run()
       .catch(() => {})
       .finally(() => {
-        clearTimeout(timer);
         target.dispose();
         if (live) onDone();
       });
     return () => {
       live = false;
     };
-  }, [gl, scene, camera, onDone]);
+  }, [gl, scene, camera, onDone, composerRef]);
   return null;
 }
 
@@ -174,6 +345,15 @@ export default function CasinoStage({ mode, quality, constrained = false, reduce
   const [introDone, setIntroDone] = useState(false);
   const [scrolledPast, setScrolledPast] = useState(false);
   const liveAt = useRef(Infinity);
+  const [phase, setPhase] = useState<number>(PHASE.canvas);
+  const composerRef = useRef<Composer>(null);
+
+  // mount the scene a step at a time (see PHASE), each step in a task of its own
+  useEffect(() => {
+    window.addEventListener("scroll", onAnyScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onAnyScroll);
+  }, []);
+  const advance = useCallback((from: number) => startTransition(() => setPhase((p) => (p === from ? p + 1 : p))), []);
 
   // pause rendering offscreen / hidden tab
   useEffect(() => {
@@ -232,8 +412,11 @@ export default function CasinoStage({ mode, quality, constrained = false, reduce
   useEffect(() => {
     if (introDone) return;
     const onKey = (e: KeyboardEvent) => {
-      // with the mobile menu up, Escape belongs to the menu (Nav sets html[data-menu])
-      if (e.key === "Escape" && document.documentElement.dataset.menu !== "open") director.current?.skip();
+      // with the mobile menu up, Escape belongs to the menu (Nav sets html[data-menu]); with a dialog
+      // open (a slot drawer, the wallet picker), Escape belongs to the dialog
+      if (e.key !== "Escape" || document.documentElement.dataset.menu === "open") return;
+      if (document.querySelector('[aria-modal="true"]:not([inert])')) return;
+      director.current?.skip();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -273,6 +456,10 @@ export default function CasinoStage({ mode, quality, constrained = false, reduce
         gl={{ antialias: false, alpha: false, stencil: false, powerPreference: "high-performance" }}
         onCreated={({ gl }) => {
           gl.toneMappingExposure = EXPOSURE[quality];
+          // production: no shader error readback. With it on, each program's first draw asks the GPU
+          // process for its info logs and link status, a round trip that waits behind every queued
+          // command (0.6 s in the first frame on an Iris Xe at full speed); the lab and dev keep it
+          gl.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
         }}
         camera={{ fov: 30, near: 0.1, far: 40, position: [1.85, 1.05, 12.45] }}
         aria-hidden
@@ -283,27 +470,31 @@ export default function CasinoStage({ mode, quality, constrained = false, reduce
         {!high && !forced && compiled && <PerformanceMonitor bounds={() => [20, 1000]} onDecline={giveUp} />}
         {capped && <FrameCap fps={CONSTRAINED_FPS} />}
         <Suspense fallback={null}>
-          <Lights fxRef={fxRef} shadows={shadowMap} />
-          <Room quality={sceneQuality} />
-          <Sign fxRef={fxRef} idleFlicker={!reducedMotion} />
-          <Stool shadows={shadowMap} />
-          <Cabinet3D ref={cabinet} quality={sceneQuality} />
-          <Keone ref={keone} quality={sceneQuality} />
-          <Director
-            mode={mode}
-            reducedMotion={reducedMotion}
-            fxRef={fxRef}
-            keoneRef={keone}
-            cabinetRef={cabinet}
-            apiRef={director}
-            onIntroDone={onIntroDone}
-            onFreeze={onFreeze}
-          />
-          {compiled ? <Ready onReady={onReady} /> : <Precompile onDone={onCompiled} />}
+          {phase >= PHASE.room && <Lights fxRef={fxRef} shadows={shadowMap} />}
+          {phase >= PHASE.room && <Room quality={sceneQuality} />}
+          {phase >= PHASE.props && <Sign fxRef={fxRef} idleFlicker={!reducedMotion} />}
+          {phase >= PHASE.props && <Stool shadows={shadowMap} />}
+          <PhaseStep phase={phase} advance={advance} />
+          {phase >= PHASE.env && <WarmCabinetEnv />}
+          {phase >= PHASE.cabinet && <Cabinet3D ref={cabinet} quality={sceneQuality} />}
+          {phase >= PHASE.cast && <Keone ref={keone} quality={sceneQuality} />}
+          {phase >= PHASE.cast && (
+            <Director
+              mode={mode}
+              reducedMotion={reducedMotion}
+              fxRef={fxRef}
+              keoneRef={keone}
+              cabinetRef={cabinet}
+              apiRef={director}
+              onIntroDone={onIntroDone}
+              onFreeze={onFreeze}
+            />
+          )}
+          {compiled ? <Ready onReady={onReady} /> : phase >= PHASE.compile && <Precompile onDone={onCompiled} composerRef={composerRef} />}
         </Suspense>
         <Exposure value={EXPOSURE[quality]} />
         {shadowMap && !high && <FreezeShadows />}
-        <Post quality={quality} constrained={constrained} />
+        {phase >= PHASE.post && <Post quality={quality} constrained={constrained} composerRef={composerRef} />}
         {process.env.NODE_ENV !== "production" && <LabHooks freeze={onFreeze} skip={skip} keoneRef={keone} />}
       </Canvas>
       {!high && <div className={styles.vignette} aria-hidden />}

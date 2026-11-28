@@ -38,7 +38,7 @@
   --paper-hi: #f8efdd;
   --paper-ink: #2b1320; /* text printed on cream */
   --paper-ink-2: #5c3d4c; /* secondary print on cream (6.9:1) */
-  --paper-red: #b3263f; /* rubber-stamp ink */
+  --paper-red: #a32238; /* rubber-stamp ink (4.97:1 on --paper-2) */
   --paper-ok: #17663f; /* status printed on paper (brief: #1F7A52, darkened: 4.2 -> 5.6:1 on cream) */
   --paper-bad: #a8361b; /* brief: #B23A1E, darkened for the cream-2 end of a card (4.4:1+) */
   --lav: #f1edff; /* lavender: lit bands and fields */
@@ -1021,9 +1021,12 @@ a {
 .page-enter {
   animation: page-in 0.32s var(--ease-out) both;
 }
+/* starts at 0.01, not 0: Chrome leaves anything painted at opacity 0 out of LCP, so a from-0
+   fade kept the whole page body out of LCP until hydration happened to repaint it (home on a
+   mid phone: LCP 4.8s against a 2.4s first paint). 0.01 looks the same and counts. */
 @keyframes page-in {
   from {
-    opacity: 0;
+    opacity: 0.01;
     transform: translateY(6px);
   }
   to {

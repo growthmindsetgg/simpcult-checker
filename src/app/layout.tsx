@@ -8,6 +8,12 @@ import { Footer } from "@/components/Footer";
 import { Toaster } from "@/components/Toast";
 import { SITE } from "@/lib/config";
 
+/* body text: the full InterVariable (344KB, every script), kept because the body's
+   cv11/ss01/ss03 (single-storey a, open digits, round quotes) are part of the look and Google's
+   Inter subsets strip them (checked: the features change nothing there). Still preloaded: measured
+   without the preload, the late swap re-laid the page out after first paint, and on a slow phone
+   (Slow 4G, 6x CPU) the home LCP went from ~6-7 s to ~9.4 s; on a mid phone it made no difference.
+   A Latin subset that keeps those features (~50KB) is the real fix; it needs a font subsetter. */
 const inter = localFont({
   src: "./fonts/InterVariable.woff2",
   variable: "--font-inter",

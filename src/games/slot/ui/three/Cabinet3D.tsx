@@ -15,7 +15,6 @@ import "@fontsource-variable/bodoni-moda/wght-italic.css";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import * as THREE from "three";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { RoundedBox } from "@react-three/drei";
 import { ANCHORS, CABINET_SIZE, type CabinetHandle, type Quality } from "@/casino/contract";
 import { PAYLINES, type SymbolId } from "../../config";
 import { useSymbolArt } from "../symbols";
@@ -24,9 +23,10 @@ import { sfx } from "../sound";
 import { ANTICIPATION_MS, ATTRACT_GRID } from "../useSlotGame";
 import { createAtlas, paintAtlas } from "./atlas";
 import { drawBelly, drawBrassRoughness, drawSign, fontsReady } from "./textures";
-import { buildCabinetEnv, capDirectSpecular, glassShadeMaterial, glassSheenMaterial } from "./materials";
+import { cabinetEnv, capDirectSpecular, glassShadeMaterial, glassSheenMaterial, releaseCabinetEnv } from "./materials";
 import { resetCabinet, tickCabinet } from "./live";
 import { ALPHA, RADIUS, REEL_GAP, REEL_W, REEL_X, ReelSystem } from "./reels";
+import { roundedBox } from "./roundedBox";
 
 type Tier = "small" | "nice" | "big" | "mega";
 type Props = {
@@ -47,6 +47,30 @@ const LINE_Z = 0.346;
 const BRACKET_BACK = 0.08; // the lever bracket starts here on the cabinet's side
 const LEVER_REST = 0.18; // rad, a slight forward lean
 const LEVER_PULLED = 2.6; // rad: ball travels ~0.34 m down
+/** the cabinet's rounded boxes (drei RoundedBox geometry, built once: see roundedBox.ts) */
+type Box = readonly [size: readonly [number, number, number], radius: number, smoothness?: number];
+const BOX = {
+  plinth: [[W, 0.1, D], 0.012],
+  kick: [[W - 0.02, 0.022, 0.006], 0.0025, 3],
+  body: [[0.94, 0.86, 0.72], 0.02],
+  trayBase: [[0.44, 0.012, 0.075], 0.004, 3],
+  trayFront: [[0.44, 0.072, 0.01], 0.004, 3],
+  traySide: [[0.01, 0.072, 0.075], 0.004, 3],
+  deck: [[0.98, 0.05, 0.74], 0.01],
+  back: [[0.94, 0.68, 0.38], 0.015],
+  band: [[0.97, 0.024, 0.62], 0.008, 3],
+} satisfies Record<string, Box>;
+
+/**
+ * Builds the cabinet's rounded-box geometry ahead of its mount, one box per step (the casino stage
+ * runs each step in a task of its own), so the mount itself only picks them up from the cache.
+ */
+export function* warmCabinetGeometry(): Generator<void> {
+  for (const b of Object.values(BOX) as Box[]) {
+    roundedBox(...b);
+    yield;
+  }
+}
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** linear F0 reflectance for a conductor's `color` (no sRGB round trip) */
 const F0 = (r: number, g: number, b: number) => new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace);
@@ -184,7 +208,7 @@ export function Cabinet3D({ ref, quality, reducedMotion }: Props) {
     // extrude UVs are in metres and primitives' are 0..1 per face: ~14 tiles keeps the streaks millimetre-fine on both
     rough.repeat.set(14, 14);
     rough.anisotropy = aniso;
-    const env = buildCabinetEnv(gl);
+    const env = cabinetEnv(gl);
     const reels = new ReelSystem(map, blur);
     reels.show(ATTRACT_GRID);
     return { atlas, map, blur, sign, signCanvas, belly, bellyCanvas, rough, env, reels };
@@ -239,7 +263,7 @@ export function Cabinet3D({ ref, quality, reducedMotion }: Props) {
       gfx.sign.dispose();
       gfx.belly.dispose();
       gfx.rough.dispose();
-      gfx.env.dispose();
+      releaseCabinetEnv(gfx.env);
       resetCabinet();
     },
     [gfx, reels],
@@ -748,11 +772,11 @@ export function Cabinet3D({ ref, quality, reducedMotion }: Props) {
   return (
     <group ref={root} name="simp-cabinet">
       {/* plinth + brass kick plate */}
-      <RoundedBox args={[W, 0.1, D]} radius={0.012} position={[0, 0.05, 0]} material={mats.lacquerDeep} {...cast} />
-      <RoundedBox args={[W - 0.02, 0.022, 0.006]} radius={0.0025} smoothness={3} position={[0, 0.085, D / 2 + 0.002]} material={mats.brass} />
+      <mesh geometry={roundedBox(...BOX.plinth)} position={[0, 0.05, 0]} material={mats.lacquerDeep} {...cast} />
+      <mesh geometry={roundedBox(...BOX.kick)} position={[0, 0.085, D / 2 + 0.002]} material={mats.brass} />
 
       {/* lower body */}
-      <RoundedBox args={[0.94, 0.86, 0.72]} radius={0.02} position={[0, 0.53, -0.04]} material={mats.lacquer} {...cast} />
+      <mesh geometry={roundedBox(...BOX.body)} position={[0, 0.53, -0.04]} material={mats.lacquer} {...cast} />
       {/* belly glass: printed art, backlit */}
       <mesh position={[0, 0.665, 0.321]} material={mats.belly}>
         <planeGeometry args={[0.66, 0.31]} />
@@ -766,10 +790,10 @@ export function Cabinet3D({ ref, quality, reducedMotion }: Props) {
       <mesh position={[0, 0.262, 0.322]} material={mats.dark}>
         <planeGeometry args={[0.4, 0.09]} />
       </mesh>
-      <RoundedBox args={[0.44, 0.012, 0.075]} radius={0.004} smoothness={3} position={[0, 0.205, 0.358]} material={mats.brassSoft} />
-      <RoundedBox args={[0.44, 0.072, 0.01]} radius={0.004} smoothness={3} position={[0, 0.235, 0.394]} material={mats.brass} />
+      <mesh geometry={roundedBox(...BOX.trayBase)} position={[0, 0.205, 0.358]} material={mats.brassSoft} />
+      <mesh geometry={roundedBox(...BOX.trayFront)} position={[0, 0.235, 0.394]} material={mats.brass} />
       {[-1, 1].map((sx) => (
-        <RoundedBox key={sx} args={[0.01, 0.072, 0.075]} radius={0.004} smoothness={3} position={[sx * 0.215, 0.235, 0.358]} material={mats.brass} />
+        <mesh key={sx} geometry={roundedBox(...BOX.traySide)} position={[sx * 0.215, 0.235, 0.358]} material={mats.brass} />
       ))}
 
       {/* front corner trims */}
@@ -785,7 +809,7 @@ export function Cabinet3D({ ref, quality, reducedMotion }: Props) {
       ))}
 
       {/* deck ledge with a brass bullnose and two cream push buttons */}
-      <RoundedBox args={[0.98, 0.05, 0.74]} radius={0.01} position={[0, 0.985, 0.01]} material={mats.lacquerDeep} {...cast} />
+      <mesh geometry={roundedBox(...BOX.deck)} position={[0, 0.985, 0.01]} material={mats.lacquerDeep} {...cast} />
       <mesh position={[0, 0.985, 0.38]} rotation={[0, 0, Math.PI / 2]} material={mats.brass}>
         <cylinderGeometry args={[0.026, 0.026, 0.98, 20]} />
       </mesh>
@@ -801,7 +825,7 @@ export function Cabinet3D({ ref, quality, reducedMotion }: Props) {
       ))}
 
       {/* upper body: back box + face plate with the reel window */}
-      <RoundedBox args={[0.94, 0.68, 0.38]} radius={0.015} position={[0, 1.36, -0.19]} material={mats.lacquer} {...cast} />
+      <mesh geometry={roundedBox(...BOX.back)} position={[0, 1.36, -0.19]} material={mats.lacquer} {...cast} />
       <mesh geometry={geo.facePlate} position={[0, 1.36, 0]} material={mats.lacquer} {...cast} />
       {/* dark liner inside the window so the cavity never shows lacquer */}
       <mesh position={[0, REEL_Y + WIN_H / 2 - 0.001, 0.17]} rotation={[Math.PI / 2, 0, 0]} material={mats.dark}>
@@ -855,7 +879,7 @@ export function Cabinet3D({ ref, quality, reducedMotion }: Props) {
       </group>
 
       {/* band + arched topper with the neon sign */}
-      <RoundedBox args={[0.97, 0.024, 0.62]} radius={0.008} smoothness={3} position={[0, TOPPER_BASE - 0.012, -0.08]} material={mats.brass} />
+      <mesh geometry={roundedBox(...BOX.band)} position={[0, TOPPER_BASE - 0.012, -0.08]} material={mats.brass} />
       <mesh geometry={geo.topper} position={[0, TOPPER_BASE, -0.36]} material={mats.lacquer} {...cast} />
       <mesh geometry={geo.inner} position={[0, TOPPER_BASE, 0.193]} material={mats.dark} />
       <mesh geometry={geo.rim} position={[0, TOPPER_BASE, 0.194]} material={mats.brass} />
