@@ -27,11 +27,13 @@ const bodoni = localFont({
   fallback: ["Didot", "Georgia", "serif"],
 });
 
-/* ledgers, tickets, numbers */
+/* ledgers, tickets, numbers. Not preloaded: nothing above the fold needs it before first paint,
+   and on a slow phone link the preload competed with the CSS and the hero's fonts */
 const mono = localFont({
   src: "../../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2",
   variable: "--font-mono",
   display: "swap",
+  preload: false,
   weight: "100 800",
   fallback: ["ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace"],
 });

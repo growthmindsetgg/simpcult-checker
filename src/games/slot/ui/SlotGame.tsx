@@ -5,7 +5,8 @@ import Link from "next/link";
 import { createPortal } from "react-dom";
 import { BET_STEPS } from "../config";
 import { CasinoLazy } from "@/casino/CasinoLazy";
-import { useQuality } from "@/casino/quality";
+import { setDowngradeHold, useQuality } from "@/casino/quality";
+import { ThreeDToggle } from "@/casino/ThreeDToggle";
 import { DomMachine } from "./DomMachine";
 import { Paytable } from "./Paytable";
 import { Fairness } from "./Fairness";
@@ -56,6 +57,23 @@ export function SlotGame() {
 
   const [drawer, setDrawer] = useState<Drawer>(null);
 
+  // the stage may not be torn down mid-spin (a cabinet stop() in flight would never settle):
+  // a runtime drop to the DOM machine waits for the reels
+  const spinningRef = useRef(game.spinning);
+  useEffect(() => {
+    spinningRef.current = game.spinning;
+  });
+  useEffect(() => {
+    setDowngradeHold(() => spinningRef.current);
+    return () => setDowngradeHold(null);
+  }, []);
+  // switching 3D back on gives the new stage a fresh grace period
+  const on3D = (on: boolean) => {
+    if (!on) return;
+    setForceDom(false);
+    setIntroGrace(false);
+  };
+
   // Space spins (not while typing, not on key repeat, not when a control has focus)
   const spinRef = useRef(game.spin);
   useEffect(() => {
@@ -96,7 +114,7 @@ export function SlotGame() {
         {stageExpected ? <CasinoLazy mode="play" fallback={dom} className={styles.canvas} /> : <div className={styles.domWrap}>{dom}</div>}
       </div>
 
-      <Hud game={game} stage={stageExpected} onOpen={setDrawer} />
+      <Hud game={game} stage={stageExpected} onOpen={setDrawer} on3D={on3D} />
 
       <Sheet open={drawer === "paytable"} title="The pay card" onClose={() => setDrawer(null)}>
         <Paytable art={game.art} bet={game.bet} />
@@ -125,7 +143,17 @@ export function SlotGame() {
 
 // ── HUD ─────────────────────────────────────────────────────────────────────
 
-function Hud({ game, stage, onOpen }: { game: SlotGameApi; stage: boolean; onOpen: (d: Drawer) => void }) {
+function Hud({
+  game,
+  stage,
+  onOpen,
+  on3D,
+}: {
+  game: SlotGameApi;
+  stage: boolean;
+  onOpen: (d: Drawer) => void;
+  on3D: (on: boolean) => void;
+}) {
   const { status, spinning, bet, canSpin, canAfford, stageReady, controls } = game;
   const signedOut = status === "signedOut";
   const ready = status === "ready";
@@ -245,6 +273,8 @@ function Hud({ game, stage, onOpen }: { game: SlotGameApi; stage: boolean; onOpe
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpen("fairness")}>
             Fairness
           </button>
+          {/* not mid-spin: tearing the stage down would strand the reels */}
+          <ThreeDToggle className="btn btn-ghost btn-sm" disabled={spinning} onChange={on3D} />
           <button
             type="button"
             className="btn btn-ghost btn-sm btn-icon"

@@ -23,10 +23,10 @@ const SAFE_SRC = /^(?:\/[\w\-./]+|[\w\-.]+(?:\/[\w\-.]+)*)\.(?:svg|png|webp|avif
 
 /** Mascots and the Monad mark only ship as the committed image tiles (no drawn stand-ins). */
 const DEFAULT_FILE: Partial<Record<SymbolId, string>> = {
-  chog: "mascot-chog.png",
-  molandak: "mascot-molandak.png",
-  moyaki: "mascot-moyaki.png",
-  monad: "logo-monad-logomark.png",
+  chog: "mascot-chog.webp",
+  molandak: "mascot-molandak.webp",
+  moyaki: "mascot-moyaki.webp",
+  monad: "logo-monad-logomark.webp",
 };
 
 export function defaultArt(): SymbolArtMap {

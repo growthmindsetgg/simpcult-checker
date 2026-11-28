@@ -12,6 +12,8 @@
  * high: bloom + Neutral + a light vignette + fine grain; 4x MSAA below DPR 2, SMAA at DPR 2
  *       (MSAA measured free against SMAA at 1440x900: 28.1/29.5 vs 29.0/28.6 fps)
  * mid:  bloom + Neutral + SMAA (the stage paints a CSS vignette instead)
+ * mid, constrained (phones): bloom over fewer mip levels + Neutral; no SMAA (three more full-screen
+ *       passes a phone GPU can't spare; the DPR cap keeps edges acceptable)
  *
  * Tried on high and left out because they cost frames at 1440x900 on an integrated GPU (base
  * 29.0/28.6 fps): tinted N8AO (18.9/20.5) and a volumetric key-light cone (26.2/26.4).
@@ -39,8 +41,16 @@ function toneMapper(): ToneMappingMode {
   return ToneMappingMode.NEUTRAL;
 }
 
-export function Post({ quality }: { quality: Exclude<Quality, "low"> }) {
+export function Post({ quality, constrained = false }: { quality: Exclude<Quality, "low">; constrained?: boolean }) {
   const mode = toneMapper();
+  if (quality === "mid" && constrained) {
+    return (
+      <EffectComposer multisampling={0}>
+        <Bloom mipmapBlur luminanceThreshold={BLOOM_THRESHOLD} luminanceSmoothing={0.15} intensity={0.75} radius={0.62} levels={4} />
+        <ToneMapping mode={mode} />
+      </EffectComposer>
+    );
+  }
   if (quality === "mid") {
     return (
       <EffectComposer multisampling={0}>

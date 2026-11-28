@@ -1,14 +1,25 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import Link from "next/link";
-import { useAccount, useConnect, useConnectors, useDisconnect, useSwitchChain } from "wagmi";
+import { useAccount, useConnect, useConnectors, useDisconnect, useSwitchChain, type Connector } from "wagmi";
 import { motion } from "motion/react";
 import { CHAIN, CHAIN_ID, short, explorerAddress, LINKS } from "@/lib/config";
-import { useSession, useVerifyBySignature, useVerifyByTransaction, useLogout, humanError } from "@/lib/useSession";
+import {
+  useSession,
+  useVerifyBySignature,
+  useVerifyByTransaction,
+  useLogout,
+  humanError,
+  isPendingRequestError,
+  PENDING_REQUEST_MSG,
+} from "@/lib/useSession";
+import { enableWalletConnect } from "@/lib/wagmi";
 import { Icon } from "../Icon";
 import { ModalShell } from "../motion";
 import { toast } from "../Toast";
+import { StalledNote } from "./StalledNote";
+import { useStalled } from "./useStalled";
 
 export function WalletModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
@@ -89,10 +100,19 @@ function StepIndicator({ step }: { step: 1 | 2 | 3 }) {
 /* ── step 1: pick a wallet ─────────────────────────────────── */
 const WC_MISSING = /dynamically imported module|cannot find module|ethereum-provider|is not a function/i;
 
+/** a WalletConnect attempt that didn't finish: the next one clears its half-made session/pairing first */
+let wcDirty = false;
+
+type Eip1193 = { request(args: { method: string }): Promise<unknown> };
+
 function Connect({ onClose }: { onClose: () => void }) {
   const connectors = useConnectors();
-  const { connectAsync, isPending, variables } = useConnect();
+  const { connectAsync, isPending, variables, reset, submittedAt } = useConnect();
+  const { disconnectAsync } = useDisconnect();
   const [err, setErr] = useState<string | null>(null);
+  // a wallet still holding an earlier connect prompt (EIP-1193 -32002), e.g. from a closed tab
+  const [blocked, setBlocked] = useState<Connector | null>(null);
+  const stalled = useStalled(isPending, submittedAt);
 
   // the generic "injected" entry only when no EIP-6963 wallet announced itself
   const injected = connectors.filter(
@@ -101,21 +121,32 @@ function Connect({ onClose }: { onClose: () => void }) {
   // present only when NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID is set (src/lib/wagmi.ts)
   const wc = connectors.find((c) => c.type === "walletConnect");
 
-  async function connect(c: (typeof connectors)[number]) {
+  async function connect(c: Connector) {
     setErr(null);
+    setBlocked(null);
+    // a stalled earlier attempt never settles on its own: let it go before asking again
+    if (isPending) reset();
     if (c.type === "walletConnect") {
+      enableWalletConnect();
       // the QR modal is its own dialog: close ours first so the two never fight
       // over focus, Escape or scroll lock. results come back as toasts.
       onClose();
+      if (wcDirty) await disconnectAsync({ connector: c }).catch(() => {});
+      wcDirty = true;
       try {
         await connectAsync({ connector: c, chainId: CHAIN_ID });
+        wcDirty = false;
         toast.ok("wallet connected", "sign in to finish verifying");
       } catch (e) {
         const msg = humanError(e);
         if (/cancelled|closed|rejected|request reset/i.test(msg)) return; // they shut the QR modal
         toast.bad(
           "walletconnect didn’t connect",
-          WC_MISSING.test(msg) ? "it isn’t available right now. use a browser wallet, or verify by sending a transaction." : msg,
+          isPendingRequestError(e, { fromWallet: true })
+            ? PENDING_REQUEST_MSG
+            : WC_MISSING.test(msg)
+              ? "it isn’t available right now. use a browser wallet, or verify by sending a transaction."
+              : msg,
         );
       }
       return;
@@ -123,13 +154,47 @@ function Connect({ onClose }: { onClose: () => void }) {
     try {
       await connectAsync({ connector: c, chainId: CHAIN_ID });
     } catch (e) {
-      setErr(humanError(e));
+      if (isPendingRequestError(e, { fromWallet: true })) setBlocked(c);
+      else setErr(humanError(e));
     }
   }
 
+  // restored from the back/forward cache mid-connect: that request is gone, start clean
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) reset();
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, [reset]);
+
+  // while the wallet holds the old prompt, watch for it being approved and finish here
+  const finishBlocked = useEffectEvent((c: Connector) => void connect(c));
+  useEffect(() => {
+    if (!blocked) return;
+    let live = true;
+    const id = window.setInterval(async () => {
+      try {
+        const provider = (await blocked.getProvider()) as Eip1193 | undefined;
+        const accounts = (await provider?.request({ method: "eth_accounts" })) as unknown[] | undefined;
+        if (live && accounts?.length) {
+          clearInterval(id);
+          finishBlocked(blocked);
+        }
+      } catch {}
+    }, 1500);
+    return () => {
+      live = false;
+      clearInterval(id);
+    };
+  }, [blocked]);
+
+  const stalledConnector = variables && typeof variables.connector !== "function" ? variables.connector : null;
+  const locked = isPending && !stalled;
+
   const row =
     "glass glass-hover flex w-full items-center gap-3 px-4 py-3.5 text-left disabled:cursor-not-allowed disabled:opacity-60";
-  const pendingOn = (c: (typeof connectors)[number]) => isPending && variables?.connector === c;
+  const pendingOn = (c: (typeof connectors)[number]) => locked && variables?.connector === c;
 
   return (
     <>
@@ -137,7 +202,7 @@ function Connect({ onClose }: { onClose: () => void }) {
       <div className="mt-6 space-y-2.5">
         {injected.length === 0 && <p className="text-sm text-dim">no browser wallet found here.</p>}
         {injected.map((c) => (
-          <button key={c.uid} type="button" disabled={isPending} aria-busy={pendingOn(c)} onClick={() => connect(c)} className={row}>
+          <button key={c.uid} type="button" disabled={locked} aria-busy={pendingOn(c)} onClick={() => connect(c)} className={row}>
             {c.icon ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={c.icon} alt="" className="h-7 w-7 rounded-md" />
@@ -155,7 +220,7 @@ function Connect({ onClose }: { onClose: () => void }) {
           </button>
         ))}
         {wc && (
-          <button type="button" disabled={isPending} aria-busy={pendingOn(wc)} onClick={() => connect(wc)} className={row}>
+          <button type="button" disabled={locked} aria-busy={pendingOn(wc)} onClick={() => connect(wc)} className={row}>
             <span className="grid h-7 w-7 place-items-center" aria-hidden>
               <Icon name="wallet" className="h-5 w-5 text-gold" />
             </span>
@@ -171,6 +236,21 @@ function Connect({ onClose }: { onClose: () => void }) {
         <p role="alert" className="mt-3 text-xs text-bad">
           {err}
         </p>
+      )}
+      {blocked && (
+        <div className="mt-4">
+          <StalledNote onRetry={() => void connect(blocked)}>
+            <p>{PENDING_REQUEST_MSG}</p>
+            <p className="mt-1 text-[12px] text-mute">approve it there and this page picks it up by itself.</p>
+          </StalledNote>
+        </div>
+      )}
+      {stalled && !blocked && (
+        <div className="mt-4">
+          <StalledNote onRetry={() => stalledConnector && void connect(stalledConnector)} onCancel={() => reset()}>
+            <p>still waiting for your wallet. open it (extension or app) to approve or reject the request, or try again.</p>
+          </StalledNote>
+        </div>
       )}
       <p className="mt-5 text-[13px] leading-relaxed text-dim">
         rather not connect?{" "}
@@ -233,7 +313,10 @@ function Verify({
   const logout = useLogout();
   const { disconnect } = useDisconnect();
   const [mode, setMode] = useState<"sig" | "tx">("sig");
-  const busy = sig.isPending || tx.isPending;
+  // a signature / transaction prompt the wallet never answered: offer a way out instead of a forever spinner
+  const sigStalled = useStalled(sig.isPending, sig.submittedAt);
+  const txStalled = useStalled(tx.isPending, tx.submittedAt, 45000);
+  const busy = (sig.isPending && !sigStalled) || (tx.isPending && !txStalled);
   const anyErr = sig.error ?? tx.error;
   const err = anyErr ? humanError(anyErr) : null;
 
@@ -379,10 +462,29 @@ function Verify({
           >
             {busy ? <Icon name="spinner" /> : mode === "sig" ? "sign & verify" : "send self-tx & verify"}
           </button>
-          {tx.isPending && (
+          {tx.isPending && !txStalled && (
             <p className="text-center text-xs text-mute" aria-live="polite">
               waiting for confirmation on monad…
             </p>
+          )}
+          {(sigStalled || txStalled) && (
+            <StalledNote
+              onRetry={() => {
+                sig.reset();
+                tx.reset();
+                if (mode === "sig") sig.mutate();
+                else tx.mutate();
+              }}
+              onCancel={() => {
+                sig.reset();
+                tx.reset();
+              }}
+            >
+              <p>
+                still waiting for your wallet. open it (extension or app) to approve or reject the{" "}
+                {sigStalled ? "signature" : "transaction"}, or try again.
+              </p>
+            </StalledNote>
           )}
           {err && (
             <p role="alert" className="text-xs text-bad">

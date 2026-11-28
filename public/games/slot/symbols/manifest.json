@@ -13,19 +13,19 @@
       "alt": "Red rose"
     },
     "chog": {
-      "src": "mascot-chog.png",
+      "src": "mascot-chog.webp",
       "label": "Chog",
       "alt": "Chog, a Monad community mascot",
       "credit": "Chog, Molandak and Moyaki are Monad community characters"
     },
     "molandak": {
-      "src": "mascot-molandak.png",
+      "src": "mascot-molandak.webp",
       "label": "Molandak",
       "alt": "Molandak, the purple hedgehog Monad community mascot",
       "credit": "Chog, Molandak and Moyaki are Monad community characters"
     },
     "moyaki": {
-      "src": "mascot-moyaki.png",
+      "src": "mascot-moyaki.webp",
       "label": "Moyaki",
       "alt": "Moyaki, a Monad community mascot",
       "credit": "Chog, Molandak and Moyaki are Monad community characters"
@@ -48,7 +48,7 @@
       "credit": "faces are Simp Cult NFT art"
     },
     "monad": {
-      "src": "logo-monad-logomark.png",
+      "src": "logo-monad-logomark.webp",
       "label": "Monad",
       "alt": "Monad logo",
       "credit": "Monad logo © Monad Foundation, CC BY 4.0"

@@ -20,6 +20,15 @@
     opacity 200ms ease;
   pointer-events: none;
 }
+/* touch screens: no backdrop blur. Over a live canvas it re-blurs the bar every frame, and at 92%
+   opacity it barely shows; the solid bar reads the same */
+@media (pointer: coarse) {
+  .nav::before {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: rgba(33, 15, 48, 0.96);
+  }
+}
 /* brass hairline that fades out toward the edges */
 .nav::after {
   content: "";

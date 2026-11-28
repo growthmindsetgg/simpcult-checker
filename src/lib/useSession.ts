@@ -53,10 +53,71 @@ export async function api<T>(input: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
+type ErrLike = {
+  name?: string;
+  code?: number;
+  shortMessage?: string;
+  message?: string;
+  details?: string;
+  cause?: unknown;
+  data?: { originalError?: unknown };
+} | null;
+
+/** every error in a wrapped chain (viem / wagmi wrap the wallet's own error several levels deep) */
+function errorChain(e: unknown): NonNullable<ErrLike>[] {
+  const out: NonNullable<ErrLike>[] = [];
+  let x = e as ErrLike;
+  while (x && typeof x === "object" && out.length < 8 && !out.includes(x)) {
+    out.push(x);
+    x = (x.cause ?? x.data?.originalError ?? null) as ErrLike;
+  }
+  return out;
+}
+
+/** the one line for a wallet that's still holding an earlier request (EIP-1193 -32002) */
+export const PENDING_REQUEST_MSG =
+  "Your wallet already has a request open. Open your wallet (extension or app), approve or reject it, then try again.";
+
+const PENDING_WORDS = /already pending|already processing|request (is )?(already )?in progress|previous request/i;
+
+/**
+ * The wallet refused because an earlier request is still open: EIP-1193 code -32002 (MetaMask:
+ * "Request of type 'wallet_requestPermissions' already pending"), or a wallet that only says so in
+ * words. Typical after closing the tab mid-connect: the extension keeps the old prompt.
+ *
+ * The bare code only counts for an error straight from a wallet prompt (`fromWallet`): from an RPC
+ * node, -32002 / ResourceUnavailableRpcError is a generic "resource unavailable".
+ */
+export function isPendingRequestError(e: unknown, { fromWallet = false }: { fromWallet?: boolean } = {}): boolean {
+  return errorChain(e).some(
+    (x) =>
+      x.name === "WalletBusyError" ||
+      (fromWallet && (x.code === -32002 || x.name === "ResourceUnavailableRpcError")) ||
+      PENDING_WORDS.test(`${x.shortMessage ?? ""} ${x.message ?? ""} ${x.details ?? ""}`),
+  );
+}
+
+/** a wallet prompt refused because an earlier one is still open (see isPendingRequestError) */
+export class WalletBusyError extends Error {
+  override name = "WalletBusyError";
+  constructor(readonly cause: unknown) {
+    super(PENDING_REQUEST_MSG);
+  }
+}
+
+/** run one wallet prompt; a "request already open" refusal comes back as a WalletBusyError */
+async function walletPrompt<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    throw isPendingRequestError(e, { fromWallet: true }) ? new WalletBusyError(e) : e;
+  }
+}
+
 /** one short, human line for any wallet / network / API error */
 export function humanError(e: unknown): string {
-  const err = e as { name?: string; code?: number; shortMessage?: string; message?: string; cause?: unknown } | null;
-  const chain = [err, err?.cause as typeof err].filter(Boolean) as NonNullable<typeof err>[];
+  const chain = errorChain(e);
+  if (isPendingRequestError(e)) return PENDING_REQUEST_MSG;
   for (const x of chain) {
     if (x.code === 4001 || x.name === "UserRejectedRequestError" || /user (rejected|denied)|rejected the request/i.test(x.message ?? "")) {
       return "you cancelled it in your wallet.";
@@ -65,6 +126,7 @@ export function humanError(e: unknown): string {
       return "no browser wallet found. install one, or verify by sending a transaction instead.";
     }
   }
+  const err = chain[0];
   const msg = err?.shortMessage ?? err?.message ?? "something went wrong. try again.";
   return msg.split("\n")[0];
 }
@@ -107,7 +169,7 @@ export function useVerifyBySignature() {
         issuedAt: new Date(),
         expirationTime: new Date(Date.now() + 5 * 60 * 1000),
       });
-      const signature = await signMessageAsync({ message });
+      const signature = await walletPrompt(() => signMessageAsync({ message }));
       return api<SessionInfo>("/api/auth/verify", { method: "POST", body: JSON.stringify({ message, signature }) });
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["session"] }),
@@ -126,12 +188,14 @@ export function useVerifyByTransaction() {
       if (!address || !client) throw new Error("connect a wallet first");
       dropPendingSelfTx();
       const c = await api<SelfTxChallenge>("/api/auth/nonce", { method: "POST", body: JSON.stringify({ address }) });
-      const hash = await sendTransactionAsync({
-        to: c.tx.to,
-        value: 0n,
-        data: c.tx.data,
-        chainId: CHAIN_ID,
-      });
+      const hash = await walletPrompt(() =>
+        sendTransactionAsync({
+          to: c.tx.to,
+          value: 0n,
+          data: c.tx.data,
+          chainId: CHAIN_ID,
+        }),
+      );
       await client.waitForTransactionReceipt({ hash, confirmations: 1 });
       return api<SessionInfo>("/api/auth/verify-tx", {
         method: "POST",

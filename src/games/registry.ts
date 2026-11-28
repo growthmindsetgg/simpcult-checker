@@ -40,7 +40,7 @@ export const GAMES: readonly GameEntry[] = [
     maxBet: MAX_BET,
     tagline: "three reels of Monad mascots, simp faces (yours included) and SIMP wilds. line up three and your points multiply.",
     playUnit: "spin",
-    preview: ["/games/slot/symbols/mascot-chog.png", "/games/slot/symbols/wild.svg", "/games/slot/symbols/logo-monad-logomark.png"],
+    preview: ["/games/slot/symbols/mascot-chog.webp", "/games/slot/symbols/wild.svg", "/games/slot/symbols/logo-monad-logomark.webp"],
   },
   {
     id: "next",

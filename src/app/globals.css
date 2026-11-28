@@ -218,6 +218,14 @@ body::after {
   background-image: var(--noise);
   opacity: 0.1;
 }
+/* phones: no full-screen fixed layer over everything. Every frame the 3D room (or any scroll)
+   changes underneath it, a fixed overlay costs the compositor one more full-screen blend, and the
+   grain at 10% doesn't read on a small high-density screen anyway */
+@media (pointer: coarse), (max-width: 767px) {
+  body::after {
+    content: none;
+  }
+}
 /* Chrome drops Bodoni Moda's hairlines on big glyphs (2x screens) when opsz goes above
    roughly 30, so "let's" reads "lct's". Headings cap it at 24; classes that pin their own
    opsz still win. */

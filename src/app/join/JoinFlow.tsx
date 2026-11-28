@@ -22,6 +22,8 @@ import {
 import { useMounted } from "@/lib/useMounted";
 import { CHAIN, CHAIN_ID, SITE, short } from "@/lib/config";
 import { WalletButton } from "@/components/wallet/WalletButton";
+import { StalledNote } from "@/components/wallet/StalledNote";
+import { useStalled } from "@/components/wallet/useStalled";
 import { Icon } from "@/components/Icon";
 import { toast } from "@/components/Toast";
 
@@ -244,7 +246,12 @@ function SignIn({
   const sig = useVerifyBySignature();
   const tx = useVerifyByTransaction();
   const [cantSign, setCantSign] = useState(false);
-  const busy = sig.isPending || tx.isPending;
+  // a prompt the wallet never answered (dismissed, or the app was closed): offer a way out, never a forever spinner
+  const sigStalled = useStalled(sig.isPending, sig.submittedAt);
+  const txStalled = useStalled(tx.isPending, tx.submittedAt, 45000);
+  const sigBusy = sig.isPending && !sigStalled;
+  const txBusy = tx.isPending && !txStalled;
+  const busy = sigBusy || txBusy;
   const err = sig.error ?? tx.error;
 
   if (!connected || !address) {
@@ -275,9 +282,9 @@ function SignIn({
             className="btn btn-primary"
             onClick={() => sig.mutate()}
             disabled={busy || loading}
-            aria-busy={sig.isPending}
+            aria-busy={sigBusy}
           >
-            {sig.isPending ? (
+            {sigBusy ? (
               <>
                 <Icon name="spinner" /> check your wallet
               </>
@@ -299,8 +306,8 @@ function SignIn({
             code in the data field. Only gas is spent.
           </p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn btn-primary" onClick={() => tx.mutate()} disabled={busy} aria-busy={tx.isPending}>
-              {tx.isPending ? (
+            <button type="button" className="btn btn-primary" onClick={() => tx.mutate()} disabled={busy} aria-busy={txBusy}>
+              {txBusy ? (
                 <>
                   <Icon name="spinner" /> waiting for monad
                 </>
@@ -319,6 +326,25 @@ function SignIn({
             </button>
           </p>
         </>
+      )}
+      {(sigStalled || txStalled) && (
+        <StalledNote
+          onRetry={() => {
+            sig.reset();
+            tx.reset();
+            if (sigStalled) sig.mutate();
+            else tx.mutate();
+          }}
+          onCancel={() => {
+            sig.reset();
+            tx.reset();
+          }}
+        >
+          <p>
+            Still waiting for your wallet. Open it (extension or app) to approve or reject the{" "}
+            {sigStalled ? "signature" : "transaction"}, or try again.
+          </p>
+        </StalledNote>
       )}
       {err && (
         <p role="alert" className="text-xs text-bad">

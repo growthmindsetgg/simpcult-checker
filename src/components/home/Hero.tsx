@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CasinoLazy } from "@/casino/CasinoLazy";
+import { ThreeDToggle } from "@/casino/ThreeDToggle";
 import { HeroPoster } from "./HeroPoster";
 import s from "./home.module.css";
 
@@ -34,6 +35,8 @@ export function Hero() {
           <Link href="/portal" className={s.quietCta}>
             start earning
           </Link>
+          {/* phones open on the poster; this brings the live room up (and a laggy desktop can turn it off) */}
+          <ThreeDToggle className={s.toggle3d} />
         </div>
       </div>
     </section>

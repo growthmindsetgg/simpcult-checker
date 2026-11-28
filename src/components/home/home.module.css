@@ -101,6 +101,34 @@
   }
 }
 
+/* the 3D room switch: a small brass caption, quieter than both calls to action */
+.toggle3d {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 10px 2px;
+  font: 500 12px/1 var(--font-mono, ui-monospace, monospace);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgb(246 220 149 / 0.72);
+  transition: color 0.2s ease;
+}
+.toggle3d span {
+  padding: 3px 6px;
+  border: 1px solid rgb(217 168 69 / 0.4);
+  border-radius: 4px;
+}
+.toggle3d[aria-pressed="true"] span {
+  border-color: var(--gold-hi);
+  color: var(--gold-hi);
+}
+@media (hover: hover) and (pointer: fine) {
+  .toggle3d:hover {
+    color: #fffaf0;
+  }
+}
+
 /* ═══ shared ═══════════════════════════════════════════════════ */
 /* the tracked label that stands in for a section headline (only two Bodoni headlines on this page) */
 .label {
