@@ -30,7 +30,10 @@ import { WarmingUp } from "../parts";
 import s from "../portal.module.css";
 
 type Queue = {
+  /** alpha only: X posts are checked and paid by the machine */
   pending: Submission[];
+  /** X slips still pending from before auto-checking (2026-11-28) */
+  legacy?: Submission[];
   reviewed: Submission[];
   rewards: Record<SubmissionKind, { default: number; min: number; max: number }>;
 };
@@ -83,7 +86,7 @@ export function AdminQueue() {
         <div>
           <p className="t-eyebrow">Back office</p>
           <h1 className={s.mastTitle}>The pit boss</h1>
-          <p className={s.mastLead}>Approve slips, hand out bonuses, count holding, close a season for settlement.</p>
+          <p className={s.mastLead}>Review alpha, hand out bonuses, count holding, close a season for settlement.</p>
         </div>
         <Link className="btn btn-ghost" href={`/portal${fx ? `?fixture=${fx}` : ""}`}>
           back to the desk
@@ -197,10 +200,13 @@ function Pending({ q }: { q: Queue }) {
     <section className={s.velvet}>
       <div className={s.panelHead}>
         <h2 className={s.panelTitle}>
-          The pile
+          The alpha pile
         </h2>
         <span className="t-label">{q.pending.length} waiting</span>
       </div>
+      <p className={s.standNote} style={{ marginBottom: 14 }}>
+        X posts never come here: the machine reads them on X and pays or refuses them on the spot. Only alpha needs a human.
+      </p>
       {q.pending.length === 0 ? (
         <p className={s.boardEmpty}>Pile’s empty. Go touch grass.</p>
       ) : (
@@ -209,6 +215,23 @@ function Pending({ q }: { q: Queue }) {
             <PendingSlip key={x.id} sub={x} bounds={q.rewards[x.kind]} now={now} />
           ))}
         </ul>
+      )}
+      {!!q.legacy?.length && (
+        <>
+          <div className={s.panelHead} style={{ marginTop: 24 }}>
+            <h3 className="t-label" style={{ margin: 0 }}>
+              Older X slips ({q.legacy.length})
+            </h3>
+          </div>
+          <p className={s.standNote} style={{ marginBottom: 14 }}>
+            Sent before X posts were checked automatically. Clear them once; a pending season post blocks the season close.
+          </p>
+          <ul className={s.queue}>
+            {q.legacy.map((x) => (
+              <PendingSlip key={x.id} sub={x} bounds={q.rewards[x.kind]} now={now} />
+            ))}
+          </ul>
+        </>
       )}
     </section>
   );

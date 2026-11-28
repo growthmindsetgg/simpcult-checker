@@ -4,7 +4,15 @@
  * Dev-only design fixtures for /portal and /portal/admin.
  *
  *   /portal?fixture=holder | punched | fresh | nonholder | community | finalpost
+ *                   | noprofile | verifying | profile
  *                   | signin | signedout | warming | loading | error | admin
+ *
+ * Profile / X post flow: "noprofile" has no handle, "verifying" has claimed
+ * one (code shown), "profile" is verified with Telegram bound. The fake X
+ * checks read markers in a pasted link, so every refusal can be shown:
+ *   …notmine… → not_your_handle   …simple… → no_simp   …old… → too_old
+ *   …dupe… or a link used before → already_used   …down… → cant_read
+ *   verification: …wrong… → not_your_handle   …nocode… → code_missing
  *
  * They stand in for the API at the transport layer (`api()` in ./lib), so the
  * real components render with fake data. `FIXTURES_ENABLED` is false in
@@ -40,6 +48,9 @@ export const FIXTURE_NAMES = [
   "nonholder",
   "community",
   "finalpost",
+  "noprofile",
+  "verifying",
+  "profile",
   "signin",
   "signedout",
   "warming",
@@ -85,6 +96,10 @@ type State = {
   holder: boolean;
   /** an active Monad user (no NFT, 50+ txs) */
   community?: boolean;
+  /** Telegram bound (3x) */
+  tg?: boolean;
+  /** status ids already used (the fake global dedupe) */
+  used: Set<string>;
 };
 
 let state: { name: FixtureName; s: State } | null = null;
@@ -110,11 +125,25 @@ function sub(partial: Partial<Submission> & Pick<Submission, "kind" | "status">,
 }
 
 function build(name: FixtureName): State {
+  const used = new Set<string>();
   if (name === "fresh") {
-    return { balance: 0, streak: 0, checkedIn: false, x: null, ledger: [], subs: [], holder: true };
+    return { balance: 0, streak: 0, checkedIn: false, x: null, ledger: [], subs: [], holder: true, used };
   }
   if (name === "nonholder") {
-    return { balance: 0, streak: 0, checkedIn: false, x: null, ledger: [], subs: [], holder: false };
+    return { balance: 0, streak: 0, checkedIn: false, x: null, ledger: [], subs: [], holder: false, used };
+  }
+  if (name === "noprofile" || name === "verifying") {
+    const ledger = [entry(1_000, "welcome", 20), entry(1_000, "checkin", 18, { streak: 1 })];
+    return {
+      balance: 2_000,
+      streak: 1,
+      checkedIn: false,
+      x: name === "verifying" ? { handle: "simpmaxxing", verified: false, code: "simp-4f2a9c" } : null,
+      ledger,
+      subs: [],
+      holder: true,
+      used,
+    };
   }
   if (name === "community") {
     return {
@@ -126,6 +155,7 @@ function build(name: FixtureName): State {
       subs: [],
       holder: false,
       community: true,
+      used,
     };
   }
   const ledger = [
@@ -146,8 +176,10 @@ function build(name: FixtureName): State {
     x: { handle: "simpmaxxing", verified: true },
     ledger,
     holder: true,
+    tg: name === "punched" || name === "profile",
+    used: new Set(["1861111111111111111"]),
     subs: [
-      sub({ kind: "x_post", status: "pending", url: "https://x.com/simpmaxxing/status/1861234567890123456", handle: "simpmaxxing" }, 1),
+      sub({ kind: "alpha", status: "pending", title: "a dune board of every simp cult sale since mint", proof: ["https://dune.com/simpcult/sales"] }, 1),
       sub({ kind: "x_post", status: "approved", reward: 5_000, auto: true, url: "https://x.com/simpmaxxing/status/1861111111111111111" }, 9),
       sub({ kind: "alpha", status: "approved", reward: 25_000, title: "mapped every simp cult holder's favourite monad app" }, 60),
       sub({ kind: "alpha", status: "rejected", title: "gm", reviewNote: "a gm is not alpha, sadly" }, 70),
@@ -224,7 +256,7 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
       categoryLabel: { holder: "simp cult holder", active_monad: "active monad user", none: "not in this season" }[category],
       categories: { holder: s.holder, card: false, activeMonad: !!s.community },
       txCount: s.community ? 214 : s.holder ? 37 : 12,
-      telegram: name === "punched" ? { bound: true, multiplier: 3, bonus: 3 } : { bound: false, multiplier: 1, bonus: 3 },
+      telegram: s.tg ? { bound: true, multiplier: 3, bonus: 3 } : { bound: false, multiplier: 1, bonus: 3 },
       welcome:
         name === "fresh"
           ? { status: "pending", amount: 1_000, eta: Date.now() + 41 * 60_000, reason: "holding_time" }
@@ -283,6 +315,28 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
         nextReward: checkinReward(season, s.streak + 1),
       },
       x: s.x,
+      profile: {
+        ready: !!s.x?.verified,
+        x: s.x
+          ? {
+              handle: s.x.handle,
+              verified: s.x.verified,
+              code: s.x.code,
+              claimedAt: Date.now() - 30 * HOUR,
+              verifiedAt: s.x.verified ? Date.now() - 29 * HOUR : undefined,
+              name: s.x.verified ? "simp maxxing" : undefined,
+              // design fixtures: the monogram fallback, no remote fetch
+              avatar: null,
+            }
+          : null,
+        telegram: s.tg ? { bound: true, handle: "simpmaxxing_tg", method: "declared" } : { bound: false },
+        slips: {
+          paid: s.subs.filter((x) => x.status === "approved").length,
+          review: s.subs.filter((x) => x.status === "pending").length,
+          void: s.subs.filter((x) => x.status === "rejected").length,
+        },
+        releaseCooldownDays: POINTS_CONFIG.x.releaseCooldownDays,
+      },
       caps: { x_post: 2, simp_post: 3, alpha: 3, season_post: 3 },
       submissions: s.subs,
       rank: earned > 0 ? { rank: 7, points: earned } : { rank: null, points: 0 },
@@ -300,18 +354,52 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
     return { balance: s.balance, amount, streak: s.streak, duplicate: false } as T;
   }
   if (path === "/api/points/x-handle" && method === "POST") {
-    if (typeof body.handle === "string") s.x = { handle: body.handle.replace(/^@/, ""), verified: false, code: "simp-4f2a9c" };
-    else if (s.x) s.x = { handle: s.x.handle, verified: true };
+    if (body.release === true) {
+      s.x = null;
+      return { released: true } as T;
+    }
+    if (typeof body.handle === "string") {
+      const h = body.handle.replace(/^@/, "");
+      if (!/^[A-Za-z0-9_]{1,15}$/.test(h)) throw new ApiError("That doesn’t look like an X handle.", 400, "bad_handle");
+      if (h.toLowerCase() === "taken") throw new ApiError(`@${h} is already verified by another wallet.`, 409, "handle_taken");
+      s.x = { handle: h, verified: false, code: "simp-4f2a9c" };
+      return s.x as T;
+    }
+    const u = String(body.url ?? "");
+    if (!s.x) throw new ApiError("Add your X handle first.", 400, "no_handle");
+    if (!/\/status\/\d+/.test(u)) throw new ApiError("Paste the link to your post (x.com/you/status/…).", 400, "bad_url");
+    if (u.includes("down")) throw new ApiError("Couldn’t read that post from X right now. Try again in a minute.", 503, "cant_read");
+    if (u.includes("wrong")) throw new ApiError(`That post is by @someone_else, not @${s.x.handle}.`, 400, "not_your_handle");
+    if (u.includes("nocode")) throw new ApiError(`Couldn’t find ${s.x.code} in that post.`, 400, "code_missing");
+    s.x = { handle: s.x.handle, verified: true };
     return s.x as T;
   }
   if (path === "/api/points/submit" && method === "POST") {
     const kind = body.kind as Submission["kind"];
+    const u = String(body.url ?? "");
+    if (kind !== "alpha") {
+      // the same checks, in the same order, as submissions.ts
+      if (!s.x?.verified) {
+        throw new ApiError("Set up your profile first: verify your X handle on your profile, then your posts pay on the spot.", 403, "profile_required");
+      }
+      const id = /\/status\/(\d+)/.exec(u)?.[1];
+      if (!id) throw new ApiError("Paste a post link like x.com/you/status/123…", 400, "bad_url");
+      if (u.includes("old")) throw new ApiError(`Posts older than ${POINTS_CONFIG.rewards.xPost.maxAgeDays} days don’t count.`, 400, "too_old");
+      if (u.includes("dupe") || s.used.has(id)) throw new ApiError("That post was already used.", 409, "already_used");
+      if (u.includes("down")) throw new ApiError("Couldn’t read that post from X right now. Try again in a minute.", 503, "cant_read");
+      if (u.includes("notmine")) {
+        throw new ApiError(`That post is by @someone_else. Only posts from your verified @${s.x.handle} count.`, 400, "not_your_handle");
+      }
+      if (u.includes("simple")) {
+        throw new ApiError("No “simp” in that post. Say simp (simps, simping, #simp and $simp count; “simple” doesn’t).", 400, "no_simp");
+      }
+      s.used.add(id);
+    }
+    const reward = kind === "simp_post" ? POINTS_CONFIG.rewards.simpPost.reward : POINTS_CONFIG.rewards.xPost.reward;
     const next =
       kind === "alpha"
         ? sub({ kind, status: "pending", title: String(body.title ?? "") }, 0)
-        : s.x?.verified
-          ? sub({ kind, status: "approved", auto: true, reward: kind === "season_post" ? 0 : POINTS_CONFIG.rewards.xPost.reward, url: String(body.url) }, 0)
-          : sub({ kind, status: "pending", url: String(body.url) }, 0);
+        : sub({ kind, status: "approved", auto: true, reward: kind === "season_post" ? 0 : reward, url: u.replace(/^(?!https:)/, "https://") }, 0);
     s.subs = [next, ...s.subs];
     if (next.status === "approved") {
       s.balance += next.reward ?? 0;
@@ -322,10 +410,14 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
   if (path === "/api/admin/points/queue") {
     return {
       pending: [
-        sub({ kind: "x_post", status: "pending", url: "https://x.com/degen_simp/status/1861234567890123456", handle: "degen_simp", handleVerified: false, check: { reachable: true, author: "degen_simp", keyword: true } }, 2),
         sub({ kind: "alpha", status: "pending", title: "a dune board of every simp cult sale since mint", note: "updates hourly. free to fork.", proof: ["https://dune.com/simpcult/sales"] }, 20),
       ],
-      reviewed: s.subs.filter((x) => x.status !== "pending").map((x) => ({ ...x, reviewedBy: addr(1), reviewedAt: x.createdAt + HOUR })),
+      // an X slip left over from before auto-checking
+      legacy: [
+        sub({ kind: "x_post", status: "pending", url: "https://x.com/degen_simp/status/1861234567890123456", handle: "degen_simp", handleVerified: false, check: { reachable: true, author: "degen_simp", keyword: true } }, 50),
+      ],
+      // human calls only: auto-paid X posts never reach the reviewed list
+      reviewed: s.subs.filter((x) => x.status !== "pending" && !x.auto).map((x) => ({ ...x, reviewedBy: addr(1), reviewedAt: x.createdAt + HOUR })),
       rewards: {
         x_post: { default: 5_000, min: 1, max: 10_000 },
         simp_post: { default: 2_500, min: 1, max: 5_000 },

@@ -1,5 +1,8 @@
 import "server-only";
 import { POINTS_CONFIG } from "./config";
+import { hasSimp, hasKeyword, oembedText } from "./xtext";
+
+export { hasSimp, hasKeyword, oembedText };
 
 /**
  * X (Twitter) helpers — no paid API.
@@ -9,9 +12,12 @@ import { POINTS_CONFIG } from "./config";
  *  - Post time: decoded from the status id (snowflake), so we can reject old
  *    posts without calling X at all.
  *  - oEmbed: X's free public embed endpoint returns the author and post text
- *    for public posts. If it answers, we can verify author + keyword; if it
- *    doesn't (rate limit, deleted, protected, endpoint gone), the submission
- *    simply waits for admin review.
+ *    for public posts. It is the only source of truth for who wrote a post
+ *    (the handle in a link's path is not proof: X serves any status id under
+ *    any handle). If it can't answer (rate limit, deleted, protected, endpoint
+ *    down) the caller refuses with `cant_read` — there is no human fallback.
+ *    oEmbed cuts long posts at about 280 characters ("…"), so only that much
+ *    of a long post can be checked.
  */
 
 export const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/;
@@ -35,45 +41,28 @@ export function statusTime(id: string): number {
   return Number((BigInt(id) >> BigInt(22)) + BigInt(1288834974657));
 }
 
-export type OEmbed = { authorHandle: string; text: string };
+export type OEmbed = { authorHandle: string; authorName: string; text: string };
 
-export async function fetchOEmbed(url: string, timeoutMs = 4000): Promise<OEmbed | null> {
+/**
+ * `ok: false` reasons: "gone" = X answered 403/404 (deleted, protected, or a
+ * bad id); "unreachable" = timeout, 429, 5xx or a reply we couldn't parse.
+ */
+export type OEmbedResult = ({ ok: true } & OEmbed) | { ok: false; reason: "gone" | "unreachable" };
+
+export async function readPost(url: string, timeoutMs: number = POINTS_CONFIG.x.oembedTimeoutMs): Promise<OEmbedResult> {
   const q = new URL(POINTS_CONFIG.x.oembedUrl);
   q.searchParams.set("url", url);
   q.searchParams.set("omit_script", "1");
   q.searchParams.set("dnt", "true");
   try {
     const r = await fetch(q, { signal: AbortSignal.timeout(timeoutMs), cache: "no-store" });
-    if (!r.ok) return null;
-    const d = (await r.json()) as { author_url?: string; html?: string };
-    const authorHandle = d.author_url?.split("/").filter(Boolean).pop() ?? "";
-    const p = /<p[^>]*>([\s\S]*?)<\/p>/i.exec(d.html ?? "");
-    const text = decodeEntities((p?.[1] ?? "").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, ""));
-    if (!authorHandle) return null;
-    return { authorHandle, text };
+    if (r.status === 403 || r.status === 404) return { ok: false, reason: "gone" };
+    if (!r.ok) return { ok: false, reason: "unreachable" };
+    const d = (await r.json()) as { author_url?: string; author_name?: string; html?: string };
+    const authorHandle = d.author_url?.split(/[/?#]/).filter(Boolean).pop() ?? "";
+    if (!HANDLE_RE.test(authorHandle)) return { ok: false, reason: "unreachable" };
+    return { ok: true, authorHandle, authorName: d.author_name ?? "", text: oembedText(d.html ?? "") };
   } catch {
-    return null;
+    return { ok: false, reason: "unreachable" };
   }
-}
-
-function decodeEntities(s: string): string {
-  return s
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)));
-}
-
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/**
- * Whole-word keyword match (case-insensitive). Plural / verb endings count
- * ("simps", "simping"), but "simple" or "simply" don't.
- */
-export function hasKeyword(text: string, keywords: readonly string[]): boolean {
-  return keywords.some((k) =>
-    new RegExp(`(^|[^a-z0-9_])${esc(k.toLowerCase())}(s|es|ing|ed|er|ers|in)?(?=$|[^a-z0-9_])`, "i").test(text),
-  );
 }

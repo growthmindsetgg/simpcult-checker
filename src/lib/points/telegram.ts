@@ -15,3 +15,13 @@ export async function telegramBound(address: string): Promise<boolean> {
     return false;
   }
 }
+
+/** the Telegram link for the profile panel (read-only); null when unbound or unreadable */
+export async function telegramProfile(address: string): Promise<{ handle: string; method: "declared" | "bot" } | null> {
+  try {
+    const l = await telegramLink(address.toLowerCase());
+    return l ? { handle: l.handle, method: l.method } : null;
+  } catch {
+    return null;
+  }
+}

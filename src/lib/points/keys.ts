@@ -54,6 +54,10 @@ export const K = {
   xHandle: (a: string) => `${P}:x:addr:${a}`, // address → handle
   xOwner: (handle: string) => `${P}:x:handle:${handle.toLowerCase()}`, // handle → address
   tweet: (id: string) => `${P}:tweet:${id}`, // status id → submission id
+  /** a released handle: { by, at }; other wallets can't verify it until it expires */
+  xReleased: (handle: string) => `${P}:x:released:${handle.toLowerCase()}`,
+  /** fixed-window rate-limit counter (kept under the points prefix) */
+  rl: (scope: string, a: string, window: number) => `${P}:rl:${scope}:${a}:${window}`,
 
   sub: (id: string) => `${P}:sub:${id}`,
   subsPending: () => `${P}:subs:pending`,

@@ -10,9 +10,9 @@ import { holdingStatus } from "@/lib/points/holding";
 import { maybeSnapshot, snapshotCount } from "@/lib/points/snapshots";
 import { capsLeft, mySubmissions, seasonPostStatus } from "@/lib/points/submissions";
 import { myRank, projection } from "@/lib/points/season";
-import { telegramBound } from "@/lib/points/telegram";
+import { telegramProfile } from "@/lib/points/telegram";
 import { welcomeStatus } from "@/lib/points/welcome";
-import { getHandle } from "@/lib/points/xhandle";
+import { getHandle, verifiedHandle } from "@/lib/points/xhandle";
 import { background, handle, isAdminSession, ok, requireSession } from "@/lib/points/http";
 
 export const dynamic = "force-dynamic";
@@ -34,19 +34,22 @@ export const GET = handle(async () => {
   // the tx count is cached (≥50 for good, otherwise 10 min); an RPC hiccup shows as null
   const profile = await walletProfile(a, { withTx: true }).catch(() => walletProfile(a));
   const welcome = await welcomeStatus(profile);
-  const [balance, checkin, x, caps, submissions, rank, tg, seasonPost, holding, snaps, projected] = await Promise.all([
+  const [balance, checkin, x, xOk, caps, submissions, rank, tgLink, seasonPost, holding, snaps, projected] = await Promise.all([
     getBalance(a),
     checkinStatus(a),
     getHandle(a),
+    verifiedHandle(a),
     capsLeft(a),
     mySubmissions(a, 20),
     myRank(a),
-    telegramBound(a),
+    telegramProfile(a),
     seasonPostStatus(a, season),
     holdingStatus(a, season),
     snapshotCount(season),
     projection(a, season),
   ]);
+  const tg = tgLink !== null;
+  const slipTotal = await store().zcard(K.subsUser(a.toLowerCase()));
   // a holder that missed a snapshot earns as community for the rest of the season
   const holder = profile.category === "holder";
   const activeMonad = profile.category === "active_monad";
@@ -95,7 +98,35 @@ export const GET = handle(async () => {
     projected,
     today,
     checkin,
-    x: x ? { handle: x.handle, verified: x.verified, code: x.verified ? undefined : x.code } : null,
+    x: x ? { handle: x.handle, verified: !!xOk, code: x.verified ? undefined : x.code } : null,
+    /**
+     * The private profile (only ever sent to its own signed-in wallet). X posts
+     * need `ready`: a verified handle this wallet still owns.
+     */
+    profile: {
+      ready: !!xOk,
+      x: x
+        ? {
+            handle: x.handle,
+            verified: !!xOk,
+            code: x.verified ? undefined : x.code,
+            claimedAt: x.at,
+            verifiedAt: xOk ? (x.verifiedAt ?? x.at) : undefined,
+            name: xOk ? x.name : undefined,
+            // public avatar proxy, loaded by the browser (img-src allows https:); the UI falls back to a monogram
+            avatar: xOk ? `https://unavatar.io/x/${encodeURIComponent(x.handle)}?fallback=false` : null,
+          }
+        : null,
+      telegram: tgLink ? { bound: true, handle: tgLink.handle, method: tgLink.method } : { bound: false },
+      // counts over the 20 latest slips, plus the all-time total
+      slips: {
+        total: slipTotal,
+        paid: submissions.filter((y) => y.status === "approved").length,
+        review: submissions.filter((y) => y.status === "pending").length,
+        void: submissions.filter((y) => y.status === "rejected").length,
+      },
+      releaseCooldownDays: POINTS_CONFIG.x.releaseCooldownDays,
+    },
     caps,
     submissions,
     rank,

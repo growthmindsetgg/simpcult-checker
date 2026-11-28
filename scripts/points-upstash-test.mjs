@@ -12,7 +12,8 @@
  * It loads the real TypeScript modules (src/lib/points/*, so the real Lua in
  * store.ts) through jiti, which is already in node_modules (via tailwind and
  * eslint). Only the chain reads (owners, Monad card, tx counts, historical
- * ownerOf), the Telegram link lookup and X's oEmbed are faked, and the clock
+ * ownerOf), the Telegram link lookup and X's oEmbed are faked (a map of
+ * replies, plus a "down" switch), and the clock
  * is pinned to fixed season times so results don't depend on today's date.
  * The Monad card is switched on (a fake contract address) so the 9% card
  * sub-pool is exercised; snapshot times come from a fixed test secret.
@@ -25,7 +26,7 @@
  */
 
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -148,12 +149,15 @@ const fakeChain = {
   },
 };
 
-/** status url → oEmbed reply; anything else answers 404 (X unreachable) */
+/** status url → oEmbed reply; anything else answers 404 (deleted / protected) */
 const oembed = new Map();
+/** true: X's oEmbed answers 503 (down / rate-limited) */
+let oembedDown = false;
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const u = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
   if (u.hostname === "publish.x.com") {
+    if (oembedDown) return new Response("over capacity", { status: 503 });
     const hit = oembed.get(u.searchParams.get("url"));
     return hit
       ? new Response(JSON.stringify(hit), { status: 200, headers: { "content-type": "application/json" } })
@@ -257,6 +261,7 @@ async function runStore() {
   const checkin = await load("lib/points/checkin.ts");
   const subs = await load("lib/points/submissions.ts");
   const xh = await load("lib/points/xhandle.ts");
+  const x = await load("lib/points/x.ts");
   const season = await load("lib/points/season.ts");
   const holding = await load("lib/points/holding.ts");
   const snaps = await load("lib/points/snapshots.ts");
@@ -283,7 +288,9 @@ async function runStore() {
     for (const [id, o] of Object.entries(map)) chainOwners.set(Number(id), o.toLowerCase());
     await chain.ownerMap({ fresh: true });
   };
-  const snowflake = (ts) => ((BigInt(ts) - 1288834974657n) << 22n).toString();
+  // the low 22 bits (worker + sequence) keep ids made in the same millisecond apart
+  let seq = 0;
+  const snowflake = (ts) => (((BigInt(ts) - 1288834974657n) << 22n) + BigInt(++seq & 0x3fffff)).toString();
   const tx = (a, n) => txCounts.set(a.toLowerCase(), n);
   const tag = () => randomBytes(4).toString("hex");
   /** give a wallet a verified X handle and return it */
@@ -297,6 +304,12 @@ async function runStore() {
   const postFrom = (h, text, agoMs = 60_000) => {
     const url = `https://x.com/${h}/status/${snowflake(Date.now() - agoMs)}`;
     oembed.set(url, { author_url: `https://twitter.com/${h}`, html: `<p>${text}</p>` });
+    return url;
+  };
+  /** a post whose link names `pathHandle` but which X says `author` wrote */
+  const postAs = (pathHandle, author, text, agoMs = 60_000) => {
+    const url = `https://x.com/${pathHandle}/status/${snowflake(Date.now() - agoMs)}`;
+    oembed.set(url, { author_url: `https://x.com/${author}`, html: `<p>${text}</p>` });
     return url;
   };
   const M = 1_000_000;
@@ -589,55 +602,181 @@ async function runStore() {
   const A3 = addr(), A4 = addr(), B3 = addr();
   const h3 = `t${randomBytes(4).toString("hex")}`;
   const h4 = `v${randomBytes(4).toString("hex")}`;
-  let unverifiedA, unverifiedB;
 
-  await scenario("x post from an unverified handle → admin queue, never instant", async () => {
-    await own({ 1: B, 2: A, 3: C, 5: B2, 6: A3, 7: B3 });
+  await scenario("simp matcher: simp / simps / simping / $simp / #simp / @monadsimpcult yes; simple / simply / simplify no", async () => {
+    const yes = [
+      "simp", "Simps everywhere", "SIMPING hard", "she simped", "simpcult forever", "the simpmachine", "$SIMP", "#simp", "#SimpCult",
+      "gm @monadsimpcult", "follow @MonadSimpCult", "simp.", "(simp)", "simp-4f2a9c", "simp\nline two", "𝐬𝐢𝐦𝐩 in bold", "ｓｉｍｐ wide",
+    ];
+    const no = ["simple", "simply the best", "simplify it", "simpleton", "a gimp", "oversimp", "asimp", "simpl", "no keyword here", ""];
+    for (const t of yes) assert.equal(x.hasSimp(t), true, `should count: ${JSON.stringify(t)}`);
+    for (const t of no) assert.equal(x.hasSimp(t), false, `should not count: ${JSON.stringify(t)}`);
+    // oEmbed html: only the post's own <p>; entities decoded, link text kept, hrefs and the byline ignored
+    const html = (p, by = "Simp Lord (@someone)") =>
+      `<blockquote class="twitter-tweet"><p lang="en" dir="ltr">${p}</p>&mdash; ${by} <a href="https://x.com/someone/status/1">Nov 28, 2026</a></blockquote>`;
+    assert.equal(x.oembedText(html("gm &amp; gn&#39;s &#x24;SIMP&nbsp;ok<br>two")), "gm & gn's $SIMP ok\ntwo");
+    assert.equal(x.hasSimp(x.oembedText(html("gm nads"))), false, "the byline's display name doesn't count");
+    assert.equal(x.hasSimp(x.oembedText(html('gm <a href="https://x.com/monadsimpcult">link</a>'))), false, "an href doesn't count");
+    assert.equal(x.hasSimp(x.oembedText(html('gm <a href="https://twitter.com/hashtag/SimpCult?src=hash">#SimpCult</a>'))), true);
+    assert.equal(x.hasKeyword("simp szn: next season loading", ["season"]), true);
+    assert.equal(x.hasKeyword("seasonal simp", ["season"]), false);
+  });
+
+  await scenario("x profile: claim → code → post it → verified via oEmbed (author + code); the code post is burnt", async () => {
+    await own({ 1: B, 2: A, 3: C, 5: B2, 6: A3, 7: B3, 8: A4 });
     const claim = await xh.claimHandle(A3, `@${h3}`);
     assert.equal(claim.verified, false);
     assert.match(claim.code, /^simp-[0-9a-f]{6}$/);
-    const id = snowflake(Date.now() - 3600_000);
-    const url = `https://x.com/${h3}/status/${id}`;
-    oembed.set(url, { author_url: `https://twitter.com/${h3}`, html: "<p>simp cult forever</p>" });
-    unverifiedA = await subs.submit(A3, { kind: "x_post", url: `${url}?s=20` });
-    assert.equal(unverifiedA.status, "pending");
-    assert.equal(unverifiedA.handleVerified, false);
-    assert.deepEqual(unverifiedA.check, { reachable: true, author: h3, keyword: true });
-    await rejects(subs.submit(A3, { kind: "x_post", url: `https://x.com/someoneelse/status/${id}` }), {
-      code: "wrong_handle",
-    });
-    const old = snowflake(S1 - DAY);
-    await rejects(subs.submit(A3, { kind: "x_post", url: `https://x.com/${h3}/status/${old}` }), { code: "too_old" });
-    // a second wallet claiming the same unproven handle can queue the same post
-    await xh.claimHandle(B3, h3);
-    unverifiedB = await subs.submit(B3, { kind: "x_post", url });
-    assert.equal(unverifiedB.status, "pending");
-    const queue = (await subs.pendingQueue()).map((q) => q.id);
-    assert.ok(queue.includes(unverifiedA.id) && queue.includes(unverifiedB.id));
+    assert.equal(await xh.verifiedHandle(A3), null);
+    // verification post by someone else → not_your_handle
+    await rejects(xh.verifyHandle(A3, postAs(h3, "someone_else", `my code ${claim.code}`)), { status: 400, code: "not_your_handle" });
+    // right author, no code → code_missing
+    await rejects(xh.verifyHandle(A3, postFrom(h3, "gm simp")), { status: 400, code: "code_missing" });
+    // X down → cant_read (retryable), nothing changes
+    const good = postFrom(h3, `verifying my simp profile ${claim.code}`);
+    oembedDown = true;
+    await rejects(xh.verifyHandle(A3, good), { status: 503, code: "cant_read" });
+    oembedDown = false;
+    assert.equal((await xh.getHandle(A3)).verified, false);
+    assert.equal(await s.get(K.xOwner(h3)), null);
+    // the real thing
+    const v = await xh.verifyHandle(A3, good);
+    assert.equal(v.verified, true);
+    assert.equal(await s.get(K.xOwner(h3)), A3.toLowerCase());
+    assert.equal((await xh.verifiedHandle(A3)).handle, h3);
+    // the code post says "simp-…": it can't be cashed in as a post
+    await rejects(subs.submit(A3, { kind: "x_post", url: good }), { status: 409, code: "already_used" });
+    // a wallet out of the season can't reserve a handle
+    const Z = addr();
+    await xh.claimHandle(Z, `z${tag()}`);
+    await rejects(xh.verifyHandle(Z, "https://x.com/z/status/1"), { status: 403, code: "not_eligible" });
   });
 
-  await scenario("x post from a verified handle + oEmbed match → instant credit", async () => {
+  await scenario("x profile: a verified handle is exclusive; release frees it after a 7-day cooldown", async () => {
+    const t0 = Date.now();
+    // B3 can't claim A3's verified handle
+    await rejects(xh.claimHandle(B3, h3), { status: 409, code: "handle_taken" });
+    // A3 releases: the handle is free, but cooling for other wallets
+    await xh.releaseHandle(A3);
+    assert.equal(await xh.getHandle(A3), null);
+    assert.equal(await s.get(K.xOwner(h3)), null);
+    await rejects(subs.submit(A3, { kind: "x_post", url: postFrom(h3, "simp cult") }), { status: 403, code: "profile_required" });
+    await rejects(xh.claimHandle(B3, h3), { status: 409, code: "handle_cooling" });
+    // the same wallet can take it straight back
+    const again = await xh.claimHandle(A3, h3);
+    assert.equal((await xh.verifyHandle(A3, postFrom(h3, `back ${again.code}`))).verified, true);
+    await xh.releaseHandle(A3);
+    await rejects(xh.releaseHandle(A3), { status: 400, code: "no_handle" });
+    // 8 days later another wallet can verify it
+    setNow(t0 + 8 * DAY);
+    const c = await xh.claimHandle(B3, h3);
+    assert.equal((await xh.verifyHandle(B3, postFrom(h3, `hi ${c.code}`))).verified, true);
+    assert.equal(await s.get(K.xOwner(h3)), B3.toLowerCase());
+    await rejects(xh.claimHandle(A3, h3), { status: 409, code: "handle_taken" });
+    setNow(t0);
+  });
+
+  await scenario("x posts need a verified profile: unverified → profile_required, nothing stored", async () => {
+    // A3 has no handle now; give it an unverified claim
+    const hu = `w${tag()}`;
+    await xh.claimHandle(A3, hu);
+    const caps0 = await subs.capsLeft(A3);
+    const url = postFrom(hu, "simp cult forever");
+    await rejects(subs.submit(A3, { kind: "x_post", url }), { status: 403, code: "profile_required" });
+    const fresh = addr();
+    tx(fresh, 80);
+    await rejects(subs.submit(fresh, { kind: "simp_post", url }), { status: 403, code: "profile_required" });
+    assert.deepEqual(await subs.capsLeft(A3), caps0);
+    assert.equal((await subs.mySubmissions(A3)).length, 0);
+    assert.equal(await s.get(K.tweet(url.split("/").pop())), null);
+    assert.equal((await subs.pendingQueue()).filter((q) => q.kind !== "alpha").length, 0, "no X slip ever waits for a human");
+  });
+
+  await scenario("x posts auto-verified: simp → paid at once; simple → no_simp; other author; dupes; too_old; cant_read stores nothing", async () => {
     await own({ 1: B, 2: A, 3: C, 5: B2, 6: A3, 7: B3, 8: A4 });
     await s.set(K.xHandle(A4), { handle: h4, verified: true, code: "simp-000000", at: Date.now() });
     await s.set(K.xOwner(h4), A4);
+    const pending0 = (await subs.pendingQueue()).length;
     const url = `https://x.com/${h4}/status/${snowflake(Date.now() - 60_000)}`;
-    oembed.set(url, { author_url: `https://twitter.com/${h4}`, html: "<p>gm <a href='#'>@monadsimpcult</a></p>" });
+    oembed.set(url, { author_url: `https://twitter.com/${h4}`, html: "<p>gm <a href='https://x.com/monadsimpcult'>@monadsimpcult</a> &amp; friends</p>" });
     const before = await L.getBalance(A4);
-    const sub = await subs.submit(A4, { kind: "x_post", url });
-    assert.equal(sub.status, "approved");
-    assert.equal(sub.auto, true);
-    assert.equal(sub.reward, 5000);
+    const sub = await subs.submit(A4, { kind: "x_post", url: `${url}?s=20` });
+    assert.deepEqual([sub.status, sub.auto, sub.reward, sub.handleVerified], ["approved", true, 5000, true]);
     assert.equal(await L.getBalance(A4), before + 5000);
-    await rejects(subs.submit(A4, { kind: "x_post", url }), { status: 409, code: "dupe" });
-    // no keyword → stays in the queue
-    const url2 = `https://x.com/${h4}/status/${snowflake(Date.now() - 30_000)}`;
-    oembed.set(url2, { author_url: `https://twitter.com/${h4}`, html: "<p>just a simple post</p>" });
-    const sub2 = await subs.submit(A4, { kind: "x_post", url: url2 });
-    assert.equal(sub2.status, "pending");
-    assert.equal(sub2.check.keyword, false);
+    assert.equal((await subs.pendingQueue()).length, pending0, "nothing lands in the pile");
+    assert.equal((await subs.mySubmissions(A4))[0].id, sub.id);
+    const id = url.split("/").pop();
+    // the same status id, ever again: same wallet, other path handle, other wallet, other kind
+    await rejects(subs.submit(A4, { kind: "x_post", url }), { status: 409, code: "already_used" });
+    await rejects(subs.submit(A4, { kind: "x_post", url: `https://twitter.com/whoever/status/${id}` }), { code: "already_used" });
+    await rejects(subs.submit(B3, { kind: "x_post", url: `https://x.com/${h3}/status/${id}` }), { status: 409, code: "already_used" });
+    const Uc = addr();
+    tx(Uc, 75);
+    await verified(Uc, "c");
+    await rejects(subs.submit(Uc, { kind: "simp_post", url }), { status: 409, code: "already_used" });
+
+    const caps0 = (await subs.capsLeft(A4)).x_post;
+    assert.equal(caps0, 2);
+    // "simple" only → no_simp
+    await rejects(subs.submit(A4, { kind: "x_post", url: postFrom(h4, "just a simple post, simply put. simplify!", 30_000) }), {
+      status: 400,
+      code: "no_simp",
+    });
+    // the byline says simp but the post doesn't
+    const by = `https://x.com/${h4}/status/${snowflake(Date.now() - 20_000)}`;
+    oembed.set(by, { author_url: `https://x.com/${h4}`, html: `<blockquote><p>gm nads</p>&mdash; Simp Lord (@${h4})</blockquote>` });
+    await rejects(subs.submit(A4, { kind: "x_post", url: by }), { code: "no_simp" });
+    // another author (the link's path names our handle; oEmbed is the truth)
+    const other = postAs(h4, "not_me_at_all", "simp cult forever", 25_000);
+    await rejects(subs.submit(A4, { kind: "x_post", url: other }), { status: 400, code: "not_your_handle" });
+    // too old: before the season, and past the 7-day window
+    await rejects(subs.submit(A4, { kind: "x_post", url: `https://x.com/${h4}/status/${snowflake(S1 - DAY)}` }), { code: "too_old" });
+    const t0 = Date.now();
+    setNow(t0 + 20 * DAY);
+    await rejects(subs.submit(A4, { kind: "x_post", url: postFrom(h4, "simp", 8 * DAY) }), { status: 400, code: "too_old" });
+    setNow(t0);
+    // X down → cant_read (503), deleted → cant_read (422); nothing stored either way
+    const down = postFrom(h4, "simping through the outage", 15_000);
+    const downId = down.split("/").pop();
+    oembedDown = true;
+    const e = await rejects(subs.submit(A4, { kind: "x_post", url: down }), { status: 503, code: "cant_read" });
+    assert.match(e.message, /try again in a minute/i);
+    oembedDown = false;
+    await rejects(subs.submit(A4, { kind: "x_post", url: `https://x.com/${h4}/status/${snowflake(Date.now() - 5_000)}` }), {
+      status: 422,
+      code: "cant_read",
+    });
+    assert.equal(await s.get(K.tweet(downId)), null, "status id not taken");
+    assert.equal((await subs.capsLeft(A4)).x_post, caps0, "no daily slot used by a refusal");
+    assert.equal((await subs.mySubmissions(A4)).length, 1, "no slip stored for a refusal");
+    assert.equal((await subs.pendingQueue()).length, pending0);
+    // X is back: the same link now pays
+    assert.equal((await subs.submit(A4, { kind: "x_post", url: down })).status, "approved");
+    // entities: &#x24;SIMP
+    const ent = `https://x.com/${h4}/status/${snowflake(Date.now() - 10_000)}`;
+    oembed.set(ent, { author_url: `https://twitter.com/${h4}`, html: "<p>&#x24;SIMP to the moon &amp; back</p>" });
+    assert.equal((await subs.submit(A4, { kind: "x_post", url: ent })).status, "approved");
+    // three a day, and the cap is checked before X is called
+    await rejects(subs.submit(A4, { kind: "x_post", url: postFrom(h4, "#SimpCult", 2_000) }), { status: 429, code: "cap" });
+    // B3 (verified h3) posts a hashtag
+    const tagged = `https://x.com/${h3}/status/${snowflake(Date.now() - 3_000)}`;
+    oembed.set(tagged, { author_url: `https://x.com/${h3}`, html: '<p>gm <a href="https://twitter.com/hashtag/SimpCult?src=hash">#SimpCult</a></p>' });
+    assert.equal((await subs.submit(B3, { kind: "x_post", url: tagged })).status, "approved");
   });
 
-  await scenario("admin review: approve within bounds, reject, one payout per post", async () => {
+  await scenario("x posts: a refused payout hands the status id and the slot back (per-NFT slots too)", async () => {
+    // token 8 already backed A4's 3 posts today: it walks to a fresh verified wallet
+    const N8 = addr();
+    await own({ 1: B, 2: A, 3: C, 5: B2, 6: A3, 7: B3, 8: N8 });
+    const hn = await verified(N8, "n");
+    const u = postFrom(hn, "simp cult", 4_000);
+    await rejects(subs.submit(N8, { kind: "x_post", url: u }), { status: 429, code: "tokens_used" });
+    assert.equal(await s.get(K.tweet(u.split("/").pop())), null, "status id handed back");
+    assert.equal((await subs.capsLeft(N8)).x_post, 3, "wallet slot handed back");
+    await own({ 1: B, 2: A, 3: C, 5: B2, 6: A3, 7: B3, 8: A4 });
+  });
+
+  await scenario("admin review: alpha only; approve within bounds, reject, one payout per slip", async () => {
     const admin = addr();
     await rejects(subs.approve(alphaIds[2], { by: admin, amount: 10 }), { status: 400 });
     const ok = await subs.approve(alphaIds[0], { by: admin, amount: 30_000, note: "nice find" });
@@ -646,12 +785,13 @@ async function runStore() {
     await rejects(subs.approve(alphaIds[0], { by: admin }), { status: 409 });
     assert.equal((await subs.reject(alphaIds[1], { by: admin, note: "dupe alpha" })).status, "rejected");
     assert.equal(await L.getBalance(A2), 30_000);
-    // two wallets queued the same unverified post: only one can be paid
-    assert.equal((await subs.approve(unverifiedA.id, { by: admin })).status, "approved");
-    await rejects(subs.approve(unverifiedB.id, { by: admin }), { status: 409, code: "dupe" });
     const done = (await subs.recentlyReviewed()).map((r) => r.id);
     assert.ok(done.includes(alphaIds[0]) && done.includes(alphaIds[1]));
     assert.ok(!(await subs.pendingQueue()).some((q) => q.id === alphaIds[0]));
+    const pile = await subs.adminPile();
+    assert.ok(pile.alpha.every((q) => q.kind === "alpha") && pile.alpha.some((q) => q.id === alphaIds[2]));
+    assert.equal(pile.legacy.length, 0, "X posts never reach the pile");
+    assert.ok((await subs.recentlyReviewed()).every((r) => !r.auto), "auto-paid posts stay out of the reviewed list");
   });
 
   await scenario("holding: NFT-days count once per token per UTC day; nothing pays daily", async () => {
@@ -692,6 +832,22 @@ async function runStore() {
     // points earned in the active pool can't be revoked out of the card bucket
     await L.emit("active", other, 5000, "admin:grant", "admin:act");
     await rejects(L.revokeEmission("card", other, 2000, "admin:revoke", "admin:cross", undefined, 1), { code: "not_earned" });
+    assert.equal(await s.num(K.pool(1, "card")), cap);
+    // an X post that passes every check but can't be paid (budget used up) hands everything back
+    const Cp = addr();
+    cards.set(Cp, 1);
+    const hp = await verified(Cp, "k");
+    const pu = postFrom(hp, "simping for the card", 7_000);
+    // a PointsError: the route answers it as 409
+    await rejects(subs.submit(Cp, { kind: "simp_post", url: pu }), { code: "pool_exhausted" });
+    assert.equal(await s.get(K.tweet(pu.split("/").pop())), null, "status id handed back");
+    assert.equal((await subs.capsLeft(Cp)).simp_post, 3, "slot handed back");
+    assert.equal((await subs.mySubmissions(Cp)).length, 0, "no slip stored");
+    await L.revokeEmission("card", whale, 50_000, "admin:revoke", "admin:room-x", undefined, 1);
+    const paid = await subs.submit(Cp, { kind: "simp_post", url: pu });
+    assert.deepEqual([paid.status, paid.bucket], ["approved", "card"], "the same link pays once there's budget");
+    // fill the card budget back up: later scenarios expect it spent
+    await L.emit("card", whale, cap - (await s.num(K.pool(1, "card"))), "admin:grant", "admin:refill-x");
     assert.equal(await s.num(K.pool(1, "card")), cap);
     // the amu sub-pool has its own, smaller cap
     assert.equal(config.instantCap("amu", 1), 0.5 * M);
@@ -912,7 +1068,7 @@ async function runStore() {
   });
 
   let pendingPost;
-  await scenario("final-48h season post: window enforced, verified posts count at once, others wait", async () => {
+  await scenario("final-48h season post: window enforced, checked on the spot, no season → refused", async () => {
     setNow(end4 - 49 * 3600_000);
     await own({ 30: H1, 31: H1, 32: X, 33: H3 });
     const hH1 = await verified(H1, "p");
@@ -937,12 +1093,31 @@ async function runStore() {
     assert.equal((await subs.submit(U1, { kind: "season_post", url: postFrom(hU1, "simp szn: next season loading") })).status, "approved");
     const hC1 = await verified(C1, "r");
     assert.equal((await subs.submit(C1, { kind: "season_post", url: postFrom(hC1, "simp cult season five") })).status, "approved");
-    // no season mention → waits for a human
+    // no season mention → refused on the spot (never a pile); no "simp" → no_simp
     const hH3 = await verified(H3, "s");
-    pendingPost = await subs.submit(H3, { kind: "season_post", url: postFrom(hH3, "gm simp cult") });
-    assert.equal(pendingPost.status, "pending");
+    await rejects(subs.submit(H3, { kind: "season_post", url: postFrom(hH3, "gm simp cult") }), { status: 400, code: "no_season" });
+    await rejects(subs.submit(H3, { kind: "season_post", url: postFrom(hH3, "next season, simply the best") }), { code: "no_simp" });
+    assert.equal((await subs.capsLeft(H3)).season_post, 3, "refused tries don't use up season post tries");
+    assert.equal((await subs.seasonPostStatus(H3, 4)).state, "none");
+    // a season post left pending from before auto-checking still blocks the freeze until an admin clears it
+    pendingPost = {
+      id: randomUUID(),
+      kind: "season_post",
+      address: H3.toLowerCase(),
+      status: "pending",
+      createdAt: Date.now(),
+      season: 4,
+      bucket: "active",
+      url: `https://x.com/${hH3}/status/${snowflake(Date.now() - 60_000)}`,
+      handle: hH3,
+      handleVerified: false,
+    };
+    await s.set(K.sub(pendingPost.id), pendingPost);
+    await s.zadd(K.subsPending(), pendingPost.createdAt, pendingPost.id);
+    await s.zadd(K.subsUser(pendingPost.address), pendingPost.createdAt, pendingPost.id);
     const ps = await subs.seasonPostStatus(H3, 4);
     assert.deepEqual([ps.open, ps.state], [true, "pending"]);
+    assert.equal((await subs.adminPile()).legacy.length, 1, "listed apart as an older X slip");
   });
 
   await scenario("season close: posters split the whole 90% pot; holding drop by NFT-days + tx; merkle + payout", async () => {

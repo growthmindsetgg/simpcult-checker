@@ -23,6 +23,7 @@ import {
 } from "@/lib/points/config";
 import {
   api,
+  ApiError,
   BUCKET_LABEL,
   countdown,
   fmt,
@@ -30,6 +31,7 @@ import {
   POOL_LABEL,
   post,
   reasonLabel,
+  REFUSAL_TITLE,
   retryPolicy,
   slipNo,
   stamp,
@@ -341,10 +343,11 @@ export function SlipDesk({ me, hot }: { me: Me; hot: boolean }) {
         {tab === "alpha" ? (
           <AlphaSlip me={me} hot={hot} onDone={setLast} />
         ) : (
-          <>
-            <HandleRow me={me} />
+          me.profile.ready ? (
             <PostSlip me={me} kind={tab} hot={hot} onDone={setLast} />
-          </>
+          ) : (
+            <ProfileFirst me={me} />
+          )
         )}
       </div>
       {last && <PrintedReceipt sub={last} />}
@@ -352,133 +355,353 @@ export function SlipDesk({ me, hot }: { me: Me; hot: boolean }) {
   );
 }
 
-function HandleRow({ me }: { me: Me }) {
+/* ───────────────────────────── refusals (inline, on the paper) ───────────────────────────── */
+
+/** a refused try, printed on the slip itself (not just a toast) */
+function Refusal({ error }: { error: unknown }) {
+  if (!error) return null;
+  const code = error instanceof ApiError ? error.code : undefined;
+  const title = (code && REFUSAL_TITLE[code]) || "That didn’t go through";
+  const message = (error as Error).message;
+  // don't print the same sentence twice when the message opens with the title
+  const lead = message.slice(0, title.length + 1).toLowerCase();
+  const body = lead === `${title.toLowerCase()}.` ? message.slice(title.length + 1).trim() : message;
+  return (
+    <div className={s.refusal} role="alert" data-code={code ?? "error"}>
+      <strong className={s.refusalTitle}>{title}</strong>
+      {body && <span>{body}</span>}
+      {code === "cant_read" && <span className={s.refusalHint}>X’s embed service can be slow. Nothing was used up.</span>}
+      {code === "profile_required" && (
+        <a className={s.refusalHint} href="#profile">
+          Go to your profile
+        </a>
+      )}
+    </div>
+  );
+}
+
+/* ───────────────────────────── your profile (private) ───────────────────────────── */
+
+const CATEGORY_SHORT: Record<Me["category"], string> = {
+  holder: "Simp Cult holder",
+  card: "Monad Card holder",
+  active_monad: "Active Monad user",
+  none: "None this season",
+};
+
+function Avatar({ handle, src }: { handle?: string; src: string | null }) {
+  const [broken, setBroken] = useState(false);
+  const letter = (handle ?? "").replace(/^_+/, "").charAt(0).toUpperCase() || "?";
+  return (
+    <span className={s.avatar} aria-hidden>
+      {src && !broken ? (
+        // a remote avatar proxy; next/image would need a next.config change for the host
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={src}
+          alt=""
+          width={72}
+          height={72}
+          referrerPolicy="no-referrer"
+          loading="lazy"
+          onError={() => setBroken(true)}
+        />
+      ) : (
+        <span className={s.monogram}>{letter}</span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * The member card: who this wallet is on the desk. Only its own signed-in
+ * wallet ever gets this data (from /api/points/me). X posts unlock once the
+ * handle is verified here, one time.
+ */
+export function Profile({ me }: { me: Me }) {
   const qc = useQueryClient();
-  const [editing, setEditing] = useState(false);
+  const p = me.profile;
+  const x = p.x;
+  const step: 1 | 2 | 3 = p.ready ? 3 : x ? 2 : 1;
   const [handle, setHandle] = useState("");
   const [url, setUrl] = useState("");
+  const [switching, setSwitching] = useState(false);
+  const [confirmRelease, setConfirmRelease] = useState(false);
   const refresh = () => qc.invalidateQueries({ queryKey: ["points", "me"] });
   const claim = useMutation({
     mutationFn: () => post("/api/points/x-handle", { handle }),
     onSuccess: () => {
       setHandle("");
-      setEditing(false);
+      setSwitching(false);
       refresh();
     },
-    onError: (e) => toast.bad("Couldn’t save that handle", (e as Error).message),
   });
   const verify = useMutation({
     mutationFn: () => post("/api/points/x-handle", { url }),
     onSuccess: () => {
-      toast.ok("Handle verified", "Your X posts now pay out on the spot.");
+      toast.ok("Profile verified", "Your X posts now pay on the spot.");
       setUrl("");
       refresh();
     },
-    onError: (e) => toast.bad("Couldn’t verify", (e as Error).message),
   });
-
-  if (me.x && !editing) {
-    return (
-      <div className={s.slipRow}>
-        <div className={s.member}>
-          <span>
-            <span className={s.slipLabel}>Member </span> @{me.x.handle}
-          </span>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 12 }}>
-            {me.x.verified ? (
-              <span className={s.verified}>verified</span>
-            ) : (
-              <span className={s.slipHint}>unverified</span>
-            )}
-            <button type="button" className={s.textBtn} style={{ color: "inherit" }} onClick={() => setEditing(true)}>
-              change
-            </button>
-          </span>
-        </div>
-        {!me.x.verified && me.x.code && (
-          <div className={s.codeBox}>
-            Unverified posts wait for a human. To get paid on the spot, post{" "}
-            <button
-              type="button"
-              className={s.code}
-              title="copy"
-              onClick={() => navigator.clipboard?.writeText(me.x!.code!).then(() => toast.info("Copied", me.x!.code))}
-            >
-              {me.x.code}
-            </button>{" "}
-            from @{me.x.handle}, then paste that post here.
-            <form
-              className={s.inline}
-              style={{ marginTop: 10 }}
-              onSubmit={(e) => {
-                e.preventDefault();
-                verify.mutate();
-              }}
-            >
-              <label className={s.srOnly} htmlFor="verify-url">
-                Link to your verification post
-              </label>
-              <input
-                id="verify-url"
-                className={s.field}
-                placeholder="x.com/you/status/…"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                inputMode="url"
-                autoComplete="off"
-              />
-              <button
-                className={"btn btn-ghost btn-on-paper"}
-                disabled={!url.trim() || verify.isPending}
-                aria-busy={verify.isPending}
-              >
-                {verify.isPending ? <Spin /> : null} verify
-              </button>
-            </form>
-          </div>
-        )}
-      </div>
-    );
-  }
+  const release = useMutation({
+    mutationFn: () => post("/api/points/x-handle", { release: true }),
+    onSuccess: () => {
+      setConfirmRelease(false);
+      toast.info("Handle released", "Add a handle again any time.");
+      refresh();
+    },
+  });
+  const tg = p.telegram;
+  const showClaim = step === 1 || switching;
+  const verifying = step === 2 && !switching;
 
   return (
-    <form
-      className={s.slipRow}
-      onSubmit={(e) => {
-        e.preventDefault();
-        claim.mutate();
-      }}
-    >
-      <label className={s.slipLabel} htmlFor="x-handle">
-        Your X handle
-      </label>
-      <div className={s.inline}>
-        <input
-          id="x-handle"
-          className={s.field}
-          placeholder={me.x ? `@${me.x.handle}` : "@yourhandle"}
-          value={handle}
-          onChange={(e) => setHandle(e.target.value)}
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-        />
-        <button
-          className={"btn btn-ghost btn-on-paper"}
-          disabled={!handle.trim() || claim.isPending}
-          aria-busy={claim.isPending}
-        >
-          {claim.isPending ? <Spin /> : null} {me.x ? "switch" : "save"}
-        </button>
-        {me.x && (
-          <button type="button" className={s.textBtn} style={{ color: "inherit" }} onClick={() => setEditing(false)}>
-            keep @{me.x.handle}
-          </button>
-        )}
+    <section id="profile" className={cx(s.paper, s.profile)} aria-labelledby="profile-title">
+      <div className={s.profileHead}>
+        <h2 id="profile-title" className={s.profileTitle}>
+          Your profile
+        </h2>
+        <span className={s.slipHint}>Private: only this wallet sees it</span>
       </div>
-    </form>
+
+      <div className={s.profileBody}>
+        <div className={s.profileId}>
+          <Avatar handle={x?.handle} src={p.ready ? (x?.avatar ?? null) : null} />
+          <div className={s.profileWho}>
+            <span className={s.profileHandle}>{x ? `@${x.handle}` : "No X handle yet"}</span>
+            {p.ready && x?.name && <span className={s.profileName}>{x.name}</span>}
+            <span>
+              {p.ready ? (
+                <span className={s.verified}>verified</span>
+              ) : (
+                <span className={s.slipHint}>{x ? "Not verified yet" : "Add your handle to start"}</span>
+              )}
+            </span>
+          </div>
+        </div>
+
+        <dl className={s.profileGrid}>
+          <div>
+            <dt>Wallet</dt>
+            <dd title={me.address}>{short(me.address)}</dd>
+          </div>
+          <div>
+            <dt>Category</dt>
+            <dd>{CATEGORY_SHORT[me.category]}</dd>
+          </div>
+          <div>
+            <dt>Telegram</dt>
+            <dd>
+              {tg.bound ? (
+                `${tg.handle ? `@${tg.handle}` : "Bound"} · ${me.telegram.bonus}× on`
+              ) : (
+                <Link href="/join" className={s.inkLink}>
+                  Not bound ({me.telegram.bonus}× with it)
+                </Link>
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt>Points</dt>
+            <dd>{fmt(me.balance)}</dd>
+          </div>
+          <div>
+            <dt>Slips</dt>
+            <dd>
+              {p.slips.total !== undefined && p.slips.total > 20 ? `${fmt(p.slips.total)} total · latest 20: ` : ""}
+              {fmt(p.slips.paid)} paid
+              {p.slips.review ? ` · ${fmt(p.slips.review)} in review` : ""}
+              {p.slips.void ? ` · ${fmt(p.slips.void)} void` : ""}
+            </dd>
+          </div>
+        </dl>
+      </div>
+
+      {step < 3 || switching ? (
+        <ol className={s.steps} aria-label="Verify your X handle">
+          <li className={s.step} data-state={showClaim ? "now" : "done"}>
+            <span className={s.stepNo}>1</span>
+            <div className={s.stepBody}>
+              <strong>Claim your X handle.</strong>
+              {showClaim ? (
+                <form
+                  className={s.inline}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    claim.mutate();
+                  }}
+                >
+                  <label className={s.srOnly} htmlFor="x-handle">
+                    Your X handle
+                  </label>
+                  <input
+                    id="x-handle"
+                    className={s.field}
+                    placeholder="@yourhandle"
+                    value={handle}
+                    onChange={(e) => setHandle(e.target.value)}
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                  />
+                  <button className="btn btn-primary" disabled={!handle.trim() || claim.isPending} aria-busy={claim.isPending}>
+                    {claim.isPending ? <Spin /> : null} get my code
+                  </button>
+                  {switching && x && (
+                    <button type="button" className={s.textBtn} style={{ color: "inherit" }} onClick={() => setSwitching(false)}>
+                      keep @{x.handle}
+                    </button>
+                  )}
+                </form>
+              ) : (
+                <span className={s.stepNote}>
+                  @{x?.handle}{" "}
+                  <button
+                    type="button"
+                    className={s.textBtn}
+                    style={{ color: "inherit", fontSize: 14, minHeight: 0 }}
+                    onClick={() => setSwitching(true)}
+                  >
+                    use another handle
+                  </button>
+                </span>
+              )}
+              <Refusal error={claim.error} />
+            </div>
+          </li>
+          <li className={s.step} data-state={verifying ? "now" : "todo"}>
+            <span className={s.stepNo}>2</span>
+            <div className={s.stepBody}>
+              <strong>Post your code from that handle.</strong>
+              {verifying && x?.code ? (
+                <span className={s.stepNote}>
+                  Post{" "}
+                  <button
+                    type="button"
+                    className={s.code}
+                    title="Copy"
+                    onClick={() => navigator.clipboard?.writeText(x.code!).then(() => toast.info("Copied", x.code))}
+                  >
+                    {x.code}
+                  </button>{" "}
+                  on X from @{x.handle}. Anything else in the post is fine.{" "}
+                  <a
+                    className={s.inkLink}
+                    href={`https://x.com/intent/post?text=${encodeURIComponent(x.code)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open X
+                  </a>
+                </span>
+              ) : (
+                <span className={s.stepNote}>You get a one-time code like simp-4f2a9c.</span>
+              )}
+            </div>
+          </li>
+          <li className={s.step} data-state={verifying ? "now" : "todo"}>
+            <span className={s.stepNo}>3</span>
+            <div className={s.stepBody}>
+              <strong>Paste the link to that post.</strong>
+              {verifying ? (
+                <form
+                  className={s.inline}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    verify.mutate();
+                  }}
+                >
+                  <label className={s.srOnly} htmlFor="verify-url">
+                    Link to your code post
+                  </label>
+                  <input
+                    id="verify-url"
+                    className={s.field}
+                    placeholder="x.com/you/status/…"
+                    value={url}
+                    onChange={(e) => {
+                      setUrl(e.target.value);
+                      if (verify.error) verify.reset();
+                    }}
+                    inputMode="url"
+                    autoComplete="off"
+                  />
+                  <button className="btn btn-primary" disabled={!url.trim() || verify.isPending} aria-busy={verify.isPending}>
+                    {verify.isPending ? <Spin /> : null} {verify.isPending ? "reading X…" : "verify"}
+                  </button>
+                </form>
+              ) : (
+                <span className={s.stepNote}>
+                  The machine reads it on X and checks it’s yours. Then the handle is locked to this wallet.
+                </span>
+              )}
+              <Refusal error={verify.error} />
+            </div>
+          </li>
+        </ol>
+      ) : (
+        <div className={s.profileFoot}>
+          <span className={s.slipHint}>
+            @{x?.handle} is locked to this wallet{x?.verifiedAt ? ` since ${stamp(x.verifiedAt)} UTC` : ""}. Posts from it that
+            say “simp” pay on the spot.
+          </span>
+          {confirmRelease ? (
+            <span className={s.inline} style={{ alignItems: "center" }}>
+              <span className={s.slipHint}>
+                Release @{x?.handle}? No other wallet can verify it for {p.releaseCooldownDays} days.
+              </span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-on-paper"
+                disabled={release.isPending}
+                aria-busy={release.isPending}
+                onClick={() => release.mutate()}
+              >
+                {release.isPending ? <Spin /> : null} release
+              </button>
+              <button type="button" className={s.textBtn} style={{ color: "inherit" }} onClick={() => setConfirmRelease(false)}>
+                keep it
+              </button>
+            </span>
+          ) : (
+            <button type="button" className={cx(s.textBtn, s.rejectBtn)} onClick={() => setConfirmRelease(true)}>
+              release handle
+            </button>
+          )}
+          <Refusal error={release.error} />
+        </div>
+      )}
+    </section>
   );
 }
+
+/** X slips without a verified profile: the steps, not a form */
+function ProfileFirst({ me }: { me: Me }) {
+  const x = me.profile.x;
+  return (
+    <div className={s.slipRow} style={{ gap: 12 }}>
+      <p className={s.slipBlurb}>
+        <strong>Set up your profile first.</strong> X posts pay on the spot, so the machine has to know which handle is
+        yours. It takes one post.
+      </p>
+      <ol className={s.miniSteps}>
+        <li data-done={!!x}>Claim your X handle on your profile{x ? ` (@${x.handle}, done)` : ""}.</li>
+        <li>Post the one-time code it gives you from that handle.</li>
+        <li>Paste that post’s link. Done, for good.</li>
+      </ol>
+      <div className={s.slipFoot}>
+        <span className={s.slipHint}>Your handle stays locked to this wallet until you release it.</span>
+        <a className="btn btn-primary" href="#profile">
+          set up my profile
+        </a>
+      </div>
+    </div>
+  );
+}
+
+const dailyCapOf = (kind: "x_post" | "simp_post") =>
+  kind === "x_post" ? POINTS_CONFIG.rewards.xPost.dailyCap : POINTS_CONFIG.rewards.simpPost.dailyCap;
 
 function PostSlip({
   me,
@@ -511,9 +734,9 @@ function PostSlip({
       onDone(submission);
       qc.invalidateQueries({ queryKey: ["points"] });
     },
-    onError: (e) => toast.bad("Slip bounced", (e as Error).message),
   });
-  const ready = eligible && !!me.x && left > 0;
+  const ready = eligible && me.profile.ready && left > 0;
+  const maxAge = kind === "x_post" ? r.xPost.maxAgeDays : r.simpPost.maxAgeDays;
 
   return (
     <form
@@ -524,12 +747,18 @@ function PostSlip({
         m.mutate();
       }}
     >
+      <div className={s.member}>
+        <span>
+          <span className={s.slipLabel}>Posting as </span>@{me.profile.x?.handle}
+        </span>
+        <span className={s.verified}>verified</span>
+      </div>
       <p className={s.slipBlurb}>
         {kind === "x_post"
-          ? `Post about Simp Cult on X (say “simp cult” or tag @monadsimpcult), then drop the link. Post today: ${fmt(me.today?.postNow ?? scaledReward(r.xPost.reward, n) * mult)} now, plus a share of today’s pool at 00:00 UTC. ${r.xPost.dailyCap} a day.`
+          ? `Post about Simp Cult on X. It has to say “simp” (simp cult, #simpcult and @monadsimpcult all count). The machine reads it and pays on the spot: ${fmt(me.today?.postNow ?? scaledReward(r.xPost.reward, n) * mult)} now, plus a share of today’s pool at 00:00 UTC. ${r.xPost.dailyCap} a day.`
           : kind === "simp_post"
-            ? `Any post with the word “simp” counts. Post today: ${fmt(me.today?.postNow ?? scaledReward(r.simpPost.reward, n) * mult)} now, plus a share of today’s pool at 00:00 UTC. ${r.simpPost.dailyCap} a day.`
-            : `The last 48 hours: post on X about next season (say “simp” and “season”), then drop the link. Posters split the season pot; the fewer who post, the bigger each share. No post, no share.`}
+            ? `Any post that says “simp” counts (simps, simping, #simp and $simp too; “simple” doesn’t). The machine reads it and pays on the spot: ${fmt(me.today?.postNow ?? scaledReward(r.simpPost.reward, n) * mult)} now, plus a share of today’s pool at 00:00 UTC. ${r.simpPost.dailyCap} a day.`
+            : `The last 48 hours: post on X about next season (say “simp” and “season”), then drop the link. The machine reads it and counts it on the spot. Posters split the season pot; the fewer who post, the bigger each share. No post, no share.`}
       </p>
       <div>
         <label className={s.slipLabel} htmlFor={`url-${kind}`}>
@@ -540,12 +769,17 @@ function PostSlip({
           className={s.field}
           placeholder="https://x.com/you/status/…"
           value={url}
-          onChange={(e) => setUrl(e.target.value)}
+          onChange={(e) => {
+            setUrl(e.target.value);
+            if (m.error) m.reset();
+          }}
           inputMode="url"
           autoComplete="off"
           disabled={!ready}
+          aria-invalid={!!m.error}
         />
       </div>
+      <Refusal error={m.error} />
       <div className={s.slipFoot}>
         <span className={s.slipHint}>
           {done
@@ -556,24 +790,20 @@ function PostSlip({
                 : kind === "simp_post"
                   ? `Simp posts are for Monad Card holders and active Monad users (${POINTS_CONFIG.tx.activeUser}+ txs).`
                   : "The season post opens in the last 48 hours."
-              : !me.x
-                ? "Add your handle above first."
-                : left < 1
-                  ? kind === "season_post"
-                    ? "No tries left. A human checks the ones in review."
-                    : "That’s today’s three. Back after 00:00 UTC."
-                  : me.x.verified
-                    ? kind === "season_post"
-                      ? "Verified handle: counts on the spot if X confirms it."
-                      : "Verified handle: pays on the spot if X confirms it."
-                    : "Goes to the review pile until your handle is verified."}
+              : left < 1
+                ? kind === "season_post"
+                  ? "No season post tries left."
+                  : `That’s today’s ${dailyCapOf(kind)}. Back after 00:00 UTC.`
+                : kind === "season_post"
+                  ? `From @${me.profile.x?.handle}, posted in the last 48 hours.`
+                  : `From @${me.profile.x?.handle}, posted in the last ${maxAge} days, never used before. Say simp early: X shows the first 280 characters.`}
         </span>
         <button
           className={hot ? "btn btn-primary" : "btn btn-ghost btn-on-paper"}
           disabled={!ready || !url.trim() || m.isPending}
           aria-busy={m.isPending}
         >
-          {m.isPending ? <Spin /> : null} drop it in
+          {m.isPending ? <Spin /> : null} {m.isPending ? "reading X…" : "drop it in"}
         </button>
       </div>
     </form>
@@ -711,7 +941,7 @@ function PrintedReceipt({ sub }: { sub: Submission }) {
           ? sub.kind === "season_post"
             ? "X confirmed it. You’re in the season-pot split."
             : "X confirmed it. That’s the instant slice; your share of today’s pool lands at 00:00 UTC."
-          : "A human checks the pile. Points land once it’s approved."}
+          : "Alpha is read by a human. Points land once it’s approved."}
       </div>
     </div>
   );
@@ -1229,12 +1459,12 @@ export function Paytable() {
     },
     {
       k: "X post",
-      n: `Holders, about Simp Cult, ${r.xPost.dailyCap} a day`,
+      n: `Holders, says “simp”, checked and paid on the spot, ${r.xPost.dailyCap} a day`,
       v: fmt(scaledReward(r.xPost.reward, n)),
     },
     {
       k: "Simp post",
-      n: `${MONAD_CARD_ENABLED ? "Monad Card holders and active" : "Active"} Monad users (${POINTS_CONFIG.tx.activeUser}+ txs)`,
+      n: `${MONAD_CARD_ENABLED ? "Monad Card holders and active" : "Active"} Monad users (${POINTS_CONFIG.tx.activeUser}+ txs), paid on the spot`,
       v: fmt(scaledReward(r.simpPost.reward, n)),
     },
     {

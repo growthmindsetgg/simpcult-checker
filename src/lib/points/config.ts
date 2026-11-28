@@ -171,20 +171,23 @@ export const POINTS_CONFIG = {
   },
 
   /**
-   * X post checks. We never call the paid X API. When `autoVerify` is on we
-   * try X's free public oEmbed endpoint: if it confirms the author handle and
-   * a keyword, the post is credited instantly; anything else goes to the
-   * admin queue.
+   * X post checks, fully automatic (owner, 2026-11-28). We never call the paid
+   * X API: X's free public oEmbed endpoint gives the author and the post text.
+   * A post pays on the spot when it comes from the wallet's verified handle,
+   * says "simp" (see `hasSimp` in x.ts) and is inside the age window. Anything
+   * else is refused with a reason; X posts never wait for a human.
    */
   x: {
-    autoVerify: true,
     oembedUrl: "https://publish.x.com/oembed",
-    /** a Simp Cult post must contain one of these (case-insensitive) */
-    simpCultKeywords: ["simp cult", "simpcult", "@monadsimpcult", "#simpcult"],
-    /** a community "simp" post must contain one of these */
-    simpKeywords: ["simp"],
+    oembedTimeoutMs: 5000,
     /** the final-48h post must also mention the season */
     seasonKeywords: ["season"],
+    /** after a handle is released, another wallet can't verify it for this long */
+    releaseCooldownDays: 7,
+    /** X post tries per wallet per 10 minutes (each one reads oEmbed) */
+    triesPer10Min: 12,
+    /** handle verification tries per wallet per 10 minutes */
+    verifyTriesPer10Min: 5,
   },
 
   /**

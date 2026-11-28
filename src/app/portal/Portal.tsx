@@ -16,6 +16,7 @@ import {
   Paytable,
   Plaque,
   Printing,
+  Profile,
   ReceiptRoll,
   SeasonMachine,
   SlipDesk,
@@ -84,6 +85,7 @@ export function Portal() {
   const m = view === "desk" ? me.data : undefined;
   const eligible = !!m && m.category !== "none";
   const ticketVariant = !live ? "closed" : m && !eligible ? "members" : "live";
+  const profileFirst = eligible && !m.profile.ready;
   const slipHot = !!m && (!eligible || !live || m.checkin.checkedInToday || (m.seasonPost.open && m.seasonPost.state === "none"));
 
   return (
@@ -104,10 +106,13 @@ export function Portal() {
       )}
       {view === "desk" && m && (
         <>
+          {/* profile first: until the X handle is verified, it leads the desk */}
+          {profileFirst && <Profile me={m} />}
           <div className={s.rowA}>
             <Plaque me={m} />
             <CheckinTicket variant={ticketVariant} me={m} season={n} />
           </div>
+          {!profileFirst && <Profile me={m} />}
           <Standing me={m} info={season.data} />
           <div className={s.rowB}>
             <SlipDesk me={m} hot={slipHot && eligible} />

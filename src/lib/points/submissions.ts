@@ -15,22 +15,34 @@ import { store } from "./store";
 import { K } from "./keys";
 import { HttpError } from "./http";
 import { nftBalance } from "./chain";
-import { fetchOEmbed, hasKeyword, parseStatusUrl, statusTime } from "./x";
-import { getHandle } from "./xhandle";
+import { hasKeyword, hasSimp, parseStatusUrl, readPost, statusTime } from "./x";
+import { verifiedHandle } from "./xhandle";
 import { communityBucket, notEligible, walletProfile } from "./eligibility";
 import { payActivity } from "./activity";
+import { withinLimit } from "./limit";
 
 /**
- * Submissions. Everything lands in one queue; X posts from a verified handle
- * can be auto-approved via oEmbed.
+ * Submissions.
  *   x_post      — holders, about Simp Cult → active pool
  *   simp_post   — card holders (→ community 9%) and active Monad users
- *                 (→ community 1%): any post with the word "simp"
+ *                 (→ community 1%): any post that says "simp"
  *   alpha       — holders (→ active) and card holders (→ community 9%)
  *   season_post — the final-48h "upcoming season" post, every category.
  *                 Pays nothing itself; it unlocks the season-end 90% share.
- * The bucket is fixed at submit time and stored on the submission. Approved
- * payouts go through `payActivity` (Telegram 3x).
+ *
+ * X posts (owner, 2026-11-28) are checked by the machine and paid on the
+ * spot, or refused with a reason. No human, no review pile:
+ *   1. the wallet has a verified X handle (its profile, xhandle.ts);
+ *   2. the post is in the age window (from the status id, no network);
+ *   3. the status id was never used before, by any wallet, for any kind;
+ *   4. X's oEmbed answers, the author is the wallet's handle, and the text
+ *      says "simp" (`hasSimp`); the season post must also mention the season.
+ * Only then are the status id, the daily slot and the NFT slot taken and the
+ * payout made, so a refusal stores nothing. A failed payout hands all three
+ * back. Alpha still lands in the admin queue.
+ *
+ * The bucket is fixed at submit time and stored on the submission. Payouts go
+ * through `payActivity` (auto-paced, Telegram 3x, 5% wallet cap).
  *
  * Daily caps are per wallet AND, for holder kinds, per NFT: each Simp Cult
  * tokenId carries `dailyCap(kind)` submission slots per UTC day, whichever
@@ -56,10 +68,10 @@ export type Submission = {
   url?: string;
   tweetId?: string;
   handle?: string;
-  /** false = the handle was never proven, so the post may not be theirs */
+  /** false = the handle was never proven (only on submissions from before 2026-11-28) */
   handleVerified?: boolean;
   postedAt?: number;
-  /** what oEmbed told us, if it answered */
+  /** what oEmbed told us */
   check?: { author?: string; keyword?: boolean; reachable: boolean };
   // alpha
   title?: string;
@@ -119,16 +131,17 @@ const capWindow = (kind: SubmissionKind) => (kind === "season_post" ? `s${season
  * Take one of today's slots on one of `tokens`. Each SADD is atomic, so a
  * slot can only ever be taken once, whoever holds the token.
  */
-async function takeTokenSlot(kind: SubmissionKind, tokens: number[], day: string): Promise<boolean> {
+async function takeTokenSlot(kind: SubmissionKind, tokens: number[], day: string): Promise<string | null> {
   const key = K.subTokens(kind, day);
   const slots = dailyCap(kind);
   for (const token of tokens) {
     for (let slot = 0; slot < slots; slot++) {
-      const [fresh] = await store().saddEach(key, [`${token}:${slot}`], CAP_TTL_SEC);
-      if (fresh) return true;
+      const member = `${token}:${slot}`;
+      const [fresh] = await store().saddEach(key, [member], CAP_TTL_SEC);
+      if (fresh) return member;
     }
   }
-  return false;
+  return null;
 }
 
 /**
@@ -136,8 +149,9 @@ async function takeTokenSlot(kind: SubmissionKind, tokens: number[], day: string
  * kinds) a slot on one of its NFTs. The token slot is taken last and the
  * wallet counter is handed back if it fails, so a refusal costs nothing.
  * `tokens` is null for kinds that aren't backed by Simp Cult NFTs.
+ * Returns a function that hands both back (for a payout that failed).
  */
-async function bumpCap(kind: SubmissionKind, a: string, tokens: number[] | null) {
+async function bumpCap(kind: SubmissionKind, a: string, tokens: number[] | null): Promise<() => Promise<void>> {
   const day = utcDay();
   const key = K.cap(kind, a, capWindow(kind));
   const n = await store().incrby(key, 1, kind === "season_post" ? SEASON_CAP_TTL_SEC : CAP_TTL_SEC);
@@ -146,13 +160,16 @@ async function bumpCap(kind: SubmissionKind, a: string, tokens: number[] | null)
     throw new HttpError(
       429,
       kind === "season_post"
-        ? `that's ${dailyCap(kind)} tries for the season post — a human will check the ones in review`
-        : `daily limit reached (${dailyCap(kind)}/day) — come back tomorrow`,
+        ? `That’s all ${dailyCap(kind)} season post tries used this season.`
+        : `Daily limit reached (${dailyCap(kind)} a day). Come back after 00:00 UTC.`,
       "cap",
     );
   }
-  if (!tokens) return;
-  let took = false;
+  const giveBack = async () => {
+    await store().incrby(key, -1);
+  };
+  if (!tokens) return giveBack;
+  let took: string | null = null;
   try {
     took = await takeTokenSlot(kind, tokens, day);
   } finally {
@@ -161,10 +178,20 @@ async function bumpCap(kind: SubmissionKind, a: string, tokens: number[] | null)
   if (!took) {
     throw new HttpError(
       429,
-      "your simps already used today's submissions from another wallet — come back tomorrow",
+      "Your simps already used today’s slips from another wallet. Come back after 00:00 UTC.",
       "tokens_used",
     );
   }
+  const slot = took;
+  return async () => {
+    await giveBack();
+    await store().sremEach(K.subTokens(kind, day), [slot]);
+  };
+}
+
+/** read-only: would `bumpCap` refuse right now? (no slot is taken) */
+async function capRoom(kind: SubmissionKind, a: string): Promise<boolean> {
+  return (await store().num(K.cap(kind, a, capWindow(kind)))) < dailyCap(kind);
 }
 
 export async function capsLeft(addr: string): Promise<Record<SubmissionKind, number>> {
@@ -239,7 +266,7 @@ export async function submit(addr: string, input: SubmitInput): Promise<Submissi
       (kind === "x_post" || kind === "alpha") &&
       (await nftBalance(a as `0x${string}`).catch(() => 0)) > 0
     ) {
-      throw new HttpError(403, "just got your simp? give it a minute and try again", "not_holder");
+      throw new HttpError(403, "Just got your simp? Give it a minute and try again.", "not_holder");
     }
     throw notEligible(profile);
   }
@@ -252,8 +279,8 @@ export async function submit(addr: string, input: SubmitInput): Promise<Submissi
       throw new HttpError(
         403,
         profile.missedSnapshot
-          ? "this wallet missed a holding snapshot, so it earns as community this season: use simp posts"
-          : "x posts about the cult are for holders — community wallets earn with simp posts",
+          ? "This wallet missed a holding snapshot, so it earns as community this season. Use simp posts."
+          : "X posts about the cult are for holders. Community wallets earn with simp posts.",
         "not_holder",
       );
     }
@@ -266,7 +293,7 @@ export async function submit(addr: string, input: SubmitInput): Promise<Submissi
     } else if (profile.card) {
       bucket = "card";
     } else {
-      throw new HttpError(403, "alpha slips are for holders and monad card holders", "not_holder");
+      throw new HttpError(403, "Alpha slips are for holders and Monad Card holders.", "not_holder");
     }
   } else if (kind === "simp_post") {
     const b = communityBucket(profile);
@@ -274,8 +301,8 @@ export async function submit(addr: string, input: SubmitInput): Promise<Submissi
       throw new HttpError(
         403,
         MONAD_CARD_ENABLED
-          ? "simp posts are for monad card holders and active monad users — holders use x posts"
-          : "simp posts are for active monad users — holders use x posts",
+          ? "Simp posts are for Monad Card holders and active Monad users. Holders use X posts."
+          : "Simp posts are for active Monad users. Holders use X posts.",
         "not_community",
       );
     }
@@ -284,10 +311,10 @@ export async function submit(addr: string, input: SubmitInput): Promise<Submissi
     const w = finalWindow(season);
     const now = Date.now();
     if (now < w.start || now >= w.end) {
-      throw new HttpError(409, "the season post opens in the last 48 hours of the season", "window_closed");
+      throw new HttpError(409, "The season post opens in the last 48 hours of the season.", "window_closed");
     }
     if (await store().get<string>(K.seasonPost(season, a))) {
-      throw new HttpError(409, "your season post is already in. you're set for the season-end share.", "already");
+      throw new HttpError(409, "Your season post is already in. You’re set for the season-end share.", "already");
     }
     bucket = holder ? "active" : (communityBucket(profile) ?? "active");
   }
@@ -316,79 +343,128 @@ export async function submit(addr: string, input: SubmitInput): Promise<Submissi
     return s;
   }
 
-  // ── X posts ──
-  const h = await getHandle(a);
-  if (!h) throw new HttpError(400, "add your X handle first", "no_handle");
-  const parsed = parseStatusUrl(input.url ?? "");
-  if (!parsed) throw new HttpError(400, "paste a post link like x.com/you/status/123…", "bad_url");
-  if (parsed.handle.toLowerCase() !== h.handle.toLowerCase()) {
-    throw new HttpError(400, `that link isn't from @${h.handle}`, "wrong_handle");
-  }
-  // a handle someone else has proven is theirs can't be used by anyone else
-  const owner = await store().get<string>(K.xOwner(h.handle));
-  if (owner && owner !== a) {
-    throw new HttpError(409, `@${h.handle} is verified by another wallet`, "handle_taken");
-  }
-  const verified = h.verified && owner === a;
-  const postedAt = statusTime(parsed.id);
-  const maxAge = (kind === "x_post" ? POINTS_CONFIG.rewards.xPost : POINTS_CONFIG.rewards.simpPost).maxAgeDays;
-  if (postedAt < seasonBounds(season).start) throw new HttpError(400, "that post is from before this season", "too_old");
-  if (kind === "season_post" && postedAt < finalWindow(season).start) {
-    throw new HttpError(400, "post it inside the last 48 hours of the season, then drop that link", "too_old");
-  }
-  if (Date.now() - postedAt > maxAge * 86_400_000) throw new HttpError(400, `posts older than ${maxAge} days don't count`, "too_old");
-  if (postedAt > Date.now() + 60_000) throw new HttpError(400, "that post id looks off", "bad_url");
-
-  // Global dedupe on the status id. Only a verified handle may claim it at
-  // submit time (first verified submitter wins, forever) — an unproven handle
-  // could be anyone, so it must not be able to lock the real author out. Its
-  // submission claims the id when an admin approves it (see `approve`).
-  if (verified) {
-    const claimed = await store().set(K.tweet(parsed.id), base.id, { nx: true });
-    if (!claimed) throw new HttpError(409, "that post was already submitted", "dupe");
-  } else if (await store().get<string>(K.tweet(parsed.id))) {
-    throw new HttpError(409, "that post was already submitted", "dupe");
-  }
-
-  try {
-    await bumpCap(kind, a, tokens);
-  } catch (e) {
-    if (verified) await store().del(K.tweet(parsed.id));
-    throw e;
-  }
-
-  const s: Submission = {
-    ...base,
-    url: parsed.canonical,
-    tweetId: parsed.id,
-    handle: h.handle,
-    handleVerified: verified,
-    postedAt,
-  };
-
-  // ── free auto-verify (verified handles only) ──
-  if (POINTS_CONFIG.x.autoVerify) {
-    const o = await fetchOEmbed(parsed.canonical);
-    s.check = o ? { reachable: true, author: o.authorHandle, keyword: postMatches(kind, o.text) } : { reachable: false };
-    const authorOk = !!o && o.authorHandle.toLowerCase() === h.handle.toLowerCase();
-    if (verified && authorOk && s.check.keyword) {
-      await persistNew(s);
-      // if instant credit fails (e.g. instant budget used up) it just stays pending
-      return approve(s.id, { by: "auto", auto: true }).catch(() => s);
-    }
-  }
-
-  await persistNew(s);
-  return s;
+  // ── X posts: checked by the machine, paid on the spot or refused ──
+  return submitPost(a, kind, input.url ?? "", base, tokens);
 }
 
-/** the keyword check for each X post kind */
-function postMatches(kind: SubmissionKind, text: string): boolean {
-  const x = POINTS_CONFIG.x;
-  if (kind === "x_post") return hasKeyword(text, x.simpCultKeywords);
-  if (kind === "simp_post") return hasKeyword(text, x.simpKeywords);
-  // season post: about simp / the cult AND about the season
-  return hasKeyword(text, [...x.simpCultKeywords, ...x.simpKeywords]) && hasKeyword(text, x.seasonKeywords);
+/** a refusal the UI can show next to the slip; `cant_read` is worth retrying */
+function refuse(status: number, message: string, code: string): never {
+  throw new HttpError(status, message, code);
+}
+
+const PROFILE_FIRST =
+  "Set up your profile first: verify your X handle on your profile, then your posts pay on the spot.";
+
+async function submitPost(
+  a: string,
+  kind: "x_post" | "simp_post" | "season_post",
+  url: string,
+  base: Submission,
+  tokens: number[] | null,
+): Promise<Submission> {
+  const season = base.season;
+  // 1. a verified profile (handle proven and still owned by this wallet)
+  const h = await verifiedHandle(a);
+  if (!h) refuse(403, PROFILE_FIRST, "profile_required");
+
+  // 2. the link and the age window — from the status id, no network
+  const parsed = parseStatusUrl(url);
+  if (!parsed) refuse(400, "Paste a post link like x.com/you/status/123…", "bad_url");
+  const postedAt = statusTime(parsed.id);
+  const maxAge = (kind === "x_post" ? POINTS_CONFIG.rewards.xPost : POINTS_CONFIG.rewards.simpPost).maxAgeDays;
+  if (postedAt > Date.now() + 60_000) refuse(400, "That post link looks off.", "bad_url");
+  if (postedAt < seasonBounds(season).start) refuse(400, "That post is from before this season.", "too_old");
+  if (kind === "season_post" && postedAt < finalWindow(season).start) {
+    refuse(400, "The season post has to be posted inside the last 48 hours. Post a new one, then drop that link.", "too_old");
+  }
+  if (Date.now() - postedAt > maxAge * 86_400_000) refuse(400, `Posts older than ${maxAge} days don’t count.`, "too_old");
+
+  // 3. cheap read-only refusals before we call X
+  if (await store().get<string>(K.tweet(parsed.id))) refuse(409, "That post was already used.", "already_used");
+  if (!(await capRoom(kind, a))) {
+    refuse(
+      429,
+      kind === "season_post"
+        ? `That’s all ${dailyCap(kind)} season post tries used this season.`
+        : `Daily limit reached (${dailyCap(kind)} a day). Come back after 00:00 UTC.`,
+      "cap",
+    );
+  }
+  if (!(await withinLimit("xpost", a, POINTS_CONFIG.x.triesPer10Min, 600))) {
+    refuse(429, "Too many tries. Wait a few minutes and try again.", "rate_limited");
+  }
+
+  // 4. ask X: author + "simp" (+ "season" for the season post)
+  const o = await readPost(parsed.canonical);
+  if (!o.ok) {
+    if (o.reason === "gone") {
+      refuse(422, "X can’t show that post. Check it’s public and not deleted, then try again in a minute.", "cant_read");
+    }
+    refuse(503, "Couldn’t read that post from X right now. Try again in a minute.", "cant_read");
+  }
+  if (o.authorHandle.toLowerCase() !== h.handle.toLowerCase()) {
+    refuse(400, `That post is by @${o.authorHandle}. Only posts from your verified @${h.handle} count.`, "not_your_handle");
+  }
+  if (!hasSimp(o.text)) {
+    refuse(
+      400,
+      "No “simp” in that post. Say simp (simps, simping, #simp and $simp count; “simple” doesn’t), early on: X’s embed only shows about the first 280 characters.",
+      "no_simp",
+    );
+  }
+  if (kind === "season_post" && !hasKeyword(o.text, POINTS_CONFIG.x.seasonKeywords)) {
+    refuse(400, "The season post has to mention the season. Say “season” and “simp”, then drop the new link.", "no_season");
+  }
+  if (kind === "season_post" && (await store().get<unknown>(K.settle(season)))) {
+    refuse(409, `Season ${season} is already closed.`, "season_frozen");
+  }
+
+  // 5. take the status id (first wins, forever), then the slot, then pay
+  if (!(await store().set(K.tweet(parsed.id), base.id, { nx: true }))) {
+    refuse(409, "That post was already used.", "already_used");
+  }
+  let giveBack: () => Promise<void> = async () => {};
+  let paidOut = false;
+  try {
+    giveBack = await bumpCap(kind, a, tokens);
+    const s: Submission = {
+      ...base,
+      url: parsed.canonical,
+      tweetId: parsed.id,
+      handle: h.handle,
+      handleVerified: true,
+      postedAt,
+      check: { reachable: true, author: o.authorHandle, keyword: true },
+    };
+    let paid = 0;
+    if (kind === "season_post") {
+      await store().set(K.seasonPost(season, a), base.id);
+      await store().saddEach(K.seasonPosters(season), [a]);
+    } else {
+      // idempotent on the submission id — a retry can never double-pay
+      const r = await payActivity(s.bucket ?? LEGACY_BUCKET[kind], a, defaultReward(kind, season), kind, `sub:${s.id}`, {
+        submission: s.id,
+      });
+      paid = r.entry.amount;
+    }
+    paidOut = true;
+    const done: Submission = { ...s, status: "approved", reward: paid, auto: true, reviewedBy: "auto", reviewedAt: Date.now() };
+    await save(done);
+    // the wallet's slips only: the admin's "reviewed" list is for human calls
+    await store().zadd(K.subsUser(a), done.createdAt, done.id);
+    return done;
+  } catch (e) {
+    // refused before anything was paid (slot gone, instant budget empty…):
+    // free the id and the slot so the post can be tried again
+    if (!paidOut) {
+      await store().del(K.tweet(parsed.id));
+      await giveBack();
+      if (kind === "season_post" && (await store().get<string>(K.seasonPost(season, a))) === base.id) {
+        await store().del(K.seasonPost(season, a));
+      }
+    }
+    throw e;
+  }
 }
 
 async function persistNew(s: Submission) {
@@ -400,6 +476,16 @@ async function persistNew(s: Submission) {
 export async function mySubmissions(addr: string, limit = 30): Promise<Submission[]> {
   const ids = (await store().zrevrange(K.subsUser(normAddr(addr)), 0, limit - 1)).map((r) => r.member);
   return load(ids);
+}
+
+/**
+ * The admin pile. Alpha is the only kind that lands here now; X slips left
+ * over from before auto-checking (2026-11-28) are listed apart as `legacy`
+ * until an admin clears them (a pending season post blocks the freeze).
+ */
+export async function adminPile(limit = 200): Promise<{ alpha: Submission[]; legacy: Submission[] }> {
+  const all = await pendingQueue(limit);
+  return { alpha: all.filter((x) => x.kind === "alpha"), legacy: all.filter((x) => x.kind !== "alpha") };
 }
 
 export async function pendingQueue(limit = 100): Promise<Submission[]> {
@@ -447,16 +533,17 @@ export async function approve(
       throw new HttpError(409, `season ${s.season} is already frozen — this post came too late to count`, "season_frozen");
     }
     if (s.tweetId) {
-      // the handle may have been proven by someone else since this was submitted
+      // Only X slips from before 2026-11-28 can still be pending (new X posts
+      // are paid or refused on the spot). The handle may have been proven by
+      // someone else since it was submitted.
       const owner = s.handle ? await store().get<string>(K.xOwner(s.handle)) : null;
       if (owner && owner !== s.address) {
         throw new HttpError(409, `@${s.handle} is now verified by another wallet — reject this one`, "handle_taken");
       }
-      // one post, one payout: claim the status id (a verified submission
-      // already holds it; an unverified one claims it here)
+      // one post, one payout: claim the status id
       const claimed = await store().set(K.tweet(s.tweetId), s.id, { nx: true });
       if (!claimed && (await store().get<string>(K.tweet(s.tweetId))) !== s.id) {
-        throw new HttpError(409, "that post was already credited to another submission", "dupe");
+        throw new HttpError(409, "that post was already credited to another submission", "already_used");
       }
     }
     let paid = 0;
@@ -498,9 +585,8 @@ export async function reject(id: string, opts: { by: string; note?: string }): P
       ...(opts.note ? { reviewNote: opts.note.slice(0, 500) } : {}),
     };
     await finish(done);
-    // a post submitted from an unproven handle may not be the submitter's —
-    // if this submission holds its id (a failed approval, or one made before
-    // unverified submissions stopped claiming ids), free it for the real author
+    // an old slip from an unproven handle may not be the submitter's: if it
+    // holds the status id, free it for the real author
     if (s.tweetId && !s.handleVerified && (await store().get<string>(K.tweet(s.tweetId))) === s.id) {
       await store().del(K.tweet(s.tweetId));
     }

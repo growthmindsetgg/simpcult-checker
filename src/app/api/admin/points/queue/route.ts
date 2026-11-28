@@ -1,11 +1,20 @@
-import { pendingQueue, recentlyReviewed, rewardBounds, defaultReward, SUBMISSION_KINDS } from "@/lib/points/submissions";
+import { adminPile, recentlyReviewed, rewardBounds, defaultReward, SUBMISSION_KINDS } from "@/lib/points/submissions";
 import { handle, ok, requireAdmin } from "@/lib/points/http";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * The review pile: alpha only. X posts are checked and paid by the machine;
+ * `legacy` lists X slips still pending from before that (2026-11-28).
+ */
 export const GET = handle(async () => {
   await requireAdmin();
-  const [pending, reviewed] = await Promise.all([pendingQueue(200), recentlyReviewed(50)]);
+  const [pile, reviewed] = await Promise.all([adminPile(200), recentlyReviewed(50)]);
   const rewards = Object.fromEntries(SUBMISSION_KINDS.map((k) => [k, { default: defaultReward(k), ...rewardBounds(k) }]));
-  return ok({ pending, reviewed, rewards });
+  return ok({
+    pending: pile.alpha,
+    legacy: pile.legacy,
+    reviewed,
+    rewards,
+  });
 });

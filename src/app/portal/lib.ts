@@ -74,10 +74,29 @@ export type Me = {
       });
   checkin: { checkedInToday: boolean; streak: number; nextReward: number };
   x: { handle: string; verified: boolean; code?: string } | null;
+  /** the private profile; X posts need `ready` (a verified handle this wallet owns) */
+  profile: Profile;
   caps: Record<SubmissionKind, number>;
   submissions: Submission[];
   rank: { rank: number | null; points: number };
   admin: boolean;
+};
+
+export type Profile = {
+  ready: boolean;
+  x: {
+    handle: string;
+    verified: boolean;
+    code?: string;
+    claimedAt: number;
+    verifiedAt?: number;
+    name?: string;
+    avatar: string | null;
+  } | null;
+  telegram: { bound: boolean; handle?: string; method?: "declared" | "bot" };
+  /** paid / review / void count the latest 20 slips; total is all-time */
+  slips: { total?: number; paid: number; review: number; void: number };
+  releaseCooldownDays: number;
 };
 
 export type SeasonInfo = {
@@ -134,6 +153,32 @@ export async function api<T>(url: string, init?: RequestInit): Promise<T> {
   if (!r.ok) throw new ApiError(d.error ?? `request failed (${r.status})`, r.status, d.code);
   return d as T;
 }
+
+/** what a refused X post or verification try says, by error code (sentence case, shown on the slip) */
+export const REFUSAL_TITLE: Record<string, string> = {
+  profile_required: "Set up your profile first",
+  not_your_handle: "Not your handle",
+  no_simp: "No “simp” in that post",
+  no_season: "No season in that post",
+  too_old: "That post is too old",
+  already_used: "That post was already used",
+  cant_read: "Couldn’t read that post",
+  code_missing: "Code not found",
+  handle_taken: "Handle already taken",
+  handle_cooling: "Handle cooling down",
+  bad_url: "That link doesn’t look right",
+  bad_handle: "That handle doesn’t look right",
+  cap: "That’s today’s limit",
+  tokens_used: "Your simps are spent today",
+  rate_limited: "Slow down a little",
+  pool_exhausted: "The instant budget is used up",
+  not_eligible: "Not in this season",
+  not_holder: "Not for this wallet",
+  not_community: "Not for this wallet",
+  window_closed: "The season post isn’t open",
+  already: "Already in",
+  season_frozen: "The season is closed",
+};
 
 export const post = <T,>(url: string, body: unknown) => api<T>(url, { method: "POST", body: JSON.stringify(body) });
 
