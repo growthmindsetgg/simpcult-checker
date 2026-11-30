@@ -1,0 +1,533 @@
+"use client";
+
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { CHIPS, DEFAULT_CHIP, MAX_TOTAL, MIN_TOTAL, colorOf } from "../config";
+import { SPOTS, type Bet } from "../bets";
+import { CLIENT_SEED_RE, randomHex, verifySpin } from "../fair";
+import type { RecentRoulette, RouletteError, RouletteSpinResponse, RouletteState } from "../types";
+import { wheel, type WheelDriver } from "./wheelBridge";
+import { loadMuted, setMuted as persistMuted, sfx, unlock } from "./sound";
+import { toast } from "@/components/Toast";
+
+/**
+ * All of roulette's game logic, with no opinion about how the wheel is drawn. The money path
+ * (state, the spin request and its retries, seeds, browser-side verification, the balance) is
+ * the slot's; the wheel is driven through a `WheelDriver`: the 3D stage's, or the flat SVG one.
+ */
+
+export type Status = "loading" | "signedOut" | "ready" | "error";
+export type Phase = "betting" | "spinning" | "result";
+export type Verification = "none" | "checking" | "ok" | "fail";
+export type Layout = Record<string, number>;
+
+export type Result = {
+  spinId: string;
+  pocket: number;
+  totalWin: number;
+  total: number;
+  /** spot → points it returned (winning spots only) */
+  won: Record<string, number>;
+};
+
+const RETRY_DELAY_MS = 700;
+const LAND_TIMEOUT_MS = 16000; // a driver that never resolves (stage torn down mid-spin) can't hold a spin hostage
+const BREAK_NUDGE_EVERY = 8;
+const CHIP_KEY = "simp-roulette-chip";
+
+type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; err: RouletteError };
+
+const LINES = {
+  idle: "place your bets.",
+  empty: "chips on the felt, then spin. the lines between numbers take splits and corners.",
+  emptyTouch: "tap the felt to bet. hold a number for splits and corners.",
+  spinning: "no more bets.",
+  loss: ["aw dangit. the house keeps it.", "not this time. the wheel turns again.", "the ball didn’t simp back."],
+  breather: ["aw dangit, again. maybe say gsimp and come back tomorrow?", "the wheel will be here tomorrow. so will we."],
+} as const;
+
+export const fmt = (n: number) => n.toLocaleString("en-US");
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const newSeed = () => randomHex(8);
+const settleWithin = (p: Promise<unknown> | undefined, ms: number) =>
+  Promise.race([Promise.resolve(p).then(() => undefined, () => undefined), sleep(ms)]);
+
+export const layoutTotal = (l: Layout) => Object.values(l).reduce((a, b) => a + b, 0);
+const toBets = (l: Layout): Bet[] => Object.entries(l).map(([spot, amount]) => ({ spot, amount }));
+
+async function api<T>(url: string, init?: RequestInit): Promise<ApiResult<T>> {
+  try {
+    const r = await fetch(url, { ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
+    const data = await r.json().catch(() => ({}));
+    if (r.ok) return { ok: true, data: data as T };
+    return { ok: false, status: r.status, err: { code: "server", error: "something went wrong", ...(data as object) } as RouletteError };
+  } catch {
+    return { ok: false, status: 0, err: { code: "server", error: "you look offline. check your connection." } };
+  }
+}
+
+/**
+ * One spin. The server treats (commitment, your seed, layout) as one spin however often it
+ * arrives, so a request that fails without an answer (offline, 5xx, "busy": a double click
+ * racing itself) is sent again, IDENTICAL: if the first did land, the retry returns that spin.
+ * Only a rotated commitment ("stale-commit") starts over, with a brand-new seed.
+ */
+async function postSpin(
+  bets: Bet[],
+  seed: string,
+  hash: string,
+  nonce: number | null,
+): Promise<{ r: ApiResult<RouletteSpinResponse>; commit: { hash: string; nonce: number | null } }> {
+  const send = (clientSeed: string, serverSeedHash: string) =>
+    api<RouletteSpinResponse>("/api/games/roulette/spin", { method: "POST", body: JSON.stringify({ bets, clientSeed, serverSeedHash }) });
+  let commit = { hash: hash.toLowerCase(), nonce };
+  let r = await send(seed, hash);
+  if (!r.ok && (r.status === 0 || r.status >= 500 || r.err.code === "busy")) {
+    await sleep(RETRY_DELAY_MS);
+    r = await send(seed, hash);
+  }
+  if (!r.ok && r.err.code === "stale-commit" && r.err.serverSeedHash) {
+    // the server rotated the commitment: the spin goes on the one it just showed us
+    commit = { hash: r.err.serverSeedHash.toLowerCase(), nonce: r.err.nonce ?? null };
+    r = await send(newSeed(), r.err.serverSeedHash);
+  }
+  return { r, commit };
+}
+
+const NOOP: WheelDriver = { push() {}, land: async () => {}, rest() {}, highlight() {}, focus() {} };
+
+export function useWheelReady(): { driver: WheelDriver | null; ready: boolean } {
+  const driver = useSyncExternalStore(wheel.subscribe, () => wheel.driver, () => null);
+  const ready = useSyncExternalStore(wheel.subscribe, () => wheel.ready, () => false);
+  return { driver, ready };
+}
+
+export type RouletteGameApi = ReturnType<typeof useRouletteGame>;
+
+/**
+ * @param flatDriver  the SVG wheel's driver (used when no 3D wheel is ready)
+ */
+export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDriver | null> }) {
+  const busy = useRef(false);
+  const alive = useRef(true);
+  const winId = `rl-win-${useId().replace(/[^\w-]/g, "")}`;
+  const countCancel = useRef<(() => void) | null>(null);
+  const lossStreak = useRef(0);
+  const lineTurn = useRef(0);
+
+  const [status, setStatus] = useState<Status>("loading");
+  const [balance, setBalance] = useState(0);
+  const [serverBalance, setServerBalance] = useState(0);
+  const [hash, setHash] = useState<string | null>(null);
+  const [nonce, setNonce] = useState<number | null>(null);
+  const [recent, setRecent] = useState<RecentRoulette[]>([]);
+  const [chip, setChipState] = useState<number>(DEFAULT_CHIP);
+  const [layout, setLayout] = useState<Layout>({});
+  const [history, setHistory] = useState<Layout[]>([]);
+  const [lastLayout, setLastLayout] = useState<Layout | null>(null);
+  const [phase, setPhase] = useState<Phase>("betting");
+  const [result, setResult] = useState<Result | null>(null);
+  const [clientSeed, setClientSeed] = useState("");
+  const [muted, setMutedState] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(false);
+  const [touch, setTouch] = useState(false);
+  const [say, setSay] = useState<string>(LINES.idle);
+  const [banner, setBanner] = useState<{ amount: number; key: number } | null>(null);
+  const [lastSpin, setLastSpin] = useState<RouletteSpinResponse | null>(null);
+  const [verification, setVerification] = useState<Verification>("none");
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const pick = (set: readonly string[]) => set[lineTurn.current++ % set.length];
+  const { driver: stageDriver, ready: stageReady } = useWheelReady();
+  const driverNow = useCallback((): WheelDriver => (wheel.ready && wheel.driver ? wheel.driver : (flatDriver.current ?? NOOP)), [flatDriver]);
+
+  // ── boot ─────────────────────────────────────────────────────────────────
+  useEffect(() => {
+    alive.current = true;
+    /* eslint-disable react-hooks/set-state-in-effect -- one-time hydration of browser-only prefs */
+    setMutedState(loadMuted());
+    setClientSeed(newSeed());
+    setTouch(window.matchMedia("(pointer: coarse)").matches);
+    try {
+      const c = Number(localStorage.getItem(CHIP_KEY));
+      if ((CHIPS as readonly number[]).includes(c)) setChipState(c);
+    } catch {}
+    /* eslint-enable react-hooks/set-state-in-effect */
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onMq = () => setReduceMotion(mq.matches);
+    onMq();
+    mq.addEventListener("change", onMq);
+    return () => {
+      alive.current = false;
+      mq.removeEventListener("change", onMq);
+      countCancel.current?.();
+      sfx.roll(0);
+    };
+  }, []);
+
+  const loadState = useCallback(async () => {
+    const r = await api<RouletteState>("/api/games/roulette/state");
+    if (!alive.current) return;
+    if (r.ok) {
+      setBalance(r.data.balance);
+      setServerBalance(r.data.balance);
+      setHash(r.data.serverSeedHash);
+      setNonce(r.data.nonce);
+      setRecent(r.data.recent);
+      setStatus("ready");
+    } else if (r.status === 401) setStatus("signedOut");
+    else setStatus("error");
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount
+    void loadState();
+  }, [loadState]);
+
+  useEffect(() => {
+    if (status !== "error") return;
+    const t = setInterval(() => void loadState(), 20000);
+    return () => clearInterval(t);
+  }, [status, loadState]);
+
+  const [poll, setPoll] = useState(0);
+  useEffect(() => {
+    if (status !== "ready" || hash !== null || phase === "spinning") return;
+    const t = setTimeout(() => void loadState().then(() => alive.current && setPoll((p) => p + 1)), 1500);
+    return () => clearTimeout(t);
+  }, [status, hash, phase, poll, loadState]);
+
+  // a wheel that comes up (3D ready, or back after a quality change) shows the last result's pocket
+  const lastPocket = recent[0]?.pocket ?? null;
+  const lastPocketRef = useRef(lastPocket);
+  useEffect(() => {
+    lastPocketRef.current = lastPocket;
+  }, [lastPocket]);
+  useEffect(() => {
+    if (busy.current) return;
+    const d = stageReady && stageDriver ? stageDriver : flatDriver.current;
+    d?.rest(lastPocketRef.current);
+  }, [stageReady, stageDriver, flatDriver, lastPocket]);
+
+  // ── the layout ─────────────────────────────────────────────────────────────
+  const total = useMemo(() => layoutTotal(layout), [layout]);
+  const locked = phase === "spinning";
+
+  /** leaving the result view: the marks go, the chips stay */
+  const clearResult = useCallback(() => {
+    if (phase !== "result") return;
+    setPhase("betting");
+    setResult(null);
+    driverNow().highlight(null, false);
+  }, [phase, driverNow]);
+
+  const commit = (next: Layout) => {
+    setHistory((h) => [...h.slice(-49), layout]);
+    setLayout(next);
+    setNotice(null);
+    clearResult();
+  };
+
+  const place = (spot: string) => {
+    if (locked || !SPOTS.has(spot)) return;
+    unlock();
+    const room = MAX_TOTAL - total;
+    if (room <= 0) {
+      setNotice(`the table maximum is ${fmt(MAX_TOTAL)} points a spin.`);
+      sfx.error();
+      return;
+    }
+    const add = Math.min(chip, room);
+    if (add < chip && add < 10) {
+      setNotice(`the table maximum is ${fmt(MAX_TOTAL)} points a spin.`);
+      sfx.error();
+      return;
+    }
+    if (status === "ready" && total + add > serverBalance) {
+      setNotice("not enough points for another chip.");
+      sfx.error();
+      return;
+    }
+    sfx.chip();
+    commit({ ...layout, [spot]: (layout[spot] ?? 0) + add });
+    if (add < chip) setNotice(`only ${fmt(add)} fit under the ${fmt(MAX_TOTAL)} table maximum.`);
+  };
+
+  /** take one chip's worth back off a spot (right click, Delete) */
+  const remove = (spot: string) => {
+    if (locked || !layout[spot]) return;
+    const left = layout[spot] - chip;
+    const next = { ...layout };
+    if (left >= 10) next[spot] = left;
+    else delete next[spot];
+    sfx.remove();
+    commit(next);
+  };
+
+  const undo = () => {
+    if (locked || history.length === 0) return;
+    setLayout(history[history.length - 1]);
+    setHistory((h) => h.slice(0, -1));
+    setNotice(null);
+    clearResult();
+    sfx.remove();
+  };
+
+  const clear = () => {
+    if (locked || total === 0) return;
+    commit({});
+    sfx.remove();
+  };
+
+  const rebet = () => {
+    if (locked || !lastLayout) return;
+    const t = layoutTotal(lastLayout);
+    if (status === "ready" && t > serverBalance) {
+      setNotice("not enough points to repeat the last spin.");
+      return;
+    }
+    sfx.chip();
+    commit({ ...lastLayout });
+  };
+
+  const double = () => {
+    if (locked || total === 0) return;
+    if (total * 2 > MAX_TOTAL) return setNotice(`doubled, that’s over the ${fmt(MAX_TOTAL)} table maximum.`);
+    if (status === "ready" && total * 2 > serverBalance) return setNotice("not enough points to double.");
+    sfx.chip();
+    commit(Object.fromEntries(Object.entries(layout).map(([k, v]) => [k, v * 2])));
+  };
+
+  const setChip = (c: number) => {
+    setChipState(c);
+    try {
+      localStorage.setItem(CHIP_KEY, String(c));
+    } catch {}
+  };
+
+  const toggleMute = () => {
+    const m = !muted;
+    setMutedState(m);
+    persistMuted(m);
+    if (!m) unlock();
+  };
+
+  // ── win count-up: writes text directly, no React renders per frame ─────────
+  const countUp = (to: number, ms: number, onDone: () => void) => {
+    countCancel.current?.();
+    const el = document.getElementById(winId);
+    if (!el || ms <= 0) {
+      if (el) el.textContent = fmt(to);
+      onDone();
+      return;
+    }
+    const t0 = performance.now();
+    let raf = 0;
+    const step = (t: number) => {
+      const k = Math.min(1, (t - t0) / ms);
+      el.textContent = fmt(Math.round(to * (1 - Math.pow(1 - k, 3))));
+      if (k < 1) raf = requestAnimationFrame(step);
+      else {
+        countCancel.current = null;
+        onDone();
+      }
+    };
+    raf = requestAnimationFrame(step);
+    countCancel.current = () => {
+      cancelAnimationFrame(raf);
+      el.textContent = fmt(to);
+      countCancel.current = null;
+      onDone();
+    };
+  };
+
+  const seedValid = CLIENT_SEED_RE.test(clientSeed);
+  const canAfford = total <= serverBalance;
+  const canSpin = status === "ready" && !!hash && total >= MIN_TOTAL && total <= MAX_TOTAL && canAfford && seedValid && phase !== "spinning";
+
+  // ── the spin ──────────────────────────────────────────────────────────────
+  const spin = async () => {
+    if (busy.current || !canSpin || !hash) return;
+    busy.current = true;
+    unlock();
+    countCancel.current?.();
+    const spunLayout = { ...layout };
+    const bets = toBets(spunLayout);
+    const stake = total;
+    setPhase("spinning");
+    setResult(null);
+    setBanner(null);
+    setNotice(null);
+    setSay(LINES.spinning);
+    const w = document.getElementById(winId);
+    if (w) w.textContent = "0";
+    const before = serverBalance;
+    setBalance(before - stake);
+
+    const d = driverNow();
+    d.highlight(null, false);
+    d.focus("spin");
+    d.push();
+    sfx.push();
+
+    const seedNow = clientSeed;
+    const t0 = performance.now();
+    setClientSeed(newSeed());
+    // `commit` is what was locked in before the spin that settled: the reveal must match it
+    const { r, commit } = await postSpin(bets, seedNow, hash, nonce);
+    const tResponse = performance.now();
+    if (!alive.current) return;
+
+    if (!r.ok) {
+      d.focus("bet");
+      sfx.error();
+      setBalance(before);
+      setPhase("betting");
+      busy.current = false;
+      if (r.status === 401) setStatus("signedOut");
+      else void loadState();
+      if (r.err.code === "insufficient") setSay("out of points. the table will wait. so will we.");
+      else {
+        setSay(LINES.idle);
+        toast.bad("that spin didn’t go through", r.err.error);
+      }
+      return;
+    }
+
+    const res = r.data;
+    if (res.balance !== null) setServerBalance(res.balance);
+    setHash(res.nextServerSeedHash);
+    setNonce(res.nextNonce);
+    setLastLayout(spunLayout);
+    if (!res.nextServerSeedHash || res.balance === null) void loadState();
+
+    // a driver that throws or never settles (a stage torn down mid-spin) must not hold the table:
+    // the result shows anyway, on time
+    await settleWithin(
+      (async () => d.land(res.pocket, { short: reduceMotion }))().catch((e) => console.error("[roulette] land failed", e)),
+      LAND_TIMEOUT_MS,
+    );
+    if (!alive.current) return;
+
+    // the ball has landed: now the number may show everywhere
+    setLastSpin(res);
+    setRecent((prev) =>
+      [
+        {
+          spinId: res.spinId,
+          at: Date.now(),
+          pocket: res.pocket,
+          total: res.total,
+          totalWin: res.totalWin,
+          bets: res.bets,
+          nonce: res.nonce,
+          clientSeed: res.clientSeed,
+          serverSeed: res.serverSeed,
+          serverSeedHash: res.serverSeedHash,
+        },
+        ...prev.filter((p) => p.spinId !== res.spinId),
+      ].slice(0, 20),
+    );
+    const tLanded = performance.now();
+    setVerification("checking");
+    const sameCommit = res.serverSeedHash.toLowerCase() === commit.hash && (commit.nonce === null || res.nonce === commit.nonce);
+    if (!sameCommit) console.warn("[roulette] the revealed commitment differs from the one shown before the spin");
+    verifySpin({
+      serverSeed: res.serverSeed,
+      serverSeedHash: res.serverSeedHash,
+      clientSeed: res.clientSeed,
+      nonce: res.nonce,
+      bets: res.bets,
+      pocket: res.pocket,
+      totalWin: res.totalWin,
+    })
+      .then((v) => alive.current && setVerification(v.hashOk && v.outcomeOk && sameCommit ? "ok" : "fail"))
+      .catch(() => alive.current && setVerification("fail"));
+
+    const won: Record<string, number> = {};
+    for (const b of res.results) if (b.win > 0) won[b.spot] = b.win;
+    setResult({ spinId: res.spinId, pocket: res.pocket, totalWin: res.totalWin, total: res.total, won });
+    setPhase("result");
+    busy.current = false;
+    if (process.env.NODE_ENV !== "production") {
+      // dev: where a spin's time goes (request, flight, result), for the perf runs
+      const w = window as unknown as { __roulette?: { spinLog?: Record<string, number>[] } };
+      ((w.__roulette ??= {}).spinLog ??= []).push({ request: Math.round(tResponse - t0), flight: Math.round(tLanded - tResponse), total: Math.round(performance.now() - t0) });
+    }
+    d.highlight(res.pocket, res.totalWin > 0);
+    if (res.creditPending) toast.warn("win logged", "your points are queued and will land shortly.");
+
+    const color = colorOf(res.pocket);
+    const call = res.pocket === 0 ? "zero, green." : `${res.pocket}, ${color}.`;
+    const settleBalance = () => {
+      if (alive.current && res.balance !== null) setBalance(res.balance);
+    };
+    // the camera stays on the wheel for a beat, then the board comes back
+    setTimeout(() => alive.current && d.focus("bet"), reduceMotion ? 300 : 1400);
+
+    if (res.totalWin <= 0) {
+      lossStreak.current += 1;
+      const nudge = lossStreak.current % BREAK_NUDGE_EVERY === 0;
+      setSay(`${call} ${pick(nudge ? LINES.breather : LINES.loss)}`);
+      settleBalance();
+      return;
+    }
+    lossStreak.current = 0;
+    const big = res.totalWin >= res.total * 8;
+    setSay(`${call} the table pays ${fmt(res.totalWin)}.`);
+    sfx.win(big);
+    if (big) setBanner({ amount: res.totalWin, key: Date.now() });
+    const ms = reduceMotion ? 0 : big ? 1800 : 700;
+    countUp(res.totalWin, ms, settleBalance);
+    if (big) setTimeout(() => alive.current && setBanner((b) => (b && b.amount === res.totalWin ? null : b)), ms + 1600);
+  };
+
+  const spinRef = useRef(spin);
+  useEffect(() => {
+    spinRef.current = spin;
+  });
+
+  return {
+    status,
+    balance,
+    serverBalance,
+    hash,
+    nonce,
+    recent,
+    chip,
+    layout,
+    total,
+    history,
+    lastLayout,
+    phase,
+    result,
+    clientSeed,
+    seedValid,
+    muted,
+    reduceMotion,
+    say: notice ?? (phase === "betting" && total === 0 && status === "ready" ? (touch ? LINES.emptyTouch : LINES.empty) : say),
+    banner,
+    lastSpin,
+    verification,
+    canSpin,
+    canAfford,
+    winId,
+    stageReady,
+    // actions
+    spin,
+    spinRef,
+    place,
+    remove,
+    undo,
+    clear,
+    rebet,
+    double,
+    setChip,
+    toggleMute,
+    setClientSeed,
+    newClientSeed: () => setClientSeed(newSeed()),
+    retry: () => {
+      setStatus("loading");
+      void loadState();
+    },
+  };
+}

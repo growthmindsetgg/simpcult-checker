@@ -1,0 +1,539 @@
+"use client";
+/**
+ * The roulette stage: its own <Canvas> (not the casino's Stage, which is wired to the slot
+ * cabinet and the room), lit and graded like the casino so it reads as the same back room.
+ *
+ * No long freeze when it mounts (the pattern from src/casino/scene/Stage.tsx): the scene goes up
+ * a step at a time, one task each after a painted frame: the canvas, then the env and the canvas
+ * textures (one job per task), the table and lights, the bowl, the rotor, the ball, the post chain,
+ * and last every shader program, compiled object by object under the composer's own render target
+ * and linked in the background (KHR_parallel_shader_compile). The frame loop stays off until then,
+ * and the canvas fades in over the flat poster only once it has drawn.
+ *
+ * Frames: on demand. Every display frame while something moves (a spin, the camera, the win
+ * light), 30 fps while the rotor just idles, none at all offscreen or in a hidden tab. Resolution
+ * adapts during spins: two slow seconds in a row step the DPR down by 0.25 (never under 1). It
+ * never steps back up (each change re-allocates the post chain's targets). A DPR change never
+ * rebuilds a program.
+ */
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Suspense, startTransition, useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { HalfFloatType, Object3D, WebGLRenderTarget, type FogExp2, type Camera, type Material, type PerspectiveCamera, type Scene } from "three";
+import type { EffectComposer as Composer } from "postprocessing";
+import { wheel, type WheelDriver } from "../wheelBridge";
+import { devCount } from "../devCount";
+import { prepareJobs } from "./assets";
+import { Post } from "./Post";
+import { Table, Wheel3D, wheelPrepJobs, type WheelHandle } from "./Wheel3D";
+
+export type WheelStageProps = {
+  quality: "high" | "mid";
+  constrained: boolean;
+  software: boolean;
+  reducedMotion: boolean;
+  className?: string;
+};
+
+const PLUM = "#29133a";
+const FOG = "#2a1340";
+const EXPOSURE = { high: 1.2, mid: 1.15 } as const;
+
+// ── slots: one piece of work per task, after a painted frame, never mid-scroll ──
+let lastScroll = -Infinity;
+const onAnyScroll = () => {
+  lastScroll = performance.now();
+};
+function nextSlot(fn: () => void): () => void {
+  let raf = 0;
+  let timer = 0;
+  let done = false;
+  const attempt = () => {
+    raf = requestAnimationFrame(() => {
+      timer = window.setTimeout(() => {
+        if (done) return;
+        const quiet = performance.now() - lastScroll;
+        if (quiet < 250) {
+          timer = window.setTimeout(attempt, 250 - quiet);
+          return;
+        }
+        done = true;
+        fn();
+      }, 0);
+    });
+  };
+  attempt();
+  return () => {
+    done = true;
+    cancelAnimationFrame(raf);
+    clearTimeout(timer);
+  };
+}
+const slot = () => new Promise<void>((r) => nextSlot(r));
+
+const PHASE = { canvas: 0, prepare: 1, table: 2, stator: 3, rotor: 4, ball: 5, post: 6, compile: 7 } as const;
+
+/** dev: when each mount step ran, to line up against long tasks in the perf runs */
+function mark(label: string) {
+  if (process.env.NODE_ENV === "production") return;
+  const w = window as unknown as { __roulette?: { marks?: [string, number][] } };
+  ((w.__roulette ??= {}).marks ??= []).push([label, Math.round(performance.now())]);
+}
+
+function PhaseStep({ phase, advance }: { phase: number; advance(from: number): void }) {
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    if (phase >= PHASE.compile) return;
+    if (phase !== PHASE.prepare) return nextSlot(() => advance(phase));
+    // the env and the painted textures: one job per task
+    const jobs = [...prepareJobs(gl), ...wheelPrepJobs()];
+    let live = true;
+    (async () => {
+      for (const [i, job] of jobs.entries()) {
+        await slot();
+        if (!live) return;
+        mark(`job${i}`);
+        await job();
+        mark(`job${i}-done`);
+      }
+      if (live) advance(phase);
+    })().catch((e) => console.error("[roulette] prepare failed", e));
+    return () => {
+      live = false;
+    };
+  }, [phase, advance, gl]);
+  return null;
+}
+
+function holdsLight(o: Object3D): boolean {
+  let found = false;
+  o.traverse((c) => {
+    if ((c as Object3D & { isLight?: boolean }).isLight) found = true;
+  });
+  return found;
+}
+type PassLike = { scene: Scene | null; camera: Camera | null; fullscreenMaterial: Material | null; renderToScreen?: boolean };
+const isPassLike = (v: object): v is PassLike => "fullscreenMaterial" in v && "scene" in v && "camera" in v;
+function postPrograms(composer: Composer): { pass: PassLike; material: Material; toScreen: boolean }[] {
+  const out: { pass: PassLike; material: Material; toScreen: boolean }[] = [];
+  const seen = new Set<object>();
+  const visit = (o: unknown, depth: number) => {
+    if (!o || typeof o !== "object" || seen.has(o) || depth > 4) return;
+    seen.add(o);
+    if (Array.isArray(o)) return o.forEach((x) => visit(x, depth + 1));
+    const values = Object.values(o as Record<string, unknown>);
+    if (isPassLike(o) && o.scene && o.camera) {
+      const own = o.fullscreenMaterial;
+      for (const v of [own, ...values]) {
+        const m = v as (Material & { isShaderMaterial?: boolean }) | null;
+        if (m && m.isShaderMaterial && !out.some((x) => x.material === m)) out.push({ pass: o, material: m, toScreen: !!o.renderToScreen && m === own });
+      }
+    }
+    for (const v of values) if (v && typeof v === "object" && (Array.isArray(v) || "fullscreenMaterial" in v || "blendMode" in v)) visit(v, depth + 1);
+  };
+  composer.passes.forEach((p) => visit(p, 0));
+  return out;
+}
+
+/** every program the first frame needs, built a few ms per task under the composer's target type */
+function Precompile({ onDone, composerRef }: { onDone(): void; composerRef: RefObject<Composer | null> }) {
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  const camera = useThree((s) => s.camera);
+  useEffect(() => {
+    let live = true;
+    const deadline = performance.now() + 20000;
+    const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType });
+    const run = async () => {
+      const objects: Object3D[] = [];
+      scene.traverse((o) => {
+        const m = o as Object3D & { isMesh?: boolean; isPoints?: boolean; isLine?: boolean; isSprite?: boolean };
+        if ((m.isMesh || m.isPoints || m.isLine || m.isSprite) && !holdsLight(o)) objects.push(o);
+      });
+      const materials = new Set<Material>();
+      let i = 0;
+      while (i < objects.length) {
+        await slot();
+        if (!live) return;
+        const t0 = performance.now();
+        const prev = gl.getRenderTarget();
+        try {
+          gl.setRenderTarget(target);
+          while (i < objects.length && performance.now() - t0 < 6) {
+            const o = objects[i++];
+            const vis = o.visible;
+            o.visible = true; // the ball starts hidden; its program is needed all the same
+            gl.compile(o, camera, scene).forEach((m) => materials.add(m));
+            o.visible = vis;
+          }
+        } catch {
+          i = objects.length;
+        } finally {
+          gl.setRenderTarget(prev);
+        }
+      }
+      const composer = composerRef.current;
+      for (const { pass, material, toScreen } of composer ? postPrograms(composer) : []) {
+        await slot();
+        if (!live) return;
+        const prev = gl.getRenderTarget();
+        const prevMaterial = pass.fullscreenMaterial;
+        try {
+          pass.fullscreenMaterial = material;
+          gl.setRenderTarget(toScreen ? null : target);
+          gl.compile(pass.scene!, pass.camera!).forEach((m) => materials.add(m));
+        } catch {
+        } finally {
+          pass.fullscreenMaterial = prevMaterial;
+          gl.setRenderTarget(prev);
+        }
+      }
+      if (!gl.extensions.has("KHR_parallel_shader_compile")) return;
+      await new Promise<void>((resolve) => {
+        const check = () => {
+          if (!live || performance.now() > deadline) return resolve();
+          for (const m of materials) {
+            const program = (gl.properties.get(m) as { currentProgram?: { isReady(): boolean } }).currentProgram;
+            if (!program || program.isReady()) materials.delete(m);
+          }
+          if (materials.size === 0) resolve();
+          else window.setTimeout(check, 16);
+        };
+        check();
+      });
+    };
+    run()
+      .catch(() => {})
+      .finally(() => {
+        target.dispose();
+        if (live) onDone();
+      });
+    return () => {
+      live = false;
+    };
+  }, [gl, scene, camera, onDone, composerRef]);
+  return null;
+}
+
+// ── camera ──────────────────────────────────────────────────────────────────
+
+const ELEV = (52 * Math.PI) / 180;
+const FOV = 28;
+const PHONE = "(max-width: 639px)";
+
+/**
+ * Frames the wheel into the part of the canvas that is actually visible: the whole stage on
+ * desktop (a little above the voice line), and on phones the strip above the felt while betting,
+ * the full stage while the ball runs. Lens shift (setViewOffset), never a tilt, so the wheel
+ * keeps its angle as the frame changes.
+ */
+/** the layout facts the camera needs, kept current by listeners: never queried inside the frame loop
+ * (matchMedia and innerHeight there forced a style recalc every frame: 15 ms a frame at 4x CPU) */
+const view = { phone: false, innerH: 800 };
+function useViewFacts() {
+  useEffect(() => {
+    const mq = window.matchMedia(PHONE);
+    const update = () => {
+      view.phone = mq.matches;
+      view.innerH = window.innerHeight;
+    };
+    update();
+    mq.addEventListener("change", update);
+    window.addEventListener("resize", update);
+    return () => {
+      mq.removeEventListener("change", update);
+      window.removeEventListener("resize", update);
+    };
+  }, []);
+}
+
+function CameraRig({ focusRef }: { focusRef: RefObject<"bet" | "spin"> }) {
+  const band = useRef<{ top: number; bottom: number } | null>(null);
+  const last = useRef(0);
+  useViewFacts();
+  useFrame((state) => {
+    const camera = state.camera as PerspectiveCamera;
+    const { width: W, height: H } = state.size;
+    if (!W || !H) return;
+    const t = performance.now();
+    const dt = last.current ? Math.min(0.1, (t - last.current) / 1000) : 0.016;
+    last.current = t;
+    // the band of the canvas the wheel must sit in (CSS px from the canvas top), clear of the
+    // drawer keys, the voice line and, on phones while betting, the felt that covers the rest
+    const phone = view.phone;
+    const spin = focusRef.current === "spin";
+    let top: number;
+    let bottom: number;
+    if (phone) {
+      const vis = Math.max(view.innerH * 0.25, 186) - 64; // matches --vis in roulette.module.css
+      top = 50;
+      bottom = spin ? H - 58 : Math.max(top + 60, vis - 30);
+    } else {
+      top = 24;
+      bottom = H - 76;
+    }
+    const k = spin && !phone ? 0.035 : 0; // desktop: a small push-in while the ball runs
+    top += (bottom - top) * k;
+    bottom -= (bottom - top) * k;
+    if (!band.current) band.current = { top, bottom };
+    const e = 1 - Math.exp(-dt / 0.14);
+    band.current.top += (top - band.current.top) * e;
+    band.current.bottom += (bottom - band.current.bottom) * e;
+    const c = (band.current.top + band.current.bottom) / 2;
+    const bh = band.current.bottom - band.current.top;
+    // lens shift: a virtual image fullH tall whose centre (the camera axis, on the wheel) lands at c
+    // in the H-tall window we draw; the fov widens to that virtual height and the aspect follows, so
+    // pixels stay square and one pixel covers the same angle as without the shift
+    const fullH = 2 * Math.max(c, H - c);
+    const y0 = fullH / 2 - c;
+    const tanH = Math.tan((FOV * Math.PI) / 360);
+    const vExt = 2 * 0.53 * Math.sin(ELEV) + 0.2 * Math.cos(ELEV);
+    const hExt = 1.1;
+    const d = Math.max((vExt * H) / (1.8 * bh * tanH), (hExt * H) / (1.86 * W * tanH));
+    camera.fov = (Math.atan((tanH * fullH) / H) * 360) / Math.PI;
+    camera.aspect = W / fullH;
+    camera.position.set(0, 0.05 + d * Math.sin(ELEV), d * Math.cos(ELEV));
+    camera.lookAt(0, 0.05, 0);
+    camera.setViewOffset(W, fullH, 0, y0, W, H);
+    camera.near = Math.max(0.05, d - 1.5);
+    camera.far = d + 8;
+    // the haze is the room's, not the lens's: a far camera mustn't fog the wheel
+    const fog = state.scene.fog as FogExp2 | null;
+    if (fog) fog.density = 0.07 * Math.min(1, 2.6 / d);
+    camera.updateProjectionMatrix();
+  });
+  return null;
+}
+
+// ── frames ──────────────────────────────────────────────────────────────────
+
+/**
+ * frameloop "demand": invalidate every display frame while busy, every other one while idle.
+ * Adaptive DPR during busy stretches: one-second windows under the floor step it down.
+ */
+function FrameDriver({ busy, maxDpr, floorFps }: { busy: () => boolean; maxDpr: number; floorFps: number }) {
+  const invalidate = useThree((s) => s.invalidate);
+  const setDpr = useThree((s) => s.setDpr);
+  const dprRef = useRef(maxDpr);
+  useEffect(() => {
+    let raf = 0;
+    let n = 0;
+    let winStart = performance.now();
+    let winFrames = 0;
+    let bad = 0;
+    const loop = (t: number) => {
+      raf = requestAnimationFrame(loop);
+      const b = busy();
+      if (b || n++ % 2 === 0) invalidate();
+      if (!b) {
+        winStart = t;
+        winFrames = 0;
+        return;
+      }
+      winFrames++;
+      if (t - winStart >= 1000) {
+        const fps = (winFrames * 1000) / (t - winStart);
+        // down only, and only after two slow windows in a row: the window a spin starts in also
+        // holds React's commit, and stepping back up re-allocates every target (a stall of its own)
+        bad = fps < floorFps ? bad + 1 : 0;
+        if (bad >= 2 && dprRef.current > 1) {
+          dprRef.current = Math.max(1, dprRef.current - 0.25);
+          setDpr(dprRef.current);
+          bad = 0;
+        }
+        if (process.env.NODE_ENV !== "production") {
+          const w = window as unknown as { __roulette?: { fps?: number[] } };
+          (w.__roulette ??= {}).fps = [...(w.__roulette.fps ?? []).slice(-30), Math.round(fps)];
+        }
+        winStart = t;
+        winFrames = 0;
+      }
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [busy, invalidate, setDpr, maxDpr, floorFps]);
+  return null;
+}
+
+function Ready({ onReady }: { onReady(): void }) {
+  const frames = useRef(0);
+  useFrame(() => {
+    frames.current += 1;
+    if (frames.current === 2) onReady();
+  });
+  return null;
+}
+
+function Exposure({ value }: { value: number }) {
+  const get = useThree((s) => s.get);
+  useEffect(() => {
+    get().gl.toneMappingExposure = value;
+  }, [get, value]);
+  return null;
+}
+
+function DevHooks({ handle }: { handle: RefObject<WheelHandle | null> }) {
+  const gl = useThree((s) => s.gl);
+  const getDpr = useThree((s) => s.viewport.dpr);
+  useEffect(() => {
+    if (process.env.NODE_ENV === "production") return;
+    const w = window as unknown as { __roulette?: Record<string, unknown> };
+    w.__roulette = {
+      ...(w.__roulette ?? {}),
+      pocketUnderBall: () => handle.current?.pocketUnderBall() ?? null,
+      /** dev: fly the ball into pocket n with no bet (the in-browser landing check) */
+      land: (n: number, short = false) => handle.current?.land(n, { short }),
+      info: () => ({ calls: gl.info.render.calls, triangles: gl.info.render.triangles, programs: gl.info.programs?.length, textures: gl.info.memory.textures, dpr: gl.getPixelRatio() }),
+    };
+  }, [gl, handle, getDpr]);
+  return null;
+}
+
+// ── the stage ───────────────────────────────────────────────────────────────
+
+export default function WheelStage({ quality, constrained, software, reducedMotion, className }: WheelStageProps) {
+  devCount("WheelStage");
+  const wrap = useRef<HTMLDivElement>(null);
+  const handle = useRef<WheelHandle>(null);
+  const composerRef = useRef<Composer>(null);
+  const focusRef = useRef<"bet" | "spin">("bet");
+  const focusAt = useRef(0);
+  const [phase, setPhase] = useState<number>(PHASE.canvas);
+  const [compiled, setCompiled] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [visible, setVisible] = useState(true);
+  const [sceneQuality] = useState(quality);
+  const shadows = sceneQuality === "high";
+  const maxDpr = software ? 1 : quality === "high" ? Math.min(2, Math.max(1, window.devicePixelRatio || 1)) : Math.min(1.5, Math.max(1, window.devicePixelRatio || 1));
+  const floorFps = constrained ? 28 : 45;
+
+  useEffect(() => {
+    window.addEventListener("scroll", onAnyScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onAnyScroll);
+  }, []);
+  const advance = useCallback((from: number) => {
+    mark(`phase${from + 1}`);
+    startTransition(() => setPhase((p) => (p === from ? p + 1 : p)));
+  }, []);
+
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    let onScreen = true;
+    const update = () => setVisible(onScreen && document.visibilityState === "visible");
+    const io = new IntersectionObserver(
+      ([e]) => {
+        onScreen = e.isIntersecting;
+        update();
+      },
+      { threshold: 0.01 },
+    );
+    io.observe(el);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      io.disconnect();
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, []);
+
+  // the bridge: a stable driver that delegates to the live wheel; it only counts once the stage has drawn
+  useEffect(() => {
+    const d: WheelDriver = {
+      push: () => handle.current?.push(),
+      land: (pocket, opts) => handle.current?.land(pocket, opts) ?? Promise.resolve(),
+      rest: (pocket) => handle.current?.rest(pocket),
+      highlight: (pocket, won) => handle.current?.highlight(pocket, won),
+      focus: (mode) => {
+        focusRef.current = mode;
+        focusAt.current = performance.now();
+      },
+    };
+    wheel.register(d);
+    return () => wheel.register(null);
+  }, []);
+
+  const onCompiled = useCallback(() => {
+    mark("compiled");
+    setCompiled(true);
+  }, []);
+  const onReady = useCallback(() => {
+    setReady(true);
+    wheel.setReady(true);
+    if (process.env.NODE_ENV !== "production") (window as unknown as { __rouletteReadyAt?: number }).__rouletteReadyAt = performance.now();
+  }, []);
+  const busy = useCallback(() => (handle.current?.busy() ?? false) || performance.now() - focusAt.current < 900, []);
+
+  const running = visible && compiled;
+  const parts = [
+    ...(phase >= PHASE.stator ? (["stator"] as const) : []),
+    ...(phase >= PHASE.rotor ? (["rotor"] as const) : []),
+    ...(phase >= PHASE.ball ? (["ball"] as const) : []),
+  ];
+
+  return (
+    <div ref={wrap} className={className} data-ready={ready || undefined}>
+      <Canvas
+        shadows={shadows ? "percentage" : false}
+        dpr={maxDpr}
+        frameloop={running ? "demand" : "never"}
+        gl={{ antialias: false, alpha: false, stencil: false, powerPreference: "high-performance" }}
+        onCreated={({ gl }) => {
+          gl.toneMappingExposure = EXPOSURE[quality];
+          gl.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
+        }}
+        camera={{ fov: FOV, near: 0.05, far: 12, position: [0, 1.6, 1.3] }}
+        aria-hidden
+      >
+        <color attach="background" args={[PLUM]} />
+        <fogExp2 attach="fog" args={[FOG, 0.07]} />
+        <CameraRig focusRef={focusRef} />
+        {running && <FrameDriver busy={busy} maxDpr={maxDpr} floorFps={floorFps} />}
+        <Exposure value={EXPOSURE[quality]} />
+        <Suspense fallback={null}>
+          <PhaseStep phase={phase} advance={advance} />
+          {phase >= PHASE.table && <Lights shadows={shadows} />}
+          {phase >= PHASE.table && <Table shadows={shadows} />}
+          {phase >= PHASE.stator && <Wheel3D ref={handle} parts={parts} shadows={shadows} reducedMotion={reducedMotion} />}
+          {compiled ? <Ready onReady={onReady} /> : phase >= PHASE.compile && <Precompile onDone={onCompiled} composerRef={composerRef} />}
+        </Suspense>
+        {phase >= PHASE.post && <Post quality={quality} constrained={constrained} composerRef={composerRef} />}
+        {process.env.NODE_ENV !== "production" && <DevHooks handle={handle} />}
+      </Canvas>
+    </div>
+  );
+}
+
+/**
+ * The pool light over the wheel (warm, soft-edged, the one shadow on high), a violet-over-velvet
+ * ambient like the room's, and a Monad-purple rim from behind so the bowl's edge separates from
+ * the plum. Reflections come from the wheel's own card studio (assets.ts).
+ */
+function Lights({ shadows }: { shadows: boolean }) {
+  const [target] = useState(() => {
+    const o = new Object3D();
+    o.position.set(0, 0, 0.05);
+    return o;
+  });
+  return (
+    <>
+      <primitive object={target} />
+      <spotLight
+        position={[0.15, 2.3, 0.35]}
+        target={target}
+        color="#ffe0c4"
+        intensity={44}
+        angle={0.38}
+        penumbra={0.9}
+        decay={2}
+        distance={6}
+        castShadow={shadows}
+        shadow-mapSize={[1024, 1024]}
+        shadow-bias={-0.0002}
+        shadow-normalBias={0.012}
+        shadow-camera-near={1.4}
+        shadow-camera-far={3.2}
+      />
+      <spotLight position={[-1.6, 1.0, -1.7]} target={target} color="#6e54ff" intensity={9} angle={0.7} penumbra={1} decay={2} distance={6} />
+      <hemisphereLight args={["#5a3f9e", "#3a1f2a", 0.32]} />
+    </>
+  );
+}

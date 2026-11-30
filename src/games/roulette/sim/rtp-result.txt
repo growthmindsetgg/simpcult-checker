@@ -1,0 +1,43 @@
+SIMP MACHINE · ROULETTE · RTP report
+generated 2026-11-30T03:54:20.001Z
+
+wheel      single zero (European), 37 pockets
+limits     10 points a spot minimum, 10–5,000 points a spin
+spots      157 legal bets
+
+── exact (every spot against all 37 pockets) ──
+kind       spots    pays  covers  RTP
+straight      37    35:1       1  97.2973%
+split         60    17:1       2  97.2973%
+street        12    11:1       3  97.2973%
+trio           2    11:1       3  97.2973%
+corner        22     8:1       4  97.2973%
+four           1     8:1       4  97.2973%
+line          11     5:1       6  97.2973%
+dozen          3     2:1      12  97.2973%
+column         3     2:1      12  97.2973%
+red            1     1:1      18  97.2973%
+black          1     1:1      18  97.2973%
+odd            1     1:1      18  97.2973%
+even           1     1:1      18  97.2973%
+low            1     1:1      18  97.2973%
+high           1     1:1      18  97.2973%
+every spot returns exactly 36/37 = 97.2973% (house edge 2.7027%)
+
+── simulated (1,000,000 spins via HMAC-SHA256 + rejection sampling, 27.1 s) ──
+family             staked    returned        RTP   99.9% band            verdict
+straight        1,000,000     970,452    97.045%   95.38% .. 99.22%   PASS
+split           1,000,000     976,788    97.679%   95.96% .. 98.64%   PASS
+street          2,000,000   1,942,716    97.136%   96.54% .. 98.06%   PASS
+corner          2,000,000   1,946,070    97.303%   96.65% .. 97.95%   PASS
+six line        1,000,000     970,368    97.037%   96.57% .. 98.02%   PASS
+dozen           1,000,000     974,004    97.400%   96.84% .. 97.76%   PASS
+column          1,000,000     974,313    97.431%   96.84% .. 97.76%   PASS
+red / black     2,000,000   1,946,056    97.303%   97.06% .. 97.53%   PASS
+odd / even      2,000,000   1,946,056    97.303%   97.06% .. 97.53%   PASS
+1–18 / 19–36    2,000,000   1,946,056    97.303%   97.06% .. 97.53%   PASS
+
+pocket counts  min 26,672  max 27,410  expected 27,027 each
+chi-square     42.50 on 36 df (99.9% critical value 67.985)  PASS: uniform
+
+verdict        PASS: every bet type is 97.297% exact, and the simulation agrees
