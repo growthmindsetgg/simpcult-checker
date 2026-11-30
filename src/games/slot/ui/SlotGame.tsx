@@ -140,7 +140,7 @@ export function SlotGame() {
 
       <p className={styles.credits}>
         {game.credits.length > 0 && <>Art: {game.credits.join(". ")}. </>}
-        Fan-made. Not affiliated with Monad or the Monad Foundation.
+        Not affiliated with Monad or the Monad Foundation.
       </p>
     </div>
   );

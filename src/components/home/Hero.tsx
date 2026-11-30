@@ -21,7 +21,7 @@ export function Hero() {
       <div className={s.scrim} aria-hidden />
 
       <div className={`shell ${s.heroCopy}`}>
-        <p className={`t-eyebrow ${s.heroEyebrow}`}>Fan-made · for Simp Cult NFT holders on Monad</p>
+        <p className={`t-eyebrow ${s.heroEyebrow}`}>The official Simp Cult site · NFT holders on Monad</p>
         <h1 id="hero-title" className={s.heroTitle}>
           <span className="sr-only">simp machine. </span>
           let&rsquo;s go simping.

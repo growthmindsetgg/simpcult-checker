@@ -53,7 +53,7 @@ export function Footer() {
 
       <div className={`shell ${s.fine}`}>
         <div>
-          <p>Fan-made. Not affiliated with Monad or the Monad Foundation.</p>
+          <p>The official Simp Cult site. Not affiliated with Monad or the Monad Foundation.</p>
           <p>
             Monad logo © Monad Foundation, CC BY 4.0. Chog, Molandak and Moyaki are Monad community characters.
           </p>
