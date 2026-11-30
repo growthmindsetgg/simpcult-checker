@@ -10,6 +10,8 @@
  *   Games only touch points through the Points API (getBalance/credit/debit).
  */
 import { MAX_BET, MIN_BET } from "./slot/config";
+import { MAX_TOTAL as ROULETTE_MAX, MIN_TOTAL as ROULETTE_MIN } from "./roulette/config";
+import { MAX_BET as BJ_MAX_BET, MIN_BET as BJ_MIN_BET } from "./blackjack/config";
 
 export type GameStatus = "live" | "soon";
 
@@ -43,13 +45,26 @@ export const GAMES: readonly GameEntry[] = [
     preview: ["/games/slot/symbols/mascot-chog.webp", "/games/slot/symbols/wild.svg", "/games/slot/symbols/logo-monad-logomark.webp"],
   },
   {
-    id: "next",
-    name: "The next table",
-    route: "/games",
-    status: "soon",
-    minBet: 0,
-    maxBet: 0,
-    tagline: "something new is being built for the cult. bring your points.",
+    id: "roulette",
+    name: "Roulette",
+    route: "/games/roulette",
+    status: "live",
+    minBet: ROULETTE_MIN,
+    maxBet: ROULETTE_MAX,
+    tagline: "single-zero roulette in the back room. chips on the felt, one ivory ball, every number checkable.",
+    playUnit: "spin",
+    preview: ["/games/roulette/wheel.svg", "/games/roulette/chip.svg", "/games/roulette/zero.svg"],
+  },
+  {
+    id: "blackjack",
+    name: "21",
+    route: "/games/blackjack",
+    status: "live",
+    minBet: BJ_MIN_BET,
+    maxBet: BJ_MAX_BET,
+    tagline: "blackjack in the back room. six decks, the dealer stands on 17, blackjack pays 3 to 2.",
+    playUnit: "hand",
+    preview: ["/games/blackjack/card-ace.svg", "/games/blackjack/neon-21.svg", "/games/blackjack/chip.svg"],
   },
 ];
 

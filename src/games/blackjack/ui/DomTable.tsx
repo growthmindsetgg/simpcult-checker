@@ -1,0 +1,211 @@
+"use client";
+/**
+ * The table in plain DOM: the first paint (server-rendered felt, so the page
+ * has its largest paint before any script), the whole game where WebGL isn't
+ * available or 3D is switched off, and the poster the 3D canvas fades in over.
+ * It draws the same timed scene as the 3D table (scene.ts).
+ */
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useReducedMotion } from "@/casino/quality";
+import { chipsFor, getScene, subscribeScene, T, emptyScene, type SceneCard, type SceneStack, type TableScene } from "./scene";
+import styles from "./blackjack.module.css";
+
+const SUIT_GLYPH: Record<string, string> = { S: "♠", H: "♥", D: "♦", C: "♣" };
+const RANK_LABEL: Record<string, string> = { T: "10", J: "J", Q: "Q", K: "K", A: "A" };
+export const CHIP_COLOR: Record<number, string> = { 10: "#efe6f7", 50: "#6e54ff", 100: "#d81f7f", 500: "#22122e", 1000: "#c8962e" };
+
+/** felt positions, % of the felt box */
+const SHOE = { x: 88, y: 15 };
+const DISCARD = { x: 10, y: 14 };
+const handX = (hand: number, hands: number) => (hands === 1 ? 50 : hand === 0 ? 34 : 66);
+
+function cardPos(c: SceneCard, hands: number): { left: string; top: string } {
+  if (c.owner === "dealer") return { left: `calc(50% + ${(c.index - 0.5) * 5.4}cqi)`, top: "27%" };
+  const x = handX(c.owner, hands);
+  return { left: `calc(${x}% + ${c.index * 3.3}cqi)`, top: `calc(60% - ${c.index * 2.6}cqi)` };
+}
+
+function stackPos(s: SceneStack, hands: number, now: number) {
+  const x = handX(s.hand, hands) + (s.kind === "double" ? 7.5 : s.kind === "pay" ? -7.5 : 0);
+  if (s.leaveAt !== null && now >= s.leaveAt) {
+    return s.leaveTo === "dealer" ? { left: "50%", top: "-2%", opacity: 0 } : { left: `${x}%`, top: "118%", opacity: 0 };
+  }
+  return { left: `${x}%`, top: "84%", opacity: 1 };
+}
+
+const useScene = () => useSyncExternalStore(subscribeScene, getScene, emptyScene);
+
+/**
+ * The scene's clock as state: "now" at the last render, refreshed whenever the scene changes and at
+ * its next timed event (a flip, chips leaving, results), so renders stay pure.
+ */
+function useSceneClock(scene: TableScene): number {
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    const t = performance.now();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the clock follows the scene
+    setNow(t);
+    const times: number[] = [];
+    for (const c of scene.cards) if (c.flipAt !== null) times.push(c.flipAt);
+    for (const s of scene.stacks) if (s.leaveAt !== null) times.push(s.leaveAt);
+    if (scene.outcomeAt !== null) times.push(scene.outcomeAt);
+    if (scene.discard) times.push(scene.discard.at + T.sweep + 60);
+    const future = times.filter((x) => x > t).sort((a, b) => a - b);
+    const ids = future.map((x) => setTimeout(() => setNow(performance.now()), x - t + 5));
+    return () => ids.forEach(clearTimeout);
+  }, [scene]);
+  return now;
+}
+
+export function DomTable({ covered = false }: { covered?: boolean }) {
+  const scene = useScene();
+  const now = useSceneClock(scene);
+  const reduced = useReducedMotion();
+  const glow = (hand: number) => (scene.outcomeAt !== null && now >= scene.outcomeAt ? (scene.outcomes[hand] ?? undefined) : undefined);
+  const discarding = scene.discard && now < scene.discard.at + T.sweep + 60 ? scene.discard : null;
+
+  return (
+    <div className={styles.domTable} data-covered={covered || undefined} aria-hidden={covered || undefined}>
+      <div className={styles.felt} data-testid="bj-dom-table">
+        <FeltPrint />
+        <div className={styles.tray} aria-hidden>
+          {[1000, 500, 100, 50, 10].map((d) => (
+            <i key={d} style={{ color: CHIP_COLOR[d] }} />
+          ))}
+        </div>
+        <div className={styles.shoe} aria-hidden />
+        {Array.from({ length: scene.hands }, (_, i) => (
+          <span key={i} className={styles.spot} style={{ left: `${handX(i, scene.hands)}%`, top: "84%" }} data-glow={glow(i)} aria-hidden />
+        ))}
+        {scene.stacks.map((s) => (
+          <Stack key={s.key} stack={s} hands={scene.hands} now={now} reduced={reduced} />
+        ))}
+        {discarding?.cards.map((c) => (
+          <Card key={`x${c.key}`} card={c} hands={scene.hands} now={now} discardAt={discarding.at} reduced={reduced} />
+        ))}
+        {scene.cards.map((c) => (
+          <Card key={c.key} card={c} hands={scene.hands} now={now} reduced={reduced} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** the felt's printing: the 3:2 arc, the dealer's rule, the table name */
+function FeltPrint() {
+  return (
+    <svg className={styles.feltPrint} viewBox="0 0 1000 530" preserveAspectRatio="none" aria-hidden>
+      <defs>
+        <path id="bj-arc" d="M 170 250 Q 500 470 830 250" />
+        <path id="bj-arc2" d="M 230 300 Q 500 500 770 300" />
+      </defs>
+      <text fontSize="34" fontWeight="600" letterSpacing="6" textAnchor="middle">
+        <textPath href="#bj-arc" startOffset="50%">
+          BLACKJACK PAYS 3 TO 2
+        </textPath>
+      </text>
+      <text fontSize="17" fontStyle="italic" letterSpacing="2" textAnchor="middle" opacity="0.85">
+        <textPath href="#bj-arc2" startOffset="50%">
+          Dealer must draw to 16 and stand on all 17s
+        </textPath>
+      </text>
+    </svg>
+  );
+}
+
+function Card({ card, hands, now, discardAt, reduced }: { card: SceneCard; hands: number; now: number; discardAt?: number; reduced: boolean }) {
+  const el = useRef<HTMLDivElement>(null);
+  const pos = cardPos(card, hands);
+  const down = card.code === null || (card.flipAt !== null && now < card.flipAt);
+
+  // the deal: from the shoe, face down, turning as it lands
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!node?.animate || reduced || discardAt !== undefined) return;
+    const delay = card.at - performance.now();
+    if (delay < -T.flight) return;
+    const a = node.animate(
+      [
+        { left: `${SHOE.x}%`, top: `${SHOE.y}%`, transform: "rotateY(180deg) rotate(-24deg) scale(0.92)", opacity: 0, offset: 0 },
+        { opacity: 1, offset: 0.12 },
+        { left: pos.left, top: pos.top, transform: card.code === null ? "rotateY(180deg)" : "rotateY(0deg)", opacity: 1 },
+      ],
+      { duration: T.flight, delay: Math.max(0, delay), easing: "cubic-bezier(0.2, 0.8, 0.25, 1.05)", fill: "backwards" },
+    );
+    return () => a.cancel();
+    // the deal animates once per card
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // to the discard holder
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!node?.animate || discardAt === undefined) return;
+    const a = node.animate([{}, { left: `${DISCARD.x}%`, top: `${DISCARD.y}%`, transform: "rotateY(180deg) rotate(18deg)", opacity: 0 }], {
+      duration: reduced ? 1 : T.sweep,
+      easing: "cubic-bezier(0.4, 0, 0.6, 1)",
+      fill: "forwards",
+    });
+    return () => a.cancel();
+  }, [discardAt, reduced]);
+
+  const style: CSSProperties = { ...pos, transform: down ? "rotateY(180deg)" : "rotateY(0deg)", zIndex: card.owner === "dealer" ? card.index + 1 : 10 + card.index };
+  return (
+    <div ref={el} className={styles.card} style={style} data-sideways={card.sideways || undefined}>
+      <CardFace code={card.code} />
+      <div className={styles.back} />
+    </div>
+  );
+}
+
+function CardFace({ code }: { code: string | null }) {
+  if (!code) return <div className={styles.face} />;
+  const r = code[0];
+  const s = code[1];
+  const rank = RANK_LABEL[r] ?? r;
+  const glyph = SUIT_GLYPH[s];
+  const red = s === "H" || s === "D";
+  const court = r === "J" || r === "Q" || r === "K";
+  return (
+    <div className={styles.face} data-red={red || undefined} role="img" aria-label={`${rank} of ${{ S: "spades", H: "hearts", D: "diamonds", C: "clubs" }[s]}`}>
+      <span className={styles.idx}>
+        {rank}
+        <small>{glyph}</small>
+      </span>
+      <span className={styles.pip} data-court={court || undefined}>
+        {court ? rank : glyph}
+      </span>
+      <span className={styles.idx} data-end>
+        {rank}
+        <small>{glyph}</small>
+      </span>
+    </div>
+  );
+}
+
+function Stack({ stack, hands, now, reduced }: { stack: SceneStack; hands: number; now: number; reduced: boolean }) {
+  const el = useRef<HTMLDivElement>(null);
+  const chips = chipsFor(stack.amount);
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!node?.animate || reduced) return;
+    const delay = stack.at - performance.now();
+    if (delay < -T.chipFlight) return;
+    const from = stack.kind === "pay" ? { left: "50%", top: "2%" } : { left: "50%", top: "118%" };
+    const a = node.animate([{ ...from, opacity: 0 }, { opacity: 1, offset: 0.2 }, {}], {
+      duration: T.chipFlight,
+      delay: Math.max(0, delay),
+      easing: "cubic-bezier(0.2, 0.8, 0.3, 1.1)",
+      fill: "backwards",
+    });
+    return () => a.cancel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <div ref={el} className={styles.chips} style={stackPos(stack, hands, now)} aria-hidden>
+      {chips.map((d, i) => (
+        <i key={i} className={styles.chip} style={{ color: CHIP_COLOR[d], bottom: `${i * 0.55}cqi` }} />
+      ))}
+    </div>
+  );
+}

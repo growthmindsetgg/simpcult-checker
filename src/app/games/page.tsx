@@ -5,7 +5,7 @@ import styles from "./hub.module.css";
 
 export const metadata: Metadata = {
   title: "games",
-  description: "put your SIMP Points to work in cult games. first up: the simp machine.",
+  description: "put your SIMP Points to work in cult games: the simp machine, roulette and 21.",
 };
 
 const fmt = (n: number) => n.toLocaleString("en-US");

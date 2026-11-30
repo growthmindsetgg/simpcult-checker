@@ -1,0 +1,37 @@
+21 (BLACKJACK) · RTP report
+generated 2026-11-30T07:31:43.574Z
+
+rules      6 decks reshuffled every hand · dealer stands on soft 17 · blackjack pays 3:2
+           double any first two cards (after a split too) · one split, no re-split · split aces one card
+           dealer checks for blackjack with an ace or ten up · no insurance · no surrender
+bets       10 / 20 / 50 / 100 / 200 / 500 / 1000 points
+strategy   basic strategy for these rules (sim/strategy.ts)
+
+── precise: real engine + shoe, OS CSPRNG bytes (20,000,000 hands, 996.3 s) ──
+RTP per original bet   99.503%   (99.9% band ±0.084%)
+house edge             0.497%
+RTP per point wagered  99.559%
+points wagered / hand  1.1273x the opening bet
+player blackjacks      4.523% of hands
+hands split / doubled  2.471% / 10.174%
+results (per hand)     win 43.50%  push 8.58%  lose 47.92%
+std dev per hand       1.1462x bet
+most cards in a hand   16 (of 312)
+
+── fairness path: random seeds → HMAC-SHA256 → shoe → engine (1,000,000 hands, 189.8 s) ──
+RTP per original bet   99.412%   (99.9% band ±0.377%)
+house edge             0.588%
+RTP per point wagered  99.478%
+points wagered / hand  1.1271x the opening bet
+player blackjacks      4.576% of hands
+hands split / doubled  2.461% / 10.157%
+results (per hand)     win 43.48%  push 8.54%  lose 47.98%
+std dev per hand       1.1466x bet
+most cards in a hand   15 (of 312)
+HMAC blocks per hand   1.013
+
+── verdict ──
+pass band              99.4% .. 99.7% per original bet
+published RTP          99.60% (config.TARGET_RTP)
+precise run in band    PASS (99.503%)
+fairness path agrees   PASS (99.412% vs 99.503%, combined band ±0.387%)
