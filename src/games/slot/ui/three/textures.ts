@@ -8,19 +8,27 @@
 
 const DISPLAY = '"Bodoni Moda Variable", "Bodoni 72", Didot, Georgia, serif';
 
-/** resolves once Bodoni is usable, or after 2.5 s with a system serif standing in; never rejects */
-export async function fontsReady() {
-  try {
-    await Promise.race([
-      Promise.all([
-        document.fonts.load(`italic 600 120px "Bodoni Moda Variable"`),
-        document.fonts.load(`600 60px "Bodoni Moda Variable"`),
-      ]),
-      new Promise((r) => setTimeout(r, 2500)),
-    ]);
-  } catch {
-    /* fall back to a system serif */
-  }
+/**
+ * Resolves once Bodoni is usable, or after 2.5 s with a system serif standing in; never rejects.
+ * One family only, "Bodoni Moda Variable" (the @fontsource files Cabinet3D imports): its upright and
+ * italic latin files are fetched once and the promise is shared by every later mount.
+ */
+let fontsP: Promise<void> | null = null;
+export function fontsReady(): Promise<void> {
+  fontsP ??= (async () => {
+    try {
+      await Promise.race([
+        Promise.all([
+          document.fonts.load(`italic 600 64px "Bodoni Moda Variable"`),
+          document.fonts.load(`600 64px "Bodoni Moda Variable"`),
+        ]),
+        new Promise((r) => setTimeout(r, 2500)),
+      ]);
+    } catch {
+      /* fall back to a system serif */
+    }
+  })();
+  return fontsP;
 }
 
 /**
@@ -161,50 +169,132 @@ function spaced(g: CanvasRenderingContext2D, text: string, x: number, y: number,
   g.textAlign = "center";
 }
 
+type Canvas2D = HTMLCanvasElement | OffscreenCanvas;
+/** a 2D canvas off the DOM where the browser has OffscreenCanvas (CanvasTexture takes either) */
+function canvas2d(w: number, h: number): Canvas2D {
+  if (typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(w, h);
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  return c;
+}
+
 /**
- * Brass roughness (green channel, a multiplier on material.roughness): a
- * mid-grey ground, fine horizontal polishing streaks in two weights, and a few
- * soft smudges where hands rest. Uniform roughness is what makes metal look
- * rendered; this breaks every highlight up a little.
+ * The metal's finish map, drawn once per page load and shared by every mount (256 px, ~6 ms).
+ * Green, read by three as a multiplier on material.roughness at the texture's tiling: a mid-grey
+ * ground and fine horizontal polishing streaks in two weights (the tiled micro-finish). Blue, read
+ * by the cabinet's shader patch at a much coarser tiling (see `shine`): a tileable field of soft
+ * smudges and a few fingerprint whorls (0 = clean). Uniform roughness is what makes metal look
+ * rendered; the streaks break every highlight up a little, the smudges break it up across a part.
  */
-export function drawBrassRoughness(c: HTMLCanvasElement) {
+let finish: Canvas2D | null = null;
+export function metalFinishCanvas(): Canvas2D {
+  if (finish) return finish;
   const S = 256;
-  c.width = S;
-  c.height = S;
-  const g = c.getContext("2d");
-  if (!g) return;
   // deterministic noise, so every load looks the same
   let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const streaks = canvas2d(S, S);
+  const g = streaks.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+  const smudges = canvas2d(S, S);
+  const h = smudges.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+  const out = canvas2d(S, S);
+  const o = out.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+  if (!g || !h || !o) return (finish = out);
+
   g.fillStyle = "rgb(150,150,150)";
   g.fillRect(0, 0, S, S);
-  for (let i = 0; i < 420; i++) {
+  for (let i = 0; i < 520; i++) {
     const y = rnd() * S;
     const light = rnd() > 0.5;
-    g.strokeStyle = light ? `rgba(190,190,190,${0.06 + rnd() * 0.12})` : `rgba(110,110,110,${0.05 + rnd() * 0.11})`;
-    g.lineWidth = rnd() > 0.85 ? 1.6 : 0.6;
+    g.strokeStyle = light ? `rgba(196,196,196,${0.06 + rnd() * 0.14})` : `rgba(104,104,104,${0.05 + rnd() * 0.12})`;
+    g.lineWidth = rnd() > 0.85 ? 1.4 : 0.55;
     const x = rnd() * S;
-    const len = 30 + rnd() * 160;
-    g.beginPath();
-    g.moveTo(x, y);
-    g.lineTo(x + len, y + (rnd() - 0.5) * 1.2);
-    g.stroke();
-    if (x + len > S) {
+    const len = 30 + rnd() * 170;
+    const dy = (rnd() - 0.5) * 1.2;
+    for (const ox of [0, -S]) {
       // wrap so the tile repeats without a seam
       g.beginPath();
-      g.moveTo(x - S, y);
-      g.lineTo(x + len - S, y);
+      g.moveTo(x + ox, y);
+      g.lineTo(x + len + ox, y + dy);
       g.stroke();
     }
   }
-  for (let i = 0; i < 7; i++) {
+
+  h.fillStyle = "#000";
+  h.fillRect(0, 0, S, S);
+  // every mark is drawn at its 3x3 wrapped copies, so the field tiles
+  const wrapped = (x: number, y: number, r: number, draw: (x: number, y: number) => void) => {
+    for (const ox of [-S, 0, S])
+      for (const oy of [-S, 0, S]) if (x + ox + r > 0 && x + ox - r < S && y + oy + r > 0 && y + oy - r < S) draw(x + ox, y + oy);
+  };
+  for (let i = 0; i < 9; i++) {
     const x = rnd() * S;
     const y = rnd() * S;
-    const r = 18 + rnd() * 40;
-    const rg = g.createRadialGradient(x, y, 0, x, y, r);
-    rg.addColorStop(0, `rgba(205,205,205,${0.16 + rnd() * 0.14})`);
-    rg.addColorStop(1, "rgba(215,215,215,0)");
-    g.fillStyle = rg;
-    g.fillRect(x - r, y - r, 2 * r, 2 * r);
+    const r = 16 + rnd() * 38;
+    const a = 0.35 + rnd() * 0.4;
+    wrapped(x, y, r, (cx, cy) => {
+      const rg = h.createRadialGradient(cx, cy, 0, cx, cy, r);
+      rg.addColorStop(0, `rgba(255,255,255,${a})`);
+      rg.addColorStop(1, "rgba(255,255,255,0)");
+      h.fillStyle = rg;
+      h.fillRect(cx - r, cy - r, 2 * r, 2 * r);
+    });
   }
+  // fingerprints: tight elliptical ridges, faint
+  for (let i = 0; i < 4; i++) {
+    const x = rnd() * S;
+    const y = rnd() * S;
+    const rot = rnd() * Math.PI;
+    wrapped(x, y, 22, (cx, cy) => {
+      h.save();
+      h.translate(cx, cy);
+      h.rotate(rot);
+      h.strokeStyle = "rgba(255,255,255,0.32)";
+      h.lineWidth = 0.9;
+      for (let k = 2; k < 20; k += 2.2) {
+        h.beginPath();
+        h.ellipse(0, 0, k * 0.72, k, 0, 0.3, Math.PI * 2 - 0.5);
+        h.stroke();
+      }
+      h.restore();
+    });
+  }
+
+  const gs = g.getImageData(0, 0, S, S).data;
+  const hs = h.getImageData(0, 0, S, S).data;
+  const img = o.createImageData(S, S);
+  for (let i = 0; i < img.data.length; i += 4) {
+    img.data[i] = 255;
+    img.data[i + 1] = gs[i];
+    img.data[i + 2] = hs[i];
+    img.data[i + 3] = 255;
+  }
+  o.putImageData(img, 0, 0);
+  return (finish = out);
+}
+
+/**
+ * The soft contact shadow under the cabinet: a rounded-rect falloff in alpha, darkest at the
+ * plinth's footprint, gone ~15 cm out. Drawn once per page load, 128 px.
+ */
+let contact: Canvas2D | null = null;
+export function contactShadowCanvas(): Canvas2D {
+  if (contact) return contact;
+  const S = 128;
+  const c = canvas2d(S, S);
+  const g = c.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+  if (!g) return (contact = c);
+  const img = g.createImageData(S, S);
+  for (let y = 0; y < S; y++)
+    for (let x = 0; x < S; x++) {
+      // distance outside an inner rounded rect (the footprint), in texels
+      const dx = Math.max(Math.abs(x + 0.5 - S / 2) - S * 0.3, 0);
+      const dy = Math.max(Math.abs(y + 0.5 - S / 2) - S * 0.27, 0);
+      const d = Math.hypot(dx, dy) / (S * 0.2);
+      const a = Math.pow(Math.max(0, 1 - d), 2.2);
+      img.data[(y * S + x) * 4 + 3] = Math.round(a * 255);
+    }
+  g.putImageData(img, 0, 0);
+  return (contact = c);
 }
