@@ -8,14 +8,48 @@
  * idle moment (the hero gives that up to a second, the slot page 600 ms: its spin-unlock grace
  * starts when it mounts, see SlotGame). The hero used to wait for the load event as well, which on
  * a mid phone pushed the room 3-5 s further out with the poster already up.
+ *
+ * Where 3D is certain (a desktop tier that isn't "low"), the chunk is requested as soon as the
+ * tier is known, ahead of the idle gate; the gate still decides when the stage mounts. On the home
+ * page a mouse or keyboard reaching a link to the slot warms it too. (Evaluating three, fiber and
+ * postprocessing in separate import() steps was tried: it split the evaluation task but shipped
+ * ~85 KB more brotli, three no longer tree-shaken with the scene. One chunk it stays.)
  */
 import dynamic from "next/dynamic";
 import { startTransition, useEffect, useState, type ReactNode } from "react";
 import { useReducedMotion, useTier } from "./quality";
 import type { StageMode } from "./scene/Stage";
 
-const loadStage = () => import("./scene/Stage");
+let stagePromise: Promise<typeof import("./scene/Stage")> | null = null;
+function loadStage() {
+  stagePromise ??= import("./scene/Stage").catch((e: unknown) => {
+    stagePromise = null; // a failed fetch may be retried by the next caller
+    throw e;
+  });
+  return stagePromise;
+}
 const Stage = dynamic(loadStage, { ssr: false });
+
+/** links that lead to the slot: hovering or focusing one warms the 3D chunk (never on touch) */
+const SLOT_LINK = 'a[href="/games/slot"]';
+function useWarmOnIntent(enabled: boolean) {
+  useEffect(() => {
+    if (!enabled) return;
+    const warm = (e: Event) => {
+      if (e.type === "pointerover" && (e as PointerEvent).pointerType !== "mouse") return;
+      if (!(e.target instanceof Element) || !e.target.closest(SLOT_LINK)) return;
+      void loadStage().catch(() => {});
+      off();
+    };
+    const off = () => {
+      document.removeEventListener("pointerover", warm);
+      document.removeEventListener("focusin", warm);
+    };
+    document.addEventListener("pointerover", warm, { passive: true });
+    document.addEventListener("focusin", warm);
+    return off;
+  }, [enabled]);
+}
 
 type IdleWindow = Window & {
   requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
@@ -56,7 +90,7 @@ function useIdleGate(enabled: boolean, waitForLoad: boolean, timeout: number): b
       }
       done = true;
       // start fetching the chunk at once; the component mounts on the next render
-      void loadStage();
+      void loadStage().catch(() => {});
       startTransition(() => setOpen(true));
     };
     const schedule = () => {
@@ -81,6 +115,12 @@ export function CasinoLazy({ mode, fallback, className }: { mode: StageMode; fal
   const reduced = useReducedMotion();
   const wants3D = tier !== null && tier.quality !== "low";
   const open = useIdleGate(wants3D, false, mode === "hero" ? 1000 : 600);
+  // a desktop that will show the room: fetch the chunk now, mount it when the gate opens
+  const early = tier !== null && tier.quality !== "low" && !tier.mobile && !tier.lean;
+  useEffect(() => {
+    if (early) void loadStage().catch(() => {});
+  }, [early]);
+  useWarmOnIntent(mode === "hero");
   if (tier === null || tier.quality === "low") return <>{fallback}</>;
   if (!open) return null;
   return (

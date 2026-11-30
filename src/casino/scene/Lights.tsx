@@ -11,10 +11,22 @@
  * along every brass rail. Levels scale with fx.room / fx.key so the intro can
  * bring the house lights up in steps.
  */
-import { Environment, Lightformer } from "@react-three/drei";
-import { useFrame, useThree } from "@react-three/fiber";
-import { useMemo, useRef, type RefObject } from "react";
-import { Object3D, type HemisphereLight, type Material, type Mesh, type MeshStandardMaterial, type PointLight, type SpotLight } from "three";
+import { Lightformer } from "@react-three/drei";
+import { createPortal, useFrame, useThree } from "@react-three/fiber";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  CubeCamera,
+  HalfFloatType,
+  Object3D,
+  Scene,
+  WebGLCubeRenderTarget,
+  type HemisphereLight,
+  type Material,
+  type Mesh,
+  type MeshStandardMaterial,
+  type PointLight,
+  type SpotLight,
+} from "three";
 import { ROOM_ENV } from "./brass";
 import type { StageFx } from "./fx";
 import { C } from "./palette";
@@ -28,8 +40,40 @@ const HEMI = 1.0;
 const LAMP = { a: 3.3, b: 4.2, sconce: 10.5, sconceL: 7.5 };
 
 /**
+ * The room's reflection environment: the Lightformer cards below, rendered once into a 256 px
+ * half-float cube that becomes scene.environment. Exactly what drei's <Environment frames={1}>
+ * does with children (same cube camera, target and intensity), without the module that brings
+ * drei's HDR / EXR / gain-map loaders into the 3D chunk.
+ */
+function RoomEnvironment({ intensity, children }: { intensity: number; children: ReactNode }) {
+  const get = useThree((s) => s.get);
+  const [virtual] = useState(() => new Scene());
+  const [rig] = useState(() => {
+    const target = new WebGLCubeRenderTarget(256);
+    target.texture.type = HalfFloatType;
+    return { target, camera: new CubeCamera(0.1, 1000, target) };
+  });
+  useLayoutEffect(() => {
+    const { gl, scene } = get();
+    const autoClear = gl.autoClear;
+    gl.autoClear = true;
+    rig.camera.update(gl, virtual);
+    gl.autoClear = autoClear;
+    const prev = { env: scene.environment, intensity: scene.environmentIntensity };
+    scene.environment = rig.target.texture;
+    scene.environmentIntensity = intensity;
+    return () => {
+      scene.environment = prev.env;
+      scene.environmentIntensity = prev.intensity;
+    };
+  }, [get, virtual, rig, intensity]);
+  useLayoutEffect(() => () => rig.target.dispose(), [rig]);
+  return <>{createPortal(children, virtual)}</>;
+}
+
+/**
  * Binds the room environment to every material tagged by brass.ts, whenever
- * drei's <Environment> (re)assigns scene.environment. Cheap: it only walks
+ * <RoomEnvironment> (re)assigns scene.environment. Cheap: it only walks
  * the scene when the texture changes.
  */
 function BindRoomEnv() {
@@ -143,7 +187,7 @@ export function Lights({ fxRef, shadows }: { fxRef: RefObject<StageFx>; shadows:
       <pointLight ref={sconceL} position={[...LAMPS.sconceL]} color={C.amber} intensity={0} distance={5.5} decay={2} />
       <pointLight ref={lampB} position={[...LAMPS.bar]} color={C.amber} intensity={0} distance={4.5} decay={2} />
 
-      <Environment resolution={256} frames={1} environmentIntensity={0.9}>
+      <RoomEnvironment intensity={0.9}>
         {/* lavender overhead softbox */}
         <Lightformer form="rect" color={C.lavender} intensity={3} scale={[5, 1.6, 1]} position={[0.8, 5, 2]} rotation-x={Math.PI / 2} />
         {/* one thin bright strip above and in front: a crisp highlight line along every brass rail and edge */}
@@ -156,7 +200,7 @@ export function Lights({ fxRef, shadows }: { fxRef: RefObject<StageFx>; shadows:
         <Lightformer form="circle" color={C.amber} intensity={1.6} scale={1.2} position={[5, 1.6, 3]} rotation-y={-Math.PI / 2} />
         {/* the cyan kicker: chrome and brass edges catch a cool line */}
         <Lightformer form="rect" color={C.cyan} intensity={1.0} scale={[1, 3, 1]} position={[3, 2, 5]} rotation-y={-Math.PI / 4} />
-      </Environment>
+      </RoomEnvironment>
       <BindRoomEnv />
     </>
   );

@@ -15,8 +15,12 @@ import { useCabinetClock } from "./three/live";
 import { fmt, useCasino, useSlotGame, type ReelsDriver, type SlotGameApi } from "./useSlotGame";
 import styles from "./slot.module.css";
 
-/** how long the page waits for a 3D stage to register before falling back to the DOM machine */
-const STAGE_GRACE_MS = 15000;
+/**
+ * how long the page waits for a 3D stage to register before falling back to the DOM machine. Phones
+ * get the room by default now, and a mid phone on a busy connection can take well over 15 s to
+ * fetch and start it: only a stage that never shows up at all falls back.
+ */
+const STAGE_GRACE_MS = 30000;
 /**
  * Intro grace. The main one is 16 s of the stage's own clock (three/live.ts), so a slow device whose
  * intro runs long in wall time still finishes it. These wall-clock caps only catch a stuck stage:

@@ -990,6 +990,14 @@
 .room[data-mode="stage"] .credits {
   background: rgb(28 13 41 / 0.94);
 }
+/* the art credits arrive with the art manifest, seconds after first paint: on narrow screens they
+   wrap to four lines, so the line keeps that room from the start (the bottom-anchored HUD sat on
+   it and jumped up by 50px, CLS 0.11 on a phone) */
+@media (max-width: 760px) {
+  .credits {
+    min-height: calc(4lh + 20px);
+  }
+}
 
 /* ── small screens: the HUD stays in the bottom third so the reels above stay clear ── */
 @media (max-width: 760px) {
@@ -1072,6 +1080,7 @@
     font-size: 36px;
   }
   .room[data-mode="stage"] .credits {
+    min-height: calc(4lh + 14px);
     padding: 4px 16px 10px;
     font-size: 12px;
     line-height: 1.4;

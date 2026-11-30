@@ -18,7 +18,9 @@ import type { Quality } from "./contract";
  *   phone / tablet                        → mid: no shadows, satin floor, bloom + Neutral + SMAA,
  *                                           DPR 1.5 to start (adapts between 1 and 2), uncapped
  *   desktop with ≤ 4 cores or ≤ 4 GB      → mid
- *   anything else                         → high (an Intel iGPU too: the stage adapts it down)
+ *   desktop on an Intel integrated GPU    → mid (measured on an Iris Xe at 1440x900: high held 23-29
+ *                                           fps even after its runtime steps, mid 30-36)
+ *   anything else                         → high
  * Save-Data keeps the room and starts it at a lower resolution ("lean"). Reduced motion keeps the
  * room too: the director skips the intro and the big moves (Director.tsx).
  */
@@ -47,6 +49,8 @@ export type DeviceEnv = {
 export type Tier = { quality: Quality; mobile: boolean; lean: boolean; constrained: boolean; reason: string };
 
 const SOFTWARE = /swiftshader|llvmpipe|softpipe|software|microsoft basic render/i;
+/** Intel's integrated graphics (UHD, Iris, HD); Arc is a discrete card */
+const INTEL_IGPU = /\bintel\b(?!.*\barc\b)/i;
 
 export function pickTier(env: DeviceEnv): Tier {
   const t = (quality: Quality, reason: string): Tier => ({
@@ -62,6 +66,7 @@ export function pickTier(env: DeviceEnv): Tier {
   if (env.pref === "off") return t("low", "pref-off");
   if (env.mobile) return t("mid", "mobile");
   if (env.cores <= 4 || (env.memory ?? 8) <= 4) return t("mid", "desktop-modest");
+  if (INTEL_IGPU.test(env.renderer)) return t("mid", "desktop-igpu");
   return t("high", "desktop");
 }
 

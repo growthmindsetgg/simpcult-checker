@@ -10,8 +10,10 @@
  * Runtime adaptation (never when ?quality= is forced) only ever lowers the frame's cost, and never
  * swaps the room for the flat machine: first the resolution (DPR rungs down to 1), then the post
  * chain (high → mid), then the shadow map freezes, then the lite post chain. A device with headroom
- * climbs back up the DPR rungs (never onto one it fell from). A DPR step that buys no frames (a
- * CPU-bound device) is undone. The scene's materials, lights and shadows keep the tier the stage
+ * climbs back up the DPR rungs (never onto one it fell from). Each step needs two 2.5 s windows
+ * in a row under the bound; phones never go below DPR 1.25. A DPR step that buys under 15% (a
+ * CPU-bound device) is undone, and that stage then renders on demand at 30 fps so taps and
+ * scrolling get the main thread between frames. The scene's materials, lights and shadows keep the tier the stage
  * mounted with: changing them rebuilds every lit program one by one on the main thread (measured:
  * a 10-12 s freeze on an Iris Xe). Steps wait while the slot is mid-spin (setDowngradeHold).
  * Rendering pauses whenever the stage is offscreen or the tab is hidden.
@@ -74,7 +76,10 @@ const RUNGS = [2, 1.75, 1.5, 1.25, 1];
 function dprLadder(quality: Exclude<Quality, "low">, mobile: boolean, lean: boolean): { rungs: number[]; start: number } {
   const native = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
   const cap = Math.max(1, Math.min(native, quality === "high" || mobile ? 2 : 1.5));
-  const rungs = [cap, ...RUNGS.filter((r) => r < cap)];
+  // phones stop at 1.25: below that the room goes soft on a 2.6x screen, and a phone that slow is
+  // usually CPU-bound, where fewer pixels buy nothing
+  const floor = mobile ? 1.25 : 1;
+  const rungs = [cap, ...RUNGS.filter((r) => r < cap && r >= floor)];
   // phones start where the room always ran on them (1.5) and climb if they have the headroom
   const want = lean ? 1.25 : mobile ? 1.5 : cap;
   const start = Math.max(0, rungs.findIndex((r) => r <= want + 1e-3));
@@ -85,8 +90,16 @@ function dprLadder(quality: Exclude<Quality, "low">, mobile: boolean, lean: bool
 const WARMUP_MS = 5000;
 /** below this a resolution step is worth taking (phones are judged a little more leniently) */
 const DPR_FLOOR_FPS = { mobile: 40, desktop: 45 };
-/** below this, once the resolution is at its floor, the post chain and then the shadows step down */
-const POST_FLOOR_FPS = 30;
+/**
+ * below this, once the resolution is at its floor, the post chain and then the shadows step down.
+ * Well under 30: a device locked to 30 by vsync reads 29-30 in drei's rounded samples, and mid with
+ * SMAA at 30 fps is the look to keep, not something to step away from.
+ */
+const POST_FLOOR_FPS = 24;
+/** a resolution step is kept only if it bought this much (else the device is CPU-bound) */
+const DPR_STEP_GAIN = 1.15;
+/** a CPU-bound stage renders on demand at this rate, so taps and scrolling get the gaps */
+const CPU_BOUND_FPS = 30;
 
 function Exposure({ value }: { value: number }) {
   const get = useThree((s) => s.get);
@@ -379,6 +392,24 @@ function Precompile({ onDone, composerRef }: { onDone(): void; composerRef: RefO
   return null;
 }
 
+/** frameloop "demand" at a fixed rate: one invalidate per 1/fps s of display frames */
+function FrameCap({ fps }: { fps: number }) {
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    const step = 1000 / fps - 4; // a little slack so 60/90/120 Hz displays land on every 2nd/3rd/4th frame
+    let last = -Infinity;
+    let raf = requestAnimationFrame(function loop(t) {
+      raf = requestAnimationFrame(loop);
+      if (t - last >= step) {
+        last = t;
+        invalidate();
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [invalidate, fps]);
+  return null;
+}
+
 /** after a runtime step-down: draw the spot's shadow map once more, then keep it */
 function FreezeShadows() {
   const get = useThree((s) => s.get);
@@ -423,6 +454,8 @@ export default function CasinoStage({ mode, quality, mobile = false, lean = fals
   const [msaa] = useState(() => ladder.rungs[ladder.start] < 2);
   const lastStep = useRef<{ from: number; fps: number } | null>(null);
   const [cpuBound, setCpuBound] = useState(false);
+  /** consecutive 2.5 s windows under the bound: a step needs two in a row */
+  const streak = useRef(0);
   const atDprFloor = rung >= ladder.rungs.length - 1 || cpuBound;
 
   // mount the scene a step at a time (see PHASE), each step in a task of its own
@@ -516,11 +549,15 @@ export default function CasinoStage({ mode, quality, mobile = false, lean = fals
       const last = lastStep.current;
       lastStep.current = null;
       // the last resolution step bought nothing: the frame is CPU-bound, so take it back and stop
-      if (last && fps < last.fps * 1.1) {
+      if (last && fps < last.fps * DPR_STEP_GAIN) {
         setCpuBound(true);
         setRung(last.from);
+        streak.current = 0;
         return;
       }
+      streak.current += 1;
+      if (streak.current < 2) return;
+      streak.current = 0;
       if (!cpuBound && rung < ladder.rungs.length - 1 && fps < (mobile ? DPR_FLOOR_FPS.mobile : DPR_FLOOR_FPS.desktop)) {
         top.current = Math.max(top.current, rung + 1);
         lastStep.current = { from: rung, fps };
@@ -539,6 +576,7 @@ export default function CasinoStage({ mode, quality, mobile = false, lean = fals
   const onIncline = useCallback(() => {
     if (performance.now() - liveAt.current < WARMUP_MS || isDowngradeHeld()) return;
     lastStep.current = null;
+    streak.current = 0;
     if (rung > top.current) setRung(rung - 1);
   }, [rung]);
   const bounds = useCallback(
@@ -564,7 +602,7 @@ export default function CasinoStage({ mode, quality, mobile = false, lean = fals
         className={styles.canvas}
         shadows={shadowMap ? "percentage" : false}
         dpr={ladder.rungs[rung]}
-        frameloop={running ? "always" : "never"}
+        frameloop={!running ? "never" : cpuBound ? "demand" : "always"}
         gl={{ antialias: false, alpha: false, stencil: false, powerPreference: "high-performance" }}
         onCreated={({ gl }) => {
           gl.toneMappingExposure = EXPOSURE[post];
@@ -579,6 +617,7 @@ export default function CasinoStage({ mode, quality, mobile = false, lean = fals
         <color attach="background" args={[C.plum]} />
         <fogExp2 attach="fog" args={[C.fog, FOG_DENSITY]} />
         {!forced && ready && <PerformanceMonitor bounds={bounds} onDecline={onDecline} onIncline={onIncline} />}
+        {running && cpuBound && <FrameCap fps={CPU_BOUND_FPS} />}
         <Suspense fallback={null}>
           {phase >= PHASE.room && <Lights fxRef={fxRef} shadows={shadowMap} />}
           {phase >= PHASE.room && <Room quality={sceneQuality} />}

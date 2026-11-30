@@ -69,18 +69,39 @@ export function tuftedNormalMap(): CanvasTexture {
 // ── neon lettering ──────────────────────────────────────────────────────────
 
 const FONT = "SimpSignBodoni";
+/** the family the cabinet's stylesheet already declares (fontsource): the very same two files */
+const SHARED_FONT = "Bodoni Moda Variable";
+/** the family the lettering is drawn in once loaded: the shared one when the page has it */
+let signFamily = FONT;
 let fontPromise: Promise<boolean> | null = null;
 
-/** Loads the self-hosted Bodoni Moda (public/casino, OFL). Resolves false on failure. */
+/**
+ * Loads Bodoni Moda for the lettering. The cabinet's fontsource stylesheet already declares it as
+ * "Bodoni Moda Variable" from byte-identical files (latin, wght axis), so the sign draws with that
+ * family when it's there: one download instead of two. The self-hosted copy (public/casino, OFL)
+ * is the fallback when it isn't. Resolves false on failure.
+ */
 export function loadSignFont(): Promise<boolean> {
   if (fontPromise) return fontPromise;
   fontPromise = (async () => {
     try {
+      let shared = false;
+      document.fonts.forEach((f) => {
+        if (f.family.replace(/["']/g, "") === SHARED_FONT) shared = true;
+      });
+      if (shared) {
+        const faces = await Promise.all([document.fonts.load(`italic 600 360px "${SHARED_FONT}"`), document.fonts.load(`500 120px "${SHARED_FONT}"`)]);
+        if (faces[0].length > 0 && faces[1].length > 0) {
+          signFamily = SHARED_FONT;
+          return true;
+        }
+      }
       const italic = new FontFace(FONT, "url(/casino/bodoni-moda-italic.woff2)", { style: "italic", weight: "400 900" });
       const roman = new FontFace(FONT, "url(/casino/bodoni-moda.woff2)", { style: "normal", weight: "400 900" });
       const [a, b] = await Promise.all([italic.load(), roman.load()]);
       document.fonts.add(a);
       document.fonts.add(b);
+      signFamily = FONT;
       return true;
     } catch {
       return false;
@@ -141,7 +162,7 @@ function begin(canvas: HTMLCanvasElement) {
 
 function drawWord(canvas: HTMLCanvasElement, fontOk: boolean, layer: SignLayer) {
   const { ctx, k, w, h } = begin(canvas);
-  const family = fontOk ? `"${FONT}", Didot, "Bodoni 72", serif` : `Didot, "Bodoni 72", Georgia, serif`;
+  const family = fontOk ? `"${signFamily}", Didot, "Bodoni 72", serif` : `Didot, "Bodoni 72", Georgia, serif`;
   ctx.font = `italic 600 360px ${family}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
@@ -185,7 +206,7 @@ function drawWord(canvas: HTMLCanvasElement, fontOk: boolean, layer: SignLayer) 
 
 function drawSub(canvas: HTMLCanvasElement, fontOk: boolean, layer: SignLayer) {
   const { ctx, k, w, h } = begin(canvas);
-  const family = fontOk ? `"${FONT}", Didot, serif` : `Didot, Georgia, serif`;
+  const family = fontOk ? `"${signFamily}", Didot, serif` : `Didot, Georgia, serif`;
   ctx.font = `500 120px ${family}`;
   ctx.textBaseline = "middle";
   const text = "MACHINE";

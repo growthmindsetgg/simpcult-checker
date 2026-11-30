@@ -7,8 +7,7 @@
  *
  * Room box: x −4.8 … 5.8, z −1.6 (behind the machine) … 13.2 (entrance), y 0 … 4.4.
  */
-import { MeshReflectorMaterial } from "@react-three/drei";
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { lazy, useLayoutEffect, useMemo, useRef } from "react";
 import {
   BoxGeometry,
   Color,
@@ -82,6 +81,13 @@ function tufted(base: MeshPhysicalMaterial, w: number, h: number, map: Texture) 
 }
 
 // ── floor ───────────────────────────────────────────────────────────────────
+
+/**
+ * The mirror floor is high-tier only, so its code (drei's reflector, blur pass and convolution
+ * material) loads in a chunk of its own when a high stage mounts the room: phones never fetch it.
+ * The stage's Suspense holds the room back the moment it takes, and the compile runs after.
+ */
+const MeshReflectorMaterial = lazy(() => import("@react-three/drei/core/MeshReflectorMaterial").then((m) => ({ default: m.MeshReflectorMaterial })));
 
 function Floor({ quality }: { quality: Exclude<Quality, "low"> }) {
   return (
