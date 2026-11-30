@@ -1,7 +1,7 @@
 "use client";
 /**
- * The visitor's "3D on / off" switch. Phones start on the poster and the DOM machine (see
- * quality.ts); this opts them into the live room, and lets a laggy desktop opt out. The choice is
+ * The visitor's "3D on / off" switch. Every device with WebGL starts in the live room (see
+ * quality.ts); this lets anyone opt out (battery, an old phone) and back in. The choice is
  * persisted in localStorage and applied at once. Hidden where WebGL isn't available at all.
  *
  * The tier is only known on the client, after hydration, so until then the button

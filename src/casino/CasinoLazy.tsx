@@ -4,8 +4,10 @@
  * `fallback` (the DOM experience) on the "low" tier or before mount.
  *
  * The stage's chunk (three, fiber, postprocessing: the biggest JS on the site) never competes
- * with the first paint: the hero waits for the page's load event and then an idle moment, the
- * slot page only for a short idle slot (its spin-unlock grace starts when it mounts, see SlotGame).
+ * with the first paint: it is only requested once the page has painted and hydrated, in the next
+ * idle moment (the hero gives that up to a second, the slot page 600 ms: its spin-unlock grace
+ * starts when it mounts, see SlotGame). The hero used to wait for the load event as well, which on
+ * a mid phone pushed the room 3-5 s further out with the poster already up.
  */
 import dynamic from "next/dynamic";
 import { startTransition, useEffect, useState, type ReactNode } from "react";
@@ -78,14 +80,15 @@ export function CasinoLazy({ mode, fallback, className }: { mode: StageMode; fal
   const tier = useTier();
   const reduced = useReducedMotion();
   const wants3D = tier !== null && tier.quality !== "low";
-  const open = useIdleGate(wants3D, mode === "hero", mode === "hero" ? 2500 : 600);
+  const open = useIdleGate(wants3D, false, mode === "hero" ? 1000 : 600);
   if (tier === null || tier.quality === "low") return <>{fallback}</>;
   if (!open) return null;
   return (
     <Stage
       mode={mode}
       quality={tier.quality}
-      constrained={tier.constrained}
+      mobile={tier.mobile}
+      lean={tier.lean}
       reducedMotion={reduced}
       className={className}
     />

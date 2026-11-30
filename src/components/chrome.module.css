@@ -20,13 +20,12 @@
     opacity 200ms ease;
   pointer-events: none;
 }
-/* touch screens: no backdrop blur. Over a live canvas it re-blurs the bar every frame, and at 92%
-   opacity it barely shows; the solid bar reads the same */
+/* touch screens keep the glass at a smaller radius (a cheaper blur over a live canvas, the same
+   frosted read on a small screen) */
 @media (pointer: coarse) {
   .nav::before {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    background-color: rgba(33, 15, 48, 0.96);
+    -webkit-backdrop-filter: blur(8px) saturate(140%);
+    backdrop-filter: blur(8px) saturate(140%);
   }
 }
 /* brass hairline that fades out toward the edges */
@@ -41,10 +40,15 @@
   background: linear-gradient(90deg, transparent, rgba(217, 168, 69, 0.5) 18%, rgba(217, 168, 69, 0.5) 82%, transparent);
   transition: opacity 200ms ease;
 }
-/* at the very top the bar is clear: the page (or the hero) shows through untouched */
+/* at the very top the bar is clear: the page (or the hero) shows through untouched, and no blur
+   runs behind an invisible bar */
 .nav[data-clear="true"]::before,
 .nav[data-clear="true"]::after {
   opacity: 0;
+}
+.nav[data-clear="true"]::before {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 .nav[data-open="true"]::before {
   background-color: var(--velvet-lo);

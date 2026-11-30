@@ -5,25 +5,22 @@ import type { Quality } from "./contract";
 
 /**
  * Render tier, picked once per page load from cheap signals (pickTier, a pure function so it can
- * be table-tested), then steered by the visitor's "3D on/off" choice (persisted) and, at runtime,
- * by the stage's PerformanceMonitor (setQuality / requestLow).
+ * be table-tested), then steered by the visitor's "3D on/off" choice (persisted). The live room is
+ * the site: every device that has real WebGL gets it, and the stage adapts at runtime by lowering
+ * its resolution, then its post chain, then freezing shadows (Stage.tsx). It never swaps itself
+ * for the flat machine; only the visitor's own switch does that.
  *
  * Rules, first match wins:
- *   ?quality=high|mid|low                 → that tier (lab / screenshots; never stepped down)
- *   no WebGL                              → low (nothing to opt into)
+ *   ?quality=high|mid|low                 → that tier (lab / screenshots; never adapted)
+ *   no WebGL                              → low (the poster and the DOM machine)
+ *   software renderer (SwiftShader, ...)  → low, unless the visitor switched 3D on
  *   3D switched off                       → low
- *   3D switched on                        → phones: mid, constrained; desktops: high or mid as below
- *   Save-Data, prefers-reduced-motion     → low (the poster and the DOM machine; 3D stays one tap away)
- *   software renderer (SwiftShader, ...)  → low
- *   phone / tablet                        → low, unless the GPU is clearly high-end (recent Adreno,
- *                                           Mali-G7xx/G9xx, Immortalis, Xclipse, Apple with 6+ cores)
- *                                           and the CPU has 8 cores and 6 GB+: then mid, constrained
+ *   phone / tablet                        → mid: no shadows, satin floor, bloom + Neutral + SMAA,
+ *                                           DPR 1.5 to start (adapts between 1 and 2), uncapped
  *   desktop with ≤ 4 cores or ≤ 4 GB      → mid
- *   desktop on an Intel integrated GPU    → mid (it can't hold high: an Iris Xe runs mid at 31-37 fps
- *                                           at 1440, and stepping down at runtime costs a recompile)
- *   anything else                         → high
- *
- * "constrained" is the phone flavour of mid: DPR ≤ 1.25, a trimmed post chain, 30 fps cap.
+ *   anything else                         → high (an Intel iGPU too: the stage adapts it down)
+ * Save-Data keeps the room and starts it at a lower resolution ("lean"). Reduced motion keeps the
+ * room too: the director skips the intro and the big moves (Director.tsx).
  */
 
 export type DeviceEnv = {
@@ -41,56 +38,41 @@ export type DeviceEnv = {
   memory: number | undefined;
 };
 
-export type Tier = { quality: Quality; constrained: boolean; reason: string };
+/**
+ * mobile: a phone or tablet (the stage picks its DPR range from this).
+ * lean: Save-Data is on: same room, a lower starting resolution.
+ * constrained: a phone on mid, for the other games' stages that keep a phone flavour of their own
+ * (the casino stage reads mobile and lean instead).
+ */
+export type Tier = { quality: Quality; mobile: boolean; lean: boolean; constrained: boolean; reason: string };
 
-/** Intel's integrated graphics (UHD, Iris, HD); Arc is a discrete card */
-const INTEL_IGPU = /\bintel\b(?!.*\barc\b)/i;
 const SOFTWARE = /swiftshader|llvmpipe|softpipe|software|microsoft basic render/i;
 
-/** a phone GPU that can carry the lit scene at a modest resolution */
-export function isHighEndMobileGpu(renderer: string, cores: number): boolean {
-  const r = renderer.toLowerCase();
-  const adreno = /adreno[^\d]*(\d{3})/.exec(r);
-  if (adreno) return Number(adreno[1]) >= 660;
-  const mali = /mali-g(\d+)/.exec(r);
-  if (mali) {
-    const n = Number(mali[1]);
-    // G710/G715/G720/G925 and the 2020-21 flagship G77/G78; G52/G57/G68/G610 stay on the cheap path
-    return n >= 700 || n === 77 || n === 78;
-  }
-  if (/immortalis|xclipse/.test(r)) return true;
-  if (/apple/.test(r)) return cores >= 6;
-  return false;
-}
-
 export function pickTier(env: DeviceEnv): Tier {
-  if (env.forced) return { quality: env.forced, constrained: env.mobile && env.forced !== "high", reason: "forced" };
-  if (!env.webgl) return { quality: "low", constrained: false, reason: "no-webgl" };
-  if (env.pref === "off") return { quality: "low", constrained: false, reason: "pref-off" };
-  const desktop = (): Tier =>
-    env.cores <= 4 || (env.memory ?? 8) <= 4
-      ? { quality: "mid", constrained: false, reason: "desktop-modest" }
-      : INTEL_IGPU.test(env.renderer)
-        ? { quality: "mid", constrained: false, reason: "desktop-igpu" }
-        : { quality: "high", constrained: false, reason: "desktop" };
-  if (env.pref === "on") return env.mobile ? { quality: "mid", constrained: true, reason: "pref-on-mobile" } : desktop();
-  if (env.saveData) return { quality: "low", constrained: false, reason: "save-data" };
-  if (env.reducedMotion) return { quality: "low", constrained: false, reason: "reduced-motion" };
-  if (SOFTWARE.test(env.renderer)) return { quality: "low", constrained: false, reason: "software-gl" };
-  if (env.mobile) {
-    const strong = isHighEndMobileGpu(env.renderer, env.cores) && env.cores >= 8 && (env.memory ?? 8) >= 6;
-    // iOS reports neither memory nor 8 cores on most iPhones: an Apple GPU with 6 cores is enough
-    const apple = /apple/i.test(env.renderer) && isHighEndMobileGpu(env.renderer, env.cores);
-    return strong || apple
-      ? { quality: "mid", constrained: true, reason: "mobile-high-end" }
-      : { quality: "low", constrained: false, reason: "mobile" };
-  }
-  return desktop();
+  const t = (quality: Quality, reason: string): Tier => ({
+    quality,
+    mobile: env.mobile,
+    lean: env.saveData,
+    constrained: env.mobile && quality === "mid",
+    reason,
+  });
+  if (env.forced) return t(env.forced, "forced");
+  if (!env.webgl) return t("low", "no-webgl");
+  if (SOFTWARE.test(env.renderer) && env.pref !== "on") return t("low", "software-gl");
+  if (env.pref === "off") return t("low", "pref-off");
+  if (env.mobile) return t("mid", "mobile");
+  if (env.cores <= 4 || (env.memory ?? 8) <= 4) return t("mid", "desktop-modest");
+  return t("high", "desktop");
 }
 
 // ── reading the environment ─────────────────────────────────────────────────
 
-export const PREF_KEY = "simp.3d";
+/**
+ * v2: the first switch ("simp.3d") shipped while phones defaulted to the flat machine, so many
+ * stored "off" values were never a real choice. A new key starts everyone on the room again.
+ */
+export const PREF_KEY = "simp.3d.v2";
+const OLD_PREF_KEY = "simp.3d";
 
 function forcedFromUrl(): Quality | null {
   if (typeof window === "undefined") return null;
@@ -108,6 +90,7 @@ export function isQualityForced(): boolean {
 
 function readPref(): "on" | "off" | null {
   try {
+    window.localStorage.removeItem(OLD_PREF_KEY);
     const v = window.localStorage.getItem(PREF_KEY);
     return v === "on" || v === "off" ? v : null;
   } catch {
@@ -173,7 +156,7 @@ const subscribe = (cb: () => void) => {
 function current(): Tier {
   if (tier === null) {
     tier = pickTier(readEnv());
-    if (process.env.NODE_ENV !== "production") console.info(`[casino] tier ${tier.quality}${tier.constrained ? " (constrained)" : ""}: ${tier.reason}`);
+    if (process.env.NODE_ENV !== "production") console.info(`[casino] tier ${tier.quality}${tier.mobile ? " (mobile)" : ""}${tier.lean ? " (lean)" : ""}: ${tier.reason}`);
   }
   return tier;
 }
@@ -186,19 +169,25 @@ export function setQuality(q: Quality) {
 }
 
 /**
- * Something on the page (the slot game) can hold a runtime downgrade while it can't let the
- * stage go, e.g. mid-spin: the cabinet's stop() promise must settle first.
+ * Something on the page (the slot game) can hold a runtime step while it can't afford one, e.g.
+ * mid-spin: the stage's resolution and post steps wait until the reels have landed.
  */
 let holdDowngrade: (() => boolean) | null = null;
 export function setDowngradeHold(fn: (() => boolean) | null) {
   holdDowngrade = fn;
 }
+export function isDowngradeHeld(): boolean {
+  return !!holdDowngrade?.();
+}
 
-/** the stage can't keep up even at mid: drop to the poster / DOM machine once it's safe */
+/**
+ * Swap the stage for the poster / DOM machine once it's safe. Nothing calls this automatically any
+ * more (the stage only ever lowers its own cost); kept for labs and as an explicit escape hatch.
+ */
 export function requestLow() {
   if (isQualityForced()) return;
   const attempt = () => {
-    if (holdDowngrade?.()) {
+    if (isDowngradeHeld()) {
       setTimeout(attempt, 1000);
       return;
     }

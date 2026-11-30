@@ -159,7 +159,7 @@ export function CabinetLab() {
         <Cabinet3D ref={cab} quality={quality} reducedMotion={false} />
         <PerspectiveCamera key={view} makeDefault position={[...cam.position]} fov={PLAY_CAMERA.fov} />
         <OrbitControls key={`o-${view}`} target={[...cam.target]} enableDamping />
-        <Post quality={quality} />
+        <Post level={quality} msaa={typeof window !== "undefined" && window.devicePixelRatio < 2} />
       </Canvas>
 
       <div
