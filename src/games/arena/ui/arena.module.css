@@ -78,6 +78,18 @@
   position: absolute !important;
   inset: 0;
 }
+/* a still of the scene: shown at once while the 3D loads; dimmed under the flat view once a lineup is in */
+.still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: opacity 400ms var(--ease);
+}
+.still[data-dim] {
+  opacity: 0.22;
+}
 
 /* ── flat view ─────────────────────────────── */
 .flat {

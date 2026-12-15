@@ -82,6 +82,8 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
 
       <div className={s.stage} data-kind={cfg.kind}>
         <div className={s.poster} data-hidden={ready3d ? "1" : undefined}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- a still pre-encoded at its final size, like the home hero poster */}
+          <img className={s.still} src={`/games/${game}/stage.webp`} alt="" width={1600} height={800} fetchPriority="high" decoding="async" data-dim={g.lineup ? "1" : undefined} />
           <FlatShow />
         </div>
         {tier && open3d && <ArenaStage game={game} quality={tier.quality} constrained={tier.constrained} reducedMotion={reduced} className={s.canvas} />}
