@@ -1673,6 +1673,86 @@ async function runStore() {
     }
   });
 
+  // ── arena games (2026-12-15): the real server path, memory mode only ──
+  // arena keys (arena:<game>:*) aren't under POINTS_KEY_PREFIX, so never run this on a real database
+  if (MODE === "memory")
+    await scenario("arena games: bets and wins move points once, verify, count on the season and weekly game boards, rate-limited", async () => {
+      const { arenaFor, ArenaPlayError } = await load("games/arena/server.ts");
+      const { verifyRound } = await load("games/arena/fair.ts");
+      const gw = await load("lib/points/gameweek.ts");
+      const S8 = S1 + 7 * 42 * DAY; // season 8: untouched counters
+      let t = S8 + 3 * DAY + 3600_000;
+      setNow(t);
+      const week = L.gameWeekId();
+      for (const game of ["chog-fight", "moncock-fight", "molandak-race"]) {
+        const W = addr();
+        await L.credit(W, 10_000, "harness:seed", `arena-seed:${game}`);
+        const arena = arenaFor(game);
+        let st = await arena.getState(W);
+        assert.equal(st.balance, 10_000);
+        assert.match(st.serverSeedHash, /^[0-9a-f]{64}$/);
+        assert.ok(st.lineup.entrants.length === (game === "molandak-race" ? 6 : 2));
+        let hash = st.serverSeedHash;
+        let net = 0;
+        let rounds = 0;
+        const seen = { win: 0, loss: 0 };
+        for (let i = 0; i < 40 && (seen.win === 0 || seen.loss === 0); i++) {
+          t += 3_100; // past the 2 s gap
+          setNow(t);
+          const req = { pick: i % 2, stake: 100, clientSeed: `harness_${game}_${i}`, serverSeedHash: hash };
+          const before = await L.getBalance(W);
+          const r = await arena.play(W, req);
+          rounds++;
+          net += r.win - r.stake;
+          assert.equal(await L.getBalance(W), before - 100 + r.win, `${game}: balance moves by -stake +win`);
+          assert.equal(r.balance, before - 100 + r.win);
+          if (r.win > 0) {
+            seen.win++;
+            assert.equal(r.winner, r.pick);
+            assert.equal(r.win, Math.floor(100 * r.multiplier));
+          } else {
+            seen.loss++;
+            assert.notEqual(r.winner, r.pick);
+          }
+          const v = await verifyRound({ ...r, serverSeedHash: hash }, r.lineup);
+          assert.ok(v.hashOk && v.outcomeOk, `${game}: the round verifies`);
+          // the same request again replays the same round: no second debit or credit
+          const again = await arena.play(W, req);
+          assert.equal(again.replayed, true);
+          assert.equal(again.roundId, r.roundId);
+          assert.equal(await L.getBalance(W), before - 100 + r.win, `${game}: a replay moves nothing`);
+          const reasons = (await L.ledger(W)).filter((e) => e.refId === r.roundId).map((e) => e.reason).sort();
+          assert.deepEqual(reasons, r.win > 0 ? [`game:${game}:bet`, `game:${game}:win`] : [`game:${game}:bet`]);
+          hash = r.nextServerSeedHash;
+        }
+        assert.ok(seen.win > 0 && seen.loss > 0, `${game}: saw both a win and a loss`);
+        // too fast: the 2 s gap answers 429 and moves nothing
+        const bal = await L.getBalance(W);
+        t += 3_100;
+        setNow(t);
+        const paced = await arena.play(W, { pick: 0, stake: 10, clientSeed: `harness_${game}_fast1`, serverSeedHash: hash });
+        hash = paced.nextServerSeedHash;
+        net += paced.win - paced.stake;
+        rounds++;
+        const fast = await rejects(arena.play(W, { pick: 0, stake: 10, clientSeed: `harness_${game}_fast2`, serverSeedHash: hash }), { status: 429 });
+        assert.ok(fast instanceof ArenaPlayError);
+        assert.equal(fast.body.code, "rate-limited");
+        // a stake that isn't a step is refused before anything moves
+        t += 3_100;
+        setNow(t);
+        const odd = await rejects(arena.play(W, { pick: 0, stake: 33, clientSeed: `harness_${game}_odd`, serverSeedHash: hash }), { status: 400 });
+        assert.equal(odd.body.code, "bad-request");
+        const balAfter = await L.getBalance(W);
+        assert.equal(balAfter - bal, paced.win - 10, "only the paced round moved points; the 429 and the bad stake moved nothing");
+        // boards: season "with games" net and the weekly game board
+        assert.equal((await season.myRank(W, 8)).games, net, `${game}: season game net`);
+        const row = (await gw.weekBoard(week, 100)).find((x) => x.address === W.toLowerCase() || x.address === W);
+        assert.ok(row, `${game}: on the weekly board`);
+        assert.equal(row.net, net);
+        assert.equal(row.rounds, rounds);
+      }
+    });
+
   // ── 42-day simulations on a fresh in-memory store (memory mode only: ~100k payouts) ──
   async function simulate(n, label, { surgeDay = -1 } = {}) {
     const { MemoryStore } = await load("lib/points/store.ts");
