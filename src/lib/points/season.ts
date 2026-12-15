@@ -91,19 +91,65 @@ export async function seasonOverview(season = seasonAt()) {
   };
 }
 
-export type LeaderRow = { rank: number; address: string; points: number };
+/**
+ * `points`: season-earned points (the settlement basis). `games`: net game
+ * result this season (wins − bets; display only). `total`: the two together.
+ */
+export type LeaderRow = { rank: number; address: string; points: number; games: number; total: number };
 
-export async function leaderboard(season = seasonAt(), size: number = POINTS_CONFIG.leaderboardSize): Promise<LeaderRow[]> {
+/**
+ * "season": ranked by season-earned points, the number the season-end share
+ * and XP are worked out from. "games": ranked by season points + net game
+ * result, so game wins count on the board. Settlement never reads the second.
+ */
+export type BoardKind = "season" | "games";
+
+export async function leaderboard(
+  season = seasonAt(),
+  size: number = POINTS_CONFIG.leaderboardSize,
+  board: BoardKind = "season",
+): Promise<LeaderRow[]> {
   const s = Math.max(1, season);
-  const rows = await store().zrevrange(K.lb(s), 0, size - 1);
-  return rows.filter((r) => r.score > 0).map((r, i) => ({ rank: i + 1, address: r.member, points: r.score }));
+  const rankKey = board === "games" ? K.lbTotal(s) : K.lb(s);
+  const rows = (await store().zrevrange(rankKey, 0, size - 1)).filter((r) => r.score > 0);
+  const members = rows.map((r) => r.member);
+  const [earned, games] = await Promise.all([
+    board === "games" ? store().zscores(K.lb(s), members) : Promise.resolve(rows.map((r) => r.score)),
+    store().zscores(K.gameNet(s), members),
+  ]);
+  return rows.map((r, i) => {
+    const points = earned[i] ?? 0;
+    const g = games[i] ?? 0;
+    return { rank: i + 1, address: r.member, points, games: g, total: points + g };
+  });
 }
 
-export async function myRank(addr: string, season = seasonAt()): Promise<{ rank: number | null; points: number }> {
+export type MyRank = {
+  /** rank by season points (null = not on the board) */
+  rank: number | null;
+  points: number;
+  /** net game result this season */
+  games: number;
+  /** rank by season points + game result */
+  gamesRank: number | null;
+};
+
+export async function myRank(addr: string, season = seasonAt()): Promise<MyRank> {
   const s = Math.max(1, season);
   const a = normAddr(addr);
-  const [rank, score] = await Promise.all([store().zrevrank(K.lb(s), a), store().zscore(K.lb(s), a)]);
-  return { rank: score && score > 0 && rank !== null ? rank + 1 : null, points: score ?? 0 };
+  const [rank, score, gRank, total, games] = await Promise.all([
+    store().zrevrank(K.lb(s), a),
+    store().zscore(K.lb(s), a),
+    store().zrevrank(K.lbTotal(s), a),
+    store().zscore(K.lbTotal(s), a),
+    store().zscore(K.gameNet(s), a),
+  ]);
+  return {
+    rank: score && score > 0 && rank !== null ? rank + 1 : null,
+    points: score ?? 0,
+    games: games ?? 0,
+    gamesRank: total && total > 0 && gRank !== null ? gRank + 1 : null,
+  };
 }
 
 /** every address with season-earned points > 0 */

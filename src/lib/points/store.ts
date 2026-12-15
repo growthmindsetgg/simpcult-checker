@@ -59,6 +59,14 @@ export type ApplyArgs = {
   /** season stats hash + field to HINCRBY by delta */
   statsKey?: string;
   statsField?: string;
+  /**
+   * Display-only boards (game transfers / emissions): `gameKey` gets the delta
+   * for `boardMember` on a game transfer; `totalKey` gets it whenever either
+   * the season leaderboard or `gameKey` moves. Settlement never reads them.
+   */
+  gameKey?: string;
+  totalKey?: string;
+  boardMember?: string;
   /** ledger length to keep */
   keep: number;
 };
@@ -87,6 +95,8 @@ export interface PointsStore {
   /** lowest scores first */
   zrange(key: string, start: number, stop: number): Promise<string[]>;
   zscore(key: string, member: string): Promise<number | null>;
+  /** scores for many members in one round trip (null = not a member) */
+  zscores(key: string, members: string[]): Promise<(number | null)[]>;
   zrevrank(key: string, member: string): Promise<number | null>;
   zcard(key: string): Promise<number>;
   /** returns how many members were newly added, per member, in order */
@@ -103,10 +113,13 @@ export interface PointsStore {
 // ───────────────────────────── Upstash ─────────────────────────────
 
 /*
- * KEYS: 1 bal, 2 ref, 3 ledger, 4 pool, 5 lb, 6 stats, 7 per-bucket lb
+ * KEYS: 1 bal, 2 ref, 3 ledger, 4 pool, 5 lb, 6 stats, 7 per-bucket lb,
+ *       8 game-net board, 9 total board (display only)
  * ARGV: 1 delta, 2 entry, 3 poolCap (-1 = none), 4 lbMember ('' = none),
  *       5 keep, 6 statsField ('' = none), 7 refTtl seconds (0 = forever),
- *       8 '1' = also count on the per-bucket lb (KEYS[7]), '' = don't
+ *       8 '1' = also count on the per-bucket lb (KEYS[7]), '' = don't,
+ *       9 board member for KEYS[8] ('' = not a game transfer),
+ *       10 board member for KEYS[9] ('' = none)
  * Returns {code, balance, extra}: code 1 ok, 2 duplicate, 0 refused.
  * ARGV values arrive as strings — everything numeric goes through tonumber.
  */
@@ -142,6 +155,8 @@ redis.call('LTRIM', KEYS[3], 0, tonumber(ARGV[5]) - 1)
 if ARGV[4] ~= '' then redis.call('ZINCRBY', KEYS[5], delta, ARGV[4]) end
 if ARGV[4] ~= '' and ARGV[8] ~= '' then redis.call('ZINCRBY', KEYS[7], delta, ARGV[4]) end
 if ARGV[6] ~= '' then redis.call('HINCRBY', KEYS[6], ARGV[6], delta) end
+if ARGV[9] ~= '' then redis.call('ZINCRBY', KEYS[8], delta, ARGV[9]) end
+if ARGV[10] ~= '' then redis.call('ZINCRBY', KEYS[9], delta, ARGV[10]) end
 return {1, bal, ''}
 `;
 
@@ -160,6 +175,8 @@ export class UpstashStore implements PointsStore {
       a.lbKey ?? `${P}:none`,
       a.statsKey ?? `${P}:none`,
       a.lbBucketKey ?? `${P}:none`,
+      a.gameKey ?? `${P}:none`,
+      a.totalKey ?? `${P}:none`,
     ];
     const args = [
       String(a.delta),
@@ -170,6 +187,8 @@ export class UpstashStore implements PointsStore {
       a.statsKey && a.statsField ? a.statsField : "",
       String(a.refTtl ?? 0),
       a.lbKey && a.lbMember && a.lbBucketKey ? "1" : "",
+      a.gameKey && a.boardMember ? a.boardMember : "",
+      a.totalKey && a.boardMember ? a.boardMember : "",
     ];
     const [code, bal, extra] = await this.r.eval<string[], [number, number, unknown]>(APPLY_LUA, keys, args);
     const balance = Number(bal);
@@ -229,6 +248,11 @@ export class UpstashStore implements PointsStore {
   async zscore(key: string, member: string) {
     const s = await this.r.zscore(key, member);
     return s === null || s === undefined ? null : Number(s);
+  }
+  async zscores(key: string, members: string[]) {
+    if (members.length === 0) return [];
+    const r = (await this.r.zmscore(key, members)) as (number | string | null)[] | null;
+    return members.map((_, i) => (r?.[i] === null || r?.[i] === undefined ? null : Number(r[i])));
   }
   async zrevrank(key: string, member: string) {
     const r = await this.r.zrevrank(key, member);
@@ -334,6 +358,11 @@ export class MemoryStore implements PointsStore {
       h[a.statsField] = (h[a.statsField] ?? 0) + a.delta;
       this.write(a.statsKey, h);
     }
+    for (const k of [a.gameKey, a.totalKey]) {
+      if (!k || !a.boardMember) continue;
+      const z = this.zset(k);
+      z.set(a.boardMember, (z.get(a.boardMember) ?? 0) + a.delta);
+    }
     return { status: "ok", balance: next };
   }
 
@@ -393,6 +422,10 @@ export class MemoryStore implements PointsStore {
   }
   async zscore(key: string, member: string) {
     return this.read<Map<string, number>>(key)?.get(member) ?? null;
+  }
+  async zscores(key: string, members: string[]) {
+    const z = this.read<Map<string, number>>(key);
+    return members.map((m) => z?.get(m) ?? null);
   }
   async zrevrank(key: string, member: string) {
     const i = this.sorted(key, true).findIndex(([m]) => m === member);

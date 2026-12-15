@@ -78,7 +78,7 @@ export type Me = {
   profile: Profile;
   caps: Record<SubmissionKind, number>;
   submissions: Submission[];
-  rank: { rank: number | null; points: number };
+  rank: { rank: number | null; points: number; games?: number; gamesRank?: number | null };
   admin: boolean;
 };
 
@@ -125,7 +125,9 @@ export type SeasonInfo = {
   now: number;
 };
 
-export type LeaderRow = { rank: number; address: string; points: number };
+/** points: season-earned (settlement basis); games: net game result this season; total: both */
+export type LeaderRow = { rank: number; address: string; points: number; games?: number; total?: number };
+export type BoardKind = "season" | "games";
 
 /** production with no storage / session secret yet: show "warming up" */
 export function isWarming(e: unknown): boolean {

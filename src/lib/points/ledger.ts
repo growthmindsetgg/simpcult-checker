@@ -19,6 +19,11 @@ import { K } from "./keys";
  *   - transfers with the house (`credit` / `debit`): games and other spends.
  *     They never touch pool budgets or the leaderboard; they're tallied in the
  *     season stats (`house_out` / `house_in`) so net game flow stays visible.
+ *     Game transfers (reason `game:…`) also move two DISPLAY-ONLY boards:
+ *     `gnet:<s>` (net game result) and `lbt:<s>` (season points + game net).
+ *     Settlement never reads them: game payouts are uncapped house credits,
+ *     so they must not reach the season XP / merkle total (2026-12-15: game
+ *     wins are shown on the board; settlement stays on earned points).
  */
 
 export type LedgerEntry = {
@@ -129,6 +134,17 @@ async function apply(o: ApplyOpts): Promise<Receipt> {
   };
   const isEmission = o.bucket !== null;
   const b = o.bucket!;
+  // display-only boards: games (reason "game:…") move the game-net board;
+  // instant emissions and games both move the "with games" total board
+  const isGame = !isEmission && o.reason.startsWith("game:");
+  const boards =
+    isGame || (isEmission && !o.end)
+      ? {
+          ...(isGame ? { gameKey: K.gameNet(season) } : {}),
+          totalKey: K.lbTotal(season),
+          boardMember: o.address,
+        }
+      : {};
   const res: ApplyResult = await store().apply({
     balKey: K.bal(o.address),
     refKey: K.ref(o.dir, o.address, o.refId),
@@ -150,6 +166,7 @@ async function apply(o: ApplyOpts): Promise<Receipt> {
         : {}),
     statsKey: K.stats(season),
     statsField: isEmission ? `${o.end ? "end" : "emit"}_${b}` : o.delta > 0 ? "house_out" : "house_in",
+    ...boards,
     keep: POINTS_CONFIG.ledgerKeep,
   });
 

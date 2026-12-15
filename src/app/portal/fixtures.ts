@@ -238,8 +238,14 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
   if (path === "/api/points/leaderboard") {
     const pts = [412_300, 388_150, 301_900, 254_000, 199_420, 176_300, 150_050, 120_000, 98_400, 71_250, 64_000, 52_900];
     // fresh: day one of a season, a short board (the rest prints as blank rows)
-    const rows = (name === "fresh" ? pts.slice(9) : pts).map((points, i) => ({ rank: i + 1, address: i === 6 ? ME_ADDR : addr(i + 3), points }));
-    return { season, rows } as T;
+    const games = [0, 12_500, -4_000, 0, 31_000, 0, 2_400, -900, 0, 0, 7_700, 0];
+    const board = new URL(url, "http://x").searchParams.get("board") === "games" ? "games" : "season";
+    let rows = (name === "fresh" ? pts.slice(9) : pts).map((points, i) => {
+      const g = games[i] ?? 0;
+      return { rank: i + 1, address: i === 6 ? ME_ADDR : addr(i + 3), points, games: g, total: points + g };
+    });
+    if (board === "games") rows = [...rows].sort((a, b) => b.total - a.total).map((r, i) => ({ ...r, rank: i + 1 }));
+    return { season, board, rows } as T;
   }
   if (path === "/api/points/me") {
     if (name === "error") throw new ApiError("something broke on our side — try again", 500);

@@ -22,6 +22,12 @@ export const K = {
   poolEnd: (season: number, bucket: BucketId) => `${P}:poolend:${season}:${bucket}`,
   lb: (season: number) => `${P}:lb:${season}`,
   lbBucket: (season: number, bucket: BucketId) => `${P}:lbb:${season}:${bucket}`,
+  /**
+   * Display-only boards (never read by settlement): net game result per wallet
+   * this season (wins − bets, can be negative), and season points + that net.
+   */
+  gameNet: (season: number) => `${P}:gnet:${season}`,
+  lbTotal: (season: number) => `${P}:lbt:${season}`,
   stats: (season: number) => `${P}:stats:${season}`,
 
   streak: (a: string) => `${P}:streak:${a}`,

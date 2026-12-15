@@ -39,6 +39,7 @@ import {
   slipNo,
   stamp,
   useNow,
+  type BoardKind,
   type LeaderRow,
   type LedgerEntry,
   type Me,
@@ -1623,9 +1624,10 @@ export function Board({
   /** signed out: one "your name here" row that starts sign-in */
   onSignIn?: () => void;
 }) {
+  const [board, setBoard] = useState<BoardKind>("season");
   const lb = useQuery({
-    queryKey: ["points", "leaderboard"],
-    queryFn: () => api<{ season: number; rows: LeaderRow[] }>("/api/points/leaderboard"),
+    queryKey: ["points", "leaderboard", board],
+    queryFn: () => api<{ season: number; rows: LeaderRow[] }>(`/api/points/leaderboard?board=${board}`),
     refetchInterval: 60_000,
     retry: retryPolicy,
     enabled: !warming,
@@ -1634,7 +1636,10 @@ export function Board({
   const rows = live ? (lb.data?.rows.slice(0, BOARD_SIZE) ?? []) : [];
   const mine = me?.toLowerCase();
   const meOnBoard = rows.some((r) => r.address === mine);
-  const extra = !meOnBoard && !!myRank?.rank && !!me;
+  const myPlace = board === "games" ? myRank?.gamesRank : myRank?.rank;
+  const myValue = (myRank?.points ?? 0) + (board === "games" ? (myRank?.games ?? 0) : 0);
+  const extra = !meOnBoard && !!myPlace && !!me;
+  const boards = ["season", "games"] as const;
   const status = warming
     ? "The board isn’t ready yet."
     : lb.isLoading
@@ -1642,8 +1647,18 @@ export function Board({
       : lb.error
         ? "Couldn’t load the board. It’ll be back."
         : rows.length === 0
-          ? "Nobody on the board yet. The first simp to earn takes #1."
+          ? board === "games"
+            ? "Nobody on this board yet. Earn or win to take #1."
+            : "Nobody on the board yet. The first simp to earn takes #1."
           : null;
+  /** small "games +1,200" note beside a row (only when games moved it) */
+  const gamesNote = (g: number | undefined) =>
+    g ? (
+      <span className={s.boardGames} data-sign={g > 0 ? "up" : "down"}>
+        games {g > 0 ? "+" : "−"}
+        {fmt(Math.abs(g))}
+      </span>
+    ) : null;
 
   return (
     <div className={s.board}>
@@ -1651,47 +1666,77 @@ export function Board({
         <span className={s.foldSub}>Top simps</span>
         <span className="t-label">Season {lb.data?.season ?? Math.max(1, seasonAt())}</span>
       </div>
-      {status && (
-        <p className={s.boardEmpty} role="status">
-          {status}
-        </p>
-      )}
-      <ol className={s.boardRows}>
-        {rows.map((r) => {
-          const isMe = r.address === mine;
-          return (
-            <li key={r.address} className={s.boardRow} data-top={r.rank <= 3} data-me={isMe}>
-              <span className={s.boardRank}>{r.rank}</span>
+      <div className={s.boardSwitch} role="tablist" aria-label="How the board is ranked">
+        {boards.map((b) => (
+          <button
+            key={b}
+            type="button"
+            role="tab"
+            id={`board-${b}`}
+            aria-controls="board-panel"
+            aria-selected={board === b}
+            tabIndex={board === b ? 0 : -1}
+            onClick={() => setBoard(b)}
+            onKeyDown={(e) => rovingKeyDown(e, boards, board, setBoard, (id) => `board-${id}`)}
+          >
+            {b === "season" ? "Season points" : "With game wins"}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id="board-panel" aria-labelledby={`board-${board}`}>
+        {status && (
+          <p className={s.boardEmpty} role="status">
+            {status}
+          </p>
+        )}
+        <ol className={s.boardRows}>
+          {rows.map((r) => {
+            const isMe = r.address === mine;
+            const value = board === "games" ? (r.total ?? r.points) : r.points;
+            return (
+              <li key={r.address} className={s.boardRow} data-top={r.rank <= 3} data-me={isMe}>
+                <span className={s.boardRank}>{r.rank}</span>
+                <span>
+                  {short(r.address)}
+                  {isMe && <span className={s.boardYou}>you</span>}
+                </span>
+                <span className={s.dots} aria-hidden />
+                <span className={s.boardPts}>
+                  {fmt(value)}
+                  {gamesNote(r.games)}
+                </span>
+              </li>
+            );
+          })}
+          {extra && (
+            <li className={s.boardRow} data-me="true">
+              <span className={s.boardRank}>{myPlace}</span>
               <span>
-                {short(r.address)}
-                {isMe && <span className={s.boardYou}>you</span>}
+                {short(me!)}
+                <span className={s.boardYou}>you</span>
               </span>
               <span className={s.dots} aria-hidden />
-              <span>{fmt(r.points)}</span>
+              <span className={s.boardPts}>
+                {fmt(myValue)}
+                {gamesNote(myRank?.games)}
+              </span>
             </li>
-          );
-        })}
-        {extra && (
-          <li className={s.boardRow} data-me="true">
-            <span className={s.boardRank}>{myRank!.rank}</span>
-            <span>
-              {short(me!)}
-              <span className={s.boardYou}>you</span>
-            </span>
-            <span className={s.dots} aria-hidden />
-            <span>{fmt(myRank!.points)}</span>
-          </li>
-        )}
-        {!me && onSignIn && (
-          <li className={s.boardInvite}>
-            <button type="button" className={s.boardInviteBtn} onClick={onSignIn}>
-              <span className={s.boardRank}>{rows.length + 1}</span>
-              <span>Your name here · sign in</span>
-            </button>
-          </li>
-        )}
-      </ol>
-      <p className={s.boardFoot}>Ranked by points earned this season. Games don’t count.</p>
+          )}
+          {!me && onSignIn && (
+            <li className={s.boardInvite}>
+              <button type="button" className={s.boardInviteBtn} onClick={onSignIn}>
+                <span className={s.boardRank}>{rows.length + 1}</span>
+                <span>Your name here · sign in</span>
+              </button>
+            </li>
+          )}
+        </ol>
+      </div>
+      <p className={s.boardFoot}>
+        {board === "season"
+          ? "Ranked by points earned this season. That’s what your season-end share is worked out from; game wins and losses show beside it."
+          : "Ranked by season points plus what you’ve won or lost at the games this season. Game wins are yours to spend, but the season-end share counts earned points only."}
+      </p>
     </div>
   );
 }

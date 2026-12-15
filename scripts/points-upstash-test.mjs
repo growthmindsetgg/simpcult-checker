@@ -996,10 +996,62 @@ async function runStore() {
         [4, w[1], 100],
       ],
     );
-    assert.deepEqual(await season.myRank(w[3], 3), { rank: 3, points: 200 });
-    assert.deepEqual(await season.myRank(addr(), 3), { rank: null, points: 0 });
+    assert.deepEqual(await season.myRank(w[3], 3), { rank: 3, points: 200, games: 0, gamesRank: 4 });
+    assert.deepEqual(await season.myRank(addr(), 3), { rank: null, points: 0, games: 0, gamesRank: null });
     await L.revokeEmission("active", w[0], 300, "admin:revoke", "admin:lbrevoke", undefined, 3);
     assert.equal((await season.leaderboard(3)).length, 3, "zeroed simps drop off the board");
+  });
+
+  await scenario("leaderboard: game wins show (game net + 'with games' board) but never reach settlement", async () => {
+    setNow(S1 + 8 * 42 * DAY + 3600_000); // season 9: untouched counters
+    const s7 = config.seasonAt();
+    assert.equal(s7, 9);
+    const [a, b, c, d] = [addr(), addr(), addr(), addr()];
+    await L.emit("active", a, 500, "admin:grant", "admin:g7a");
+    await L.emit("active", b, 300, "admin:grant", "admin:g7b");
+    await L.emit("active", c, 100, "admin:grant", "admin:g7c");
+    // b wins big at a game, c loses, d only ever plays (never earned)
+    await L.debit(b, 100, "game:slot:bet", "g7-b1");
+    await L.credit(b, 1_100, "game:slot:win", "g7-b1");
+    await L.debit(c, 60, "game:roulette:bet", "g7-c1");
+    await L.credit(d, 50, "game:blackjack:win", "g7-d1"); // house credit to a wallet with no emissions
+    // replays are no-ops on every board
+    await L.credit(b, 1_100, "game:slot:win", "g7-b1");
+    await L.debit(c, 60, "game:roulette:bet", "g7-c1");
+    // non-game house moves don't count as game results
+    await L.credit(a, 999, "refund:test", "g7-a-refund");
+
+    const seasonRows = await season.leaderboard(s7);
+    assert.deepEqual(
+      seasonRows.map((r) => [r.address, r.points, r.games, r.total]),
+      [
+        [a, 500, 0, 500],
+        [b, 300, 1_000, 1_300],
+        [c, 100, -60, 40],
+      ],
+      "season board still ranks by earned points; game net rides along",
+    );
+    const gameRows = await season.leaderboard(s7, undefined, "games");
+    assert.deepEqual(
+      gameRows.map((r) => [r.rank, r.address, r.points, r.games, r.total]),
+      [
+        [1, b, 300, 1_000, 1_300],
+        [2, a, 500, 0, 500],
+        [3, d, 0, 50, 50],
+        [4, c, 100, -60, 40],
+      ],
+      "the 'with games' board counts game wins (and losses)",
+    );
+    assert.deepEqual(await season.myRank(b, s7), { rank: 2, points: 300, games: 1_000, gamesRank: 1 });
+    assert.equal(await s.zscore(K.lb(s7), b), 300, "game wins never touch the settlement board");
+    assert.equal(await s.zscore(K.lb(s7), d), null, "a games-only wallet has no season-earned points");
+    assert.equal(await s.zscore(K.lbBucket(s7, "active"), b), 300, "nor the bucket board (pro-rata basis)");
+    assert.equal(await s.num(K.pool(s7, "active")), 900, "nor the pool budget");
+    // a revoke moves the 'with games' total too
+    await L.revokeEmission("active", a, 200, "admin:revoke", "admin:g7a-rev", undefined, s7);
+    assert.equal(await s.zscore(K.lbTotal(s7), a), 300);
+    // season-end payouts are not instant emissions: they stay off both display boards
+    assert.equal(await s.zscore(K.gameNet(s7), a), null);
   });
 
   // ── a whole season, start to settlement (season 4: clean counters) ──
