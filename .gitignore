@@ -54,3 +54,10 @@ contracts/lib/
 
 .vercel
 .env*
+
+# private notes: never in the public repo (also in .git/info/exclude)
+/BRIEF.md
+/research/
+
+# local build folders
+/.next-*/

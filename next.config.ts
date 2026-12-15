@@ -32,6 +32,13 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["grammy"],
   async redirects() {
     return [
+      // one host: sign-in (SIWE domain) and the session cookie live on the apex
+      {
+        source: "/:path*",
+        has: [{ type: "host", value: "www.simpcult.com" }],
+        destination: "https://simpcult.com/:path*",
+        statusCode: 308,
+      },
       { source: "/verify", destination: "/join", statusCode: 301 },
       { source: "/security", destination: "/join", statusCode: 301 },
       { source: "/checker", destination: "/", statusCode: 301 },

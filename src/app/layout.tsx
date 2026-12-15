@@ -62,7 +62,14 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { themeColor: "#29133A", colorScheme: "dark", viewportFit: "cover" };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
-  const cookie = (await headers()).get("cookie");
+  // only wagmi's own cookie goes to the client: props are serialised into the
+  // page, and the full header would copy the httpOnly session token into HTML
+  const raw = (await headers()).get("cookie") ?? "";
+  const cookie =
+    raw
+      .split(/;\s*/)
+      .filter((c) => c.startsWith("wagmi."))
+      .join("; ") || null;
   return (
     <html lang="en" className={`${inter.variable} ${bodoni.variable} ${mono.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col">

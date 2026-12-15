@@ -83,7 +83,9 @@ function forcedFromUrl(): Quality | null {
   if (typeof window === "undefined") return null;
   try {
     const forced = new URLSearchParams(window.location.search).get("quality");
-    if (forced === "high" || forced === "mid" || forced === "low") return forced;
+    // a shared link can't pin the heaviest tier (and switch off adaptation) on someone's phone
+    if (forced === "high" && process.env.NODE_ENV !== "production") return forced;
+    if (forced === "mid" || forced === "low") return forced;
   } catch {}
   return null;
 }

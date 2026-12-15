@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { parseAbi } from "viem";
 import { publicClient } from "@/lib/server/chain";
 import { NFT_ADDRESS } from "@/lib/config";
+import { clientIp, rateLimit } from "@/lib/server/ratelimit";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,7 @@ export const dynamic = "force-dynamic";
 
 const GATEWAYS = ["https://gateway.pinata.cloud/ipfs/", "https://ipfs.filebase.io/ipfs/", "https://ipfs.io/ipfs/"];
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
-const MAX_ID = 10_000; // the collection is ~421 tokens; leave room to grow
+const MAX_ID = 2_000; // the collection is ~421 tokens; leave room to grow
 const META_MAX = 64 * 1024;
 const IMAGE_MAX = 2 * 1024 * 1024;
 const TIMEOUT_MS = 6000;
@@ -101,7 +102,13 @@ async function fromIpfs(path: string, max: number, accept: (type: string) => boo
 }
 
 const fail = (status: number, error: string) =>
-  NextResponse.json({ error }, { status, headers: { "cache-control": "no-store" } });
+  NextResponse.json(
+    { error },
+    // misses are cached briefly at the edge so repeats (or a cache-busting loop) don't reach the gateways
+    { status, headers: { "cache-control": status === 429 || status === 400 ? "no-store" : "public, s-maxage=300" } },
+  );
+/** uncached work per IP: a cold slot page needs a few dozen faces, a loop of ids needs far more */
+const COLD_PER_MIN = 60;
 
 export async function GET(req: Request) {
   const raw = new URL(req.url).searchParams.get("id") ?? "";
@@ -114,6 +121,11 @@ export async function GET(req: Request) {
 
   let hit = cache.get(id);
   if (!hit || Date.now() - hit.at > CACHE_MS) {
+    try {
+      if (!(await rateLimit("face", clientIp(req), COLD_PER_MIN, 60))) return fail(429, "slow down");
+    } catch {
+      /* limiter storage down: serve, the gateways have their own limits */
+    }
     let uri: string;
     try {
       uri = await publicClient.readContract({ address: NFT_ADDRESS, abi, functionName: "tokenURI", args: [BigInt(id)] });

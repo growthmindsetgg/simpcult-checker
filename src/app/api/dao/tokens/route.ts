@@ -3,6 +3,7 @@ import { getAddress, isAddress } from "viem";
 import { publicClient, erc721Abi } from "@/lib/server/chain";
 import { NFT_ADDRESS } from "@/lib/config";
 import { kv } from "@/lib/server/store";
+import { clientIp, rateLimit } from "@/lib/server/ratelimit";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +50,15 @@ async function ownerMap(): Promise<Record<string, number[]>> {
 export async function GET(req: Request) {
   const address = new URL(req.url).searchParams.get("address") ?? "";
   if (!isAddress(address)) return NextResponse.json({ error: "bad address" }, { status: 400 });
-  const map = await ownerMap();
-  const tokenIds = map[getAddress(address).toLowerCase()] ?? [];
-  return NextResponse.json({ address, tokenIds }, { headers: { "cache-control": "no-store" } });
+  try {
+    if (!(await rateLimit("dao-tokens", clientIp(req), 30, 60))) {
+      return NextResponse.json({ error: "slow down" }, { status: 429, headers: { "cache-control": "no-store" } });
+    }
+    const map = await ownerMap();
+    const tokenIds = map[getAddress(address).toLowerCase()] ?? [];
+    return NextResponse.json({ address, tokenIds }, { headers: { "cache-control": "no-store" } });
+  } catch (e) {
+    console.error("dao/tokens", e);
+    return NextResponse.json({ error: "couldn't read the chain, try again" }, { status: 503, headers: { "cache-control": "no-store" } });
+  }
 }

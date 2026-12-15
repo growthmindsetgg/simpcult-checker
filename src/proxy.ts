@@ -1,0 +1,102 @@
+import { NextResponse, type NextRequest } from "next/server";
+
+/**
+ * Runs before every page and API request (see `config.matcher`).
+ *
+ * 1. API writes (POST/PUT/PATCH/DELETE under /api) must come from this site:
+ *    a cross-site Origin, or a browser's Sec-Fetch-Site saying cross-site, is
+ *    refused with 403. Bodies are capped at 64 KB from the declared length, and
+ *    a write without a length (chunked) is refused, so no route parses a huge
+ *    body. Server-to-server callers are exempt: Telegram's webhook (its own
+ *    secret header) and the cron routes (bearer secret, GET only).
+ *    Routes keep their own checks too; this is the floor for every route,
+ *    including frozen ones.
+ * 2. Pages get a per-request nonce CSP: only scripts Next.js tags with the
+ *    nonce (and what they load, via 'strict-dynamic') can run, so an injected
+ *    inline <script> or handler is blocked. The rest of the policy matches the
+ *    static headers in next.config.ts.
+ */
+
+const API_EXEMPT = ["/api/telegram/webhook", "/api/cron/"];
+const MAX_BODY = 64 * 1024;
+const WRITE = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+const refuse = (status: number, error: string) =>
+  NextResponse.json({ error }, { status, headers: { "cache-control": "no-store" } });
+
+function guardApi(req: NextRequest): NextResponse | null {
+  if (!WRITE.has(req.method)) return null;
+  const path = req.nextUrl.pathname;
+  if (API_EXEMPT.some((p) => path === p || path.startsWith(p))) return null;
+
+  // same rule as crossSite() in src/lib/server/http.ts (that file is server-only)
+  const host = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim() || req.headers.get("host");
+  const origin = req.headers.get("origin");
+  if (origin) {
+    let ok = false;
+    try {
+      ok = !!host && new URL(origin).host.toLowerCase() === host.toLowerCase();
+    } catch {
+      ok = false;
+    }
+    if (!ok) return refuse(403, "cross-site request refused");
+  }
+  const site = req.headers.get("sec-fetch-site");
+  if (site && site !== "same-origin" && site !== "none") return refuse(403, "cross-site request refused");
+
+  const len = req.headers.get("content-length");
+  if (len === null) {
+    if (req.headers.get("transfer-encoding")) return refuse(411, "length required");
+  } else if (!/^\d{1,9}$/.test(len) || Number(len) > MAX_BODY) {
+    return refuse(413, "request too large");
+  }
+  return null;
+}
+
+function pageCsp(nonce: string): string {
+  const dev = process.env.NODE_ENV !== "production";
+  return [
+    "default-src 'self'",
+    // dev only: React's dev tooling (stack reconstruction) uses eval
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "media-src 'self'",
+    "font-src 'self' data:",
+    "connect-src 'self' https://*.monad.xyz https://rpc-mainnet.monadinfra.com https://*.walletconnect.com https://*.walletconnect.org wss://*.walletconnect.com wss://*.walletconnect.org https://*.reown.com wss://*.reown.com https://api.web3modal.org",
+    "frame-src 'self' https://verify.walletconnect.com https://verify.walletconnect.org https://verify.reown.com",
+    "worker-src 'self' blob:",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "object-src 'none'",
+    ...(dev ? [] : ["upgrade-insecure-requests"]),
+  ].join("; ");
+}
+
+export function proxy(req: NextRequest) {
+  if (req.nextUrl.pathname.startsWith("/api/")) return guardApi(req) ?? NextResponse.next();
+
+  const nonce = btoa(crypto.randomUUID());
+  const csp = pageCsp(nonce);
+  const headers = new Headers(req.headers);
+  headers.set("x-nonce", nonce);
+  headers.set("content-security-policy", csp);
+  const res = NextResponse.next({ request: { headers } });
+  res.headers.set("content-security-policy", csp);
+  return res;
+}
+
+export const config = {
+  matcher: [
+    "/api/:path*",
+    {
+      // pages only: not static files, images, icons or prefetches
+      source: "/((?!api|_next/static|_next/image|favicon.ico|icon.svg|apple-icon|.*\\.(?:png|jpg|jpeg|webp|gif|svg|ico|woff2?|glb|gltf|ktx2|mp3|ogg|wav|json|txt|xml)$).*)",
+      missing: [
+        { type: "header", key: "next-router-prefetch" },
+        { type: "header", key: "purpose", value: "prefetch" },
+      ],
+    },
+  ],
+};
