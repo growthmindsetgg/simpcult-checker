@@ -9,6 +9,7 @@ import Link from "next/link";
 import { startTransition, useEffect, useState, useSyncExternalStore } from "react";
 import { ARENA_GAMES, BET_STEPS, TARGET_RTP, type ArenaGameId } from "../config";
 import { useRouletteTier } from "@/games/roulette/ui/tier";
+import { demoSnapshot } from "./demo";
 import { FlatShow } from "./FlatShow";
 import { arenaStage } from "./showStore";
 import { fmt, useArenaGame } from "./useArenaGame";
@@ -59,6 +60,7 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
   const reduced = useReducedMotion();
   const tier = useRouletteTier();
   const g = useArenaGame(game, reduced);
+  const demo = useSyncExternalStore(demoSnapshot.subscribe, demoSnapshot.get, demoSnapshot.server);
   const open3d = useIdleGate(!!tier);
   const ready3d = useSyncExternalStore(arenaStage.subscribe, () => arenaStage.ready, () => false);
   const [showFair, setShowFair] = useState(false);
@@ -73,7 +75,7 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
           <h1 className={s.title}>{cfg.name}</h1>
         </div>
         <div className={s.balance}>
-          <span>points</span>
+          <span>{demo ? "demo · pretend points" : "points"}</span>
           <strong>{g.balance === null ? "…" : fmt(g.balance)}</strong>
         </div>
       </header>

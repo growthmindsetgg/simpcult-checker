@@ -1,7 +1,8 @@
 /**
- * Dev-only preview (`?demo=1`, never in production builds): a local stand-in for the arena API, so
- * the stage can be built and screenshotted without a wallet. Same engine and fairness code as the
- * server; points are pretend.
+ * Demo mode (`?demo=1`): a local stand-in for the arena API, so the games can be tried without a
+ * wallet. Same engine and fairness code as the server; points are pretend and nothing is sent.
+ * On in dev builds and on Vercel preview hosts (*.vercel.app), where the real arena API refuses to
+ * run because previews share production's points database. Never on simpcult.com.
  */
 import type { ArenaGameId } from "../config";
 import { lineupFor, settle } from "../engine";
@@ -9,9 +10,14 @@ import { randomHex, scriptFor, sha256Hex, winnerFor } from "../fair";
 import type { ArenaPlayResponse, ArenaState } from "../types";
 
 export const demoOn = (): boolean => {
-  if (process.env.NODE_ENV === "production" || typeof window === "undefined") return false;
-  return new URLSearchParams(window.location.search).get("demo") === "1";
+  if (typeof window === "undefined") return false;
+  const allowed = process.env.NODE_ENV !== "production" || window.location.hostname.endsWith(".vercel.app");
+  return allowed && new URLSearchParams(window.location.search).get("demo") === "1";
 };
+
+const noSubscribe = () => () => {};
+/** demoOn() for render: false on the server and during hydration, the real value after */
+export const demoSnapshot = { subscribe: noSubscribe, get: demoOn, server: () => false };
 
 /** `?winner=N` forces the shown winner (screenshots of a win/loss); fairness then reads "failed" */
 const forcedWinner = (): number | null => {

@@ -11,6 +11,10 @@ const noStore = { "cache-control": "no-store" };
 export async function GET(_req: Request, ctx: { params: Promise<{ game: string }> }) {
   const { game } = await ctx.params;
   if (!isArenaGameId(game)) return NextResponse.json({ code: "bad-request", error: "no such game" }, { status: 404, headers: noStore });
+  // a Vercel preview shares production's points database: arena rounds never run there
+  if (process.env.VERCEL_ENV === "preview") {
+    return NextResponse.json({ code: "server", error: "this is a preview. add ?demo=1 to the address to play with pretend points." }, { status: 503, headers: noStore });
+  }
   const s = await getSession();
   if (!s) {
     return NextResponse.json({ code: "unauthorized", error: "sign in with your wallet to play" }, { status: 401, headers: noStore });
