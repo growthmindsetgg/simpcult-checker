@@ -96,7 +96,8 @@ export function JoinFlow() {
     if (qVia === "send" || qVia === "wallet") setVia(qVia);
   }
   const [skippedFor, setSkippedFor] = useState<string | null>(() => (typeof window === "undefined" ? null : store.get<string>(SKIP_KEY)));
-  const [editingTg, setEditingTg] = useState(false);
+  // "/join?tg=1" (the portal's "add the right handle") opens the Telegram form directly
+  const [editingTg, setEditingTg] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tg") === "1");
 
   const verified = mounted && !!session;
   const skipped = !!session && skippedFor === session.address.toLowerCase();
@@ -179,7 +180,7 @@ export function JoinFlow() {
               <p className="flex items-center gap-2 text-sm text-mute">
                 <Icon name="spinner" /> Checking…
               </p>
-            ) : tg.data && !tg.data.holder && !link ? (
+            ) : tg.data && !tg.data.holder && !link && !editingTg ? (
               <XHandleForm onDone={skip} onSkip={skip} />
             ) : (
               <TelegramForm

@@ -42,7 +42,16 @@ const RESERVED = new Set([...TEAM.map((t) => t.handle), "0xlive2own", "cryptodur
 export const isReservedHandle = (h: string) => RESERVED.has(h.toLowerCase());
 
 /** an admin took the wallet's handle off (wrong / not in the group); the wallet sees why */
-export type Removed = { handle: string; reason: string; at: number; by: string };
+export type Removed = {
+  handle: string;
+  reason: string;
+  at: number;
+  by: string;
+  /** the admin confirmation it had, put back on undo */
+  confirmed?: Confirmed | null;
+  /** the wallet has since added another handle: stop showing the notice */
+  cleared?: boolean;
+};
 
 async function readRemoved(address: string): Promise<Removed | null> {
   try {
@@ -116,7 +125,7 @@ export async function telegramStanding(address: string): Promise<TelegramStandin
   // an admin can remove it later. Team handles need an admin confirmation first.
   const showable = !!link && (verified || !isReservedHandle(link.handle));
   const publicName = showable && pref?.show && link ? link.handle : null;
-  const base = { live, tier, confirmed, verified, link, pref, publicName, showable, removed: link ? null : removed };
+  const base = { live, tier, confirmed, verified, link, pref, publicName, showable, removed: link || removed?.cleared ? null : removed };
   if (!live) {
     // before the bot: today's multipliers (typed handle = 3x)
     return { multiplier: link ? m : 1, ...base };
@@ -232,8 +241,10 @@ export async function removeHandle(address: string, by: string, reason: string):
   const a = address.toLowerCase();
   const link = await telegramLink(a).catch(() => null);
   if (!link) throw new Error("no_link");
-  const rec: Removed = { handle: link.handle, reason, at: Date.now(), by };
+  const rec: Removed = { handle: link.handle, reason, at: Date.now(), by, confirmed: await readConfirmed(a) };
   await store().set(K.tgRemoved(a), rec);
+  // the wallet can't simply type the same handle back in; only an admin undo frees it
+  await store().hsetStr(K.tgBlocked(a), link.handle.toLowerCase(), String(rec.at));
   await removeTelegram(getAddress(a));
   await store().del(K.tgConfirmed(a));
   await dropPublicName(a);
@@ -241,24 +252,50 @@ export async function removeHandle(address: string, by: string, reason: string):
   return rec;
 }
 
-export async function undoRemoveHandle(address: string, by: string): Promise<"restored" | "none" | "has_link" | "taken"> {
+/**
+ * Undo the last removal: unblock the handle and, if the wallet has no handle
+ * now, re-link it (with the confirmation it had). If the wallet has added
+ * another handle since, it's only unblocked ("unblocked").
+ */
+export async function undoRemoveHandle(address: string, by: string): Promise<"restored" | "unblocked" | "none" | "taken"> {
   const a = address.toLowerCase();
   const rec = await readRemoved(a);
   if (!rec) return "none";
-  if (await telegramLink(a).catch(() => null)) return "has_link";
+  await store().hdel(K.tgBlocked(a), rec.handle.toLowerCase());
+  if (await telegramLink(a).catch(() => null)) {
+    await store().del(K.tgRemoved(a));
+    await store().lpush(K.tgLog(), { action: "unblock", address: a, handle: rec.handle, at: Date.now(), by }, 500);
+    return "unblocked";
+  }
   const r = await declareHandle(getAddress(a), rec.handle);
   if (!r.ok) return "taken";
+  if (rec.confirmed && rec.confirmed.handle.toLowerCase() === rec.handle.toLowerCase()) await store().set(K.tgConfirmed(a), rec.confirmed);
   await store().del(K.tgRemoved(a));
   await syncPublicName(a);
   await store().lpush(K.tgLog(), { action: "undo_remove", address: a, handle: rec.handle, at: Date.now(), by }, 500);
   return "restored";
 }
 
-/** the wallet entered a new handle: the removal notice has done its job */
+/** an admin removed this handle from this wallet, so the wallet can't re-add it */
+export async function isHandleBlocked(address: string, handle: string): Promise<boolean> {
+  try {
+    const [v] = await store().hmgetStr(K.tgBlocked(address.toLowerCase()), [handle.toLowerCase()]);
+    return v !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** the last removal, for the admin panel (also after the wallet added another handle) */
+export async function removedRecord(address: string): Promise<Removed | null> {
+  return readRemoved(address.toLowerCase());
+}
+
+/** the wallet entered a new handle: the removal notice has done its job (kept for an admin undo) */
 export async function clearRemoved(address: string): Promise<void> {
-  await store()
-    .del(K.tgRemoved(address.toLowerCase()))
-    .catch(() => {});
+  const a = address.toLowerCase();
+  const rec = await readRemoved(a);
+  if (rec && !rec.cleared) await store().set(K.tgRemoved(a), { ...rec, cleared: true } satisfies Removed).catch(() => {});
 }
 
 /** kept for callers that only need yes/no (the 3× before the rule is live) */

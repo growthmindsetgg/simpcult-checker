@@ -3,7 +3,7 @@ import { nftBalance } from "@/lib/server/chain";
 import { botConfigured, declareHandle, normalizeHandle, removeTelegram, telegramLink } from "@/lib/server/telegram";
 import { clientIp, rateLimit } from "@/lib/server/ratelimit";
 import { crossSite, fail, guard, json, tooMany } from "@/lib/server/http";
-import { clearRemoved, setShowTelegram, syncPublicName } from "@/lib/points/telegram";
+import { clearRemoved, isHandleBlocked, setShowTelegram, syncPublicName } from "@/lib/points/telegram";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +35,9 @@ export const POST = guard(async (req: Request) => {
   const handle = normalizeHandle(body?.handle ?? body?.username);
   if (!handle) {
     return fail(400, "telegram usernames are 5–32 letters, digits or underscores, start with a letter and don’t end with _");
+  }
+  if (await isHandleBlocked(s.address, handle)) {
+    return fail(409, `an admin removed @${handle} from this wallet. add your own handle, or ask an admin if that was a mistake`);
   }
   const r = await declareHandle(s.address, handle);
   if (!r.ok) return fail(409, `@${handle} is already linked to another wallet`);

@@ -1,6 +1,6 @@
 import { getBalance, normAddr } from "@/lib/points/ledger";
 import { forfeitLog, forfeitRecord, forfeitWallet, restoreWallet } from "@/lib/points/forfeit";
-import { confirmTelegram, removeHandle, telegramStanding, unconfirmTelegram, undoRemoveHandle } from "@/lib/points/telegram";
+import { confirmTelegram, removeHandle, removedRecord, telegramStanding, unconfirmTelegram, undoRemoveHandle } from "@/lib/points/telegram";
 import { assertSameOrigin, handle, HttpError, ok, readJson, requireAdmin } from "@/lib/points/http";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +18,7 @@ async function status(a: string) {
     balance,
     forfeit,
     telegram: tg.link ? { handle: tg.link.handle, method: tg.link.method, confirmed: tg.confirmed, shown: !!tg.publicName } : null,
-    removed: tg.removed,
+    removed: await removedRecord(a),
   };
 }
 
@@ -29,7 +29,8 @@ async function status(a: string) {
  *        action "confirm_tg"      → mark the wallet's Telegram handle as checked in the Simp Cult group
  *        action "unconfirm_tg"    → drop that mark
  *        action "remove_tg"       → take the handle off (wrong / not in the group; note required, logged)
- *        action "undo_remove_tg"  → put the removed handle back (if nobody took it meanwhile)
+ *        action "undo_remove_tg"  → unblock the removed handle and put it back (if the wallet has no
+ *                                   other handle now and nobody took it meanwhile)
  *        action "forfeit"         → take ALL its points (idempotent; note required)
  *        action "restore"         → pay a forfeit back (idempotent)
  */
@@ -70,7 +71,6 @@ export const POST = handle(async (req: Request) => {
     case "undo_remove_tg": {
       const r = await undoRemoveHandle(a, by);
       if (r === "none") throw new HttpError(404, "nothing to undo for that wallet", "none");
-      if (r === "has_link") throw new HttpError(409, "the wallet already added a new handle", "has_link");
       if (r === "taken") throw new HttpError(409, "another wallet has taken that handle since", "taken");
       break;
     }

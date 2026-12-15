@@ -1644,9 +1644,27 @@ async function runStore() {
       const st = await tgm.telegramStanding(Dw);
       assert.equal(st.link, null);
       assert.equal(st.removed.reason, "not in the Simp Cult group");
+      assert.equal(await tgm.isHandleBlocked(Dw, "HARNESS"), true, "the wallet can't type the removed handle back in (any case)");
+      assert.equal(await tgm.isHandleBlocked(Ow, "harness"), false, "only that wallet is blocked");
+      // it adds another handle: notice cleared, the block stays
+      await tgm.clearRemoved(Dw);
+      assert.equal((await tgm.telegramStanding(Dw)).removed, null, "notice hidden once cleared");
+      assert.equal(await tgm.isHandleBlocked(Dw, "harness"), true, "switching handles doesn't lift the block");
       assert.equal(await tgm.undoRemoveHandle(Ow, "0xadmin"), "none");
       assert.equal(await tgm.undoRemoveHandle(Dw, "0xadmin"), "restored");
+      assert.equal(await tgm.isHandleBlocked(Dw, "harness"), false, "undo lifts the block");
       assert.deepEqual(await tgm.publicNames([Dw]), ["harness"], "undo: the handle (still opted in) is back");
+      // a confirmed handle removed and put back keeps its confirmation
+      await tgm.confirmTelegram(Dw, "0xadmin");
+      await tgm.removeHandle(Dw, "0xadmin", "test");
+      assert.equal(await tgm.undoRemoveHandle(Dw, "0xadmin"), "restored");
+      assert.deepEqual(await tgm.publicNameInfo([Dw]), [{ name: "harness", verified: true }], "undo restores the confirmation");
+      // the wallet added another handle meanwhile: undo only unblocks
+      await tgm.removeHandle(Dw, "0xadmin", "test");
+      tgLinks.add(Dw);
+      tgHandles.set(Dw.toLowerCase(), "otherhandle");
+      assert.equal(await tgm.undoRemoveHandle(Dw, "0xadmin"), "unblocked");
+      assert.equal(await tgm.isHandleBlocked(Dw, "harness"), false);
       assert.equal((await tgm.telegramStanding(Dw)).removed, null);
     } finally {
       tgLinks.delete(Dw);

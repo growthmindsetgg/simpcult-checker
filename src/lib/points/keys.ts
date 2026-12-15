@@ -45,6 +45,8 @@ export const K = {
   tgConfirmed: (a: string) => `${P}:tgok:${a.toLowerCase()}`,
   /** admin removed the wallet's handle ({ handle, reason, at, by }); the wallet sees it */
   tgRemoved: (a: string) => `${P}:tgremoved:${a.toLowerCase()}`,
+  /** handles an admin removed from this wallet (hash: lowercase handle → at); it can't re-add them */
+  tgBlocked: (a: string) => `${P}:tgblocked:${a.toLowerCase()}`,
   /** admin Telegram actions log (remove / undo) */
   tgLog: () => `${P}:tglog`,
   /** admin forfeit record per wallet ({ id, at, by, note, revoked, house, restoredAt? }) */

@@ -456,7 +456,7 @@ type WalletStatus = {
   balance: number;
   forfeit: { id: string; at: number; note: string; house: number; revoked: [string, number][]; restoredAt?: number } | null;
   telegram: { handle: string; method: string; confirmed: boolean; shown: boolean } | null;
-  removed: { handle: string; reason: string; at: number } | null;
+  removed: { handle: string; reason: string; at: number; cleared?: boolean } | null;
 };
 
 /**
@@ -539,15 +539,19 @@ function WalletTools() {
                 type="button"
                 className={cx("btn btn-ghost btn-on-paper", s.rejectBtn)}
                 disabled={act.isPending || note.trim().length < 3}
-                title={note.trim().length < 3 ? "Write the reason below first (the wallet sees it)" : undefined}
+                title={
+                  note.trim().length < 3
+                    ? "Write the reason below first (the wallet sees it)"
+                    : "Takes the handle off the board and blocks this wallet from re-adding it. The wallet loses its Telegram bonus until it adds its own handle."
+                }
                 onClick={() => act.mutate("remove_tg")}
               >
                 Remove @{st.telegram.handle}
               </button>
             )}
-            {st.removed && !st.telegram && (
+            {st.removed && (
               <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending} onClick={() => act.mutate("undo_remove_tg")}>
-                Undo removal (@{st.removed.handle})
+                {st.telegram ? `Unblock @${st.removed.handle}` : `Undo removal (@${st.removed.handle})`}
               </button>
             )}
             {open ? (

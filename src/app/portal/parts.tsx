@@ -1212,7 +1212,7 @@ export function ProfileCard({ me }: { me: Me }) {
               ) : tg.removed ? (
                 <>
                   An admin removed @{tg.removed.handle}: {tg.removed.reason}.{" "}
-                  <Link href="/join" className={cx(s.inkLink, s.tapLink)}>
+                  <Link href="/join?tg=1" className={cx(s.inkLink, s.tapLink)}>
                     Add the right handle
                   </Link>
                 </>
