@@ -86,6 +86,11 @@ return {g, t}
 `;
 
 const keep = config.POINTS_CONFIG.ledgerKeep;
+// this UTC week (Monday 00:00), for seeding the weekly game board from the ledgers
+const now = Date.now();
+const dow = (new Date(now).getUTCDay() + 6) % 7;
+const weekStart = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate() - dow);
+const week = new Date(weekStart).toISOString().slice(0, 10);
 const balPrefix = K.bal("");
 const wallets = new Set();
 let cursor = "0";
@@ -123,10 +128,19 @@ for (const a of wallets) {
       } else if (e.season !== season) olderSeasons += e.amount;
     }
   }
+  // weekly board: game entries since Monday, if the kept ledger reaches back that far
+  const weekCovered = complete || (entries.length > 0 && Number(entries[entries.length - 1].ts) < weekStart);
+  let weekNet = 0;
+  let weekRounds = 0;
+  for (const e of entries) {
+    if (Number(e.ts) < weekStart || !String(e.reason).startsWith("game:")) continue;
+    weekNet += e.amount;
+    if (e.amount < 0 && String(e.reason).endsWith(":bet")) weekRounds++;
+  }
   const adjust = complete ? identity - fromLedger : 0;
   const value = identity - adjust;
   if (complete && adjust !== 0) mismatches++;
-  rows.push({ a, bal, lb, identity, fromLedger, complete, adjust, otherHouse, olderSeasons, value });
+  rows.push({ a, bal, lb, identity, fromLedger, complete, adjust, otherHouse, olderSeasons, value, weekCovered, weekNet, weekRounds });
 }
 
 const played = rows.filter((x) => x.value !== 0);
@@ -139,6 +153,11 @@ for (const x of rows.filter((y) => y.complete && y.adjust !== 0).slice(0, 20)) {
   console.log(
     `    ${short(x.a)} bal ${x.bal} lb ${x.lb} → identity ${x.identity}, ledger ${x.fromLedger} (other house ${x.otherHouse}, older seasons ${x.olderSeasons})`,
   );
+}
+const weekRows = rows.filter((x) => x.weekCovered && x.weekRounds > 0);
+console.log(`  week ${week}: ${weekRows.length} wallets played (ledger short of Monday: ${rows.filter((x) => !x.weekCovered && x.weekNet !== 0).length})`);
+for (const x of [...weekRows].sort((p, q) => q.weekNet - p.weekNet).slice(0, 8)) {
+  console.log(`    ${short(x.a)} week ${x.weekNet > 0 ? "+" : ""}${x.weekNet} · ${x.weekRounds} rounds`);
 }
 console.log("  biggest game results:");
 for (const x of [...played].sort((p, q) => Math.abs(q.value) - Math.abs(p.value)).slice(0, 10)) {
@@ -159,3 +178,19 @@ for (const x of rows) {
   }
 }
 console.log(`applied: ${wrote}/${rows.length} wallets set on gnet:${season} and lbt:${season}`);
+// weekly board: set (not add) each wallet's ledger figure, so a rerun gives the same result
+let wk = 0;
+for (const x of weekRows) {
+  try {
+    await r.zadd(K.gameWeek(week), { score: x.weekNet, member: x.a });
+    await r.zadd(K.gameWeekRounds(week), { score: x.weekRounds, member: x.a });
+    wk++;
+  } catch (e) {
+    console.error(`  week board failed for ${short(x.a)}: ${redact(e).split("\n")[0]}`);
+  }
+}
+if (wk) {
+  await r.expire(K.gameWeek(week), 5_184_000);
+  await r.expire(K.gameWeekRounds(week), 5_184_000);
+}
+console.log(`applied: ${wk} wallets on the week ${week} game board`);
