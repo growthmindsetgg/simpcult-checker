@@ -1,6 +1,7 @@
 import "server-only";
 import { type BucketId } from "./config";
-import { emit, type Receipt } from "./ledger";
+import { emit, PointsError, type Receipt } from "./ledger";
+import { isForfeited } from "./forfeit";
 import { syncPublicName, telegramStanding } from "./telegram";
 import { isShareBucket, quote, recordActivity } from "./pace";
 
@@ -26,8 +27,11 @@ export async function payActivity(
   refId: string,
   meta: Record<string, unknown> = {},
 ): Promise<Receipt & { multiplier: number; units: number }> {
+  if (await isForfeited(address)) {
+    throw new PointsError("forfeited", "this wallet's points were forfeited. ask an admin if you think that's wrong.");
+  }
   const st = await telegramStanding(address);
-  if (st.live) await syncPublicName(address, st);
+  await syncPublicName(address, st);
   const multiplier = st.multiplier;
   const units = Math.max(1, Math.round(base * multiplier));
   if (!isShareBucket(bucket)) {

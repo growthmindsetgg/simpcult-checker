@@ -171,14 +171,16 @@ export function JoinFlow() {
           <StepCard
             n={2}
             step={step}
-            title="Add Telegram"
-            note="Optional, 3× points"
-            summary={link ? <>@{link.handle} · 3× on</> : skipped ? "Skipped" : null}
+            title={tg.data && !tg.data.holder ? "Add your X" : "Add Telegram"}
+            note={tg.data && !tg.data.holder ? "For Monad users and card holders" : "Optional, 3× points"}
+            summary={link ? <>@{link.handle} · 3× on</> : skipped ? "Done" : null}
           >
             {tg.isLoading ? (
               <p className="flex items-center gap-2 text-sm text-mute">
                 <Icon name="spinner" /> Checking…
               </p>
+            ) : tg.data && !tg.data.holder && !link ? (
+              <XHandleForm onDone={skip} onSkip={skip} />
             ) : (
               <TelegramForm
                 current={link}
@@ -749,6 +751,17 @@ function TelegramForm({
         Add your Telegram for <span className="text-text">3x points on every activity</span>.
         {holder ? " Holders also use it for the holders’ chat." : ""} It&rsquo;s optional. Skip it and add it later.
       </p>
+      <div role="note" className="rounded-lg border border-[var(--bad,#e5484d)]/40 bg-[var(--bad,#e5484d)]/10 p-3 text-[13px] leading-relaxed text-text">
+        <b>Use your real username.</b> If the username is wrong, or isn&rsquo;t a member of the Simp Cult Telegram group, this
+        wallet loses <b>all</b> of its points.
+        {holder ? (
+          <>
+            {" "}
+            Hold a Simp but not in the group yet? DM a founder, <span className="mono">@0xlive2own</span> or{" "}
+            <span className="mono">@cryptodurgesh</span>, to get in first.
+          </>
+        ) : null}
+      </div>
       <label htmlFor={`${ids}-tg`} className="t-label block">
         Telegram username
       </label>
@@ -803,6 +816,75 @@ function TelegramForm({
             Skip for now
           </button>
         )}
+      </div>
+    </form>
+  );
+}
+
+/* ─── step 2 for non-holders: X username + "I don't hold a Simp" ─────────── */
+const X_RE = /^[A-Za-z0-9_]{1,15}$/;
+function XHandleForm({ onDone, onSkip }: { onDone: () => void; onSkip: () => void }) {
+  const ids = useId();
+  const [raw, setRaw] = useState("");
+  const [noNft, setNoNft] = useState(false);
+  const handle = raw
+    .trim()
+    .replace(/^(https?:\/\/)?(www\.)?(x|twitter)\.com\//i, "")
+    .replace(/^@/, "");
+  const valid = X_RE.test(handle);
+  const save = useMutation({
+    mutationFn: () => api<{ handle: string; code?: string }>("/api/points/x-handle", { method: "POST", body: JSON.stringify({ handle, noNft: true }) }),
+    onSuccess: (d) => {
+      toast.ok("X username saved", `@${d.handle}. Post your code from it on the portal to verify.`);
+      onDone();
+    },
+  });
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid && noNft && !save.isPending) save.mutate();
+      }}
+    >
+      <p className="text-sm leading-relaxed text-dim">
+        Part of the Monad community onchain, or hold a Monad card? Add your X (Twitter) username. No Telegram needed.
+      </p>
+      <label htmlFor={`${ids}-x`} className="t-label block">
+        X username
+      </label>
+      <input
+        id={`${ids}-x`}
+        name="x-username"
+        className="input mono"
+        placeholder="@yourhandle"
+        value={raw}
+        onChange={(e) => setRaw(e.target.value)}
+        spellCheck={false}
+        autoComplete="off"
+        autoCapitalize="off"
+        aria-invalid={handle.length > 0 && !valid}
+        aria-describedby={`${ids}-x-hint`}
+      />
+      <p id={`${ids}-x-hint`} className={`text-[13px] ${handle.length > 0 && !valid ? "text-bad" : "text-mute"}`}>
+        {handle.length > 0 && !valid ? "Up to 15 letters, digits or _." : "You verify it on the portal by posting a short code from it."}
+      </p>
+      <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-text">
+        <input type="checkbox" className="h-5 w-5 shrink-0 accent-[var(--gold)]" checked={noNft} onChange={(e) => setNoNft(e.target.checked)} />
+        <span>I don&rsquo;t hold any Simp Cult NFT</span>
+      </label>
+      {save.error && (
+        <p role="alert" className="text-[13px] text-bad">
+          {humanError(save.error)}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2 pt-1">
+        <button type="submit" className="btn btn-primary" disabled={!valid || !noNft || save.isPending} aria-busy={save.isPending}>
+          {save.isPending ? <Icon name="spinner" /> : "Save X username"}
+        </button>
+        <button type="button" className="btn btn-ghost" onClick={onSkip} disabled={save.isPending}>
+          Skip for now
+        </button>
       </div>
     </form>
   );

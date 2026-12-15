@@ -129,6 +129,21 @@ export const POINTS_CONFIG = {
   /** the show/hide choice can change once per this many hours */
   telegramShowCooldownHours: 24,
 
+  /**
+   * Weekly game leaderboard (2026-12-15): weeks run Monday 00:00 UTC to the
+   * next Monday. At the close the top 5 by net game profit get these bonus
+   * points, paid automatically, once per week (refId gweek:<week>:<address>),
+   * from the active pool's instant budget, so it stays inside the season
+   * budget. To place: net profit > 0, at least `minRounds` bets that week,
+   * an eligible wallet (holder, card or active Monad user), not forfeited.
+   * Ties: more rounds first, then the lower address.
+   */
+  gameWeek: {
+    prizes: [100_000, 50_000, 25_000, 10_000, 10_000],
+    minRounds: 25,
+    bucket: "active" as BucketId,
+  },
+
   /** transactions on Monad (`getTransactionCount`) a wallet needs */
   tx: {
     /** non-holders without a card: "active Monad users" */

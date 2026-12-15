@@ -67,6 +67,13 @@ export type ApplyArgs = {
   gameKey?: string;
   totalKey?: string;
   boardMember?: string;
+  /**
+   * Weekly game board (2026-12-15): net game result for the UTC week and the
+   * rounds played (bets), for the top-5 weekly bonus. Kept 60 days.
+   */
+  weekKey?: string;
+  weekRoundsKey?: string;
+  countRound?: boolean;
   /** ledger length to keep */
   keep: number;
 };
@@ -161,6 +168,14 @@ if ARGV[4] ~= '' and ARGV[8] ~= '' then redis.call('ZINCRBY', KEYS[7], delta, AR
 if ARGV[6] ~= '' then redis.call('HINCRBY', KEYS[6], ARGV[6], delta) end
 if ARGV[9] ~= '' then redis.call('ZINCRBY', KEYS[8], delta, ARGV[9]) end
 if ARGV[10] ~= '' then redis.call('ZINCRBY', KEYS[9], delta, ARGV[10]) end
+if ARGV[11] ~= '' then
+  redis.call('ZINCRBY', KEYS[10], delta, ARGV[11])
+  redis.call('EXPIRE', KEYS[10], 5184000)
+  if ARGV[12] ~= '' then
+    redis.call('ZINCRBY', KEYS[11], 1, ARGV[11])
+    redis.call('EXPIRE', KEYS[11], 5184000)
+  end
+end
 return {1, bal, ''}
 `;
 
@@ -181,6 +196,8 @@ export class UpstashStore implements PointsStore {
       a.lbBucketKey ?? `${P}:none`,
       a.gameKey ?? `${P}:none`,
       a.totalKey ?? `${P}:none`,
+      a.weekKey ?? `${P}:none`,
+      a.weekRoundsKey ?? `${P}:none`,
     ];
     const args = [
       String(a.delta),
@@ -193,6 +210,8 @@ export class UpstashStore implements PointsStore {
       a.lbKey && a.lbMember && a.lbBucketKey ? "1" : "",
       a.gameKey && a.boardMember ? a.boardMember : "",
       a.totalKey && a.boardMember ? a.boardMember : "",
+      a.weekKey && a.weekRoundsKey && a.boardMember ? a.boardMember : "",
+      a.weekKey && a.weekRoundsKey && a.boardMember && a.countRound ? "1" : "",
     ];
     const [code, bal, extra] = await this.r.eval<string[], [number, number, unknown]>(APPLY_LUA, keys, args);
     const balance = Number(bal);
@@ -377,6 +396,14 @@ export class MemoryStore implements PointsStore {
       if (!k || !a.boardMember) continue;
       const z = this.zset(k);
       z.set(a.boardMember, (z.get(a.boardMember) ?? 0) + a.delta);
+    }
+    if (a.weekKey && a.weekRoundsKey && a.boardMember) {
+      const z = this.zset(a.weekKey);
+      z.set(a.boardMember, (z.get(a.boardMember) ?? 0) + a.delta);
+      if (a.countRound) {
+        const n = this.zset(a.weekRoundsKey);
+        n.set(a.boardMember, (n.get(a.boardMember) ?? 0) + 1);
+      }
     }
     return { status: "ok", balance: next };
   }

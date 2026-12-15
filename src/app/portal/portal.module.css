@@ -1358,6 +1358,34 @@ textarea.field {
   line-height: 1.5;
   color: var(--d-mute);
 }
+/* weekly game board */
+.weekHead {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin: 14px 0 4px;
+  font-size: 13px;
+  color: var(--d-mute);
+}
+.weekHead b {
+  color: var(--d-gold-hi);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.weekPrizes {
+  color: var(--d-dim);
+  font-variant-numeric: tabular-nums;
+}
+.boardRow[data-out="true"] {
+  opacity: 0.62;
+}
+.weekLast {
+  margin: 12px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--d-dim);
+}
 
 /* ── how points work (pay table) ──────────────────────────────── */
 .paytable {

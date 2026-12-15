@@ -17,6 +17,7 @@ import { HttpError } from "./http";
 import { MerkleTree, leafHash } from "./merkle";
 import { pendingSeasonPosts } from "./submissions";
 import { txCount } from "./eligibility";
+import { forfeitedSet } from "./forfeit";
 import { snapshotCount } from "./snapshots";
 import { closeSeasonDays, seasonOwed } from "./pace";
 
@@ -162,11 +163,15 @@ export async function freezeSeason(season: number, by: string, opts: { force?: b
 
   const s = season;
   const posters = new Set(await store().smembers(K.seasonPosters(s)));
+  // forfeited wallets (admin) get no season-end share and no XP
+  const banned = await forfeitedSet();
+  const keep = (r: { member: string }) => !banned.has(r.member);
   const shares: [string, BucketId, number][] = [];
   const drops = {} as Record<BucketId, BucketDrop>;
 
   for (const b of SHARE_BUCKETS) {
-    const [rows, emitted] = await Promise.all([store().zrevrange(K.lbBucket(s, b), 0, -1), store().num(K.pool(s, b))]);
+    const [allRows, emitted] = await Promise.all([store().zrevrange(K.lbBucket(s, b), 0, -1), store().num(K.pool(s, b))]);
+    const rows = allRows.filter(keep);
     // owner rule (2026-11-27): unspent instant budget (last-day roll-over, capped
     // excess, empty days) joins the season-end pot, minus anything still owed
     const owedNow = await seasonOwed(s, b);
@@ -178,11 +183,12 @@ export async function freezeSeason(season: number, by: string, opts: { force?: b
     drops[b].instantLeftover = instantLeftover;
   }
 
-  const [holdRows, holdEmitted, out] = await Promise.all([
+  const [holdAll, holdEmitted, out] = await Promise.all([
     store().zrevrange(K.nftDays(s), 0, -1),
     store().num(K.pool(s, "holding")),
     store().smembers(K.holdOut(s)),
   ]);
+  const holdRows = holdAll.filter(keep);
   const missed = new Set(out);
   const holders = holdRows.filter((r) => r.score > 0 && !missed.has(r.member)).map((r) => r.member);
   // RPC failures throw (503) and abort the freeze: retry, never guess
@@ -192,7 +198,7 @@ export async function freezeSeason(season: number, by: string, opts: { force?: b
 
   const earned = await store().zrevrange(K.lb(s), 0, -1);
   const xp = new Map<string, number>();
-  for (const r of earned) if (r.score > 0) xp.set(r.member, r.score);
+  for (const r of earned) if (r.score > 0 && keep(r)) xp.set(r.member, r.score);
   for (const [a, , amt] of shares) xp.set(a, (xp.get(a) ?? 0) + amt);
   const entries = [...xp.entries()].filter(([, p]) => p > 0).sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1));
   if (entries.length === 0) throw new HttpError(409, "nobody earned points that season", "empty");

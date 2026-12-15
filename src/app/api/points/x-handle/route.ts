@@ -1,5 +1,7 @@
 import { claimHandle, releaseHandle, verifyHandle } from "@/lib/points/xhandle";
 import { assertSameOrigin, handle, HttpError, ok, readJson, requireSession } from "@/lib/points/http";
+import { store } from "@/lib/points/store";
+import { K } from "@/lib/points/keys";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +14,7 @@ export const dynamic = "force-dynamic";
 export const POST = handle(async (req: Request) => {
   assertSameOrigin(req);
   const s = await requireSession();
-  const body = await readJson<{ handle?: string; url?: string; release?: boolean }>(req);
+  const body = await readJson<{ handle?: string; url?: string; release?: boolean; noNft?: boolean }>(req);
   if (body.release === true) {
     await releaseHandle(s.address);
     return ok({ released: true });
@@ -24,5 +26,7 @@ export const POST = handle(async (req: Request) => {
         ? await claimHandle(s.address, body.handle)
         : null;
   if (!x) throw new HttpError(400, "Send a handle, a post link, or release.");
+  // the join page's "I don't hold any Simp Cult NFT" tick, kept as the wallet's own statement
+  if (body.noNft === true) await store().set(K.noNft(s.address), { at: Date.now(), handle: x.handle });
   return ok({ handle: x.handle, verified: x.verified, code: x.verified ? undefined : x.code });
 });

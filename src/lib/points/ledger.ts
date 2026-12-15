@@ -59,7 +59,8 @@ export type PointsErrorCode =
   | "invalid_address"
   | "invalid_ref"
   | "invalid_season"
-  | "not_earned";
+  | "not_earned"
+  | "forfeited";
 
 export class PointsError extends Error {
   constructor(
@@ -70,6 +71,13 @@ export class PointsError extends Error {
     super(message);
     this.name = "PointsError";
   }
+}
+
+/** the UTC week a moment falls in: the date of its Monday (weeks run Monday 00:00 UTC to Monday 00:00 UTC) */
+export function gameWeekId(now = Date.now()): string {
+  const d = new Date(now);
+  const day = (d.getUTCDay() + 6) % 7; // Monday = 0
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day)).toISOString().slice(0, 10);
 }
 
 export function normAddr(addr: string): string {
@@ -140,7 +148,14 @@ async function apply(o: ApplyOpts): Promise<Receipt> {
   const boards =
     isGame || (isEmission && !o.end)
       ? {
-          ...(isGame ? { gameKey: K.gameNet(season) } : {}),
+          ...(isGame
+            ? {
+                gameKey: K.gameNet(season),
+                weekKey: K.gameWeek(gameWeekId()),
+                weekRoundsKey: K.gameWeekRounds(gameWeekId()),
+                countRound: o.delta < 0 && o.reason.endsWith(":bet"),
+              }
+            : {}),
           totalKey: K.lbTotal(season),
           boardMember: o.address,
         }

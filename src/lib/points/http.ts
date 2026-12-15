@@ -42,7 +42,7 @@ export function fail(e: unknown) {
   }
   if (e instanceof PointsError) {
     const status =
-      e.code === "insufficient_balance" || e.code === "pool_exhausted" || e.code === "season_closed" || e.code === "not_earned"
+      e.code === "insufficient_balance" || e.code === "pool_exhausted" || e.code === "season_closed" || e.code === "not_earned" || e.code === "forfeited"
         ? 409
         : 400;
     return NextResponse.json({ error: e.message, code: e.code }, { status, headers: NO_STORE });

@@ -50,7 +50,7 @@ export const GET = handle(async () => {
   ]);
   const tgLink = tgSt.link;
   const tg = tgLink !== null;
-  if (tgSt.live) background(() => syncPublicName(a, tgSt));
+  background(() => syncPublicName(a, tgSt));
   const slipTotal = await store().zcard(K.subsUser(a.toLowerCase()));
   // a holder that missed a snapshot earns as community for the rest of the season
   const holder = profile.category === "holder";
@@ -94,9 +94,10 @@ export const GET = handle(async () => {
       multiplier: tgSt.multiplier,
       bonus: POINTS_CONFIG.telegramMultiplier,
       // the 2026-12-15 show-your-Telegram rule (live once the bot runs)
-      ...(tgSt.live
+      ...(tgSt.live || tgSt.verified
         ? {
             rule: {
+              live: tgSt.live,
               tier: tgSt.tier,
               show: !!tgSt.pref?.show,
               changedAt: tgSt.pref?.at ?? null,

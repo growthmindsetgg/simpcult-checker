@@ -54,18 +54,19 @@ export const PATCH = guard(async (req: Request) => {
   if (crossSite(req)) return fail(403, "cross-site request refused");
   const s = await getSession();
   if (!s) return fail(401, "verify your wallet first");
-  if (!telegramRuleLive()) return fail(409, "showing your telegram on the leaderboard isn't open yet");
   if (!(await rateLimit("tg-show", s.address.toLowerCase(), 10, 600))) return tooMany("too many changes. wait a few minutes and try again.");
   const body = (await req.json().catch(() => null)) as { show?: unknown } | null;
   if (typeof body?.show !== "boolean") return fail(400, "send { show: true } or { show: false }");
   const r = await setShowTelegram(s.address, body.show);
   if (!r.ok) {
-    if (r.reason === "not_verified") return fail(409, "verify your telegram with the bot first, then you can show it");
+    if (r.reason === "not_verified") {
+      return fail(409, telegramRuleLive() ? "verify your telegram with the bot first, then you can show it" : "an admin has to confirm your telegram is in the simp cult group first");
+    }
     if (r.reason === "cooldown") {
       const at = new Date(r.retryAt ?? Date.now()).toISOString().slice(0, 16).replace("T", " ");
       return fail(429, `you can change this once a day. next change from ${at} UTC`);
     }
-    return fail(409, "showing your telegram on the leaderboard isn't open yet");
+    return fail(409, "not changed");
   }
   return json({ show: r.pref.show, changedAt: r.pref.at });
 });

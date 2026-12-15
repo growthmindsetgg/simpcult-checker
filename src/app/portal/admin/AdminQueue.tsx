@@ -127,6 +127,7 @@ export function AdminQueue() {
             <GrantForm />
             <SettlePanel fx={fx} />
           </div>
+          <WalletTools />
           <Reviewed rows={queue.data.reviewed} />
         </div>
       ) : (
@@ -447,6 +448,114 @@ function GrantForm() {
         </button>
       </div>
     </form>
+  );
+}
+
+type WalletStatus = {
+  address: string;
+  balance: number;
+  forfeit: { id: string; at: number; note: string; house: number; revoked: [string, number][]; restoredAt?: number } | null;
+  telegram: { handle: string; method: string; confirmed: boolean; shown: boolean } | null;
+};
+
+/**
+ * Wallet tools: confirm a Telegram handle is in the Simp Cult group (then the
+ * wallet may show it on the board), or forfeit a wallet's points (wrong or
+ * non-member Telegram). Forfeits are logged and can be restored.
+ */
+function WalletTools() {
+  const [address, setAddress] = useState("");
+  const [note, setNote] = useState("");
+  const [confirmForfeit, setConfirmForfeit] = useState(false);
+  const [st, setSt] = useState<WalletStatus | null>(null);
+  const valid = /^0x[0-9a-fA-F]{40}$/.test(address.trim());
+  const look = useMutation({
+    mutationFn: () => api<WalletStatus>(`/api/admin/points/member?address=${address.trim()}`),
+    onSuccess: (r) => setSt(r),
+    onError: (e) => toast.bad("Couldn’t look that up", (e as Error).message),
+  });
+  const act = useMutation({
+    mutationFn: (action: string) => post<WalletStatus>("/api/admin/points/member", { address: address.trim(), action, note }),
+    onSuccess: (r, action) => {
+      setSt(r);
+      setConfirmForfeit(false);
+      toast.ok(
+        action === "forfeit" ? "Forfeited" : action === "restore" ? "Restored" : action === "confirm_tg" ? "Telegram confirmed" : "Confirmation removed",
+        `Balance now ${fmt(r.balance)}`,
+      );
+    },
+    onError: (e) => toast.bad("That didn’t go through", (e as Error).message),
+  });
+  const open = st?.forfeit && !st.forfeit.restoredAt;
+  return (
+    <section className={cx(s.paper, s.slip)}>
+      <div className={s.member}>
+        <span className={s.payTitle} style={{ fontSize: 26 }}>
+          Wallet tools
+        </span>
+      </div>
+      <div className={s.inline}>
+        <div style={{ flex: "1 1 320px" }}>
+          <label className={s.slipLabel} htmlFor="w-addr">
+            Wallet
+          </label>
+          <input id="w-addr" className={s.field} placeholder="0x…" value={address} onChange={(e) => (setAddress(e.target.value), setSt(null))} autoComplete="off" />
+        </div>
+        <button type="button" className="btn btn-ghost btn-on-paper" disabled={!valid || look.isPending} onClick={() => look.mutate()}>
+          Look up
+        </button>
+      </div>
+      {st && (
+        <>
+          <p className={s.slipHint} style={{ margin: "12px 0" }}>
+            Balance {fmt(st.balance)} ·{" "}
+            {st.telegram
+              ? `Telegram @${st.telegram.handle} (${st.telegram.method}${st.telegram.confirmed ? ", confirmed" : ", not confirmed"}${st.telegram.shown ? ", shown" : ""})`
+              : "no Telegram"}
+            {open ? ` · FORFEITED ${new Date(st.forfeit!.at).toISOString().slice(0, 16).replace("T", " ")} UTC: ${st.forfeit!.note}` : st.forfeit?.restoredAt ? " · forfeit restored" : ""}
+          </p>
+          <div className={s.inline}>
+            {st.telegram &&
+              (st.telegram.confirmed ? (
+                <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending} onClick={() => act.mutate("unconfirm_tg")}>
+                  Remove Telegram confirmation
+                </button>
+              ) : (
+                <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending} onClick={() => act.mutate("confirm_tg")}>
+                  Confirm @{st.telegram.handle} is in the group
+                </button>
+              ))}
+            {open ? (
+              <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending} onClick={() => act.mutate("restore")}>
+                Restore forfeited points
+              </button>
+            ) : null}
+          </div>
+          {!open && (
+            <div style={{ marginTop: 14 }}>
+              <label className={s.slipLabel} htmlFor="w-note">
+                Forfeit reason (kept in the log)
+              </label>
+              <input id="w-note" className={s.field} value={note} onChange={(e) => setNote(e.target.value)} />
+              <div className={s.slipFoot}>
+                <span className={s.slipHint}>
+                  Takes all {fmt(st.balance)} points. This season’s earnings go back to their pools; the rest goes to the house. It can be restored.
+                </span>
+                {confirmForfeit ? (
+                  <button type="button" className={cx("btn btn-ghost btn-on-paper", s.rejectBtn)} disabled={act.isPending || note.trim().length < 3} onClick={() => act.mutate("forfeit")}>
+                    Yes, forfeit all points
+                  </button>
+                ) : (
+                  <button type="button" className={cx("btn btn-ghost btn-on-paper", s.rejectBtn)} disabled={note.trim().length < 3} onClick={() => setConfirmForfeit(true)}>
+                    Forfeit…
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </section>
   );
 }
 

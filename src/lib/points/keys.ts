@@ -34,6 +34,21 @@ export const K = {
    * (lowercase address -> handle) the board reads. Only wallets that chose to
    * show, with a bot-verified handle, are ever in the hash.
    */
+  /**
+   * Weekly game board (week = Monday 00:00 UTC, id = that Monday's date):
+   * net game result and rounds played; the close plan + lock for the top-5 bonus.
+   */
+  gameWeek: (week: string) => `${P}:gweek:${week}`,
+  gameWeekRounds: (week: string) => `${P}:gweekn:${week}`,
+  gameWeekClose: (week: string) => `${P}:gweekclose:${week}`,
+  /** admin: Telegram handle confirmed as a Simp Cult group member ({ handle, at, by }) */
+  tgConfirmed: (a: string) => `${P}:tgok:${a.toLowerCase()}`,
+  /** admin forfeit record per wallet ({ id, at, by, note, revoked, house, restoredAt? }) */
+  forfeit: (a: string) => `${P}:forfeit:${a.toLowerCase()}`,
+  forfeitLog: () => `${P}:forfeitlog`,
+  forfeitSet: () => `${P}:forfeited`,
+  /** the wallet's own "I don't hold any Simp Cult NFT" statement from the join page ({ at, handle }) */
+  noNft: (a: string) => `${P}:nonft:${a.toLowerCase()}`,
   tgShow: (a: string) => `${P}:tgshow:${a.toLowerCase()}`,
   tgNames: () => `${P}:tgnames`,
   stats: (season: number) => `${P}:stats:${season}`,

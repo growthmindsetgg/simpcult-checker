@@ -241,7 +241,33 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
     const pts = [412_300, 388_150, 301_900, 254_000, 199_420, 176_300, 150_050, 120_000, 98_400, 71_250, 64_000, 52_900];
     // fresh: day one of a season, a short board (the rest prints as blank rows)
     const games = [0, 12_500, -4_000, 0, 31_000, 0, 2_400, -900, 0, 0, 7_700, 0];
-    const board = new URL(url, "http://x").searchParams.get("board") === "games" ? "games" : "season";
+    const kind = new URL(url, "http://x").searchParams.get("board");
+    if (kind === "week") {
+      const nets = [48_200, 31_900, 22_400, 9_100, 4_400, 2_250, -1_300, 18_000];
+      const rounds = [212, 96, 140, 31, 58, 27, 80, 12];
+      const prizes = POINTS_CONFIG.gameWeek.prizes;
+      let place = 0;
+      const rows = nets
+        .map((net, i) => ({ address: i === 3 ? ME_ADDR : addr(i + 20), net, rounds: rounds[i] }))
+        .map((r) => ({ ...r, qualifies: r.net > 0 && r.rounds >= POINTS_CONFIG.gameWeek.minRounds }))
+        .sort((x, y) => Number(y.qualifies) - Number(x.qualifies) || y.net - x.net)
+        .map((r, i) => {
+          const prize = r.qualifies && place < prizes.length ? prizes[place++] : 0;
+          return { rank: i + 1, ...r, ...(prize ? { prize } : {}), ...(i === 0 ? { name: "lucky_simp" } : {}) };
+        });
+      const now = new Date();
+      const monday = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - ((now.getUTCDay() + 6) % 7));
+      return {
+        season,
+        week: new Date(monday).toISOString().slice(0, 10),
+        endsAt: monday + 7 * 24 * HOUR,
+        prizes,
+        minRounds: POINTS_CONFIG.gameWeek.minRounds,
+        rows,
+        lastWeek: { week: "", winners: prizes.map((prize, i) => ({ address: addr(i + 40), net: 30_000 - i * 5_000, rounds: 60, prize })) },
+      } as T;
+    }
+    const board = kind === "season" ? "season" : "games";
     let rows = (name === "fresh" ? pts.slice(9) : pts).map((points, i) => {
       const g = games[i] ?? 0;
       const row = { rank: i + 1, address: i === 6 ? ME_ADDR : addr(i + 3), points, games: g, total: points + g };

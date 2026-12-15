@@ -18,7 +18,10 @@ import { store } from "./store";
  *                leaderboard → 3×, and the board shows @handle.
  *   - "hidden":  bot-verified, chose not to show → 3× × 0.5 = 1.5×.
  *   - "unbound": typed-only handle (unproven) or none → 1× × 0.5 = 0.5×.
- * A typed handle is never shown: anyone can type anyone's name.
+ * A typed handle is never shown on its own: anyone can type anyone's name.
+ * Until the bot runs, an admin can confirm a typed handle (checked in the
+ * Simp Cult group); confirmed handles count as verified, and a wallet can
+ * then choose to show it on the board (multipliers stay as today until live).
  * The multiplier is read at payout time; the show/hide choice can change once
  * a day, so it can't be flipped on just for a payout.
  *
@@ -42,12 +45,26 @@ async function readPref(address: string): Promise<ShowPref | null> {
   }
 }
 
+export type Confirmed = { handle: string; at: number; by: string };
+
+async function readConfirmed(address: string): Promise<Confirmed | null> {
+  try {
+    return await store().get<Confirmed>(K.tgConfirmed(address));
+  } catch {
+    return null;
+  }
+}
+
 export type TelegramStanding = {
   /** the activity weight multiplier for this wallet right now */
   multiplier: number;
   live: boolean;
   /** only meaningful while live */
   tier: TelegramTier;
+  /** an admin checked this handle is in the Simp Cult group (counts as verified, like the bot) */
+  confirmed: boolean;
+  /** the handle is proven (bot handshake or admin check), so it may be shown publicly */
+  verified: boolean;
   /** the wallet's own link (for its own profile only; never public) */
   link: { handle: string; method: "declared" | "bot" } | null;
   pref: ShowPref | null;
@@ -58,21 +75,26 @@ export type TelegramStanding = {
 export async function telegramStanding(address: string): Promise<TelegramStanding> {
   const a = address.toLowerCase();
   const live = telegramRuleLive();
-  const [link, pref] = await Promise.all([
+  const [link, pref, conf] = await Promise.all([
     telegramLink(a)
       .then((l) => (l ? { handle: l.handle, method: l.method } : null))
       .catch(() => null),
-    live ? readPref(a) : Promise.resolve(null),
+    readPref(a),
+    readConfirmed(a),
   ]);
   const m = POINTS_CONFIG.telegramMultiplier;
+  const confirmed = !!link && !!conf && conf.handle.toLowerCase() === link.handle.toLowerCase();
+  const verified = !!link && (link.method === "bot" || confirmed);
+  const tier: TelegramTier = verified ? (pref?.show ? "shown" : "hidden") : "unbound";
+  // the board shows a handle only when it's proven AND the wallet chose to show it
+  const publicName = tier === "shown" && link ? link.handle : null;
   if (!live) {
-    return { multiplier: link ? m : 1, live, tier: link ? "shown" : "unbound", link, pref, publicName: null };
+    // before the bot: today's multipliers (typed handle = 3x), nothing else changes
+    return { multiplier: link ? m : 1, live, tier, confirmed, verified, link, pref, publicName };
   }
   const half = POINTS_CONFIG.telegramHiddenFactor;
-  const verified = link?.method === "bot";
-  const tier: TelegramTier = verified ? (pref?.show ? "shown" : "hidden") : "unbound";
   const multiplier = tier === "shown" ? m : tier === "hidden" ? m * half : half;
-  return { multiplier, live, tier, link, pref, publicName: tier === "shown" && link ? link.handle : null };
+  return { multiplier, live, tier, confirmed, verified, link, pref, publicName };
 }
 
 /** the activity weight multiplier (3× / 1.5× / 0.5× live; 3× / 1× before) */
@@ -108,7 +130,7 @@ export async function dropPublicName(address: string): Promise<void> {
 
 /** public names for leaderboard rows (lowercase addresses); hidden wallets are never in the hash */
 export async function publicNames(addresses: string[]): Promise<(string | null)[]> {
-  if (!telegramRuleLive() || addresses.length === 0) return addresses.map(() => null);
+  if (addresses.length === 0) return [];
   try {
     return await store().hmgetStr(
       K.tgNames(),
@@ -121,7 +143,7 @@ export async function publicNames(addresses: string[]): Promise<(string | null)[
 
 export type SetShowResult =
   | { ok: true; pref: ShowPref }
-  | { ok: false; reason: "not_live" | "not_verified" | "cooldown"; retryAt?: number };
+  | { ok: false; reason: "not_verified" | "cooldown"; retryAt?: number };
 
 /**
  * The wallet's choice to show (or hide) its bot-verified @handle. The first
@@ -129,9 +151,8 @@ export type SetShowResult =
  */
 export async function setShowTelegram(address: string, show: boolean, now = Date.now()): Promise<SetShowResult> {
   const a = address.toLowerCase();
-  if (!telegramRuleLive()) return { ok: false, reason: "not_live" };
   const st = await telegramStanding(a);
-  if (show && st.link?.method !== "bot") return { ok: false, reason: "not_verified" };
+  if (show && !st.verified) return { ok: false, reason: "not_verified" };
   const prev = st.pref;
   if (prev && prev.show === show) return { ok: true, pref: prev };
   const cool = POINTS_CONFIG.telegramShowCooldownHours * 3_600_000;
@@ -140,6 +161,23 @@ export async function setShowTelegram(address: string, show: boolean, now = Date
   await store().set(K.tgShow(a), pref);
   await syncPublicName(a);
   return { ok: true, pref };
+}
+
+/** admin: mark the wallet's current Telegram handle as checked (in the Simp Cult group) */
+export async function confirmTelegram(address: string, by: string): Promise<Confirmed> {
+  const a = address.toLowerCase();
+  const link = await telegramLink(a).catch(() => null);
+  if (!link) throw new Error("no_link");
+  const c: Confirmed = { handle: link.handle, at: Date.now(), by };
+  await store().set(K.tgConfirmed(a), c);
+  await syncPublicName(a);
+  return c;
+}
+
+export async function unconfirmTelegram(address: string): Promise<void> {
+  const a = address.toLowerCase();
+  await store().del(K.tgConfirmed(a));
+  await syncPublicName(a);
 }
 
 /** kept for callers that only need yes/no (the 3× before the rule is live) */

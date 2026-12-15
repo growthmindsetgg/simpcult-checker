@@ -47,6 +47,8 @@ export type Me = {
     bonus: number;
     /** the show-your-Telegram rule; present only once the bot runs */
     rule?: {
+      /** the 50% rule is on (bot running); before that, showing changes the board only */
+      live?: boolean;
       tier: "shown" | "hidden" | "unbound";
       show: boolean;
       changedAt: number | null;
@@ -139,7 +141,18 @@ export type SeasonInfo = {
 
 /** points: season-earned (settlement basis); games: net game result this season; total: both */
 export type LeaderRow = { rank: number; address: string; points: number; games?: number; total?: number; name?: string };
-export type BoardKind = "season" | "games";
+export type BoardKind = "season" | "games" | "week";
+/** the weekly game board (net game profit this UTC week; top 5 that qualify get a bonus) */
+export type WeekRow = { rank: number; address: string; net: number; rounds: number; qualifies: boolean; prize?: number; name?: string };
+export type WeekBoard = {
+  season: number;
+  week: string;
+  endsAt: number;
+  prizes: number[];
+  minRounds: number;
+  rows: WeekRow[];
+  lastWeek: { week: string; winners: { address: string; net: number; rounds: number; prize: number; name?: string }[] } | null;
+};
 
 /** production with no storage / session secret yet: show "warming up" */
 export function isWarming(e: unknown): boolean {

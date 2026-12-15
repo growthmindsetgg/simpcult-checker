@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/components/Toast";
@@ -40,6 +40,7 @@ import {
   stamp,
   useNow,
   type BoardKind,
+  type WeekBoard,
   type LeaderRow,
   type LedgerEntry,
   type Me,
@@ -1115,6 +1116,7 @@ const mult = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)}×`;
 function TelegramShow({ me }: { me: Me }) {
   const qc = useQueryClient();
   const rule = me.telegram.rule!;
+  const live = rule.live !== false;
   const tg = me.profile.telegram;
   const full = me.telegram.bonus;
   const half = full * rule.hiddenFactor;
@@ -1123,7 +1125,11 @@ function TelegramShow({ me }: { me: Me }) {
     onSuccess: (_d, show) => {
       toast.info(
         show ? "Telegram shown" : "Telegram hidden",
-        show ? `@${tg.handle} is on the leaderboard. Activity counts ${mult(full)}.` : `Activity counts ${mult(half)} from now on.`,
+        show
+          ? `@${tg.handle} is on the leaderboard.${live ? ` Activity counts ${mult(full)}.` : ""}`
+          : live
+            ? `Activity counts ${mult(half)} from now on.`
+            : "The leaderboard shows your wallet instead.",
       );
       qc.invalidateQueries({ queryKey: ["points"] });
     },
@@ -1141,23 +1147,27 @@ function TelegramShow({ me }: { me: Me }) {
     );
   }
   const shown = rule.tier === "shown";
+  const status = live
+    ? shown
+      ? `on the leaderboard · ${mult(full)}`
+      : `hidden · ${mult(half)}`
+    : `confirmed · ${shown ? "on the leaderboard" : "hidden"} · ${mult(me.telegram.multiplier)}`;
   return (
     <>
-      @{tg.handle} · {shown ? `on the leaderboard · ${mult(full)}` : `hidden · ${mult(half)}`}
+      @{tg.handle} · {status}
       <br />
-      <button
-        type="button"
-        className={cx(s.inkLink, s.tapLink)}
-        disabled={set.isPending}
-        onClick={() => set.mutate(!shown)}
-      >
-        {shown ? `Hide it (activity drops to ${mult(half)})` : `Show @${tg.handle} on the leaderboard (${mult(full)})`}
+      <button type="button" className={cx(s.inkLink, s.tapLink)} disabled={set.isPending} onClick={() => set.mutate(!shown)}>
+        {shown
+          ? live
+            ? `Hide it (activity drops to ${mult(half)})`
+            : "Hide it from the leaderboard"
+          : `Show @${tg.handle} on the leaderboard${live ? ` (${mult(full)})` : ""}`}
       </button>
       <br />
       <small>
         {shown
           ? "Anyone can see your Telegram name next to your points."
-          : `Showing makes your Telegram name public next to your points. Hidden is fine; activity just counts half.`}{" "}
+          : `Showing makes your Telegram name public next to your points.${live ? " Hidden is fine; activity just counts half." : ""}`}{" "}
         You can change this once a day.
       </small>
     </>
@@ -1377,7 +1387,7 @@ export function Standing({ me, info }: { me: Me; info?: SeasonInfo }) {
         </div>
       </div>
       <p className={s.standNote} style={{ marginTop: 14 }}>
-        {me.telegram.rule ? (
+        {me.telegram.rule && me.telegram.rule.live !== false ? (
           me.telegram.rule.tier === "shown" ? (
             `Telegram shown on the leaderboard: every check-in, post and alpha counts ${mult(me.telegram.multiplier)}.`
           ) : (
@@ -1680,6 +1690,89 @@ export function SeasonMachine({ info, warming }: { info?: SeasonInfo; warming?: 
 
 const BOARD_SIZE = 12;
 
+/** "2d 4h", "5h 12m", "9m": time left until `t` */
+function timeLeft(t: number, now: number) {
+  const m = Math.max(0, Math.floor((t - now) / 60_000));
+  const d = Math.floor(m / 1440);
+  const h = Math.floor((m % 1440) / 60);
+  return d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m % 60}m` : `${m}m`;
+}
+
+const BOARD_LABEL: Record<BoardKind, string> = { games: "Combined", season: "Season points", week: "Weekly games" };
+const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${fmt(Math.abs(n))}`;
+const who = (r: { address: string; name?: string }) => (r.name ? `@${r.name}` : short(r.address));
+
+function WeekPanel({ mine, warming }: { mine?: string; warming?: boolean }) {
+  const wk = useQuery({
+    queryKey: ["points", "leaderboard", "week"],
+    queryFn: () => api<WeekBoard>("/api/points/leaderboard?board=week"),
+    refetchInterval: 60_000,
+    retry: retryPolicy,
+    enabled: !warming,
+  });
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  const d = wk.data;
+  const prizes = d?.prizes ?? POINTS_CONFIG.gameWeek.prizes;
+  const min = d?.minRounds ?? POINTS_CONFIG.gameWeek.minRounds;
+  const status = warming
+    ? "The board isn’t ready yet."
+    : wk.isLoading
+      ? "Loading the week…"
+      : wk.error
+        ? "Couldn’t load the week. It’ll be back."
+        : !d?.rows.length
+          ? "No games played this week yet. Win the most to take #1."
+          : null;
+  return (
+    <>
+      <p className={s.weekHead}>
+        <span>
+          Resets in <b>{d ? timeLeft(d.endsAt, now) : "…"}</b> · Monday 00:00 UTC
+        </span>
+        <span className={s.weekPrizes}>Top 5: {prizes.map((p) => fmt(p)).join(" · ")}</span>
+      </p>
+      {status && (
+        <p className={s.boardEmpty} role="status">
+          {status}
+        </p>
+      )}
+      <ol className={s.boardRows}>
+        {(d?.rows ?? []).map((r) => (
+          <li key={r.address} className={s.boardRow} data-top={!!r.prize && r.rank <= 3} data-me={r.address === mine} data-out={!r.qualifies}>
+            <span className={s.boardRank}>{r.rank}</span>
+            <span title={r.name ? short(r.address) : undefined}>
+              {who(r)}
+              {r.address === mine && <span className={s.boardYou}>you</span>}
+            </span>
+            <span className={s.dots} aria-hidden />
+            <span className={s.boardPts}>
+              {signed(r.net)}
+              <span className={s.boardGames} data-sign={r.prize ? "up" : undefined}>
+                {r.prize ? `+${fmt(r.prize)} bonus · ` : ""}
+                {r.rounds < min ? `${r.rounds}/${min} rounds` : `${fmt(r.rounds)} rounds`}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      {d?.lastWeek && d.lastWeek.winners.length > 0 && (
+        <p className={s.weekLast}>
+          Last week: {d.lastWeek.winners.map((w, i) => `${i + 1}. ${who(w)} +${fmt(w.prize)}`).join(" · ")}
+        </p>
+      )}
+      <p className={s.boardFoot}>
+        Net profit from the games this week (wins minus bets). To place you need a profit, at least {min} rounds in the week and a
+        wallet that earns points. The top 5 get their bonus automatically after the Monday reset; ties go to whoever played more
+        rounds.
+      </p>
+    </>
+  );
+}
+
 export function Board({
   me,
   myRank,
@@ -1692,22 +1785,23 @@ export function Board({
   /** signed out: one "your name here" row that starts sign-in */
   onSignIn?: () => void;
 }) {
-  const [board, setBoard] = useState<BoardKind>("season");
+  const [board, setBoard] = useState<BoardKind>("games");
+  const isWeek = board === "week";
   const lb = useQuery({
     queryKey: ["points", "leaderboard", board],
     queryFn: () => api<{ season: number; rows: LeaderRow[] }>(`/api/points/leaderboard?board=${board}`),
     refetchInterval: 60_000,
     retry: retryPolicy,
-    enabled: !warming,
+    enabled: !warming && !isWeek,
   });
   const live = !warming && !lb.isLoading && !lb.error;
-  const rows = live ? (lb.data?.rows.slice(0, BOARD_SIZE) ?? []) : [];
+  const rows = live && !isWeek ? (lb.data?.rows.slice(0, BOARD_SIZE) ?? []) : [];
   const mine = me?.toLowerCase();
   const meOnBoard = rows.some((r) => r.address === mine);
   const myPlace = board === "games" ? myRank?.gamesRank : myRank?.rank;
   const myValue = (myRank?.points ?? 0) + (board === "games" ? (myRank?.games ?? 0) : 0);
   const extra = !meOnBoard && !!myPlace && !!me;
-  const boards = ["season", "games"] as const;
+  const boards = ["games", "season", "week"] as const;
   const status = warming
     ? "The board isn’t ready yet."
     : lb.isLoading
@@ -1734,7 +1828,7 @@ export function Board({
         <span className={s.foldSub}>Top simps</span>
         <span className="t-label">Season {lb.data?.season ?? Math.max(1, seasonAt())}</span>
       </div>
-      <div className={s.boardSwitch} role="tablist" aria-label="How the board is ranked">
+      <div className={s.boardSwitch} role="tablist" aria-label="Which board">
         {boards.map((b) => (
           <button
             key={b}
@@ -1747,64 +1841,70 @@ export function Board({
             onClick={() => setBoard(b)}
             onKeyDown={(e) => rovingKeyDown(e, boards, board, setBoard, (id) => `board-${id}`)}
           >
-            {b === "season" ? "Season points" : "With game wins"}
+            {BOARD_LABEL[b]}
           </button>
         ))}
       </div>
       <div role="tabpanel" id="board-panel" aria-labelledby={`board-${board}`}>
-        {status && (
-          <p className={s.boardEmpty} role="status">
-            {status}
-          </p>
+        {isWeek ? (
+          <WeekPanel mine={mine} warming={warming} />
+        ) : (
+          <>
+            {status && (
+              <p className={s.boardEmpty} role="status">
+                {status}
+              </p>
+            )}
+            <ol className={s.boardRows}>
+              {rows.map((r) => {
+                const isMe = r.address === mine;
+                const value = board === "games" ? (r.total ?? r.points) : r.points;
+                return (
+                  <li key={r.address} className={s.boardRow} data-top={r.rank <= 3} data-me={isMe}>
+                    <span className={s.boardRank}>{r.rank}</span>
+                    <span title={r.name ? short(r.address) : undefined}>
+                      {who(r)}
+                      {isMe && <span className={s.boardYou}>you</span>}
+                    </span>
+                    <span className={s.dots} aria-hidden />
+                    <span className={s.boardPts}>
+                      {fmt(value)}
+                      {gamesNote(r.games)}
+                    </span>
+                  </li>
+                );
+              })}
+              {extra && (
+                <li className={s.boardRow} data-me="true">
+                  <span className={s.boardRank}>{myPlace}</span>
+                  <span>
+                    {short(me!)}
+                    <span className={s.boardYou}>you</span>
+                  </span>
+                  <span className={s.dots} aria-hidden />
+                  <span className={s.boardPts}>
+                    {fmt(myValue)}
+                    {gamesNote(myRank?.games)}
+                  </span>
+                </li>
+              )}
+              {!me && onSignIn && (
+                <li className={s.boardInvite}>
+                  <button type="button" className={s.boardInviteBtn} onClick={onSignIn}>
+                    <span className={s.boardRank}>{rows.length + 1}</span>
+                    <span>Your name here · sign in</span>
+                  </button>
+                </li>
+              )}
+            </ol>
+            <p className={s.boardFoot}>
+              {board === "season"
+                ? "Ranked by points earned this season. That’s what your season-end share is worked out from; game wins and losses show beside it."
+                : "Season points plus what you’ve won or lost at the games this season. Game wins are yours to spend, but the season-end share counts earned points only."}
+            </p>
+          </>
         )}
-        <ol className={s.boardRows}>
-          {rows.map((r) => {
-            const isMe = r.address === mine;
-            const value = board === "games" ? (r.total ?? r.points) : r.points;
-            return (
-              <li key={r.address} className={s.boardRow} data-top={r.rank <= 3} data-me={isMe}>
-                <span className={s.boardRank}>{r.rank}</span>
-                <span title={r.name ? short(r.address) : undefined}>
-                  {r.name ? `@${r.name}` : short(r.address)}
-                  {isMe && <span className={s.boardYou}>you</span>}
-                </span>
-                <span className={s.dots} aria-hidden />
-                <span className={s.boardPts}>
-                  {fmt(value)}
-                  {gamesNote(r.games)}
-                </span>
-              </li>
-            );
-          })}
-          {extra && (
-            <li className={s.boardRow} data-me="true">
-              <span className={s.boardRank}>{myPlace}</span>
-              <span>
-                {short(me!)}
-                <span className={s.boardYou}>you</span>
-              </span>
-              <span className={s.dots} aria-hidden />
-              <span className={s.boardPts}>
-                {fmt(myValue)}
-                {gamesNote(myRank?.games)}
-              </span>
-            </li>
-          )}
-          {!me && onSignIn && (
-            <li className={s.boardInvite}>
-              <button type="button" className={s.boardInviteBtn} onClick={onSignIn}>
-                <span className={s.boardRank}>{rows.length + 1}</span>
-                <span>Your name here · sign in</span>
-              </button>
-            </li>
-          )}
-        </ol>
       </div>
-      <p className={s.boardFoot}>
-        {board === "season"
-          ? "Ranked by points earned this season. That’s what your season-end share is worked out from; game wins and losses show beside it."
-          : "Ranked by season points plus what you’ve won or lost at the games this season. Game wins are yours to spend, but the season-end share counts earned points only."}
-      </p>
     </div>
   );
 }

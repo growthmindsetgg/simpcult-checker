@@ -1414,7 +1414,6 @@ async function runStore() {
       // before the bot runs: today's rules, nothing public, the choice is closed
       tgBotLive = false;
       assert.deepEqual(await mults(), [1, 3, 3, 3]);
-      assert.equal((await tgm.setShowTelegram(Sh, true)).reason, "not_live");
       assert.deepEqual(await tgm.publicNames([Sh]), [null]);
 
       tgBotLive = true;
@@ -1513,6 +1512,112 @@ async function runStore() {
       if (snap.drops[b].instantLeftover !== undefined) assert.equal(snap.drops[b].instantLeftover, 0, `${b}: no leftover while the season runs`);
     }
     assert.ok(snap.total <= config.seasonBudget(11));
+  });
+
+  // ── weekly game board, admin forfeit, admin-confirmed Telegram (2026-12-15) ──
+  await scenario("weekly game board: top 5 qualifying by net profit get 100k/50k/25k/10k/10k once; min rounds, ties, eligibility", async () => {
+    const gw = await load("lib/points/gameweek.ts");
+    const S2 = S1 + 42 * DAY; // season 2 (budget big enough for the prizes; nothing else pays there)
+    // a Monday 06:00 UTC inside season 2
+    let t = S2 + 3 * DAY;
+    while (new Date(t).getUTCDay() !== 1) t += DAY;
+    t = t - (t % DAY) + 6 * 3600_000;
+    setNow(t);
+    const week = L.gameWeekId();
+    assert.equal(new Date(`${week}T00:00:00Z`).getUTCDay(), 1, "weeks start on Monday");
+    const [A, B, C, D, E, F, G, H] = Array.from({ length: 8 }, () => addr());
+    for (const w of [A, B, C, D, E, G]) tx(w, 60);
+    tx(H, 60);
+    // F: no NFT, no card, no transactions → not eligible
+    let n = 0;
+    const play = async (w, rounds, net) => {
+      await L.credit(w, 100_000, "harness:seed", `seed:${n++}`);
+      for (let i = 0; i < rounds; i++) {
+        const ref = `wk:${n++}`;
+        await L.debit(w, 10, "game:slot:bet", ref);
+        const win = i === rounds - 1 ? 10 + net : 10;
+        if (win > 0) await L.credit(w, win, "game:slot:win", ref);
+      }
+    };
+    await play(A, 30, 5_000);
+    await play(B, 30, 3_000);
+    await play(C, 40, 3_000); // ties B on profit, more rounds → ahead
+    await play(D, 1, 50_000); // one lucky spin: under the minimum rounds
+    await play(E, 30, -100); // a loss never places
+    await play(F, 30, 9_000); // ineligible wallet: skipped at the close
+    await play(G, 30, 500);
+    await play(H, 25, 100); // exactly the minimum
+    const board = await gw.weekBoard(week);
+    assert.deepEqual(board.slice(0, 6).map((r) => r.address), [F, A, C, B, G, H], "qualifying first, by profit, ties by rounds");
+    assert.equal(board.find((r) => r.address === D).qualifies, false);
+    assert.equal(board.find((r) => r.address === D).rounds, 1);
+    assert.equal(board.find((r) => r.address === A).net, 5_000);
+    assert.equal(await gw.closeGameWeek(week), null, "a running week doesn't close");
+
+    const before = await Promise.all([A, B, C, G, H, F].map((w) => L.getBalance(w)));
+    setNow(gw.weekEndMs(week) + 3600_000);
+    const plan = await gw.closeDueGameWeeks();
+    assert.equal(plan.week, week);
+    assert.equal(plan.done, true);
+    assert.deepEqual(plan.winners.map((w) => [w.address, w.prize]), [[A, 100_000], [C, 50_000], [B, 25_000], [G, 10_000], [H, 10_000]]);
+    const after = await Promise.all([A, B, C, G, H, F].map((w) => L.getBalance(w)));
+    assert.deepEqual(after.map((v, i) => v - before[i]), [100_000, 25_000, 50_000, 10_000, 10_000, 0]);
+    await gw.closeDueGameWeeks();
+    assert.deepEqual(await Promise.all([A, B, C, G, H].map((w) => L.getBalance(w))), after.slice(0, 5), "a second close pays nothing");
+    const entry = (await L.ledger(A))[0];
+    assert.deepEqual([entry.reason, entry.bucket, entry.amount], ["game_week", "active", 100_000]);
+    assert.equal(await s.zscore(K.lb(2), A), 100_000, "the bonus is earned points (inside the active pool's budget)");
+  });
+
+  await scenario("admin forfeit takes every point (pool, boards, house), blocks earning and the season share; restore pays it back once", async () => {
+    const ff = await load("lib/points/forfeit.ts");
+    const S3 = S1 + 2 * 42 * DAY; // season 3: untouched counters
+    setNow(S3 + 3600_000);
+    const W = addr();
+    tx(W, 60);
+    const base = config.scaledReward(5000, 3);
+    const r = await activity.payActivity("active", W, base, "x_post", "ff:1");
+    await activity.payActivity("active", addr(), base, "x_post", "ff:other"); // someone else earns too
+    await L.credit(W, 7_000, "game:slot:win", "ff:win");
+    const earned = r.entry.amount;
+    const bal0 = await L.getBalance(W);
+    const pool0 = await s.num(K.pool(3, "active"));
+    const rec = await ff.forfeitWallet(W, "0xadmin", "telegram not in the group");
+    assert.equal(await L.getBalance(W), 0);
+    assert.deepEqual(rec.revoked, [["active", earned]]);
+    assert.equal(rec.house, bal0 - earned);
+    assert.equal(await s.num(K.pool(3, "active")), pool0 - earned, "earned points go back to the pool");
+    assert.equal((await s.zscore(K.lbBucket(3, "active"), W)) ?? 0, 0, "off the season-end basis");
+    assert.equal(await ff.isForfeited(W), true);
+    assert.equal((await ff.forfeitWallet(W, "0xadmin", "again")).id, rec.id, "forfeit is idempotent");
+    await rejects(activity.payActivity("active", W, base, "x_post", "ff:2"), { code: "forfeited" });
+    const snap = await settlement.freezeSeason(3, "harness", { force: true });
+    assert.ok(!snap.entries.some(([a]) => a === W), "no XP for a forfeited wallet");
+    const back = await ff.restoreWallet(W, "0xadmin");
+    assert.ok(back.restoredAt);
+    assert.equal(await L.getBalance(W), bal0, "restore pays every part back");
+    assert.equal(await ff.isForfeited(W), false);
+    await ff.restoreWallet(W, "0xadmin");
+    assert.equal(await L.getBalance(W), bal0, "restore is idempotent");
+  });
+
+  await scenario("telegram before the bot: an admin-confirmed handle can be shown (opt-in), unconfirmed never; multipliers unchanged", async () => {
+    const tgm = await load("lib/points/telegram.ts");
+    const Dw = addr();
+    tgLinks.add(Dw);
+    try {
+      tgBotLive = false;
+      assert.deepEqual(await tgm.setShowTelegram(Dw, true), { ok: false, reason: "not_verified" });
+      await tgm.confirmTelegram(Dw, "0xadmin");
+      assert.deepEqual(await tgm.publicNames([Dw]), [null], "confirmed but not opted in: hidden");
+      assert.equal((await tgm.setShowTelegram(Dw, true)).ok, true);
+      assert.deepEqual(await tgm.publicNames([Dw]), ["harness"]);
+      assert.equal(await tgm.telegramMultiplierFor(Dw), 3, "today's 3x stays until the bot runs");
+      await tgm.unconfirmTelegram(Dw);
+      assert.deepEqual(await tgm.publicNames([Dw]), [null], "confirmation removed: off the board at once");
+    } finally {
+      tgLinks.delete(Dw);
+    }
   });
 
   // ── 42-day simulations on a fresh in-memory store (memory mode only: ~100k payouts) ──
