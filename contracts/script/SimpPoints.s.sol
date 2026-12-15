@@ -13,7 +13,7 @@ interface Vm {
 
 /// Deploys the soulbound season XP token. NOT deployed yet — run only with the owner's OK.
 ///
-///   OWNER=0xMultisig MINTER=0xSettlementSigner URI="https://simpcult.xyz/xp/{id}.json" \
+///   OWNER=0xMultisig MINTER=0xSettlementSigner URI="https://simpcult.com/xp/{id}.json" \
 ///   forge script script/SimpPoints.s.sol:DeploySimpPoints --rpc-url https://rpc.monad.xyz --broadcast --private-key $PK
 ///
 /// After deploy, per season: freeze the season in /portal/admin, copy root + total, then

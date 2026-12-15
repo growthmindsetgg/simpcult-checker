@@ -1,4 +1,4 @@
-# simp cult — simpcult.xyz
+# simp cult — simpcult.com
 
 Next.js 16 site for the Monad Simp Cult NFT: lore, fully on-chain DAO, and a
 single gateway (`/join`) that proves wallet ownership and binds a telegram
@@ -104,7 +104,7 @@ vote twice on the same proposal even if sold mid-vote.
    automatically.
 3. Add the rest of `.env.example` as environment variables. `NEXT_PUBLIC_*`
    are baked at **build** time — redeploy after changes.
-4. Domain: add `simpcult.xyz` and point DNS.
+4. Domain: add `simpcult.com` and point DNS.
 5. `vercel.json` schedules `/api/cron/recheck` daily on the Hobby plan.
 
 ## 5. telegram holder gate
@@ -116,7 +116,7 @@ vote twice on the same proposal even if sold mid-vote.
    (`-100…`).
 3. `TELEGRAM_WEBHOOK_SECRET`: random string. Register the webhook once:
    ```
-   https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://simpcult.xyz/api/telegram/webhook&secret_token=<SECRET>&allowed_updates=%5B%22message%22%2C%22chat_member%22%5D
+   https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://simpcult.com/api/telegram/webhook&secret_token=<SECRET>&allowed_updates=%5B%22message%22%2C%22chat_member%22%5D
    ```
 4. Flow: holder completes steps 1–2 on `/join`, types their `@username` in
    step 3, bot checks `ctx.from.username` matches the stored handle, re-reads
