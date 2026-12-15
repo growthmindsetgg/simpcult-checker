@@ -28,6 +28,14 @@ export const K = {
    */
   gameNet: (season: number) => `${P}:gnet:${season}`,
   lbTotal: (season: number) => `${P}:lbt:${season}`,
+  /**
+   * Telegram on the leaderboard (2026-12-15): the wallet's own choice to show
+   * its bot-verified @handle ({ show, at }), and the public names hash
+   * (lowercase address -> handle) the board reads. Only wallets that chose to
+   * show, with a bot-verified handle, are ever in the hash.
+   */
+  tgShow: (a: string) => `${P}:tgshow:${a.toLowerCase()}`,
+  tgNames: () => `${P}:tgnames`,
   stats: (season: number) => `${P}:stats:${season}`,
 
   streak: (a: string) => `${P}:streak:${a}`,

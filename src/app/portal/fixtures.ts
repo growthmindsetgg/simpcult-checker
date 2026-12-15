@@ -57,6 +57,8 @@ export const FIXTURE_NAMES = [
   "loading",
   "error",
   "admin",
+  "tgshown",
+  "tghidden",
 ] as const;
 export type FixtureName = (typeof FIXTURE_NAMES)[number];
 
@@ -176,7 +178,7 @@ function build(name: FixtureName): State {
     x: { handle: "simpmaxxing", verified: true },
     ledger,
     holder: true,
-    tg: name === "punched" || name === "profile",
+    tg: name === "punched" || name === "profile" || name === "tgshown" || name === "tghidden",
     used: new Set(["1861111111111111111"]),
     subs: [
       sub({ kind: "alpha", status: "pending", title: "a dune board of every simp cult sale since mint", proof: ["https://dune.com/simpcult/sales"] }, 1),
@@ -242,7 +244,10 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
     const board = new URL(url, "http://x").searchParams.get("board") === "games" ? "games" : "season";
     let rows = (name === "fresh" ? pts.slice(9) : pts).map((points, i) => {
       const g = games[i] ?? 0;
-      return { rank: i + 1, address: i === 6 ? ME_ADDR : addr(i + 3), points, games: g, total: points + g };
+      const row = { rank: i + 1, address: i === 6 ? ME_ADDR : addr(i + 3), points, games: g, total: points + g };
+      // the show-your-Telegram fixtures: a few wallets chose to show their @handle
+      const shownName = name === "tgshown" && i === 6 ? "simpmaxxing_tg" : name.startsWith("tg") && i % 3 === 0 && i !== 6 ? `simp_${i + 1}` : null;
+      return shownName ? { ...row, name: shownName } : row;
     });
     if (board === "games") rows = [...rows].sort((a, b) => b.total - a.total).map((r, i) => ({ ...r, rank: i + 1 }));
     return { season, board, rows } as T;
@@ -262,7 +267,23 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
       categoryLabel: { holder: "simp cult holder", active_monad: "active monad user", none: "not in this season" }[category],
       categories: { holder: s.holder, card: false, activeMonad: !!s.community },
       txCount: s.community ? 214 : s.holder ? 37 : 12,
-      telegram: s.tg ? { bound: true, multiplier: 3, bonus: 3 } : { bound: false, multiplier: 1, bonus: 3 },
+      telegram:
+        name === "tgshown" || name === "tghidden"
+          ? {
+              bound: true,
+              multiplier: name === "tgshown" ? 3 : 1.5,
+              bonus: 3,
+              rule: {
+                tier: name === "tgshown" ? ("shown" as const) : ("hidden" as const),
+                show: name === "tgshown",
+                changedAt: Date.now() - 30 * HOUR,
+                cooldownHours: 24,
+                hiddenFactor: 0.5,
+              },
+            }
+          : s.tg
+            ? { bound: true, multiplier: 3, bonus: 3 }
+            : { bound: false, multiplier: 1, bonus: 3 },
       welcome:
         name === "fresh"
           ? { status: "pending", amount: 1_000, eta: Date.now() + 41 * 60_000, reason: "holding_time" }
@@ -335,7 +356,9 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
               avatar: null,
             }
           : null,
-        telegram: s.tg ? { bound: true, handle: "simpmaxxing_tg", method: "declared" } : { bound: false },
+        telegram: s.tg
+          ? { bound: true, handle: "simpmaxxing_tg", method: name.startsWith("tg") ? ("bot" as const) : ("declared" as const) }
+          : { bound: false },
         slips: {
           paid: s.subs.filter((x) => x.status === "approved").length,
           review: s.subs.filter((x) => x.status === "pending").length,

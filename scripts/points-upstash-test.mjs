@@ -105,8 +105,12 @@ const pastOwners = new Map();
 /** lowercase address → Monad tx count / Monad card balance */
 const txCounts = new Map();
 const cards = new Map();
-/** lowercase addresses with a Telegram link */
+/** lowercase addresses with a Telegram link (typed / "declared") */
 const tgLinks = new Set();
+/** lowercase addresses with a bot-verified Telegram link, and whether the bot is configured */
+const tgBot = new Set();
+let tgBotLive = false;
+const tgName = (a) => `tg${String(a).toLowerCase().slice(2, 10)}`;
 const chainCalls = { tx: 0, historical: 0 };
 const flaky = { tx: false, historical: false };
 const SUPPLY = 40;
@@ -178,7 +182,12 @@ const jiti = createJiti(path.join(ROOT, "scripts", "points-upstash-test.mjs"), {
           // the link store's read helper; keeps tg:* keys out of the real database
           "@/lib/server/telegram": {
             async telegramLink(a) {
-              return tgLinks.has(String(a).toLowerCase()) ? { handle: "harness", method: "declared" } : null;
+              const k = String(a).toLowerCase();
+              if (tgBot.has(k)) return { handle: tgName(k), method: "bot" };
+              return tgLinks.has(k) ? { handle: "harness", method: "declared" } : null;
+            },
+            botConfigured() {
+              return tgBotLive;
             },
           },
         }),
@@ -1389,6 +1398,121 @@ async function runStore() {
     // a sub-pool with no posters burns pot + leftover
     assert.equal(snap.drops.active.burnt, snap.drops.active.pot);
     assert.equal(snap.drops.active.instantLeftover, config.instantCap("active", 7));
+  });
+
+  // ── Telegram on the leaderboard (2026-12-15): live only once the bot runs ──
+  await scenario("telegram rule: shown 3x / hidden 1.5x / unproven or none 0.5x; names only when shown; pool accounting holds", async () => {
+    const tgm = await load("lib/points/telegram.ts");
+    const S10 = S1 + 9 * 42 * DAY; // season 10: untouched counters
+    setNow(S10 + 3600_000);
+    const [U, D, H, Sh] = [addr(), addr(), addr(), addr()];
+    tgLinks.add(D);
+    tgBot.add(H);
+    tgBot.add(Sh);
+    const mults = () => Promise.all([U, D, H, Sh].map((w) => tgm.telegramMultiplierFor(w)));
+    try {
+      // before the bot runs: today's rules, nothing public, the choice is closed
+      tgBotLive = false;
+      assert.deepEqual(await mults(), [1, 3, 3, 3]);
+      assert.equal((await tgm.setShowTelegram(Sh, true)).reason, "not_live");
+      assert.deepEqual(await tgm.publicNames([Sh]), [null]);
+
+      tgBotLive = true;
+      assert.deepEqual(await tgm.setShowTelegram(D, true), { ok: false, reason: "not_verified" }, "a typed handle can't be shown");
+      assert.equal((await tgm.setShowTelegram(Sh, true)).ok, true, "the first choice is free");
+      assert.equal((await tgm.setShowTelegram(Sh, true)).ok, true, "same choice again is a no-op");
+      assert.equal((await tgm.setShowTelegram(Sh, false)).reason, "cooldown", "one change a day");
+      assert.deepEqual(await mults(), [0.5, 0.5, 1.5, 3]);
+
+      const base = config.scaledReward(5000, 10);
+      const units = [];
+      for (const [i, w] of [U, D, H, Sh].entries()) units.push((await activity.payActivity("active", w, base, "x_post", `tgrule:${i}`)).units);
+      assert.deepEqual(units, [0.5, 0.5, 1.5, 3].map((m) => Math.max(1, Math.round(base * m))), "weight = base × multiplier, whole units");
+      // 100 more posters (no Telegram: 0.5x), so nobody here reaches the 5% cap
+      for (let i = 0; i < 100; i++) await activity.payActivity("active", addr(), base, "x_post", `tgfill:${i}`);
+
+      // names: only the shown wallet; a hidden wallet's handle never reaches the board JSON
+      assert.deepEqual(await tgm.publicNames([U, D, H, Sh]), [null, null, null, tgName(Sh)]);
+      const rows = await season.leaderboard(10, 500);
+      const nm = await tgm.publicNames(rows.map((r) => r.address));
+      const json = JSON.stringify(rows.map((r, i) => (nm[i] ? { ...r, name: nm[i] } : r)));
+      assert.ok(json.includes(tgName(Sh)), "shown handle is on the board");
+      assert.ok(!json.includes(tgName(H)), "hidden handle is not");
+      assert.ok(!json.includes("harness"), "typed handle is not");
+
+      // close the day: shares split by weight, everything stays inside the allowance and the pool
+      const d = await pace.paceDay("active");
+      setNow(S10 + DAY + 3600_000);
+      for (let i = 0; i < 20 && !(await pace.closeDay(10, "active", d.day)); i++);
+      const plan = await s.get(K.paceClose(10, "active", d.day));
+      assert.equal(plan.done, true);
+      assert.equal(plan.participants, 104);
+      assert.equal(plan.capped, 0);
+      assert.ok(plan.instantPaid + plan.sharesTotal <= d.allowance, "never more than the day's allowance");
+      const sh = Object.fromEntries(plan.shares);
+      assert.ok(Math.abs(sh[U] - sh[D]) <= 1, "typed handle = no Telegram");
+      assert.ok(Math.abs(sh[H] - 3 * sh[U]) <= 3, "hidden (1.5x) weighs 3x an unproven wallet (0.5x)");
+      assert.ok(Math.abs(sh[Sh] - 6 * sh[U]) <= 6, "shown (3x) weighs 6x an unproven wallet");
+      const pool = await s.num(K.pool(10, "active"));
+      const lbSum = (await s.zrevrange(K.lb(10), 0, -1)).reduce((t, r) => t + r.score, 0);
+      const lbbSum = (await s.zrevrange(K.lbBucket(10, "active"), 0, -1)).reduce((t, r) => t + r.score, 0);
+      assert.equal(pool, plan.instantPaid + plan.sharesTotal, "pool = instant + day shares");
+      assert.equal(lbSum, pool, "season board sums to the pool");
+      assert.equal(lbbSum, pool, "season-end basis sums to the pool");
+      assert.ok(pool <= config.instantCap("active", 10));
+
+      // toggling: a day later the shown wallet can hide; its name leaves the board and its weight halves
+      assert.equal((await tgm.setShowTelegram(Sh, false)).ok, true);
+      assert.deepEqual(await tgm.publicNames([Sh]), [null]);
+      assert.equal(await tgm.telegramMultiplierFor(Sh), 1.5);
+      assert.equal((await tgm.setShowTelegram(Sh, true)).reason, "cooldown");
+      // a shown wallet whose bot link drops: back to 0.5x, and its next payout takes the name down
+      assert.equal((await tgm.setShowTelegram(H, true)).ok, true);
+      assert.deepEqual(await tgm.publicNames([H]), [tgName(H)]);
+      tgBot.delete(H);
+      assert.equal(await tgm.telegramMultiplierFor(H), 0.5);
+      await activity.payActivity("active", H, base, "x_post", "tgrule:h2");
+      assert.deepEqual(await tgm.publicNames([H]), [null], "a dropped bot link leaves the board on the next read");
+    } finally {
+      tgBotLive = false;
+      tgBot.clear();
+      tgLinks.delete(D);
+    }
+  });
+
+  await scenario("audit fixes: a payout whose pacing bookkeeping fails still counts as paid; force-freeze of a live season adds no leftover", async () => {
+    const S11 = S1 + 10 * 42 * DAY; // season 11: untouched counters
+    setNow(S11 + 3600_000);
+    const w = addr();
+    const base = config.scaledReward(5000, 11);
+    const orig = s.incrby.bind(s);
+    let faulted = 0;
+    s.incrby = async (key, by, ex) => {
+      if (key.includes(":pace") && faulted === 0) {
+        faulted++;
+        throw new Error("injected store fault");
+      }
+      return orig(key, by, ex);
+    };
+    let r;
+    try {
+      r = await activity.payActivity("active", w, base, "x_post", "audit:m3");
+    } finally {
+      s.incrby = orig;
+    }
+    assert.equal(faulted, 1, "the fault fired inside the pacing bookkeeping");
+    assert.equal(r.duplicate, false);
+    const bal = await L.getBalance(w);
+    assert.equal(bal, r.entry.amount, "paid once, and the call resolved (so the caller keeps the post as paid)");
+    const again = await activity.payActivity("active", w, base, "x_post", "audit:m3");
+    assert.equal(again.duplicate, true);
+    assert.equal(await L.getBalance(w), bal);
+
+    const snap = await settlement.freezeSeason(11, "harness", { force: true });
+    for (const b of Object.keys(snap.drops)) {
+      if (snap.drops[b].instantLeftover !== undefined) assert.equal(snap.drops[b].instantLeftover, 0, `${b}: no leftover while the season runs`);
+    }
+    assert.ok(snap.total <= config.seasonBudget(11));
   });
 
   // ── 42-day simulations on a fresh in-memory store (memory mode only: ~100k payouts) ──

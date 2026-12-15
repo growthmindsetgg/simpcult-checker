@@ -1,14 +1,17 @@
 import "server-only";
-import { POINTS_CONFIG, type BucketId } from "./config";
+import { type BucketId } from "./config";
 import { emit, type Receipt } from "./ledger";
-import { telegramBound } from "./telegram";
+import { syncPublicName, telegramStanding } from "./telegram";
 import { isShareBucket, quote, recordActivity } from "./pace";
 
 /**
  * Activity payouts (check-ins, X / simp posts, alpha), auto-paced.
  *
  * weight units = base reward (the reward table, season-scaled) × Telegram
- * multiplier (3 when bound, read at payout time). The wallet gets the
+ * multiplier, read at payout time and rounded to whole units: 3× when bound
+ * today; once the bot runs, 3× shown / 1.5× hidden / 0.5× unproven or none
+ * (telegram.ts). The cut is applied here only, once, as weight: day shares
+ * and season-end shares follow from it, so pool accounting is unchanged. The wallet gets the
  * day's instant amount for those units right away (pace.ts) and the units
  * count toward that day's split at UTC day close. The instant amount goes
  * through the atomic instant-cap check like any emission.
@@ -23,8 +26,10 @@ export async function payActivity(
   refId: string,
   meta: Record<string, unknown> = {},
 ): Promise<Receipt & { multiplier: number; units: number }> {
-  const multiplier = (await telegramBound(address)) ? POINTS_CONFIG.telegramMultiplier : 1;
-  const units = base * multiplier;
+  const st = await telegramStanding(address);
+  if (st.live) await syncPublicName(address, st);
+  const multiplier = st.multiplier;
+  const units = Math.max(1, Math.round(base * multiplier));
   if (!isShareBucket(bucket)) {
     const r = await emit(bucket, address, units, reason, refId, { ...meta, base, multiplier });
     return { ...r, multiplier, units };
@@ -38,6 +43,13 @@ export async function payActivity(
     day: q.day.day,
     ...(q.throttled ? { throttled: true } : {}),
   });
-  if (!r.duplicate) await recordActivity(q.day, address, units, q.instant);
+  if (!r.duplicate) {
+    // the payout already landed: pacing bookkeeping failing must not make the
+    // caller think it didn't (it would free the post's slot and a resubmit would
+    // pay twice; audit 2026-12-15). Worst case this payout's weight misses the day split.
+    await recordActivity(q.day, address, units, q.instant).catch((e) =>
+      console.error("[points] recordActivity failed after payout", (e as Error)?.message ?? e),
+    );
+  }
   return { ...r, multiplier, units: r.duplicate ? Number(r.entry.meta?.units ?? units) : units };
 }

@@ -41,7 +41,19 @@ export type Me = {
   categoryLabel: string;
   categories: { holder: boolean; card: boolean; activeMonad: boolean };
   txCount: number | null;
-  telegram: { bound: boolean; multiplier: number; bonus: number };
+  telegram: {
+    bound: boolean;
+    multiplier: number;
+    bonus: number;
+    /** the show-your-Telegram rule; present only once the bot runs */
+    rule?: {
+      tier: "shown" | "hidden" | "unbound";
+      show: boolean;
+      changedAt: number | null;
+      cooldownHours: number;
+      hiddenFactor: number;
+    };
+  };
   welcome: Welcome;
   seasonPost: { season: number; windowStart: number; windowEnd: number; open: boolean; state: "none" | "pending" | "approved" };
   holding: {
@@ -126,7 +138,7 @@ export type SeasonInfo = {
 };
 
 /** points: season-earned (settlement basis); games: net game result this season; total: both */
-export type LeaderRow = { rank: number; address: string; points: number; games?: number; total?: number };
+export type LeaderRow = { rank: number; address: string; points: number; games?: number; total?: number; name?: string };
 export type BoardKind = "season" | "games";
 
 /** production with no storage / session secret yet: show "warming up" */

@@ -10,7 +10,7 @@ import { holdingStatus } from "@/lib/points/holding";
 import { maybeSnapshot, snapshotCount } from "@/lib/points/snapshots";
 import { capsLeft, mySubmissions, seasonPostStatus } from "@/lib/points/submissions";
 import { myRank, projection } from "@/lib/points/season";
-import { telegramProfile } from "@/lib/points/telegram";
+import { syncPublicName, telegramStanding } from "@/lib/points/telegram";
 import { welcomeStatus } from "@/lib/points/welcome";
 import { getHandle, verifiedHandle } from "@/lib/points/xhandle";
 import { background, handle, isAdminSession, ok, requireSession } from "@/lib/points/http";
@@ -34,7 +34,7 @@ export const GET = handle(async () => {
   // the tx count is cached (≥50 for good, otherwise 10 min); an RPC hiccup shows as null
   const profile = await walletProfile(a, { withTx: true }).catch(() => walletProfile(a));
   const welcome = await welcomeStatus(profile);
-  const [balance, checkin, x, xOk, caps, submissions, rank, tgLink, seasonPost, holding, snaps, projected] = await Promise.all([
+  const [balance, checkin, x, xOk, caps, submissions, rank, tgSt, seasonPost, holding, snaps, projected] = await Promise.all([
     getBalance(a),
     checkinStatus(a),
     getHandle(a),
@@ -42,13 +42,15 @@ export const GET = handle(async () => {
     capsLeft(a),
     mySubmissions(a, 20),
     myRank(a),
-    telegramProfile(a),
+    telegramStanding(a),
     seasonPostStatus(a, season),
     holdingStatus(a, season),
     snapshotCount(season),
     projection(a, season),
   ]);
+  const tgLink = tgSt.link;
   const tg = tgLink !== null;
+  if (tgSt.live) background(() => syncPublicName(a, tgSt));
   const slipTotal = await store().zcard(K.subsUser(a.toLowerCase()));
   // a holder that missed a snapshot earns as community for the rest of the season
   const holder = profile.category === "holder";
@@ -58,14 +60,14 @@ export const GET = handle(async () => {
   const bucket = seasonAt() >= 1 ? activityBucket(profile) : null;
   let today = null;
   if (bucket) {
-    const mult = tg ? POINTS_CONFIG.telegramMultiplier : 1;
+    const mult = tgSt.multiplier;
     const r = POINTS_CONFIG.rewards;
     const postBase = scaledReward(holder ? r.xPost.reward : r.simpPost.reward, season);
     const yday = previousUtcDay(utcDay());
     const [pool, ck, post, prev] = await Promise.all([
       todayPool(bucket, a),
-      checkin.checkedInToday ? Promise.resolve(null) : quote(bucket, checkinReward(season, checkin.streak + 1) * mult, a),
-      quote(bucket, postBase * mult, a),
+      checkin.checkedInToday ? Promise.resolve(null) : quote(bucket, Math.max(1, Math.round(checkinReward(season, checkin.streak + 1) * mult)), a),
+      quote(bucket, Math.max(1, Math.round(postBase * mult)), a),
       store().get<LedgerEntry>(K.ref("e", a.toLowerCase(), `dayshare:${yday}:${bucket}:${a.toLowerCase()}`)),
     ]);
     today = {
@@ -87,7 +89,23 @@ export const GET = handle(async () => {
     categoryLabel: CATEGORY_LABEL[profile.category],
     categories: { holder, card: profile.card, activeMonad },
     txCount: profile.txCount,
-    telegram: { bound: tg, multiplier: tg ? POINTS_CONFIG.telegramMultiplier : 1, bonus: POINTS_CONFIG.telegramMultiplier },
+    telegram: {
+      bound: tg,
+      multiplier: tgSt.multiplier,
+      bonus: POINTS_CONFIG.telegramMultiplier,
+      // the 2026-12-15 show-your-Telegram rule (live once the bot runs)
+      ...(tgSt.live
+        ? {
+            rule: {
+              tier: tgSt.tier,
+              show: !!tgSt.pref?.show,
+              changedAt: tgSt.pref?.at ?? null,
+              cooldownHours: POINTS_CONFIG.telegramShowCooldownHours,
+              hiddenFactor: POINTS_CONFIG.telegramHiddenFactor,
+            },
+          }
+        : {}),
+    },
     welcome,
     seasonPost,
     holding: {

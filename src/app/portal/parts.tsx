@@ -1105,6 +1105,65 @@ function Avatar({ handle, src }: { handle?: string; src: string | null }) {
 }
 
 /** the member card once the handle is verified: who this wallet is, plus release */
+const mult = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)}×`;
+
+/**
+ * The show-your-Telegram choice (only once the bot runs). Showing puts the
+ * bot-verified @handle on the public leaderboard and keeps the full bonus;
+ * hiding (or no verified Telegram) earns half. Changes once a day.
+ */
+function TelegramShow({ me }: { me: Me }) {
+  const qc = useQueryClient();
+  const rule = me.telegram.rule!;
+  const tg = me.profile.telegram;
+  const full = me.telegram.bonus;
+  const half = full * rule.hiddenFactor;
+  const set = useMutation({
+    mutationFn: (show: boolean) => api("/api/telegram/link", { method: "PATCH", body: JSON.stringify({ show }) }),
+    onSuccess: (_d, show) => {
+      toast.info(
+        show ? "Telegram shown" : "Telegram hidden",
+        show ? `@${tg.handle} is on the leaderboard. Activity counts ${mult(full)}.` : `Activity counts ${mult(half)} from now on.`,
+      );
+      qc.invalidateQueries({ queryKey: ["points"] });
+    },
+    onError: (e: Error) => toast.info("Not changed", e.message),
+  });
+  if (rule.tier === "unbound") {
+    return (
+      <>
+        {tg.bound ? `@${tg.handle} (not verified)` : "Not linked"} · {mult(me.telegram.multiplier)} now.{" "}
+        <Link href="/join" className={cx(s.inkLink, s.tapLink)}>
+          Verify with the bot
+        </Link>{" "}
+        and show it to earn {mult(full)}.
+      </>
+    );
+  }
+  const shown = rule.tier === "shown";
+  return (
+    <>
+      @{tg.handle} · {shown ? `on the leaderboard · ${mult(full)}` : `hidden · ${mult(half)}`}
+      <br />
+      <button
+        type="button"
+        className={cx(s.inkLink, s.tapLink)}
+        disabled={set.isPending}
+        onClick={() => set.mutate(!shown)}
+      >
+        {shown ? `Hide it (activity drops to ${mult(half)})` : `Show @${tg.handle} on the leaderboard (${mult(full)})`}
+      </button>
+      <br />
+      <small>
+        {shown
+          ? "Anyone can see your Telegram name next to your points."
+          : `Showing makes your Telegram name public next to your points. Hidden is fine; activity just counts half.`}{" "}
+        You can change this once a day.
+      </small>
+    </>
+  );
+}
+
 export function ProfileCard({ me }: { me: Me }) {
   const qc = useQueryClient();
   const p = me.profile;
@@ -1119,6 +1178,7 @@ export function ProfileCard({ me }: { me: Me }) {
     },
   });
   const tg = p.telegram;
+  const rule = me.telegram.rule;
 
   return (
     <div className={cx(s.paper, s.profile)}>
@@ -1146,7 +1206,9 @@ export function ProfileCard({ me }: { me: Me }) {
           <div>
             <dt>Telegram</dt>
             <dd>
-              {tg.bound ? (
+              {rule ? (
+                <TelegramShow me={me} />
+              ) : tg.bound ? (
                 `${tg.handle ? `@${tg.handle}` : "Linked"} · ${me.telegram.bonus}× on`
               ) : (
                 <Link href="/join" className={cx(s.inkLink, s.tapLink)}>
@@ -1315,7 +1377,13 @@ export function Standing({ me, info }: { me: Me; info?: SeasonInfo }) {
         </div>
       </div>
       <p className={s.standNote} style={{ marginTop: 14 }}>
-        {me.telegram.bound ? (
+        {me.telegram.rule ? (
+          me.telegram.rule.tier === "shown" ? (
+            `Telegram shown on the leaderboard: every check-in, post and alpha counts ${mult(me.telegram.multiplier)}.`
+          ) : (
+            `Every check-in, post and alpha counts ${mult(me.telegram.multiplier)} right now. Verify your Telegram with the bot and show it on the leaderboard for ${mult(me.telegram.bonus)}.`
+          )
+        ) : me.telegram.bound ? (
           `Telegram linked: every check-in, post and alpha counts ${me.telegram.multiplier}×.`
         ) : (
           <>
@@ -1696,8 +1764,8 @@ export function Board({
             return (
               <li key={r.address} className={s.boardRow} data-top={r.rank <= 3} data-me={isMe}>
                 <span className={s.boardRank}>{r.rank}</span>
-                <span>
-                  {short(r.address)}
+                <span title={r.name ? short(r.address) : undefined}>
+                  {r.name ? `@${r.name}` : short(r.address)}
                   {isMe && <span className={s.boardYou}>you</span>}
                 </span>
                 <span className={s.dots} aria-hidden />

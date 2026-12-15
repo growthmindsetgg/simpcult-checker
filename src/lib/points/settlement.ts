@@ -170,7 +170,10 @@ export async function freezeSeason(season: number, by: string, opts: { force?: b
     // owner rule (2026-11-27): unspent instant budget (last-day roll-over, capped
     // excess, empty days) joins the season-end pot, minus anything still owed
     const owedNow = await seasonOwed(s, b);
-    const instantLeftover = Math.max(0, instantCap(b, s) - emitted - owedNow);
+    // a force-freeze of a still-running season keeps the instant budget open, so
+    // its leftover can't also go into the end pot (audit 2026-12-15: that slice
+    // would be paid twice, over the bucket budget)
+    const instantLeftover = ended ? Math.max(0, instantCap(b, s) - emitted - owedNow) : 0;
     drops[b] = split(b, rows, endPot(b, s, emitted) + instantLeftover, (a) => posters.has(a), shares, "eligible_only");
     drops[b].instantLeftover = instantLeftover;
   }

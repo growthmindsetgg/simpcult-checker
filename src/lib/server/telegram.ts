@@ -4,6 +4,15 @@ import { getAddress, type Address } from "viem";
 import { kv } from "./store";
 import { nftBalance } from "./chain";
 import { LINKS, SITE } from "@/lib/config";
+import { store as pointsStore } from "@/lib/points/store";
+import { K as PK } from "@/lib/points/keys";
+
+/** take a wallet off the public leaderboard names at once (display only; never throws) */
+async function dropPublicName(address: string) {
+  await pointsStore()
+    .hdel(PK.tgNames(), address.toLowerCase())
+    .catch(() => {});
+}
 
 /**
  * Telegram: an optional link from a wallet to a telegram account.
@@ -113,6 +122,7 @@ export async function declareHandle(
   if (prev && prev.handle.toLowerCase() !== handle.toLowerCase()) {
     // changing handles: release the old one (only if it's still ours)
     if (mine(await kv().get<string>(K.handle(prev.handle)))) await kv().del(K.handle(prev.handle));
+    await dropPublicName(addr);
   }
   const at = prev && prev.handle === handle ? prev.at : Date.now();
   await kv().set(K.decl(addr), { handle, at } satisfies Declared);
@@ -122,6 +132,7 @@ export async function declareHandle(
 /** drop the wallet's telegram link: the declared handle and, if any, the bot link (and chat seat) */
 export async function removeTelegram(address: Address): Promise<void> {
   const addr = getAddress(address);
+  await dropPublicName(addr);
   const prev = await kv().get<Declared>(K.decl(addr));
   if (prev) {
     const owner = await kv().get<string>(K.handle(prev.handle));
@@ -154,6 +165,7 @@ export async function linkedUsers(): Promise<Link[]> {
 export async function unlink(tgId: number, address: string) {
   await kv().del(K.user(tgId));
   await kv().del(K.addr(address));
+  await dropPublicName(address);
 }
 
 export async function kick(tgId: number) {

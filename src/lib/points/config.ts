@@ -115,6 +115,19 @@ export const POINTS_CONFIG = {
 
   /** Telegram-bound wallets: every activity payout × this */
   telegramMultiplier: 3,
+  /**
+   * 2026-12-15, the "show your Telegram" rule. Live only once the Telegram bot
+   * is configured (until then everything above stands unchanged):
+   *   bot-verified and shown on the leaderboard → telegramMultiplier (3×)
+   *   bot-verified but hidden                  → telegramMultiplier × this (1.5×)
+   *   typed-only handle, or no Telegram         → 1 × this (0.5×)
+   * Applies to activity weight only (check-ins, posts, alpha), so day shares
+   * and season-end shares follow; never to welcome bonuses, the holding drop,
+   * or games.
+   */
+  telegramHiddenFactor: 0.5,
+  /** the show/hide choice can change once per this many hours */
+  telegramShowCooldownHours: 24,
 
   /** transactions on Monad (`getTransactionCount`) a wallet needs */
   tx: {

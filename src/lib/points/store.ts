@@ -104,6 +104,10 @@ export interface PointsStore {
   /** removes members from a set (used to hand back a lock when a step fails) */
   sremEach(key: string, members: string[]): Promise<void>;
   hgetall(key: string): Promise<Record<string, number>>;
+  /** string hash fields (public display names) */
+  hsetStr(key: string, field: string, value: string): Promise<void>;
+  hdel(key: string, field: string): Promise<void>;
+  hmgetStr(key: string, fields: string[]): Promise<(string | null)[]>;
   zincrby(key: string, by: number, member: string): Promise<number>;
   smembers(key: string): Promise<string[]>;
   sismember(key: string, member: string): Promise<boolean>;
@@ -275,6 +279,17 @@ export class UpstashStore implements PointsStore {
   async hgetall(key: string) {
     const h = (await this.r.hgetall<Record<string, number | string>>(key)) ?? {};
     return Object.fromEntries(Object.entries(h).map(([k, v]) => [k, Number(v)]));
+  }
+  async hsetStr(key: string, field: string, value: string) {
+    await this.r.hset(key, { [field]: value });
+  }
+  async hdel(key: string, field: string) {
+    await this.r.hdel(key, field);
+  }
+  async hmgetStr(key: string, fields: string[]) {
+    if (fields.length === 0) return [];
+    const r = (await this.r.hmget<Record<string, unknown>>(key, ...fields)) ?? {};
+    return fields.map((f) => (r[f] === null || r[f] === undefined ? null : String(r[f])));
   }
   async zincrby(key: string, by: number, member: string) {
     return Number(await this.r.zincrby(key, by, member));
@@ -452,6 +467,18 @@ export class MemoryStore implements PointsStore {
   }
   async hgetall(key: string) {
     return { ...(this.read<Record<string, number>>(key) ?? {}) };
+  }
+  async hsetStr(key: string, field: string, value: string) {
+    this.write(key, { ...(this.read<Record<string, string>>(key) ?? {}), [field]: value });
+  }
+  async hdel(key: string, field: string) {
+    const h = { ...(this.read<Record<string, string>>(key) ?? {}) };
+    delete h[field];
+    this.write(key, h);
+  }
+  async hmgetStr(key: string, fields: string[]) {
+    const h = this.read<Record<string, string>>(key) ?? {};
+    return fields.map((f) => h[f] ?? null);
   }
   async zincrby(key: string, by: number, member: string) {
     const z = this.zset(key);
