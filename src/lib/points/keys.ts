@@ -43,6 +43,10 @@ export const K = {
   gameWeekClose: (week: string) => `${P}:gweekclose:${week}`,
   /** admin: Telegram handle confirmed as a Simp Cult group member ({ handle, at, by }) */
   tgConfirmed: (a: string) => `${P}:tgok:${a.toLowerCase()}`,
+  /** admin removed the wallet's handle ({ handle, reason, at, by }); the wallet sees it */
+  tgRemoved: (a: string) => `${P}:tgremoved:${a.toLowerCase()}`,
+  /** admin Telegram actions log (remove / undo) */
+  tgLog: () => `${P}:tglog`,
   /** admin forfeit record per wallet ({ id, at, by, note, revoked, house, restoredAt? }) */
   forfeit: (a: string) => `${P}:forfeit:${a.toLowerCase()}`,
   forfeitLog: () => `${P}:forfeitlog`,

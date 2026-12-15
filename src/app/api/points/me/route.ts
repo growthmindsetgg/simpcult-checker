@@ -94,10 +94,12 @@ export const GET = handle(async () => {
       multiplier: tgSt.multiplier,
       bonus: POINTS_CONFIG.telegramMultiplier,
       // the 2026-12-15 show-your-Telegram rule (live once the bot runs)
-      ...(tgSt.live || tgSt.verified
+      ...(tgSt.live || tgSt.link
         ? {
             rule: {
               live: tgSt.live,
+              verified: tgSt.verified,
+              showable: tgSt.showable,
               tier: tgSt.tier,
               show: !!tgSt.pref?.show,
               changedAt: tgSt.pref?.at ?? null,
@@ -136,7 +138,11 @@ export const GET = handle(async () => {
             avatar: xOk ? `https://unavatar.io/x/${encodeURIComponent(x.handle)}?fallback=false` : null,
           }
         : null,
-      telegram: tgLink ? { bound: true, handle: tgLink.handle, method: tgLink.method } : { bound: false },
+      telegram: tgLink
+        ? { bound: true, handle: tgLink.handle, method: tgLink.method }
+        : tgSt.removed
+          ? { bound: false, removed: { handle: tgSt.removed.handle, reason: tgSt.removed.reason, at: tgSt.removed.at } }
+          : { bound: false },
       // counts over the 20 latest slips, plus the all-time total
       slips: {
         total: slipTotal,

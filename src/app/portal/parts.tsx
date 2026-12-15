@@ -1120,55 +1120,44 @@ function TelegramShow({ me }: { me: Me }) {
   const tg = me.profile.telegram;
   const full = me.telegram.bonus;
   const half = full * rule.hiddenFactor;
+  const verified = !!rule.verified;
+  const showable = rule.showable !== false;
+  const shown = rule.show && showable;
   const set = useMutation({
     mutationFn: (show: boolean) => api("/api/telegram/link", { method: "PATCH", body: JSON.stringify({ show }) }),
     onSuccess: (_d, show) => {
       toast.info(
         show ? "Telegram shown" : "Telegram hidden",
-        show
-          ? `@${tg.handle} is on the leaderboard.${live ? ` Activity counts ${mult(full)}.` : ""}`
-          : live
-            ? `Activity counts ${mult(half)} from now on.`
-            : "The leaderboard shows your wallet instead.",
+        show ? `@${tg.handle} is on the leaderboard.` : "The leaderboard shows your wallet instead.",
       );
       qc.invalidateQueries({ queryKey: ["points"] });
     },
     onError: (e: Error) => toast.info("Not changed", e.message),
   });
-  if (rule.tier === "unbound") {
-    return (
-      <>
-        {tg.bound ? `@${tg.handle} (not verified)` : "Not linked"} · {mult(me.telegram.multiplier)} now.{" "}
-        <Link href="/join" className={cx(s.inkLink, s.tapLink)}>
-          Verify with the bot
-        </Link>{" "}
-        and show it to earn {mult(full)}.
-      </>
-    );
-  }
-  const shown = rule.tier === "shown";
-  const status = live
-    ? shown
-      ? `on the leaderboard · ${mult(full)}`
-      : `hidden · ${mult(half)}`
-    : `confirmed · ${shown ? "on the leaderboard" : "hidden"} · ${mult(me.telegram.multiplier)}`;
   return (
     <>
-      @{tg.handle} · {status}
+      @{tg.handle} · {verified ? "verified ✓" : "not verified yet"} · {shown ? "on the leaderboard" : "hidden"} · {mult(me.telegram.multiplier)}
       <br />
-      <button type="button" className={cx(s.inkLink, s.tapLink)} disabled={set.isPending} onClick={() => set.mutate(!shown)}>
-        {shown
-          ? live
-            ? `Hide it (activity drops to ${mult(half)})`
-            : "Hide it from the leaderboard"
-          : `Show @${tg.handle} on the leaderboard${live ? ` (${mult(full)})` : ""}`}
-      </button>
+      {showable ? (
+        <button type="button" className={cx(s.inkLink, s.tapLink)} disabled={set.isPending} onClick={() => set.mutate(!shown)}>
+          {shown ? "Hide it from the leaderboard" : `Show @${tg.handle} on the leaderboard`}
+        </button>
+      ) : (
+        <span>That&rsquo;s a team handle, so it shows once an admin confirms it.</span>
+      )}
+      {live && !verified && (
+        <>
+          <br />
+          <Link href="/join" className={cx(s.inkLink, s.tapLink)}>
+            Verify with the bot
+          </Link>{" "}
+          and show it to earn {mult(full)} (hidden: {mult(half)}).
+        </>
+      )}
       <br />
       <small>
-        {shown
-          ? "Anyone can see your Telegram name next to your points."
-          : `Showing makes your Telegram name public next to your points.${live ? " Hidden is fine; activity just counts half." : ""}`}{" "}
-        You can change this once a day.
+        {shown ? "Anyone can see your Telegram name next to your points." : "Showing makes your Telegram name public next to your points."}{" "}
+        {verified ? "" : "An admin checks handles and removes wrong ones. "}You can change this once a day.
       </small>
     </>
   );
@@ -1220,6 +1209,13 @@ export function ProfileCard({ me }: { me: Me }) {
                 <TelegramShow me={me} />
               ) : tg.bound ? (
                 `${tg.handle ? `@${tg.handle}` : "Linked"} · ${me.telegram.bonus}× on`
+              ) : tg.removed ? (
+                <>
+                  An admin removed @{tg.removed.handle}: {tg.removed.reason}.{" "}
+                  <Link href="/join" className={cx(s.inkLink, s.tapLink)}>
+                    Add the right handle
+                  </Link>
+                </>
               ) : (
                 <Link href="/join" className={cx(s.inkLink, s.tapLink)}>
                   Not linked ({me.telegram.bonus}× with it)
@@ -1700,7 +1696,22 @@ function timeLeft(t: number, now: number) {
 
 const BOARD_LABEL: Record<BoardKind, string> = { games: "Combined", season: "Season points", week: "Weekly games" };
 const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${fmt(Math.abs(n))}`;
-const who = (r: { address: string; name?: string }) => (r.name ? `@${r.name}` : short(r.address));
+/** a board name: @handle with a ✓ when proven, a quieter style when typed; otherwise the short address */
+function who(r: { address: string; name?: string; nameVerified?: boolean }) {
+  if (!r.name) return short(r.address);
+  return (
+    <span className={r.nameVerified ? undefined : s.nameTyped} title={r.nameVerified ? "Verified Telegram" : "Typed Telegram handle, not verified yet"}>
+      @{r.name}
+      {r.nameVerified && (
+        <span className={s.nameMark} aria-label="verified">
+          {" "}
+          ✓
+        </span>
+      )}
+    </span>
+  );
+}
+const whoText = (r: { address: string; name?: string }) => (r.name ? `@${r.name}` : short(r.address));
 
 function WeekPanel({ mine, warming }: { mine?: string; warming?: boolean }) {
   const wk = useQuery({
@@ -1761,7 +1772,7 @@ function WeekPanel({ mine, warming }: { mine?: string; warming?: boolean }) {
       </ol>
       {d?.lastWeek && d.lastWeek.winners.length > 0 && (
         <p className={s.weekLast}>
-          Last week: {d.lastWeek.winners.map((w, i) => `${i + 1}. ${who(w)} +${fmt(w.prize)}`).join(" · ")}
+          Last week: {d.lastWeek.winners.map((w, i) => `${i + 1}. ${whoText(w)} +${fmt(w.prize)}`).join(" · ")}
         </p>
       )}
       <p className={s.boardFoot}>

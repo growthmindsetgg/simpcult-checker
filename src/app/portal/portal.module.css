@@ -1358,6 +1358,16 @@ textarea.field {
   line-height: 1.5;
   color: var(--d-mute);
 }
+/* board names: typed (not verified) handles read quieter; proven ones get a ✓ */
+.nameTyped {
+  color: var(--d-mute);
+  font-style: italic;
+}
+.nameMark {
+  color: var(--d-gold-hi);
+  font-size: 0.85em;
+}
+
 /* weekly game board */
 .weekHead {
   display: flex;

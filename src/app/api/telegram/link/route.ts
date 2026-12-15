@@ -3,7 +3,7 @@ import { nftBalance } from "@/lib/server/chain";
 import { botConfigured, declareHandle, normalizeHandle, removeTelegram, telegramLink } from "@/lib/server/telegram";
 import { clientIp, rateLimit } from "@/lib/server/ratelimit";
 import { crossSite, fail, guard, json, tooMany } from "@/lib/server/http";
-import { setShowTelegram, telegramRuleLive } from "@/lib/points/telegram";
+import { clearRemoved, setShowTelegram, syncPublicName } from "@/lib/points/telegram";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +38,8 @@ export const POST = guard(async (req: Request) => {
   }
   const r = await declareHandle(s.address, handle);
   if (!r.ok) return fail(409, `@${handle} is already linked to another wallet`);
+  await clearRemoved(s.address);
+  await syncPublicName(s.address);
   return json({ link: r.link, bot: botConfigured() });
 });
 
@@ -59,9 +61,8 @@ export const PATCH = guard(async (req: Request) => {
   if (typeof body?.show !== "boolean") return fail(400, "send { show: true } or { show: false }");
   const r = await setShowTelegram(s.address, body.show);
   if (!r.ok) {
-    if (r.reason === "not_verified") {
-      return fail(409, telegramRuleLive() ? "verify your telegram with the bot first, then you can show it" : "an admin has to confirm your telegram is in the simp cult group first");
-    }
+    if (r.reason === "no_link") return fail(409, "add your telegram username first");
+    if (r.reason === "reserved") return fail(409, "that's a team handle: an admin has to confirm it before it can be shown");
     if (r.reason === "cooldown") {
       const at = new Date(r.retryAt ?? Date.now()).toISOString().slice(0, 16).replace("T", " ");
       return fail(429, `you can change this once a day. next change from ${at} UTC`);

@@ -111,6 +111,8 @@ const tgLinks = new Set();
 const tgBot = new Set();
 let tgBotLive = false;
 const tgName = (a) => `tg${String(a).toLowerCase().slice(2, 10)}`;
+/** typed handles by address (default "harness") */
+const tgHandles = new Map();
 const chainCalls = { tx: 0, historical: 0 };
 const flaky = { tx: false, historical: false };
 const SUPPLY = 40;
@@ -184,7 +186,18 @@ const jiti = createJiti(path.join(ROOT, "scripts", "points-upstash-test.mjs"), {
             async telegramLink(a) {
               const k = String(a).toLowerCase();
               if (tgBot.has(k)) return { handle: tgName(k), method: "bot" };
-              return tgLinks.has(k) ? { handle: "harness", method: "declared" } : null;
+              return tgLinks.has(k) ? { handle: tgHandles.get(k) ?? "harness", method: "declared" } : null;
+            },
+            async removeTelegram(a) {
+              const k = String(a).toLowerCase();
+              tgLinks.delete(k);
+              tgBot.delete(k);
+            },
+            async declareHandle(a, h) {
+              const k = String(a).toLowerCase();
+              tgLinks.add(k);
+              tgHandles.set(k, h);
+              return { ok: true, link: { handle: h, method: "declared", at: Date.now() } };
             },
             botConfigured() {
               return tgBotLive;
@@ -1417,7 +1430,7 @@ async function runStore() {
       assert.deepEqual(await tgm.publicNames([Sh]), [null]);
 
       tgBotLive = true;
-      assert.deepEqual(await tgm.setShowTelegram(D, true), { ok: false, reason: "not_verified" }, "a typed handle can't be shown");
+      assert.deepEqual(await tgm.setShowTelegram(U, true), { ok: false, reason: "no_link" }, "nothing to show without a handle");
       assert.equal((await tgm.setShowTelegram(Sh, true)).ok, true, "the first choice is free");
       assert.equal((await tgm.setShowTelegram(Sh, true)).ok, true, "same choice again is a no-op");
       assert.equal((await tgm.setShowTelegram(Sh, false)).reason, "cooldown", "one change a day");
@@ -1601,22 +1614,44 @@ async function runStore() {
     assert.equal(await L.getBalance(W), bal0, "restore is idempotent");
   });
 
-  await scenario("telegram before the bot: an admin-confirmed handle can be shown (opt-in), unconfirmed never; multipliers unchanged", async () => {
+  await scenario("telegram before the bot: typed handles show at once (unverified); confirm adds the mark; team handles wait; admin remove + undo", async () => {
     const tgm = await load("lib/points/telegram.ts");
-    const Dw = addr();
+    const [Dw, Rw, Ow] = [addr(), addr(), addr()];
     tgLinks.add(Dw);
+    tgLinks.add(Rw);
+    tgHandles.set(Rw.toLowerCase(), "CryptoDurgesh");
     try {
       tgBotLive = false;
-      assert.deepEqual(await tgm.setShowTelegram(Dw, true), { ok: false, reason: "not_verified" });
-      await tgm.confirmTelegram(Dw, "0xadmin");
-      assert.deepEqual(await tgm.publicNames([Dw]), [null], "confirmed but not opted in: hidden");
-      assert.equal((await tgm.setShowTelegram(Dw, true)).ok, true);
-      assert.deepEqual(await tgm.publicNames([Dw]), ["harness"]);
+      assert.deepEqual(await tgm.publicNames([Dw]), [null], "not opted in: hidden");
+      assert.equal((await tgm.setShowTelegram(Dw, true)).ok, true, "a typed handle can be shown right away");
+      assert.deepEqual(await tgm.publicNameInfo([Dw]), [{ name: "harness", verified: false }]);
       assert.equal(await tgm.telegramMultiplierFor(Dw), 3, "today's 3x stays until the bot runs");
+      await tgm.confirmTelegram(Dw, "0xadmin");
+      assert.deepEqual(await tgm.publicNameInfo([Dw]), [{ name: "harness", verified: true }], "confirmed: verified mark");
       await tgm.unconfirmTelegram(Dw);
-      assert.deepEqual(await tgm.publicNames([Dw]), [null], "confirmation removed: off the board at once");
+      assert.deepEqual(await tgm.publicNameInfo([Dw]), [{ name: "harness", verified: false }]);
+
+      // a team handle can be linked but not shown until an admin confirms it
+      assert.deepEqual(await tgm.setShowTelegram(Rw, true), { ok: false, reason: "reserved" });
+      await tgm.confirmTelegram(Rw, "0xadmin");
+      assert.equal((await tgm.setShowTelegram(Rw, true)).ok, true);
+      assert.deepEqual(await tgm.publicNameInfo([Rw]), [{ name: "CryptoDurgesh", verified: true }]);
+
+      // admin removes a wrong handle: off the board, the wallet sees why; undo puts it back
+      const rec = await tgm.removeHandle(Dw, "0xadmin", "not in the Simp Cult group");
+      assert.equal(rec.handle, "harness");
+      assert.deepEqual(await tgm.publicNames([Dw]), [null]);
+      const st = await tgm.telegramStanding(Dw);
+      assert.equal(st.link, null);
+      assert.equal(st.removed.reason, "not in the Simp Cult group");
+      assert.equal(await tgm.undoRemoveHandle(Ow, "0xadmin"), "none");
+      assert.equal(await tgm.undoRemoveHandle(Dw, "0xadmin"), "restored");
+      assert.deepEqual(await tgm.publicNames([Dw]), ["harness"], "undo: the handle (still opted in) is back");
+      assert.equal((await tgm.telegramStanding(Dw)).removed, null);
     } finally {
       tgLinks.delete(Dw);
+      tgLinks.delete(Rw);
+      tgHandles.clear();
     }
   });
 

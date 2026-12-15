@@ -49,6 +49,10 @@ export type Me = {
     rule?: {
       /** the 50% rule is on (bot running); before that, showing changes the board only */
       live?: boolean;
+      /** proven handle (bot or admin-confirmed): gets the verified mark on the board */
+      verified?: boolean;
+      /** false for a team handle an admin hasn't confirmed */
+      showable?: boolean;
       tier: "shown" | "hidden" | "unbound";
       show: boolean;
       changedAt: number | null;
@@ -107,7 +111,13 @@ export type Profile = {
     name?: string;
     avatar: string | null;
   } | null;
-  telegram: { bound: boolean; handle?: string; method?: "declared" | "bot" };
+  telegram: {
+    bound: boolean;
+    handle?: string;
+    method?: "declared" | "bot";
+    /** an admin took the last handle off the board, and why */
+    removed?: { handle: string; reason: string; at: number };
+  };
   /** paid / review / void count the latest 20 slips; total is all-time */
   slips: { total?: number; paid: number; review: number; void: number };
   releaseCooldownDays: number;
@@ -140,10 +150,10 @@ export type SeasonInfo = {
 };
 
 /** points: season-earned (settlement basis); games: net game result this season; total: both */
-export type LeaderRow = { rank: number; address: string; points: number; games?: number; total?: number; name?: string };
+export type LeaderRow = { rank: number; address: string; points: number; games?: number; total?: number; name?: string; nameVerified?: boolean };
 export type BoardKind = "season" | "games" | "week";
 /** the weekly game board (net game profit this UTC week; top 5 that qualify get a bonus) */
-export type WeekRow = { rank: number; address: string; net: number; rounds: number; qualifies: boolean; prize?: number; name?: string };
+export type WeekRow = { rank: number; address: string; net: number; rounds: number; qualifies: boolean; prize?: number; name?: string; nameVerified?: boolean };
 export type WeekBoard = {
   season: number;
   week: string;
@@ -151,7 +161,7 @@ export type WeekBoard = {
   prizes: number[];
   minRounds: number;
   rows: WeekRow[];
-  lastWeek: { week: string; winners: { address: string; net: number; rounds: number; prize: number; name?: string }[] } | null;
+  lastWeek: { week: string; winners: { address: string; net: number; rounds: number; prize: number; name?: string; nameVerified?: boolean }[] } | null;
 };
 
 /** production with no storage / session secret yet: show "warming up" */

@@ -1,6 +1,6 @@
 import { getBalance, normAddr } from "@/lib/points/ledger";
 import { forfeitLog, forfeitRecord, forfeitWallet, restoreWallet } from "@/lib/points/forfeit";
-import { confirmTelegram, telegramStanding, unconfirmTelegram } from "@/lib/points/telegram";
+import { confirmTelegram, removeHandle, telegramStanding, unconfirmTelegram, undoRemoveHandle } from "@/lib/points/telegram";
 import { assertSameOrigin, handle, HttpError, ok, readJson, requireAdmin } from "@/lib/points/http";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +18,7 @@ async function status(a: string) {
     balance,
     forfeit,
     telegram: tg.link ? { handle: tg.link.handle, method: tg.link.method, confirmed: tg.confirmed, shown: !!tg.publicName } : null,
+    removed: tg.removed,
   };
 }
 
@@ -27,6 +28,8 @@ async function status(a: string) {
  *   POST { address, action, note }
  *        action "confirm_tg"      → mark the wallet's Telegram handle as checked in the Simp Cult group
  *        action "unconfirm_tg"    → drop that mark
+ *        action "remove_tg"       → take the handle off (wrong / not in the group; note required, logged)
+ *        action "undo_remove_tg"  → put the removed handle back (if nobody took it meanwhile)
  *        action "forfeit"         → take ALL its points (idempotent; note required)
  *        action "restore"         → pay a forfeit back (idempotent)
  */
@@ -56,6 +59,21 @@ export const POST = handle(async (req: Request) => {
     case "unconfirm_tg":
       await unconfirmTelegram(a);
       break;
+    case "remove_tg":
+      if (note.length < 3) throw new HttpError(400, "add a short reason (the wallet sees it)");
+      try {
+        await removeHandle(a, by, note);
+      } catch {
+        throw new HttpError(409, "that wallet has no telegram handle to remove", "no_link");
+      }
+      break;
+    case "undo_remove_tg": {
+      const r = await undoRemoveHandle(a, by);
+      if (r === "none") throw new HttpError(404, "nothing to undo for that wallet", "none");
+      if (r === "has_link") throw new HttpError(409, "the wallet already added a new handle", "has_link");
+      if (r === "taken") throw new HttpError(409, "another wallet has taken that handle since", "taken");
+      break;
+    }
     case "forfeit":
       if (note.length < 3) throw new HttpError(400, "add a short reason (it's kept in the forfeit log)");
       await forfeitWallet(a, by, note);
@@ -64,7 +82,7 @@ export const POST = handle(async (req: Request) => {
       await restoreWallet(a, by);
       break;
     default:
-      throw new HttpError(400, "action must be confirm_tg, unconfirm_tg, forfeit or restore");
+      throw new HttpError(400, "action must be confirm_tg, unconfirm_tg, remove_tg, undo_remove_tg, forfeit or restore");
   }
   return ok(await status(a));
 });

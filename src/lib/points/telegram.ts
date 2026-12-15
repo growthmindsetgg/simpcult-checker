@@ -1,5 +1,7 @@
 import "server-only";
-import { botConfigured, telegramLink } from "@/lib/server/telegram";
+import { getAddress } from "viem";
+import { botConfigured, declareHandle, removeTelegram, telegramLink } from "@/lib/server/telegram";
+import { TEAM } from "@/lib/config";
 import { POINTS_CONFIG } from "./config";
 import { K } from "./keys";
 import { store } from "./store";
@@ -30,6 +32,25 @@ import { store } from "./store";
  */
 
 export type TelegramTier = "shown" | "hidden" | "unbound";
+
+/**
+ * Team handles (the config TEAM list + the founders named on the join page)
+ * can be linked, but never shown publicly until an admin confirms them, so
+ * nobody can put a founder's name on the board.
+ */
+const RESERVED = new Set([...TEAM.map((t) => t.handle), "0xlive2own", "cryptodurgesh"].map((h) => h.toLowerCase()));
+export const isReservedHandle = (h: string) => RESERVED.has(h.toLowerCase());
+
+/** an admin took the wallet's handle off (wrong / not in the group); the wallet sees why */
+export type Removed = { handle: string; reason: string; at: number; by: string };
+
+async function readRemoved(address: string): Promise<Removed | null> {
+  try {
+    return await store().get<Removed>(K.tgRemoved(address));
+  } catch {
+    return null;
+  }
+}
 export type ShowPref = { show: boolean; at: number };
 
 /** the 2026-12-15 rule is live only while the bot can verify handles */
@@ -70,31 +91,39 @@ export type TelegramStanding = {
   pref: ShowPref | null;
   /** the name the public board may show, or null */
   publicName: string | null;
+  /** the wallet may show its handle (it has one, and a team handle is confirmed) */
+  showable: boolean;
+  /** an admin removed the wallet's last handle (shown to the wallet only) */
+  removed: Removed | null;
 };
 
 export async function telegramStanding(address: string): Promise<TelegramStanding> {
   const a = address.toLowerCase();
   const live = telegramRuleLive();
-  const [link, pref, conf] = await Promise.all([
+  const [link, pref, conf, removed] = await Promise.all([
     telegramLink(a)
       .then((l) => (l ? { handle: l.handle, method: l.method } : null))
       .catch(() => null),
     readPref(a),
     readConfirmed(a),
+    readRemoved(a),
   ]);
   const m = POINTS_CONFIG.telegramMultiplier;
   const confirmed = !!link && !!conf && conf.handle.toLowerCase() === link.handle.toLowerCase();
   const verified = !!link && (link.method === "bot" || confirmed);
   const tier: TelegramTier = verified ? (pref?.show ? "shown" : "hidden") : "unbound";
-  // the board shows a handle only when it's proven AND the wallet chose to show it
-  const publicName = tier === "shown" && link ? link.handle : null;
+  // 2026-12-15 (user): a typed handle shows as soon as the wallet chooses to show it;
+  // an admin can remove it later. Team handles need an admin confirmation first.
+  const showable = !!link && (verified || !isReservedHandle(link.handle));
+  const publicName = showable && pref?.show && link ? link.handle : null;
+  const base = { live, tier, confirmed, verified, link, pref, publicName, showable, removed: link ? null : removed };
   if (!live) {
-    // before the bot: today's multipliers (typed handle = 3x), nothing else changes
-    return { multiplier: link ? m : 1, live, tier, confirmed, verified, link, pref, publicName };
+    // before the bot: today's multipliers (typed handle = 3x)
+    return { multiplier: link ? m : 1, ...base };
   }
   const half = POINTS_CONFIG.telegramHiddenFactor;
   const multiplier = tier === "shown" ? m : tier === "hidden" ? m * half : half;
-  return { multiplier, live, tier, confirmed, verified, link, pref, publicName };
+  return { multiplier, ...base };
 }
 
 /** the activity weight multiplier (3× / 1.5× / 0.5× live; 3× / 1× before) */
@@ -111,9 +140,10 @@ export async function syncPublicName(address: string, st?: TelegramStanding): Pr
   const a = address.toLowerCase();
   try {
     const s = st ?? (await telegramStanding(a));
+    const want = s.publicName ? `${s.publicName}${s.verified ? VERIFIED_MARK : ""}` : null;
     const [cur] = await store().hmgetStr(K.tgNames(), [a]);
-    if (s.publicName && cur !== s.publicName) await store().hsetStr(K.tgNames(), a, s.publicName);
-    else if (!s.publicName && cur !== null) await store().hdel(K.tgNames(), a);
+    if (want && cur !== want) await store().hsetStr(K.tgNames(), a, want);
+    else if (!want && cur !== null) await store().hdel(K.tgNames(), a);
   } catch {
     // display only; the next read fixes it
   }
@@ -128,22 +158,34 @@ export async function dropPublicName(address: string): Promise<void> {
   }
 }
 
+/** stored after a proven handle in the names hash (handles can't contain "|") */
+const VERIFIED_MARK = "|v";
+export type PublicName = { name: string; verified: boolean };
+
 /** public names for leaderboard rows (lowercase addresses); hidden wallets are never in the hash */
-export async function publicNames(addresses: string[]): Promise<(string | null)[]> {
+export async function publicNameInfo(addresses: string[]): Promise<(PublicName | null)[]> {
   if (addresses.length === 0) return [];
   try {
-    return await store().hmgetStr(
+    const raw = await store().hmgetStr(
       K.tgNames(),
       addresses.map((x) => x.toLowerCase()),
+    );
+    return raw.map((v) =>
+      v === null ? null : v.endsWith(VERIFIED_MARK) ? { name: v.slice(0, -VERIFIED_MARK.length), verified: true } : { name: v, verified: false },
     );
   } catch {
     return addresses.map(() => null);
   }
 }
 
+/** just the handles (null where a wallet shows its address) */
+export async function publicNames(addresses: string[]): Promise<(string | null)[]> {
+  return (await publicNameInfo(addresses)).map((x) => x?.name ?? null);
+}
+
 export type SetShowResult =
   | { ok: true; pref: ShowPref }
-  | { ok: false; reason: "not_verified" | "cooldown"; retryAt?: number };
+  | { ok: false; reason: "no_link" | "reserved" | "cooldown"; retryAt?: number };
 
 /**
  * The wallet's choice to show (or hide) its bot-verified @handle. The first
@@ -152,7 +194,8 @@ export type SetShowResult =
 export async function setShowTelegram(address: string, show: boolean, now = Date.now()): Promise<SetShowResult> {
   const a = address.toLowerCase();
   const st = await telegramStanding(a);
-  if (show && !st.verified) return { ok: false, reason: "not_verified" };
+  if (show && !st.link) return { ok: false, reason: "no_link" };
+  if (show && !st.showable) return { ok: false, reason: "reserved" };
   const prev = st.pref;
   if (prev && prev.show === show) return { ok: true, pref: prev };
   const cool = POINTS_CONFIG.telegramShowCooldownHours * 3_600_000;
@@ -178,6 +221,44 @@ export async function unconfirmTelegram(address: string): Promise<void> {
   const a = address.toLowerCase();
   await store().del(K.tgConfirmed(a));
   await syncPublicName(a);
+}
+
+/**
+ * admin: take a wallet's Telegram handle off (wrong, or not in the group).
+ * Drops the link (and frees the handle for its real owner), keeps the reason
+ * for the wallet to see, logs it. Undo re-links the same handle if still free.
+ */
+export async function removeHandle(address: string, by: string, reason: string): Promise<Removed> {
+  const a = address.toLowerCase();
+  const link = await telegramLink(a).catch(() => null);
+  if (!link) throw new Error("no_link");
+  const rec: Removed = { handle: link.handle, reason, at: Date.now(), by };
+  await store().set(K.tgRemoved(a), rec);
+  await removeTelegram(getAddress(a));
+  await store().del(K.tgConfirmed(a));
+  await dropPublicName(a);
+  await store().lpush(K.tgLog(), { action: "remove", address: a, ...rec }, 500);
+  return rec;
+}
+
+export async function undoRemoveHandle(address: string, by: string): Promise<"restored" | "none" | "has_link" | "taken"> {
+  const a = address.toLowerCase();
+  const rec = await readRemoved(a);
+  if (!rec) return "none";
+  if (await telegramLink(a).catch(() => null)) return "has_link";
+  const r = await declareHandle(getAddress(a), rec.handle);
+  if (!r.ok) return "taken";
+  await store().del(K.tgRemoved(a));
+  await syncPublicName(a);
+  await store().lpush(K.tgLog(), { action: "undo_remove", address: a, handle: rec.handle, at: Date.now(), by }, 500);
+  return "restored";
+}
+
+/** the wallet entered a new handle: the removal notice has done its job */
+export async function clearRemoved(address: string): Promise<void> {
+  await store()
+    .del(K.tgRemoved(address.toLowerCase()))
+    .catch(() => {});
 }
 
 /** kept for callers that only need yes/no (the 3× before the rule is live) */

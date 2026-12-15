@@ -456,6 +456,7 @@ type WalletStatus = {
   balance: number;
   forfeit: { id: string; at: number; note: string; house: number; revoked: [string, number][]; restoredAt?: number } | null;
   telegram: { handle: string; method: string; confirmed: boolean; shown: boolean } | null;
+  removed: { handle: string; reason: string; at: number } | null;
 };
 
 /**
@@ -480,7 +481,14 @@ function WalletTools() {
       setSt(r);
       setConfirmForfeit(false);
       toast.ok(
-        action === "forfeit" ? "Forfeited" : action === "restore" ? "Restored" : action === "confirm_tg" ? "Telegram confirmed" : "Confirmation removed",
+        ({
+          forfeit: "Forfeited",
+          restore: "Restored",
+          confirm_tg: "Telegram confirmed",
+          unconfirm_tg: "Confirmation removed",
+          remove_tg: "Handle removed",
+          undo_remove_tg: "Handle put back",
+        } as Record<string, string>)[action] ?? "Done",
         `Balance now ${fmt(r.balance)}`,
       );
     },
@@ -512,6 +520,7 @@ function WalletTools() {
             {st.telegram
               ? `Telegram @${st.telegram.handle} (${st.telegram.method}${st.telegram.confirmed ? ", confirmed" : ", not confirmed"}${st.telegram.shown ? ", shown" : ""})`
               : "no Telegram"}
+            {st.removed ? ` · handle @${st.removed.handle} removed: ${st.removed.reason}` : ""}
             {open ? ` · FORFEITED ${new Date(st.forfeit!.at).toISOString().slice(0, 16).replace("T", " ")} UTC: ${st.forfeit!.note}` : st.forfeit?.restoredAt ? " · forfeit restored" : ""}
           </p>
           <div className={s.inline}>
@@ -525,6 +534,22 @@ function WalletTools() {
                   Confirm @{st.telegram.handle} is in the group
                 </button>
               ))}
+            {st.telegram && (
+              <button
+                type="button"
+                className={cx("btn btn-ghost btn-on-paper", s.rejectBtn)}
+                disabled={act.isPending || note.trim().length < 3}
+                title={note.trim().length < 3 ? "Write the reason below first (the wallet sees it)" : undefined}
+                onClick={() => act.mutate("remove_tg")}
+              >
+                Remove @{st.telegram.handle}
+              </button>
+            )}
+            {st.removed && !st.telegram && (
+              <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending} onClick={() => act.mutate("undo_remove_tg")}>
+                Undo removal (@{st.removed.handle})
+              </button>
+            )}
             {open ? (
               <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending} onClick={() => act.mutate("restore")}>
                 Restore forfeited points
@@ -534,7 +559,7 @@ function WalletTools() {
           {!open && (
             <div style={{ marginTop: 14 }}>
               <label className={s.slipLabel} htmlFor="w-note">
-                Forfeit reason (kept in the log)
+                Reason (for removing a handle the wallet sees it; for a forfeit it&rsquo;s kept in the log)
               </label>
               <input id="w-note" className={s.field} value={note} onChange={(e) => setNote(e.target.value)} />
               <div className={s.slipFoot}>
