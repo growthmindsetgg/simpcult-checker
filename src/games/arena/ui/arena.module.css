@@ -6,6 +6,11 @@
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
   --f-mono: var(--font-mono), ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   max-width: 1180px;
+  /* sits in a column flex parent: without these it grows to fit the lineup
+     row and the stage overflows a 390px phone */
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   margin: 0 auto;
   padding: calc(64px + 20px) 20px 64px;
   color: var(--text);
