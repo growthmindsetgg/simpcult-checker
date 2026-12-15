@@ -27,10 +27,19 @@
 
 .floor {
   display: grid;
-  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
   gap: 28px;
-  align-items: start;
   margin-top: clamp(40px, 5vw, 64px);
+}
+/* the lit tables: one row of equal cards on desktop, art over text */
+.tables {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+  align-items: stretch;
+}
+.tables .feature {
+  grid-template-columns: 1fr;
+  grid-template-rows: auto 1fr;
 }
 
 /* the lit table */
@@ -205,9 +214,14 @@
   text-wrap: pretty;
 }
 
-@media (max-width: 900px) {
-  .floor {
+@media (min-width: 601px) and (max-width: 1060px) {
+  /* one card per row: art beside text again */
+  .tables {
     grid-template-columns: 1fr;
+  }
+  .tables .feature {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto;
   }
 }
 @media (max-width: 600px) {
@@ -220,4 +234,14 @@
   .featureArt {
     padding: 32px 20px 30px;
   }
+}
+
+/* stacked cards: keep every "Take a seat" on the same baseline */
+.tables .featureText {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.tables .seat {
+  margin-top: auto;
 }

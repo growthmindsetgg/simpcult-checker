@@ -25,31 +25,33 @@ export default function GamesHub() {
       </header>
 
       <div className={styles.floor}>
-        {live.map((g) => (
-          <Link key={g.id} href={g.route} className={`${styles.feature} key-host`}>
-            <div className={styles.featureArt} aria-hidden>
-              <span className={`t-caps ${styles.featureSign}`}>Table {GAMES.indexOf(g) + 1}, lit</span>
-              {g.preview && g.preview.length > 0 && (
-                <span className={styles.window}>
-                  {g.preview.slice(0, 3).map((src) => (
-                    <span key={src} className={styles.reel}>
-                      {/* eslint-disable-next-line @next/next/no-img-element -- symbol art, any format */}
-                      <img src={src} alt="" />
-                    </span>
-                  ))}
+        <div className={styles.tables}>
+          {live.map((g) => (
+            <Link key={g.id} href={g.route} className={`${styles.feature} key-host`}>
+              <div className={styles.featureArt} aria-hidden>
+                <span className={`t-caps ${styles.featureSign}`}>Table {GAMES.indexOf(g) + 1}, lit</span>
+                {g.preview && g.preview.length > 0 && (
+                  <span className={styles.window}>
+                    {g.preview.slice(0, 3).map((src) => (
+                      <span key={src} className={styles.reel}>
+                        {/* eslint-disable-next-line @next/next/no-img-element -- symbol art, any format */}
+                        <img src={src} alt="" />
+                      </span>
+                    ))}
+                  </span>
+                )}
+              </div>
+              <div className={styles.featureText}>
+                <span className={`t-caps num ${styles.stakes}`}>
+                  {`${fmt(g.minBet)}–${fmt(g.maxBet)} points a ${g.playUnit ?? "play"}`}
                 </span>
-              )}
-            </div>
-            <div className={styles.featureText}>
-              <span className={`t-caps num ${styles.stakes}`}>
-                {`${fmt(g.minBet)}–${fmt(g.maxBet)} points a ${g.playUnit ?? "play"}`}
-              </span>
-              <h2 className={styles.name}>{g.name}</h2>
-              <p className={styles.tagline}>{sentence(g.tagline)}</p>
-              <span className={`btn btn-primary btn-lg ${styles.seat}`}>Take a seat</span>
-            </div>
-          </Link>
-        ))}
+                <h2 className={styles.name}>{g.name}</h2>
+                <p className={styles.tagline}>{sentence(g.tagline)}</p>
+                <span className={`btn btn-primary btn-lg ${styles.seat}`}>Take a seat</span>
+              </div>
+            </Link>
+          ))}
+        </div>
 
         <div className={styles.slips}>
           {soon.map((g) => (
