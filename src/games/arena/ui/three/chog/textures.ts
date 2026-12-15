@@ -1,0 +1,420 @@
+/**
+ * Every texture in Chog Fight is painted here, in code, at a small size: the face masks (four
+ * expressions), a fur micro-normal, the ring canvas, the neon sign and the impact star. Nothing is
+ * loaded or traced; all of it is disposed with the scene.
+ */
+import { CanvasTexture, ClampToEdgeWrapping, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping, SRGBColorSpace, type Texture } from "three";
+import { BLUSH, CHOG, EYE, FACE, HEAD, MOUTH } from "./palette";
+
+/** small deterministic PRNG (mulberry32), so every paint is the same on every load */
+export function rng(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function canvas(w: number, h: number) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const g = c.getContext("2d");
+  if (!g) throw new Error("2d canvas unavailable");
+  return { c, g };
+}
+
+function tex(c: HTMLCanvasElement, color: boolean, anisotropy = 4): CanvasTexture {
+  const t = new CanvasTexture(c);
+  t.colorSpace = color ? SRGBColorSpace : NoColorSpace;
+  t.anisotropy = anisotropy;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+}
+
+/* ── the face ─────────────────────────────────────────────────────────────────────────────── */
+
+export type Expression = 0 | 1 | 2 | 3; // happy, hurt, ko, grin
+export const EXPR = { happy: 0, hurt: 1, ko: 2, grin: 3 } as const;
+
+const FN = 512;
+/** canvas position of a point on the head given (phi from straight ahead, theta from the crown) */
+const fx = (phiRel: number) => ((phiRel + FACE.phiHalf) / (2 * FACE.phiHalf)) * FN;
+const fy = (theta: number) => ((theta - FACE.th0) / FACE.thLen) * FN;
+/** canvas pixels per metre of head surface, at theta */
+const kx = (theta: number) => FN / (2 * FACE.phiHalf) / (HEAD.rx * Math.sin(theta));
+const ky = FN / FACE.thLen / HEAD.ry;
+
+function softEllipse(g: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number, color: string, alpha: number) {
+  g.save();
+  g.translate(x, y);
+  g.scale(rx, ry);
+  const gr = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+  gr.addColorStop(0, color);
+  gr.addColorStop(0.55, color);
+  gr.addColorStop(1, "rgba(0,0,0,0)");
+  g.globalAlpha = alpha;
+  g.fillStyle = gr;
+  g.beginPath();
+  g.arc(0, 0, 1, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
+}
+
+function mouthD(g: CanvasRenderingContext2D, cx: number, cy: number, hw: number, h: number) {
+  // the open happy mouth: a gently curved top lip, a round bottom, a pink tongue
+  g.save();
+  g.beginPath();
+  g.moveTo(cx - hw, cy);
+  g.quadraticCurveTo(cx, cy + h * 0.16, cx + hw, cy);
+  g.bezierCurveTo(cx + hw * 0.9, cy + h * 1.15, cx - hw * 0.9, cy + h * 1.15, cx - hw, cy);
+  g.closePath();
+  g.fillStyle = CHOG.mouth;
+  g.fill();
+  g.clip();
+  g.fillStyle = CHOG.tongue;
+  g.beginPath();
+  g.ellipse(cx + hw * 0.12, cy + h * 0.98, hw * 0.62, h * 0.42, 0, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
+  g.beginPath();
+  g.moveTo(cx - hw, cy);
+  g.quadraticCurveTo(cx, cy + h * 0.16, cx + hw, cy);
+  g.bezierCurveTo(cx + hw * 0.9, cy + h * 1.15, cx - hw * 0.9, cy + h * 1.15, cx - hw, cy);
+  g.closePath();
+  g.lineWidth = 5;
+  g.lineJoin = "round";
+  g.strokeStyle = CHOG.mouthLine;
+  g.stroke();
+}
+
+function paintFace(expr: Expression): HTMLCanvasElement {
+  const { c, g } = canvas(FN, FN);
+  const r = rng(11 + expr);
+  // the mask: an oval of cream, darker toward its edge
+  const cx = FN / 2;
+  const cy = fy(1.5);
+  const hw = (0.93 / (2 * FACE.phiHalf)) * FN;
+  const hh = (0.66 / FACE.thLen) * FN;
+  const gr = g.createRadialGradient(cx, cy - hh * 0.1, hh * 0.15, cx, cy, Math.max(hw, hh));
+  gr.addColorStop(0, CHOG.creamHi);
+  gr.addColorStop(0.62, CHOG.cream);
+  gr.addColorStop(1, CHOG.creamShade);
+  g.fillStyle = gr;
+  g.beginPath();
+  g.ellipse(cx, cy, hw, hh, 0, 0, Math.PI * 2);
+  g.fill();
+  // velvet grain
+  for (let i = 0; i < 2600; i++) {
+    g.fillStyle = r() < 0.5 ? "rgba(255,255,255,0.05)" : "rgba(120,90,60,0.05)";
+    g.fillRect(r() * FN, r() * FN, 1.5, 1.5);
+  }
+  // the fringe: spikes of fur hang into the forehead (cut out, so the fur shows through)
+  const fringe: [number, number][] = [
+    [0, 150],
+    [70, 128],
+    [118, 168],
+    [160, 124],
+    [204, 176],
+    [252, 120],
+    [300, 178],
+    [344, 126],
+    [392, 166],
+    [440, 126],
+    [512, 150],
+  ];
+  g.save();
+  g.globalCompositeOperation = "destination-out";
+  g.beginPath();
+  g.moveTo(0, 0);
+  for (const [x, y] of fringe) g.lineTo(x, y);
+  g.lineTo(FN, 0);
+  g.closePath();
+  g.fill();
+  g.restore();
+  // a soft dark line where the mask meets the fur (the art's outline, felt rather than drawn)
+  g.save();
+  g.globalCompositeOperation = "source-atop";
+  g.strokeStyle = "rgba(70,40,80,0.55)";
+  g.lineWidth = 9;
+  g.filter = "blur(3px)";
+  g.beginPath();
+  g.ellipse(cx, cy, hw, hh, 0, 0, Math.PI * 2);
+  g.stroke();
+  g.beginPath();
+  for (const [x, y] of fringe) g.lineTo(x, y);
+  g.stroke();
+  g.filter = "none";
+
+  // sockets: a faint shade where the eyes sit, so they read as set into the face
+  for (const s of [-1, 1]) {
+    const ex = fx(s * EYE.phi);
+    const ey = fy(EYE.theta);
+    softEllipse(g, ex, ey + 6, EYE.rx * kx(EYE.theta) * 1.5, EYE.ry * ky * 1.32, "rgb(186,160,130)", 0.42);
+  }
+  // the blush: Chog's pink under-eye marks
+  for (const s of [-1, 1]) {
+    const bx = fx(s * BLUSH.phi);
+    const by = fy(BLUSH.theta);
+    softEllipse(g, bx, by, 0.074 * kx(BLUSH.theta), 0.05 * ky, CHOG.blush, 0.95);
+    softEllipse(g, bx - s * 6, by - 4, 0.04 * kx(BLUSH.theta), 0.026 * ky, "#f48ccc", 0.55);
+  }
+
+  const mx = cx;
+  const my = fy(MOUTH.theta);
+  if (expr === EXPR.happy) mouthD(g, mx, my - 18, 44, 46);
+  else if (expr === EXPR.grin) mouthD(g, mx, my - 24, 64, 66);
+  else if (expr === EXPR.hurt) {
+    // the grimace: clenched teeth
+    g.fillStyle = CHOG.mouth;
+    g.beginPath();
+    g.roundRect(mx - 44, my - 20, 88, 34, 16);
+    g.fill();
+    g.fillStyle = "#fff6ee";
+    g.beginPath();
+    g.roundRect(mx - 36, my - 14, 72, 22, 9);
+    g.fill();
+    g.strokeStyle = CHOG.mouthLine;
+    g.lineWidth = 4;
+    g.beginPath();
+    g.moveTo(mx - 36, my - 3);
+    g.lineTo(mx + 36, my - 3);
+    for (const t of [-18, 0, 18]) {
+      g.moveTo(mx + t, my - 14);
+      g.lineTo(mx + t, my + 8);
+    }
+    g.stroke();
+    g.lineWidth = 5;
+    g.beginPath();
+    g.roundRect(mx - 44, my - 20, 88, 34, 16);
+    g.stroke();
+  } else {
+    // KO: X eyes and a wobbly mouth with the tongue out
+    g.strokeStyle = CHOG.eye;
+    g.lineCap = "round";
+    g.lineWidth = 15;
+    for (const s of [-1, 1]) {
+      const ex = fx(s * EYE.phi);
+      const ey = fy(EYE.theta);
+      g.beginPath();
+      g.moveTo(ex - 34, ey - 38);
+      g.lineTo(ex + 34, ey + 38);
+      g.moveTo(ex + 34, ey - 38);
+      g.lineTo(ex - 34, ey + 38);
+      g.stroke();
+    }
+    g.lineWidth = 7;
+    g.strokeStyle = CHOG.mouthLine;
+    g.beginPath();
+    for (let i = 0; i <= 24; i++) {
+      const x = mx - 48 + i * 4;
+      const y = my - 6 + Math.sin(i * 0.8) * 6;
+      if (i === 0) g.moveTo(x, y);
+      else g.lineTo(x, y);
+    }
+    g.stroke();
+    g.fillStyle = CHOG.tongue;
+    g.beginPath();
+    g.ellipse(mx + 18, my + 14, 17, 22, 0.2, 0, Math.PI * 2);
+    g.fill();
+    g.lineWidth = 4;
+    g.stroke();
+  }
+  g.restore();
+  return c;
+}
+
+export function faceTextures(): CanvasTexture[] {
+  return ([0, 1, 2, 3] as Expression[]).map((e) => {
+    const t = tex(paintFace(e), true, 8);
+    t.wrapS = t.wrapT = ClampToEdgeWrapping;
+    return t;
+  });
+}
+
+/* ── fur micro-normal ─────────────────────────────────────────────────────────────────────── */
+
+/** short fibres as a height field, turned into a tangent-space normal map (tiles) */
+export function furNormal(): CanvasTexture {
+  const N = 256;
+  const { c, g } = canvas(N, N);
+  const r = rng(7);
+  g.fillStyle = "rgb(128,128,128)";
+  g.fillRect(0, 0, N, N);
+  g.lineCap = "round";
+  for (let i = 0; i < 2600; i++) {
+    const x = r() * N;
+    const y = r() * N;
+    const a = -Math.PI / 2 + (r() - 0.5) * 0.9;
+    const L = 5 + r() * 11;
+    const light = r() < 0.55;
+    g.strokeStyle = light ? `rgba(255,255,255,${0.18 + r() * 0.2})` : `rgba(0,0,0,${0.14 + r() * 0.18})`;
+    g.lineWidth = 0.8 + r() * 1.3;
+    for (const ox of [-N, 0, N])
+      for (const oy of [-N, 0, N]) {
+        if (Math.abs(x + ox - N / 2) > N * 0.75 || Math.abs(y + oy - N / 2) > N * 0.75) continue;
+        g.beginPath();
+        g.moveTo(x + ox, y + oy);
+        g.lineTo(x + ox + Math.cos(a) * L, y + oy + Math.sin(a) * L);
+        g.stroke();
+      }
+  }
+  const src = g.getImageData(0, 0, N, N).data;
+  const out = g.createImageData(N, N);
+  const h = (x: number, y: number) => src[(((y + N) % N) * N + ((x + N) % N)) * 4] / 255;
+  const S = 2.2;
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const dx = (h(x + 1, y) - h(x - 1, y)) * S;
+      const dy = (h(x, y + 1) - h(x, y - 1)) * S;
+      const l = Math.hypot(dx, dy, 1);
+      const i = (y * N + x) * 4;
+      out.data[i] = ((-dx / l) * 0.5 + 0.5) * 255;
+      out.data[i + 1] = ((dy / l) * 0.5 + 0.5) * 255;
+      out.data[i + 2] = ((1 / l) * 0.5 + 0.5) * 255;
+      out.data[i + 3] = 255;
+    }
+  g.putImageData(out, 0, 0);
+  const t = tex(c, false, 4);
+  t.wrapS = t.wrapT = RepeatWrapping;
+  t.repeat.set(3, 3);
+  return t;
+}
+
+/* ── the ring canvas ──────────────────────────────────────────────────────────────────────── */
+
+export function matTexture(): CanvasTexture {
+  const N = 1024;
+  const { c, g } = canvas(N, N);
+  const r = rng(3);
+  g.fillStyle = "#56406e";
+  g.fillRect(0, 0, N, N);
+  // canvas weave
+  for (let i = 0; i < N; i += 3) {
+    g.fillStyle = `rgba(255,255,255,${0.025 + r() * 0.02})`;
+    g.fillRect(0, i, N, 1);
+    g.fillStyle = `rgba(20,0,30,${0.03 + r() * 0.02})`;
+    g.fillRect(i, 0, 1, N);
+  }
+  // scuffs and wear, densest where fighters stand
+  for (let i = 0; i < 900; i++) {
+    const x = N / 2 + (r() - 0.5) * N * 0.8;
+    const y = N / 2 + (r() - 0.5) * N * 0.5;
+    g.fillStyle = `rgba(${r() < 0.5 ? "255,240,255" : "30,10,40"},${0.03 + r() * 0.05})`;
+    g.beginPath();
+    g.ellipse(x, y, 2 + r() * 10, 1 + r() * 4, r() * Math.PI, 0, Math.PI * 2);
+    g.fill();
+  }
+  // edge band (deeper plum) and vignette
+  const vg = g.createRadialGradient(N / 2, N / 2, N * 0.2, N / 2, N / 2, N * 0.72);
+  vg.addColorStop(0, "rgba(0,0,0,0)");
+  vg.addColorStop(1, "rgba(18,3,26,0.75)");
+  g.fillStyle = vg;
+  g.fillRect(0, 0, N, N);
+  g.strokeStyle = "rgba(40,10,50,0.6)";
+  g.lineWidth = 34;
+  g.strokeRect(17, 17, N - 34, N - 34);
+  // the emblem: a gold double ring and the room's name
+  const gold = "#e2b65a";
+  g.strokeStyle = gold;
+  g.globalAlpha = 0.85;
+  g.lineWidth = 9;
+  g.beginPath();
+  g.arc(N / 2, N / 2, N * 0.26, 0, Math.PI * 2);
+  g.stroke();
+  g.lineWidth = 3;
+  g.beginPath();
+  g.arc(N / 2, N / 2, N * 0.237, 0, Math.PI * 2);
+  g.stroke();
+  for (let k = 0; k < 24; k++) {
+    const a = (k / 24) * Math.PI * 2;
+    g.beginPath();
+    g.arc(N / 2 + Math.cos(a) * N * 0.2485, N / 2 + Math.sin(a) * N * 0.2485, 3.2, 0, Math.PI * 2);
+    g.fillStyle = gold;
+    g.fill();
+  }
+  g.fillStyle = gold;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.font = 'italic 700 92px "Bodoni 72", "Didot", "Bodoni MT", Georgia, serif';
+  g.fillText("Simp", N / 2, N / 2 - 30);
+  g.font = '600 38px "Bodoni 72", "Didot", "Bodoni MT", Georgia, serif';
+  g.fillText("A  R  E  N  A", N / 2, N / 2 + 52);
+  g.globalAlpha = 1;
+  return tex(c, true, 8);
+}
+
+/* ── neon sign ────────────────────────────────────────────────────────────────────────────── */
+
+export function neonSignTexture(text: string): CanvasTexture {
+  const W = 1024;
+  const H = 256;
+  const { c, g } = canvas(W, H);
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.font = 'italic 800 132px "Bodoni 72", "Didot", "Bodoni MT", Georgia, serif';
+  g.lineJoin = "round";
+  g.lineCap = "round";
+  // halo first (soft), then the tube
+  g.filter = "blur(10px)";
+  g.strokeStyle = "rgba(255,255,255,0.32)";
+  g.lineWidth = 22;
+  g.strokeText(text, W / 2, H / 2 + 6);
+  g.filter = "none";
+  g.strokeStyle = "#fff";
+  g.lineWidth = 7;
+  g.strokeText(text, W / 2, H / 2 + 6);
+  const t = tex(c, true, 4);
+  t.wrapS = t.wrapT = ClampToEdgeWrapping;
+  return t;
+}
+
+/* ── impact star ──────────────────────────────────────────────────────────────────────────── */
+
+export function starTexture(): CanvasTexture {
+  const N = 256;
+  const { c, g } = canvas(N, N);
+  const m = N / 2;
+  const core = g.createRadialGradient(m, m, 0, m, m, m);
+  core.addColorStop(0, "rgba(255,255,255,1)");
+  core.addColorStop(0.12, "rgba(255,255,255,0.9)");
+  core.addColorStop(0.35, "rgba(255,255,255,0.18)");
+  core.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = core;
+  g.fillRect(0, 0, N, N);
+  const r = rng(5);
+  g.fillStyle = "#fff";
+  for (let k = 0; k < 9; k++) {
+    const a = (k / 9) * Math.PI * 2 + r() * 0.3;
+    const L = m * (0.55 + r() * 0.42);
+    const w = 0.07 + r() * 0.05;
+    g.beginPath();
+    g.moveTo(m, m);
+    g.lineTo(m + Math.cos(a - w) * L * 0.3, m + Math.sin(a - w) * L * 0.3);
+    g.lineTo(m + Math.cos(a) * L, m + Math.sin(a) * L);
+    g.lineTo(m + Math.cos(a + w) * L * 0.3, m + Math.sin(a + w) * L * 0.3);
+    g.closePath();
+    g.fill();
+  }
+  return tex(c, true, 1);
+}
+
+/** a vertical 0..1 ramp for the curtain's uplight glow (bright at the floor) */
+export function rampTexture(): CanvasTexture {
+  const { c, g } = canvas(4, 256);
+  const gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, "#000");
+  gr.addColorStop(0.55, "#120310");
+  gr.addColorStop(0.86, "#5a1446");
+  gr.addColorStop(1, "#8a2063");
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 4, 256);
+  return tex(c, true, 1);
+}
+
+export const disposeAll = (ts: (Texture | null | undefined)[]) => ts.forEach((t) => t?.dispose());

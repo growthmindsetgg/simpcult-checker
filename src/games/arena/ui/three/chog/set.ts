@@ -1,0 +1,278 @@
+/**
+ * The velvet back room's fight pit: a small raised ring with a spot-lit plum canvas, polished
+ * brass corner posts and trims, satin ropes on three sides (the camera is ringside, so the near
+ * side is open), magenta turnbuckle pads, a velvet apron, a lacquered floor, a folded velvet
+ * curtain, neon edges and a neon sign.
+ *
+ * Every static piece that shares a material is merged into one mesh (posts + trims, ropes, pads,
+ * neon), so the whole set is about a dozen draw calls.
+ */
+import {
+  AdditiveBlending,
+  BoxGeometry,
+  BufferGeometry,
+  CatmullRomCurve3,
+  Color,
+  ConeGeometry,
+  CylinderGeometry,
+  DoubleSide,
+  Group,
+  HemisphereLight,
+  Mesh,
+  MeshBasicMaterial,
+  MeshPhysicalMaterial,
+  MeshStandardMaterial,
+  Object3D,
+  PlaneGeometry,
+  ShaderMaterial,
+  SphereGeometry,
+  SpotLight,
+  TubeGeometry,
+  Vector3,
+  type Material,
+  type Texture,
+} from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { brassMaterial, capSpec, envLevel, hdr, velvetMaterial } from "./materials";
+import { ROOM } from "./palette";
+import { matTexture, neonSignTexture, rampTexture } from "./textures";
+
+export const RING = { half: 1.5, apron: 0.5, post: 1.12, ropes: [0.36, 0.66, 0.96] } as const;
+
+const merge = (parts: BufferGeometry[]) => {
+  const m = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)), false);
+  parts.forEach((p) => p.dispose());
+  if (!m) throw new Error("set merge failed");
+  return m;
+};
+
+/** a soft additive cone of haze under the key light */
+function hazeMaterial() {
+  return new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    side: DoubleSide,
+    uniforms: { uColor: { value: new Color(1.0, 0.82, 0.62) }, uAmt: { value: 0.05 } },
+    vertexShader: /* glsl */ `
+      varying float vY; varying vec3 vN; varying vec3 vV;
+      void main() {
+        vY = uv.y;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vN = normalize(mat3(modelMatrix) * normal);
+        vV = normalize(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor; uniform float uAmt;
+      varying float vY; varying vec3 vN; varying vec3 vV;
+      void main() {
+        float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.6);
+        float a = uAmt * edge * smoothstep(0.0, 0.35, 1.0 - vY) * smoothstep(0.0, 0.25, vY);
+        gl_FragColor = vec4(uColor * a, 1.0);
+      }`,
+  });
+}
+
+export class RingSet {
+  group = new Group();
+  key: SpotLight;
+  rimA: SpotLight;
+  rimB: SpotLight | null = null;
+  pick: SpotLight;
+  pickTarget = new Object3D();
+  private geos: BufferGeometry[] = [];
+  private mats: Material[] = [];
+  private texs: Texture[] = [];
+
+  constructor(quality: "high" | "mid", constrained: boolean) {
+    const high = quality === "high";
+    const H = RING.half;
+    const add = (g: BufferGeometry, m: Material, opts: { cast?: boolean; receive?: boolean } = {}) => {
+      const o = new Mesh(g, m);
+      o.castShadow = !!opts.cast && high;
+      o.receiveShadow = !!opts.receive && high;
+      this.geos.push(g);
+      if (!this.mats.includes(m)) this.mats.push(m);
+      this.group.add(o);
+      return o;
+    };
+
+    /* floor: dark lacquer that catches a little of the neon */
+    const floorMat = envLevel(new MeshStandardMaterial({ color: ROOM.floor, roughness: 0.3, metalness: 0 }), 0.35);
+    add(new PlaneGeometry(40, 40).rotateX(-Math.PI / 2).translate(0, -RING.apron, 0), floorMat);
+
+    /* the canvas */
+    const mt = matTexture();
+    this.texs.push(mt);
+    const matMat = envLevel(new MeshPhysicalMaterial({ map: mt, roughness: 0.8, sheen: 0.4, sheenRoughness: 0.6, sheenColor: new Color("#b08ae0") }), 0.12);
+    add(new PlaneGeometry(2 * H + 0.1, 2 * H + 0.1).rotateX(-Math.PI / 2), matMat, { receive: true });
+
+    /* apron: velvet box under the canvas */
+    const apron = velvetMaterial(ROOM.velvet, "#b03a83");
+    add(new BoxGeometry(2 * H + 0.12, RING.apron, 2 * H + 0.12).translate(0, -RING.apron / 2 - 0.001, 0), apron);
+
+    /* brass: corner posts with collars and finials, the trim round the canvas edge */
+    const brass = brassMaterial(0.16);
+    const bparts: BufferGeometry[] = [];
+    for (const sx of [-1, 1])
+      for (const sz of [-1, 1]) {
+        const x = sx * (H - 0.04);
+        const z = sz * (H - 0.04);
+        bparts.push(new CylinderGeometry(0.042, 0.048, RING.post + RING.apron, 28).translate(x, (RING.post - RING.apron) / 2, z));
+        bparts.push(new SphereGeometry(0.068, 28, 18).translate(x, RING.post + 0.03, z));
+        bparts.push(new CylinderGeometry(0.068, 0.068, 0.04, 28).translate(x, 0.02, z));
+        bparts.push(new CylinderGeometry(0.058, 0.058, 0.03, 28).translate(x, RING.post - 0.04, z));
+      }
+    const t = 0.035;
+    bparts.push(new BoxGeometry(2 * H + 0.16, t, t).translate(0, -0.012, H + 0.06));
+    bparts.push(new BoxGeometry(2 * H + 0.16, t, t).translate(0, -0.012, -H - 0.06));
+    bparts.push(new BoxGeometry(t, t, 2 * H + 0.16).translate(H + 0.06, -0.012, 0));
+    bparts.push(new BoxGeometry(t, t, 2 * H + 0.16).translate(-H - 0.06, -0.012, 0));
+    bparts.push(new BoxGeometry(2 * H + 0.16, 0.018, 0.018).translate(0, -RING.apron + 0.04, H + 0.065));
+    add(merge(bparts), brass, { cast: true });
+
+    /* ropes: satin, a gentle sag, on the far three sides */
+    const ropeMat = envLevel(capSpec(
+      new MeshPhysicalMaterial({ color: ROOM.rope, roughness: 0.34, clearcoat: 0.8, clearcoatRoughness: 0.15, sheen: 0.7, sheenColor: new Color("#ff9bd0"), sheenRoughness: 0.3 }),
+      1.0,
+    ), 0.45);
+    const rparts: BufferGeometry[] = [];
+    const P = H - 0.04;
+    const sides: [Vector3, Vector3][] = [
+      [new Vector3(-P, 0, -P), new Vector3(P, 0, -P)],
+      [new Vector3(-P, 0, -P), new Vector3(-P, 0, P)],
+      [new Vector3(P, 0, -P), new Vector3(P, 0, P)],
+    ];
+    for (const y of RING.ropes)
+      for (const [a, b] of sides) {
+        const pts = [0, 0.25, 0.5, 0.75, 1].map((u) => {
+          const v = a.clone().lerp(b, u);
+          v.y = y - Math.sin(u * Math.PI) * 0.025;
+          return v;
+        });
+        rparts.push(new TubeGeometry(new CatmullRomCurve3(pts), 40, 0.02, 10, false));
+      }
+    add(merge(rparts), ropeMat, { cast: true });
+
+    /* turnbuckle pads: magenta velvet cushions on each post, facing the ring */
+    const pad = velvetMaterial(ROOM.pad, "#ff8ccf");
+    const pparts: BufferGeometry[] = [];
+    for (const sx of [-1, 1])
+      for (const sz of [-1, 1]) {
+        if (sz > 0) {
+          // the open side's posts carry a single tall pad
+          const g = new RoundedBoxGeometry(0.15, 0.82, 0.15, 3, 0.05);
+          g.rotateY(Math.PI / 4).translate(sx * (H - 0.04), 0.62, sz * (H - 0.04));
+          pparts.push(g);
+          continue;
+        }
+        for (const y of RING.ropes) {
+          const g = new RoundedBoxGeometry(0.16, 0.17, 0.12, 3, 0.04);
+          g.rotateY(Math.atan2(sx, sz) + Math.PI).translate(sx * (H - 0.1), y, sz * (H - 0.1));
+          pparts.push(g);
+        }
+      }
+    add(merge(pparts), pad, { cast: true });
+
+    /* the curtain: deep velvet in folds, an uplight glow at its foot */
+    const ramp = rampTexture();
+    this.texs.push(ramp);
+    const R = 6.2;
+    const curtain = new CylinderGeometry(R, R, 7.5, 260, 1, true, Math.PI - 1.45, 2.9);
+    const cp = curtain.getAttribute("position");
+    for (let i = 0; i < cp.count; i++) {
+      const x = cp.getX(i);
+      const z = cp.getZ(i);
+      const a = Math.atan2(x, z);
+      const f = 1 + 0.024 * Math.sin(a * 58) + 0.008 * Math.sin(a * 131 + 1.3);
+      cp.setXYZ(i, x * f, cp.getY(i), z * f);
+    }
+    curtain.computeVertexNormals();
+    curtain.translate(0, 3.75 - RING.apron, 0.6);
+    const curtainMat = envLevel(new MeshPhysicalMaterial({
+      color: "#2c0a22",
+      roughness: 0.9,
+      sheen: 1,
+      sheenRoughness: 0.45,
+      sheenColor: new Color("#ff6fb8"),
+      emissive: new Color("#ffffff"),
+      emissiveMap: ramp,
+      emissiveIntensity: 0.32,
+      side: DoubleSide,
+    }), 0.06);
+    add(curtain, curtainMat);
+
+    /* neon: the apron's edge line, two tall bars on the curtain, the sign */
+    const neonPink = new MeshBasicMaterial({ color: hdr(...ROOM.neonPink), fog: false });
+    const neonLav = new MeshBasicMaterial({ color: hdr(...ROOM.neonLav), fog: false });
+    const nparts: BufferGeometry[] = [];
+    const ny = -RING.apron + 0.07;
+    const NE = H + 0.075;
+    nparts.push(new CylinderGeometry(0.011, 0.011, 2 * NE, 10).rotateZ(Math.PI / 2).translate(0, ny, NE));
+    nparts.push(new CylinderGeometry(0.011, 0.011, 2 * NE, 10).rotateZ(Math.PI / 2).translate(0, ny, -NE));
+    nparts.push(new CylinderGeometry(0.011, 0.011, 2 * NE, 10).rotateX(Math.PI / 2).translate(NE, ny, 0));
+    nparts.push(new CylinderGeometry(0.011, 0.011, 2 * NE, 10).rotateX(Math.PI / 2).translate(-NE, ny, 0));
+    add(merge(nparts), neonLav);
+    const bars: BufferGeometry[] = [];
+    for (const sx of [-1, 1]) bars.push(new CylinderGeometry(0.022, 0.022, 3.2, 12).translate(sx * 3.3, 1.55, -4.45));
+    bars.push(new CylinderGeometry(0.016, 0.016, 6.6, 12).rotateZ(Math.PI / 2).translate(0, 2.75, -4.6));
+    add(merge(bars), neonPink);
+
+    const signTex = neonSignTexture("Chog Fight");
+    this.texs.push(signTex);
+    const sign = new MeshBasicMaterial({ map: signTex, color: hdr(...ROOM.neonPink), transparent: true, depthWrite: false, fog: false });
+    add(new PlaneGeometry(2.3, 0.575).translate(0, 2.1, -4.4), sign);
+
+    /* haze in the key light's cone */
+    if (!constrained) {
+      const cone = new ConeGeometry(1.55, 5.2, 40, 1, true).translate(0, 2.6, 0);
+      add(cone, hazeMaterial());
+    }
+
+    /* lights */
+    const target = new Object3D();
+    target.position.set(0, 0.45, 0);
+    this.group.add(target, this.pickTarget);
+
+    this.key = new SpotLight("#ffe4c6", 70, 0, 0.46, 0.75, 2);
+    this.key.position.set(0.35, 5.2, 1.0);
+    this.key.target = target;
+    if (high) {
+      this.key.castShadow = true;
+      this.key.shadow.mapSize.set(1024, 1024);
+      this.key.shadow.bias = -0.0002;
+      this.key.shadow.normalBias = 0.02;
+      this.key.shadow.radius = 4;
+      this.key.shadow.camera.near = 3;
+      this.key.shadow.camera.far = 7.5;
+    }
+    this.group.add(this.key);
+
+    this.rimA = new SpotLight("#ff5fc8", high ? 34 : 30, 0, 0.6, 0.9, 2);
+    this.rimA.position.set(-2.8, 2.5, -2.6);
+    this.rimA.target = target;
+    this.group.add(this.rimA);
+    if (high) {
+      this.rimB = new SpotLight("#8fb8ff", 26, 0, 0.6, 0.9, 2);
+      this.rimB.position.set(2.9, 2.2, -2.5);
+      this.rimB.target = target;
+      this.group.add(this.rimB);
+    }
+
+    this.pick = new SpotLight("#ffc56b", 0, 0, 0.22, 0.8, 2);
+    this.pick.position.set(0, 4.2, 2.4);
+    this.pick.target = this.pickTarget;
+    this.group.add(this.pick);
+
+    this.group.add(new HemisphereLight("#6a4bb0", "#24091c", 0.16));
+  }
+
+  dispose() {
+    this.geos.forEach((g) => g.dispose());
+    this.mats.forEach((m) => m.dispose());
+    this.texs.forEach((t) => t.dispose());
+    this.key.shadow.map?.dispose();
+  }
+}

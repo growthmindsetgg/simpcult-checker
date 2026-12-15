@@ -118,7 +118,9 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
                   disabled={locked}
                   onClick={() => g.setPick(i)}
                 >
-                  <span className={s.swatch} style={{ background: `radial-gradient(circle at 35% 30%, ${e.colors.accent}, ${e.colors.body} 72%)` }} aria-hidden />
+                  <span className={s.swatch} style={{ background: `radial-gradient(circle at 35% 30%, ${e.colors.accent}, ${e.colors.body} 72%)` }} aria-hidden>
+                    {cfg.kind === "race" ? <span className={s.laneNo}>{i + 1}</span> : null}
+                  </span>
                   <span className={s.entrantName}>{e.name}</span>
                   <span className={s.odds}>×{e.multiplier.toFixed(2)}</span>
                   <span className={s.chance}>{chance}% to win</span>

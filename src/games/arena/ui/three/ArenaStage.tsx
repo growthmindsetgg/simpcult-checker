@@ -83,7 +83,7 @@ export default function ArenaStage({ game, quality, constrained, reducedMotion, 
       <Canvas
         frameloop={visible ? "always" : "never"}
         dpr={quality === "high" ? [1, 2] : constrained ? [1, 1.5] : [1, 1.5]}
-        shadows={quality === "high"}
+        shadows={quality === "high" ? "percentage" : false}
         camera={{ fov: 32, near: 0.1, far: 80, position: [0, 2.2, 9] }}
         gl={{ antialias: false, powerPreference: "high-performance", alpha: false, stencil: false }}
         onCreated={({ gl }) => {

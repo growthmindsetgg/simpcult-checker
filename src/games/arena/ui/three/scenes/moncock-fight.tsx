@@ -1,16 +1,21 @@
 "use client";
-/** placeholder scene: replaced by the real one */
+/**
+ * Moncock Fight: two purple fighting roosters in gloves, in a brass-railed sand pit in the
+ * velvet back room. Everything is built in code (./../moncock/*); this component only mounts the
+ * world, binds the pit's reflection studio and runs one update per frame.
+ */
+import { useFrame, useThree } from "@react-three/fiber";
+import { useEffect, useMemo } from "react";
+import { createMoncockWorld } from "../moncock/world";
 import type { SceneProps } from "./types";
 
-export default function Scene(props: SceneProps) {
-  void props;
-  return (
-    <>
-      <ambientLight intensity={0.6} />
-      <mesh position={[0, 0.8, 0]}>
-        <sphereGeometry args={[0.8, 48, 48]} />
-        <meshPhysicalMaterial color="#7c3aed" roughness={0.25} clearcoat={1} />
-      </mesh>
-    </>
-  );
+export default function Scene({ quality, constrained, reducedMotion }: SceneProps) {
+  const gl = useThree((s) => s.gl);
+  const world = useMemo(() => createMoncockWorld({ quality, constrained }), [quality, constrained]);
+  useEffect(() => {
+    world.bindEnv(gl);
+    return () => world.dispose();
+  }, [world, gl]);
+  useFrame((state, delta) => world.update(state.camera, state.size, state.clock.elapsedTime, delta, reducedMotion));
+  return <primitive object={world.group} />;
 }

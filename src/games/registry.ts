@@ -12,6 +12,7 @@
 import { MAX_BET, MIN_BET } from "./slot/config";
 import { MAX_TOTAL as ROULETTE_MAX, MIN_TOTAL as ROULETTE_MIN } from "./roulette/config";
 import { MAX_BET as BJ_MAX_BET, MIN_BET as BJ_MIN_BET } from "./blackjack/config";
+import { MAX_BET as ARENA_MAX_BET, MIN_BET as ARENA_MIN_BET } from "./arena/config";
 
 export type GameStatus = "live" | "soon";
 
@@ -65,6 +66,39 @@ export const GAMES: readonly GameEntry[] = [
     tagline: "blackjack in the back room. six decks, the dealer stands on 17, blackjack pays 3 to 2.",
     playUnit: "hand",
     preview: ["/games/blackjack/card-ace.svg", "/games/blackjack/neon-21.svg", "/games/blackjack/chip.svg"],
+  },
+  {
+    id: "chog-fight",
+    name: "Chog Fight",
+    route: "/games/chog-fight",
+    status: "live",
+    minBet: ARENA_MIN_BET,
+    maxBet: ARENA_MAX_BET,
+    tagline: "two chogs, one ring. back the one you believe in; the odds are fixed before you bet.",
+    playUnit: "fight",
+    preview: ["/games/chog-fight/preview-1.webp", "/games/chog-fight/preview-2.webp", "/games/chog-fight/preview-3.webp"],
+  },
+  {
+    id: "moncock-fight",
+    name: "Moncock Fight",
+    route: "/games/moncock-fight",
+    status: "live",
+    minBet: ARENA_MIN_BET,
+    maxBet: ARENA_MAX_BET,
+    tagline: "gloves on in the velvet pit. pick your rooster, set your stake, watch it go the distance.",
+    playUnit: "fight",
+    preview: ["/games/moncock-fight/preview-1.webp", "/games/moncock-fight/preview-2.webp", "/games/moncock-fight/preview-3.webp"],
+  },
+  {
+    id: "molandak-race",
+    name: "Molandak Derby",
+    route: "/games/molandak-race",
+    status: "live",
+    minBet: ARENA_MIN_BET,
+    maxBet: ARENA_MAX_BET,
+    tagline: "six molandaks on six balls, one felt track. pick a lane; long shots pay long.",
+    playUnit: "race",
+    preview: ["/games/molandak-race/preview-1.webp", "/games/molandak-race/preview-2.webp", "/games/molandak-race/preview-3.webp"],
   },
 ];
 

@@ -255,6 +255,22 @@
   height: 40px;
   border-radius: 50%;
   box-shadow: inset -4px -5px 10px rgb(0 0 0 / 0.35);
+  display: grid;
+  place-items: center;
+}
+/* race lane number, the same number printed on that racer's ball */
+.laneNo {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fbf6ea;
+  color: #1a1024;
+  font-family: var(--display);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
 .entrantName {
   font-family: var(--display);

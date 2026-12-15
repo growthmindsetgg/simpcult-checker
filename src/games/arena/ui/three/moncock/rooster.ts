@@ -1,0 +1,496 @@
+/**
+ * Moncock, built in code: a plump purple fighting rooster with no neck to speak of, a ragged pink
+ * comb, a striped wattle, lacquered pink boxing gloves, a tuft of chest hair and sickle tail
+ * feathers. The face is our own: a real two-part horn beak, fully round amber eyes with no lid,
+ * and attitude from heavy brow tufts slanting down toward the beak.
+ *
+ * The rig is a tree of groups the pose code writes each frame (pose.ts). Local +z is forward,
+ * +y up, feet at y = 0. Each fighter gets its own materials so it can be tinted by its colours
+ * (body → feathers, accent → comb tint, cuff tape and tail tips) and carry its own rim and flash.
+ */
+import {
+  BufferAttribute,
+  BufferGeometry,
+  CapsuleGeometry,
+  Color,
+  ConeGeometry,
+  CylinderGeometry,
+  DoubleSide,
+  Group,
+  InstancedMesh,
+  LatheGeometry,
+  Matrix4,
+  Mesh,
+  MeshPhysicalMaterial,
+  Object3D,
+  SphereGeometry,
+  TorusGeometry,
+  Vector2,
+  SplineCurve,
+  Vector3,
+  type Texture,
+} from "three";
+import { fighterFx, mix, shine, type FighterFx } from "./materials";
+import { Bag, merge, place } from "./util";
+
+export type RoosterTextures = { feather: Texture; body: Texture; eye: Texture; stripes: Texture };
+
+export type Arm = { shoulder: Group; mesh: Mesh; glove: Group; side: number };
+
+export type Rooster = {
+  root: Group;
+  /** pivots at the heel line behind the feet, so a fall lands the bird on its back */
+  fall: Group;
+  hips: Group;
+  torso: Group;
+  /** squash and stretch lives here (scaled about the hips) */
+  bulk: Group;
+  head: Group;
+  beakLower: Group;
+  wattle: Group;
+  /** index 0 is the +x side (s = +1), index 1 the −x side */
+  arms: [Arm, Arm];
+  wings: [Group, Group];
+  legs: [Group, Group];
+  tail: Group;
+  fx: FighterFx;
+  setColors(body: string, accent: string): void;
+};
+
+export const HIP_Y = 0.46;
+export const SHOULDER: [number, number, number] = [0.35, 0.6, 0.1];
+export const ARM_REST = 0.3;
+/** the whole bird's scale (the rig is modelled ~2 m tall; the pit wants ~1.6) */
+export const SCALE = 0.8;
+const GLOVE = 1.3;
+
+/** the sickle tail feather: a tapering ribbon with a raised shaft, arching up and back */
+function sickleGeometry(): BufferGeometry {
+  const N = 28;
+  const p0 = new Vector3(0, 0, 0);
+  const p1 = new Vector3(0, 0.42, -0.02);
+  const p2 = new Vector3(0, 0.66, -0.42);
+  const p3 = new Vector3(0, 0.3, -0.78);
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  const c = new Vector3();
+  const d = new Vector3();
+  const nrm = new Vector3();
+  for (let i = 0; i <= N; i++) {
+    const t = i / N;
+    const it = 1 - t;
+    c.set(0, 0, 0)
+      .addScaledVector(p0, it * it * it)
+      .addScaledVector(p1, 3 * it * it * t)
+      .addScaledVector(p2, 3 * it * t * t)
+      .addScaledVector(p3, t * t * t);
+    d.set(0, 0, 0)
+      .addScaledVector(p1.clone().sub(p0), 3 * it * it)
+      .addScaledVector(p2.clone().sub(p1), 6 * it * t)
+      .addScaledVector(p3.clone().sub(p2), 3 * t * t)
+      .normalize();
+    // the ribbon's face normal in the yz plane (perpendicular to the tangent)
+    nrm.set(0, -d.z, d.y);
+    const w = 0.085 * Math.pow(1 - t, 0.55) * (0.35 + 0.65 * Math.min(1, t * 6)) + 0.008;
+    const ridge = 0.014 * (1 - t);
+    pos.push(-w, c.y - nrm.y * 0.0, c.z);
+    pos.push(0, c.y + nrm.y * ridge, c.z + nrm.z * ridge);
+    pos.push(w, c.y, c.z);
+    uv.push(0, t, 0.5, t, 1, t);
+    if (i < N) {
+      const a = i * 3;
+      const b = a + 3;
+      idx.push(a, b, a + 1, a + 1, b, b + 1, a + 1, b + 1, a + 2, a + 2, b + 1, b + 2);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute("uv", new BufferAttribute(new Float32Array(uv), 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** a plump pear: breast pushed forward, back slightly flatter, head end narrowing (no neck) */
+function bodyGeometry(): BufferGeometry {
+  const prof = new SplineCurve(
+    [
+      [0.0, -0.08],
+      [0.22, -0.055],
+      [0.38, 0.03],
+      [0.47, 0.17],
+      [0.5, 0.32],
+      [0.48, 0.47],
+      [0.43, 0.61],
+      [0.35, 0.75],
+      [0.27, 0.87],
+      [0.17, 0.97],
+      [0.0, 1.03],
+    ].map(([r, y]) => new Vector2(r, y)),
+  );
+  const pts = prof.getSpacedPoints(44).map((p) => new Vector2(Math.max(0, p.x), p.y));
+  pts[0].x = 0;
+  pts[pts.length - 1].x = 0;
+  const g = new LatheGeometry(pts, 64, Math.PI, Math.PI * 2);
+  const a = g.attributes.position as BufferAttribute;
+  for (let i = 0; i < a.count; i++) {
+    let x = a.getX(i);
+    const y = a.getY(i);
+    let z = a.getZ(i);
+    x *= 0.9;
+    if (z > 0) z *= 1 + 0.16 * Math.exp(-(((y - 0.42) / 0.26) ** 2));
+    else z *= 0.94;
+    z += 0.05 * Math.max(0, y - 0.3);
+    a.setXYZ(i, x, y, z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+function headGeometry() {
+  return place(new SphereGeometry(0.3, 56, 36), [0, 0, 0], [0, 0, 0], [0.9, 1, 0.98]);
+}
+
+function combGeometry() {
+  const parts: BufferGeometry[] = [];
+  const hs = [0.15, 0.21, 0.2, 0.16, 0.11];
+  const ws = [0.07, 0.08, 0.075, 0.065, 0.055];
+  for (let i = 0; i < hs.length; i++) {
+    const a = 0.62 - i * 0.36;
+    const r = 0.27;
+    const sx = Math.sin(a);
+    const cy = Math.cos(a);
+    const h = hs[i];
+    const jitter = i % 2 ? 0.14 : -0.1;
+    parts.push(place(new SphereGeometry(1, 22, 16), [0, cy * r + cy * h * 0.62, sx * r + sx * h * 0.62], [a, 0, jitter], [0.045, h, ws[i]]));
+  }
+  // the blade the lobes rise from
+  parts.push(place(new SphereGeometry(1, 22, 14), [0, 0.27, -0.02], [0.15, 0, 0], [0.042, 0.06, 0.24]));
+  return merge(parts);
+}
+
+function beakUpperGeometry() {
+  const g = new ConeGeometry(0.072, 0.21, 28, 8);
+  g.rotateX(Math.PI / 2);
+  const a = g.attributes.position as BufferAttribute;
+  for (let i = 0; i < a.count; i++) {
+    const z = a.getZ(i);
+    const t = (z + 0.105) / 0.21;
+    a.setXYZ(i, a.getX(i) * 1.12, a.getY(i) * 0.74 - 0.065 * t * t, z);
+  }
+  g.computeVertexNormals();
+  g.translate(0, -0.01, 0.335);
+  return g;
+}
+
+function beakLowerGeometry() {
+  const g = new ConeGeometry(0.052, 0.14, 24, 4);
+  g.rotateX(Math.PI / 2);
+  g.scale(1.05, 0.6, 1);
+  g.translate(0, -0.012, 0.07);
+  return g;
+}
+
+function wattleGeometry() {
+  return merge([
+    place(new SphereGeometry(1, 22, 18), [0.03, -0.085, 0], [0, 0, -0.12], [0.04, 0.1, 0.048]),
+    place(new SphereGeometry(1, 22, 18), [-0.03, -0.09, 0.005], [0, 0, 0.12], [0.04, 0.105, 0.048]),
+  ]);
+}
+
+function eyesGeometry() {
+  const parts: BufferGeometry[] = [];
+  for (const s of [1, -1]) parts.push(place(new SphereGeometry(0.074, 36, 24), [s * 0.112, 0.07, 0.232], [0, s * 0.14, 0]));
+  return merge(parts);
+}
+
+function browsGeometry() {
+  const parts: BufferGeometry[] = [];
+  for (const s of [1, -1]) {
+    parts.push(place(new CapsuleGeometry(0.027, 0.1, 6, 14), [s * 0.108, 0.205, 0.196], [-0.5, s * 0.42, Math.PI / 2 + s * 0.44], [1, 1, 0.8]));
+  }
+  return merge(parts);
+}
+
+function armGeometry() {
+  const g = new CapsuleGeometry(0.06, 0.22, 6, 14);
+  g.rotateX(Math.PI / 2);
+  g.translate(0, 0, 0.15);
+  return g;
+}
+
+function gloveGeometry() {
+  return merge([
+    place(new SphereGeometry(0.138, 40, 28), [0, 0, 0.11], [0, 0, 0], [0.95, 0.9, 1.12]),
+    // the thumb, on the inner side
+    place(new SphereGeometry(0.052, 24, 16), [-0.098, 0.04, 0.075], [0.3, 0, 0.3], [0.9, 1.0, 1.55]),
+  ]);
+}
+
+function cuffGeometry() {
+  return merge([
+    place(new CylinderGeometry(0.086, 0.098, 0.1, 32, 1), [0, 0, -0.02], [Math.PI / 2, 0, 0]),
+    place(new TorusGeometry(0.09, 0.014, 10, 32), [0, 0, 0.03], [0, 0, 0]),
+  ]);
+}
+
+function wingGeometry() {
+  const parts: BufferGeometry[] = [];
+  const n = 6;
+  for (let i = 0; i < n; i++) {
+    const phi = 0.2 - (i / (n - 1)) * 1.05;
+    const L = 0.27 - i * 0.022;
+    const dir = new Vector3(0, Math.sin(phi), -Math.cos(phi));
+    parts.push(place(new SphereGeometry(1, 18, 10), [0.004 * i, dir.y * L * 0.85, dir.z * L * 0.85], [phi, 0, 0], [0.02, 0.055, L]));
+  }
+  // the coverts over the feather roots
+  parts.push(place(new SphereGeometry(1, 20, 12), [0.012, -0.03, -0.08], [-0.25, 0, 0], [0.034, 0.11, 0.16]));
+  return merge(parts);
+}
+
+function withColor(g: BufferGeometry, hex: string) {
+  const c = new Color(hex);
+  const n = g.attributes.position.count;
+  const arr = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    arr[i * 3] = c.r;
+    arr[i * 3 + 1] = c.g;
+    arr[i * 3 + 2] = c.b;
+  }
+  g.setAttribute("color", new BufferAttribute(arr, 3));
+  return g;
+}
+
+/** shin, three front toes, a hind toe and the spur; the pivot is the hip (top) */
+function legGeometry() {
+  const skin = "#a2524a";
+  const parts: BufferGeometry[] = [withColor(place(new CylinderGeometry(0.036, 0.029, 0.44, 14), [0, -0.22, 0]), skin)];
+  for (const yaw of [-0.48, 0, 0.48]) {
+    parts.push(withColor(place(new CapsuleGeometry(0.018, 0.13, 4, 8), [Math.sin(yaw) * 0.08, -0.435, Math.cos(yaw) * 0.08 + 0.005], [Math.PI / 2, yaw, 0]), skin));
+  }
+  parts.push(withColor(place(new CapsuleGeometry(0.016, 0.06, 4, 8), [0, -0.43, -0.05], [Math.PI / 2 - 0.3, 0, 0]), skin));
+  parts.push(withColor(place(new ConeGeometry(0.018, 0.085, 10), [0, -0.33, -0.055], [-Math.PI / 2 - 0.35, 0, 0]), "#f1e3c2"));
+  return merge(parts);
+}
+
+/**
+ * Builds one Moncock. Textures are shared between fighters; geometries and materials are
+ * tracked in `bag`. `shadows` sets castShadow on every part.
+ */
+export function buildRooster(tx: RoosterTextures, bag: Bag, shadows: boolean): Rooster {
+  const fx = fighterFx();
+  const featherMat = (map?: Texture) =>
+    bag.add(
+      shine(
+        new MeshPhysicalMaterial({
+          color: "#7e3fb0",
+          map: map ?? null,
+          normalMap: tx.feather,
+          normalScale: new Vector2(0.4, 0.4),
+          roughness: 0.48,
+          sheen: 0.7,
+          sheenRoughness: 0.42,
+          sheenColor: new Color("#b9a6ff"),
+          iridescence: 0.5,
+          iridescenceIOR: 1.45,
+          iridescenceThicknessMaximum: 430,
+          clearcoat: 0.28,
+          clearcoatRoughness: 0.32,
+        }),
+        0.6,
+        fx,
+      ),
+    );
+  const bodyMat = featherMat(tx.body);
+  bodyMat.normalMap = tx.feather;
+  const headMat = featherMat();
+  const wingMat = featherMat();
+  const browMat = bag.add(shine(new MeshPhysicalMaterial({ color: "#1c0826", roughness: 0.6, sheen: 1, sheenColor: new Color("#6a3c8a"), sheenRoughness: 0.5 }), 0.5, fx));
+  const tailMat = bag.add(
+    shine(
+      new MeshPhysicalMaterial({
+        color: "#ffffff",
+        roughness: 0.32,
+        side: DoubleSide,
+        iridescence: 0.9,
+        iridescenceIOR: 1.6,
+        iridescenceThicknessMaximum: 520,
+        sheen: 0.6,
+        sheenColor: new Color("#c890ff"),
+        clearcoat: 0.5,
+        clearcoatRoughness: 0.2,
+      }),
+      0.7,
+      fx,
+    ),
+  );
+  const gloveMat = bag.add(shine(new MeshPhysicalMaterial({ color: "#e8429f", roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05, sheen: 0.25, sheenColor: new Color("#ffc2e6") }), 0.95, fx));
+  const cuffMat = bag.add(shine(new MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.15 }), 0.8, fx));
+  const fleshMat = bag.add(shine(new MeshPhysicalMaterial({ color: "#e0449e", roughness: 0.4, clearcoat: 0.45, clearcoatRoughness: 0.25, sheen: 0.7, sheenColor: new Color("#ffd0ea"), sheenRoughness: 0.4 }), 0.7, fx));
+  const wattleMat = bag.add(shine(new MeshPhysicalMaterial({ color: "#e0449e", map: tx.stripes, roughness: 0.38, clearcoat: 0.5, clearcoatRoughness: 0.2, sheen: 0.5, sheenColor: new Color("#ffd0ea") }), 0.7, fx));
+  const beakMat = bag.add(shine(new MeshPhysicalMaterial({ color: "#f4ac36", roughness: 0.24, clearcoat: 1, clearcoatRoughness: 0.06, sheen: 0.3, sheenColor: new Color("#fff0c0") }), 0.9, fx));
+  const eyeMat = bag.add(shine(new MeshPhysicalMaterial({ map: tx.eye, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.02 }), 0.95));
+  const legMat = bag.add(shine(new MeshPhysicalMaterial({ vertexColors: true, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.3 }), 0.7, fx));
+
+  const geo = {
+    body: bag.add(bodyGeometry()),
+    head: bag.add(headGeometry()),
+    comb: bag.add(combGeometry()),
+    beakU: bag.add(beakUpperGeometry()),
+    beakL: bag.add(beakLowerGeometry()),
+    wattle: bag.add(wattleGeometry()),
+    eyes: bag.add(eyesGeometry()),
+    brows: bag.add(browsGeometry()),
+    arm: bag.add(armGeometry()),
+    glove: bag.add(gloveGeometry()),
+    cuff: bag.add(cuffGeometry()),
+    wing: bag.add(wingGeometry()),
+    leg: bag.add(legGeometry()),
+    tail: bag.add(sickleGeometry()),
+  };
+
+  const mesh = (g: BufferGeometry, m: MeshPhysicalMaterial, parent: Object3D) => {
+    const o = new Mesh(g, m);
+    o.castShadow = shadows;
+    parent.add(o);
+    return o;
+  };
+
+  const root = new Group();
+  root.scale.setScalar(SCALE);
+  const fall = new Group();
+  fall.position.z = -0.4;
+  root.add(fall);
+  const base = new Group();
+  base.position.z = 0.4;
+  fall.add(base);
+  const hips = new Group();
+  hips.position.y = HIP_Y;
+  base.add(hips);
+  const bulk = new Group();
+  hips.add(bulk);
+  const torso = new Group();
+  bulk.add(torso);
+  mesh(geo.body, bodyMat, torso);
+
+  const head = new Group();
+  head.position.set(0, 1.04, 0.07);
+  torso.add(head);
+  mesh(geo.head, headMat, head);
+  mesh(geo.comb, fleshMat, head);
+  mesh(geo.beakU, beakMat, head);
+  mesh(geo.eyes, eyeMat, head);
+  mesh(geo.brows, browMat, head);
+  const beakLower = new Group();
+  beakLower.position.set(0, -0.055, 0.25);
+  head.add(beakLower);
+  mesh(geo.beakL, beakMat, beakLower);
+  // hackles: a cape of pointed neck feathers round the back and sides of the head
+  const HN = 22;
+  const hackleGeo = bag.add(place(new SphereGeometry(1, 14, 10), [0, -0.11, 0], [0, 0, 0], [0.05, 0.13, 0.022]));
+  const hackles = new InstancedMesh(hackleGeo, headMat, HN);
+  hackles.castShadow = shadows;
+  {
+    const d = new Object3D();
+    for (let i = 0; i < HN; i++) {
+      const a = Math.PI * (0.32 + (1.36 * i) / (HN - 1)); // from the left cheek round the back to the right
+      const rr = 0.235;
+      d.position.set(Math.sin(a) * rr * 0.9, -0.1 - (i % 2) * 0.025, Math.cos(a) * rr);
+      d.rotation.set(0, a, 0);
+      d.rotateX(-0.36 - (i % 2) * 0.08);
+      d.scale.setScalar(0.92 + ((i * 7) % 5) * 0.05);
+      d.updateMatrix();
+      hackles.setMatrixAt(i, d.matrix);
+    }
+  }
+  head.add(hackles);
+  bag.add({ dispose: () => hackles.dispose() });
+  const wattle = new Group();
+  wattle.position.set(0, -0.085, 0.29);
+  head.add(wattle);
+  mesh(geo.wattle, wattleMat, wattle);
+
+  const makeArm = (s: number): Arm => {
+    const shoulder = new Group();
+    shoulder.rotation.order = "YXZ";
+    shoulder.position.set(s * SHOULDER[0], SHOULDER[1], SHOULDER[2]);
+    torso.add(shoulder);
+    const m = mesh(geo.arm, wingMat, shoulder);
+    const glove = new Group();
+    glove.position.z = ARM_REST;
+    glove.scale.set(s * GLOVE, GLOVE, GLOVE);
+    shoulder.add(glove);
+    // thumb inward: the geometry's thumb sits at −x, the inside of the +x arm
+    mesh(geo.glove, gloveMat, glove);
+    mesh(geo.cuff, cuffMat, glove);
+    return { shoulder, mesh: m, glove, side: s };
+  };
+  const arms: [Arm, Arm] = [makeArm(1), makeArm(-1)];
+
+  const makeWing = (s: number) => {
+    const w = new Group();
+    w.rotation.order = "ZYX";
+    w.position.set(s * 0.37, 0.62, -0.02);
+    w.scale.x = s;
+    torso.add(w);
+    mesh(geo.wing, wingMat, w);
+    return w;
+  };
+  const wings: [Group, Group] = [makeWing(1), makeWing(-1)];
+
+  const makeLeg = (s: number) => {
+    const l = new Group();
+    l.position.set(s * 0.15, HIP_Y, 0.03);
+    l.rotation.y = s * 0.12;
+    base.add(l);
+    mesh(geo.leg, legMat, l);
+    return l;
+  };
+  const legs: [Group, Group] = [makeLeg(1), makeLeg(-1)];
+
+  const tail = new Group();
+  tail.position.set(0, 0.46, -0.36);
+  torso.add(tail);
+  const N = 7;
+  const tailMesh = new InstancedMesh(geo.tail, tailMat, N);
+  tailMesh.castShadow = shadows;
+  const m4 = new Matrix4();
+  const dummy = new Object3D();
+  for (let i = 0; i < N; i++) {
+    const f = i / (N - 1) - 0.5;
+    dummy.position.set(f * 0.06, -Math.abs(f) * 0.08, 0);
+    dummy.rotation.set(Math.abs(f) * 0.5, 0, f * 1.5);
+    const sc = 1.08 - Math.abs(f) * 0.55;
+    dummy.scale.set(1, sc, sc);
+    dummy.updateMatrix();
+    m4.copy(dummy.matrix);
+    tailMesh.setMatrixAt(i, m4);
+    tailMesh.setColorAt(i, new Color("#ffffff"));
+  }
+  tail.add(tailMesh);
+  bag.add({ dispose: () => tailMesh.dispose() });
+
+  const c = new Color();
+  const setColors = (body: string, accent: string) => {
+    for (const m of [bodyMat, headMat, wingMat]) {
+      m.color.set(body);
+      m.sheenColor.copy(mix(body, "#c8bcff", 0.4));
+    }
+    browMat.color.copy(mix(body, "#0e0214", 0.72));
+    const flesh = mix("#d8248f", accent, 0.1);
+    fleshMat.color.copy(flesh);
+    wattleMat.color.copy(flesh);
+    cuffMat.color.set(accent);
+    for (let i = 0; i < N; i++) {
+      const f = Math.abs(i / (N - 1) - 0.5) * 2; // 0 centre → 1 outer
+      if (f > 0.9) c.set(accent);
+      else if (f > 0.5) c.copy(mix(body, "#1a0628", 0.35));
+      else c.copy(mix(body, "#ffffff", 0.08));
+      tailMesh.setColorAt(i, c);
+    }
+    if (tailMesh.instanceColor) tailMesh.instanceColor.needsUpdate = true;
+  };
+
+  return { root, fall, hips, torso, bulk, head, beakLower, wattle, arms, wings, legs, tail, fx, setColors };
+}
