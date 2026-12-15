@@ -1,0 +1,208 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { DEFAULT_BET, type ArenaGameId } from "../config";
+import type { Lineup } from "../engine";
+import { CLIENT_SEED_RE, randomHex, verifyRound } from "../fair";
+import type { ArenaError, ArenaPlayResponse, ArenaRound, ArenaState } from "../types";
+import { arenaShow } from "./showStore";
+import { showDuration, showSpeed } from "./timeline";
+import { demoApi, demoOn } from "./demo";
+
+/**
+ * The arena's money path, with no opinion on how the show is drawn: state, the play request and
+ * its retries, seeds, in-browser verification, the balance. Same retry rule as roulette: a request
+ * that fails without an answer is resent IDENTICAL (the server finishes the same round); only a
+ * rotated commitment ("stale-commit") starts over with a fresh seed.
+ */
+
+export type Status = "loading" | "signedOut" | "ready" | "error";
+export type Phase = "betting" | "showing" | "result";
+export type Verification = "none" | "checking" | "ok" | "fail";
+
+type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; err: ArenaError };
+
+const RETRY_DELAY_MS = 700;
+const SEED_KEY = "simp-arena-seed";
+export const fmt = (n: number) => n.toLocaleString("en-US");
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+async function api<T>(url: string, init?: RequestInit): Promise<ApiResult<T>> {
+  try {
+    const r = await fetch(url, { ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
+    const data = await r.json().catch(() => ({}));
+    if (r.ok) return { ok: true, data: data as T };
+    return { ok: false, status: r.status, err: { code: "server", error: "something went wrong", ...(data as object) } as ArenaError };
+  } catch {
+    return { ok: false, status: 0, err: { code: "server", error: "you look offline. check your connection." } };
+  }
+}
+
+function loadSeed(): string {
+  try {
+    const s = window.localStorage.getItem(SEED_KEY);
+    if (s && CLIENT_SEED_RE.test(s)) return s;
+  } catch {}
+  return randomHex(8);
+}
+
+export function useArenaGame(game: ArenaGameId, reducedMotion: boolean) {
+  const [status, setStatus] = useState<Status>("loading");
+  const [phase, setPhase] = useState<Phase>("betting");
+  const [balance, setBalance] = useState<number | null>(null);
+  const [lineup, setLineup] = useState<Lineup | null>(null);
+  const [commit, setCommit] = useState<{ hash: string; nonce: number | null } | null>(null);
+  const [pick, setPickState] = useState(-1);
+  const [stake, setStake] = useState<number>(DEFAULT_BET);
+  const [seed, setSeedState] = useState<string>("");
+  const [last, setLast] = useState<ArenaPlayResponse | null>(null);
+  const [recent, setRecent] = useState<ArenaRound[]>([]);
+  const [verification, setVerification] = useState<Verification>("none");
+  const [message, setMessage] = useState<string | null>(null);
+  const busy = useRef(false);
+  // after a result: the next round's lineup waits until the player is ready to bet again
+  const [nextLineup, setNextLineup] = useState<Lineup | null>(null);
+
+  const url = `/api/games/arena/${game}`;
+  // dev-only `?demo=1`: a local stand-in for the API (see demo.ts)
+  const demo = useRef<ReturnType<typeof demoApi> | null>(null);
+  const call = useCallback(
+    async <T,>(path: "state" | "play", init?: RequestInit): Promise<ApiResult<T>> => {
+      if (demoOn()) {
+        demo.current ??= demoApi(game);
+        return { ok: true, data: (await demo.current(path, init?.body ? JSON.parse(String(init.body)) : undefined)) as T };
+      }
+      return api<T>(`${url}/${path}`, init);
+    },
+    [game, url],
+  );
+
+  const showLineup = useCallback(
+    (l: Lineup | null) => {
+      setLineup(l);
+      arenaShow.set({ game, lineup: l, round: null });
+    },
+    [game],
+  );
+
+  const load = useCallback(async () => {
+    const r = await call<ArenaState>("state");
+    if (!r.ok) {
+      if (r.status === 401) setStatus("signedOut");
+      else {
+        setStatus("error");
+        setMessage(r.err.error);
+      }
+      return;
+    }
+    setSeedState((cur) => cur || loadSeed());
+    setBalance(r.data.balance);
+    setRecent(r.data.recent);
+    setCommit(r.data.serverSeedHash ? { hash: r.data.serverSeedHash, nonce: r.data.nonce } : null);
+    showLineup(r.data.lineup);
+    setStatus("ready");
+  }, [call, showLineup]);
+
+  useEffect(() => {
+    arenaShow.set({ game, lineup: null, pick: -1, round: null });
+    void Promise.resolve().then(load); // fetch after mount (setState only lands after the await)
+  }, [game, load]);
+
+  const setPick = useCallback((i: number) => {
+    setPickState(i);
+    arenaShow.set({ pick: i });
+  }, []);
+
+  const setSeed = useCallback((s: string) => {
+    setSeedState(s);
+    try {
+      if (CLIENT_SEED_RE.test(s)) window.localStorage.setItem(SEED_KEY, s);
+    } catch {}
+  }, []);
+
+  const play = useCallback(async () => {
+    if (busy.current || !commit || !lineup || pick < 0 || phase === "showing") return;
+    if (!CLIENT_SEED_RE.test(seed)) {
+      setMessage("your seed must be 8–64 letters, digits, - or _");
+      return;
+    }
+    busy.current = true;
+    setMessage(null);
+    setVerification("none");
+    let hash = commit.hash;
+    let clientSeed = seed;
+    let res: ApiResult<ArenaPlayResponse> | null = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      res = await call<ArenaPlayResponse>("play", {
+        method: "POST",
+        body: JSON.stringify({ pick, stake, clientSeed, serverSeedHash: hash }),
+      });
+      if (res.ok) break;
+      const { err, status: code } = res;
+      if (err.code === "stale-commit" && err.serverSeedHash) {
+        // the lineup changed under us: show the new one and let the player pick again
+        setCommit({ hash: err.serverSeedHash, nonce: err.nonce ?? null });
+        if (err.lineup) showLineup(err.lineup);
+        hash = err.serverSeedHash;
+        clientSeed = randomHex(8);
+        setSeed(clientSeed);
+        res = null;
+        setMessage("the lineup changed. check the odds and go again.");
+        break;
+      }
+      if (code === 0 || code >= 500 || err.code === "busy") {
+        await sleep(RETRY_DELAY_MS * (attempt + 1));
+        continue;
+      }
+      break;
+    }
+    if (!res) {
+      busy.current = false;
+      return;
+    }
+    if (!res.ok) {
+      busy.current = false;
+      if (res.status === 401) setStatus("signedOut");
+      setMessage(res.err.error);
+      if (res.err.serverSeedHash) setCommit({ hash: res.err.serverSeedHash, nonce: res.err.nonce ?? null });
+      if (res.err.lineup) showLineup(res.err.lineup);
+      return;
+    }
+    const d = res.data;
+    // the show: the played lineup stays on stage until it ends
+    const speed = showSpeed(reducedMotion);
+    arenaShow.set({ lineup: d.lineup, pick: d.pick, round: { script: d.script, winner: d.winner, startedAt: performance.now(), speed, won: d.win > 0 } });
+    setPhase("showing");
+    setLast(d);
+    setVerification("checking");
+    void verifyRound(
+      { game, serverSeed: d.serverSeed, serverSeedHash: d.serverSeedHash, clientSeed: d.clientSeed, nonce: d.nonce, pick: d.pick, stake: d.stake, winner: d.winner, win: d.win },
+      d.lineup,
+    ).then(
+      (v) => setVerification(v.hashOk && v.outcomeOk ? "ok" : "fail"),
+      () => setVerification("fail"),
+    );
+    await sleep(showDuration(d.script) / speed);
+    setPhase("result");
+    if (d.balance !== null) setBalance(d.balance);
+    setRecent((r) => [d, ...r.filter((x) => x.roundId !== d.roundId)].slice(0, 20));
+    if (d.nextServerSeedHash) setCommit({ hash: d.nextServerSeedHash, nonce: d.nextNonce });
+    else setCommit(null);
+    setSeed(randomHex(8));
+    busy.current = false;
+    if (d.creditPending) setMessage("your win is logged and will land shortly.");
+    if (!d.nextServerSeedHash) void load();
+    else setNextLineup(d.nextLineup);
+  }, [commit, lineup, pick, phase, seed, call, stake, game, reducedMotion, setSeed, showLineup, load]);
+
+  const again = useCallback(() => {
+    setPhase("betting");
+    setPick(-1);
+    if (nextLineup) showLineup(nextLineup);
+    setNextLineup(null);
+  }, [nextLineup, showLineup, setPick]);
+
+  return { status, phase, balance, lineup, commit, pick, setPick, stake, setStake, seed, setSeed, play, again, last, recent, verification, message };
+}
+
+export type ArenaGameApi = ReturnType<typeof useArenaGame>;
