@@ -6,6 +6,7 @@
  */
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
+import { arenaShow } from "../../showStore";
 import { createMoncockWorld } from "../moncock/world";
 import type { SceneProps } from "./types";
 
@@ -16,6 +17,10 @@ export default function Scene({ quality, constrained, reducedMotion }: SceneProp
     world.bindEnv(gl);
     return () => world.dispose();
   }, [world, gl]);
-  useFrame((state, delta) => world.update(state.camera, state.size, state.clock.elapsedTime, delta, reducedMotion));
+  useFrame((state, delta) => {
+    world.update(state.camera, state.size, state.clock.elapsedTime, delta, reducedMotion);
+    // dev only: the round on stage, for stills pinned at exact beats (window.__arenaT)
+    if (process.env.NODE_ENV !== "production") (window as Window & { __arenaRound?: unknown }).__arenaRound = arenaShow.get().round;
+  });
   return <primitive object={world.group} />;
 }

@@ -6,7 +6,7 @@
  * threshold (as the room's brass does), so only the neon, the hit flashes and the win sparkle bloom.
  */
 import { Color, DoubleSide, LinearSRGBColorSpace, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, Vector2, type Texture } from "three";
-import { CHOG } from "./palette";
+import { CHOG, CHOG_VIOLET } from "./palette";
 
 /**
  * How much of the room's studio environment each material mirrors. The stage's environment is a
@@ -47,26 +47,36 @@ export function gearColor(hex: string, out = new Color()): Color {
   return out;
 }
 
+/**
+ * Chog's skin: the official violet under a glossy clear coat (the "shiny Chog" of the vinyl-toy
+ * renders), over a faint fibre normal and a magenta velvet sheen at grazing angles, so it reads
+ * soft in the key light and lacquered in the rim.
+ */
 export function furMaterial(normalMap: Texture) {
   const m = new MeshPhysicalMaterial({
-    color: "#8b5cf6",
+    color: CHOG_VIOLET,
     vertexColors: true,
-    roughness: 0.62,
+    roughness: 0.5,
     metalness: 0,
-    sheen: 1,
-    sheenRoughness: 0.42,
-    sheenColor: new Color("#d7b0ff"),
+    sheen: 0.8,
+    sheenRoughness: 0.38,
+    sheenColor: new Color("#c46bff"),
+    clearcoat: 0.75,
+    clearcoatRoughness: 0.2,
     normalMap,
-    normalScale: new Vector2(0.32, 0.32),
+    normalScale: new Vector2(0.16, 0.16),
   });
-  return envLevel(m, 0.28);
+  return envLevel(capSpec(m, 1.2), 0.42);
 }
 
-/** the fur's body colour and its velvet sheen, from a fighter's `colors.body` */
+/**
+ * The fur colour from a fighter's `colors.body`: always Chog's own violet, nudged toward the
+ * fighter's shade (so a pair is told apart by its gear, and both are unmistakably Chog).
+ */
 export function tintFur(m: MeshPhysicalMaterial, body: string) {
-  m.color.set(body);
+  m.color.set(CHOG_VIOLET).lerp(new Color(body), 0.28);
   // the art's violet runs from a light magenta rim to deep blue-violet: lift the sheen toward magenta
-  m.sheenColor.set(body).lerp(new Color("#f0b8ff"), 0.55);
+  m.sheenColor.set(body).lerp(new Color("#e07bff"), 0.65);
 }
 
 export const pinkMaterial = () =>
@@ -96,7 +106,9 @@ export function faceMaterial(map: Texture) {
   return envLevel(new MeshPhysicalMaterial({
     map,
     alphaTest: 0.5,
-    roughness: 0.55,
+    roughness: 0.5,
+    clearcoat: 0.45,
+    clearcoatRoughness: 0.25,
     sheen: 0.5,
     sheenRoughness: 0.5,
     sheenColor: new Color("#fff4dc"),

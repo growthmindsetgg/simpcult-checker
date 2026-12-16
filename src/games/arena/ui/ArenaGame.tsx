@@ -6,8 +6,11 @@
  */
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { startTransition, useEffect, useState, useSyncExternalStore } from "react";
+import { startTransition, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ARENA_GAMES, BET_STEPS, TARGET_RTP, type ArenaGameId } from "../config";
+import type { Lineup } from "../engine";
+import type { ArenaRound } from "../types";
+import { RoundResult } from "../../shared/RoundResult";
 import { useRouletteTier } from "@/games/roulette/ui/tier";
 import { demoSnapshot } from "./demo";
 import { FlatShow } from "./FlatShow";
@@ -55,6 +58,48 @@ const VERBS: Record<ArenaGameId, { pick: string; won: string; lost: string }> = 
   "molandak-race": { pick: "back a racer", won: "your racer crossed first", lost: "not this race" },
 };
 
+/** a contestant's fighting/running style: flavour only (it never touches the odds) */
+const STYLES: Record<"fight" | "race", readonly string[]> = {
+  fight: ["brawler", "counter-puncher", "technician", "power hitter", "pressure fighter", "slick mover"],
+  race: ["front-runner", "stalker", "closer", "pace-setter", "rail hugger", "late kicker"],
+};
+const styleOf = (id: string, kind: "fight" | "race") => {
+  let h = 0;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const list = STYLES[kind];
+  return list[h % list.length];
+};
+
+/**
+ * Details beyond the price, for the pick cards: the roster rating, today's form (how this
+ * lineup's weight compares with the rating alone: the same numbers the odds come from) and,
+ * from your own recent rounds, how often you've seen it win.
+ */
+function details(game: ArenaGameId, lineup: Lineup, recent: ArenaRound[]) {
+  const roster = ARENA_GAMES[game].roster;
+  const rating = (id: string) => roster.find((c) => c.id === id)?.rating ?? 50;
+  const sumRating = lineup.entrants.reduce((a, e) => a + rating(e.id), 0) || 1;
+  return lineup.entrants.map((e) => {
+    const r = rating(e.id);
+    const ratio = e.weight / lineup.total / (r / sumRating);
+    const form: "hot" | "steady" | "cold" = ratio > 1.06 ? "hot" : ratio < 0.94 ? "cold" : "steady";
+    let seen = 0;
+    let wins = 0;
+    for (const x of recent) {
+      if (!x.lineup.entrants.some((y) => y.id === e.id)) continue;
+      seen++;
+      if (x.lineup.entrants[x.winner]?.id === e.id) wins++;
+    }
+    return { rating: r, form, style: styleOf(e.id, ARENA_GAMES[game].kind), seen, wins };
+  });
+}
+
+const buzz = () => {
+  try {
+    navigator.vibrate?.(12);
+  } catch {}
+};
+
 export function ArenaGame({ game }: { game: ArenaGameId }) {
   const cfg = ARENA_GAMES[game];
   const reduced = useReducedMotion();
@@ -64,8 +109,19 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
   const open3d = useIdleGate(!!tier);
   const ready3d = useSyncExternalStore(arenaStage.subscribe, () => arenaStage.ready, () => false);
   const [showFair, setShowFair] = useState(false);
+  const stageEl = useRef<HTMLDivElement>(null);
+  /** on a phone the stage is above the fold once you've scrolled to the cards: bring it back for the show */
+  const playNow = () => {
+    const el = stageEl.current;
+    if (el) {
+      const r = el.getBoundingClientRect();
+      if (r.top < 0 || r.bottom > window.innerHeight) el.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+    }
+    void g.play();
+  };
   const verbs = VERBS[game];
   const locked = g.phase !== "betting";
+  const info = useMemo(() => (g.lineup ? details(game, g.lineup, g.recent) : null), [game, g.lineup, g.recent]);
 
   return (
     <div className={s.wrap}>
@@ -80,7 +136,7 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
         </div>
       </header>
 
-      <div className={s.stage} data-kind={cfg.kind}>
+      <div className={s.stage} data-kind={cfg.kind} ref={stageEl}>
         <div className={s.poster} data-hidden={ready3d ? "1" : undefined}>
           {/* eslint-disable-next-line @next/next/no-img-element -- a still pre-encoded at its final size, like the home hero poster */}
           <img className={s.still} src={`/games/${game}/stage.webp`} alt="" width={1600} height={800} fetchPriority="high" decoding="async" data-dim={g.lineup ? "1" : undefined} />
@@ -110,6 +166,7 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
             {(g.lineup?.entrants ?? []).map((e, i) => {
               const chance = g.lineup ? Math.round((e.weight / g.lineup.total) * 1000) / 10 : 0;
               const won = g.phase === "result" && g.last?.winner === i;
+              const d = info?.[i];
               return (
                 <button
                   key={e.id}
@@ -120,37 +177,79 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
                   data-picked={g.pick === i ? "1" : undefined}
                   data-won={won ? "1" : undefined}
                   disabled={locked}
-                  onClick={() => g.setPick(i)}
+                  onClick={() => {
+                    if (g.pick !== i) buzz();
+                    g.setPick(i);
+                  }}
                 >
-                  <span className={s.swatch} style={{ background: `radial-gradient(circle at 35% 30%, ${e.colors.accent}, ${e.colors.body} 72%)` }} aria-hidden>
+                  <span className={s.swatch} style={{
+                      // fighters share the mascot's fur and differ by their gear, so the gear colour leads
+                      background:
+                        cfg.kind === "fight"
+                          ? `radial-gradient(circle at 35% 30%, #fff6, ${e.colors.accent} 38%, color-mix(in oklab, ${e.colors.accent} 55%, ${e.colors.body}) 80%)`
+                          : `radial-gradient(circle at 35% 30%, ${e.colors.accent}, ${e.colors.body} 72%)`,
+                    }} aria-hidden>
                     {cfg.kind === "race" ? <span className={s.laneNo}>{i + 1}</span> : null}
                   </span>
                   <span className={s.entrantName}>{e.name}</span>
                   <span className={s.odds}>×{e.multiplier.toFixed(2)}</span>
-                  <span className={s.chance}>{chance}% to win</span>
+                  {d ? (
+                    <span className={s.meta}>
+                      <span>rating {d.rating}</span>
+                      <span className={s.form} data-form={d.form}>
+                        {d.form === "hot" ? "▲ hot form" : d.form === "cold" ? "▼ off form" : "steady"}
+                      </span>
+                      <span>{d.style}</span>
+                      {d.seen > 0 ? <span>{`won ${d.wins} of ${d.seen} you saw`}</span> : null}
+                    </span>
+                  ) : null}
+                  <span className={s.meter} style={{ ["--p" as string]: `${Math.min(100, chance)}%` }}>
+                    <i aria-hidden />
+                    {chance}%
+                  </span>
+                  {g.pick === i && !won ? (
+                    <span className={s.pickBadge} aria-hidden>
+                      ✓
+                    </span>
+                  ) : null}
                 </button>
               );
             })}
           </div>
 
-          <div className={s.controls}>
-            <div className={s.stakes} role="radiogroup" aria-label="Stake">
-              {BET_STEPS.map((b) => (
-                <button key={b} type="button" role="radio" aria-checked={g.stake === b} className={s.stakeBtn} data-on={g.stake === b ? "1" : undefined} disabled={locked} onClick={() => g.setStake(b)}>
-                  {fmt(b)}
+          {g.phase === "result" && g.last ? (
+            <RoundResult
+              unit={cfg.playUnit}
+              net={g.last.win - g.last.stake}
+              balance={g.balance}
+              roundKey={g.last.roundId}
+              againLabel={`Next ${cfg.playUnit} · ${fmt(g.stake)}`}
+              onAgain={g.again}
+              primary
+              focusOnResult
+              demo={demo}
+              note={g.message}
+            />
+          ) : (
+            <div className={s.controls}>
+              <div className={s.stakes} role="radiogroup" aria-label="Stake">
+                {BET_STEPS.map((b) => (
+                  <button key={b} type="button" role="radio" aria-checked={g.stake === b} className={s.stakeBtn} data-on={g.stake === b ? "1" : undefined} disabled={locked} onClick={() => g.setStake(b)}>
+                    {fmt(b)}
+                  </button>
+                ))}
+              </div>
+              {g.phase === "showing" ? (
+                <button type="button" className="btn btn-ghost btn-lg" onClick={g.skip}>
+                  Skip to the finish
                 </button>
-              ))}
+              ) : (
+                <button type="button" className="btn btn-primary btn-lg" disabled={g.pick < 0 || !g.commit || (g.balance ?? 0) < g.stake} onClick={playNow}>
+                  {g.pick < 0 ? verbs.pick : `${cfg.playUnit}: ${fmt(g.stake)} on ${g.lineup?.entrants[g.pick]?.name ?? ""}`}
+                </button>
+              )}
             </div>
-            {g.phase === "result" ? (
-              <button type="button" className="btn btn-primary btn-lg" onClick={g.again}>
-                Next {cfg.playUnit}
-              </button>
-            ) : (
-              <button type="button" className="btn btn-primary btn-lg" disabled={locked || g.pick < 0 || !g.commit || (g.balance ?? 0) < g.stake} onClick={() => void g.play()}>
-                {g.phase === "showing" ? "…" : g.pick < 0 ? verbs.pick : `${cfg.playUnit}: ${fmt(g.stake)} on ${g.lineup?.entrants[g.pick]?.name ?? ""}`}
-              </button>
-            )}
-          </div>
+          )}
 
           <p className={s.line} role="status" aria-live="polite">
             {g.phase === "result" && g.last

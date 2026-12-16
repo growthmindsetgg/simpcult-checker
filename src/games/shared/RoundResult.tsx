@@ -1,0 +1,81 @@
+"use client";
+/**
+ * The end-of-round slip every game shows under its controls: what the last round did to your
+ * points, the balance it left, "play again" with the same stake, and the way back to the games.
+ *
+ * It sits in the page (never over the stage, never a popup), so fast games keep their pace and the
+ * win effects stay visible. Before the first round it holds its place with the way back only, so
+ * nothing jumps when the first result lands.
+ */
+import Link from "next/link";
+import { useEffect, useRef } from "react";
+import s from "./RoundResult.module.css";
+
+const fmt = (n: number) => Math.abs(n).toLocaleString("en-US");
+
+export type RoundResultProps = {
+  /** what the last finished round did to your points (win minus stake); null before the first */
+  net: number | null;
+  /** the balance after it (null while it's being read back) */
+  balance: number | null;
+  /** "spin", "hand", "fight", "race" */
+  unit: string;
+  /** a different id each round, so the slip re-enters for every result */
+  roundKey?: string | number | null;
+  againLabel: string;
+  onAgain: () => void;
+  againDisabled?: boolean;
+  /** the arena games have no other play key on screen at the result: this one is lit */
+  primary?: boolean;
+  /** move keyboard focus to "play again" when a result lands (long shows only) */
+  focusOnResult?: boolean;
+  /** a short extra line, e.g. "your win is logged and will land shortly." */
+  note?: string | null;
+  /** pretend points (dev/preview demo) */
+  demo?: boolean;
+  /** what the slip says before the first result ("" for nothing, e.g. signed out) */
+  idle?: string;
+  /** phones: leave it out (the game's pinned HUD already shows the result and the play key) */
+  offOnPhone?: boolean;
+};
+
+export function RoundResult({ net, balance, unit, roundKey, againLabel, onAgain, againDisabled, primary, focusOnResult, note, demo, idle, offOnPhone }: RoundResultProps) {
+  const againRef = useRef<HTMLButtonElement>(null);
+  const done = net !== null;
+  const tone = !done ? "idle" : net > 0 ? "up" : net < 0 ? "down" : "flat";
+
+  useEffect(() => {
+    if (done && focusOnResult) againRef.current?.focus({ preventScroll: true });
+  }, [done, focusOnResult, roundKey]);
+
+  return (
+    <section className={s.slip} data-tone={tone} data-phone-off={offOnPhone || undefined} aria-label={`last ${unit}`}>
+      <div className={s.readout} key={roundKey ?? "idle"} role="status" aria-live="polite" aria-atomic>
+        {done ? (
+          <>
+            <span className={s.label}>last {unit}</span>
+            <strong className={s.net}>
+              {net > 0 ? "+" : net < 0 ? "−" : "±"}
+              {fmt(net)}
+              <small> {demo ? "pretend points" : "points"}</small>
+            </strong>
+            <span className={s.balance}>{balance === null ? "balance updating…" : `balance ${fmt(balance)}`}</span>
+            {note ? <span className={s.note}>{note}</span> : null}
+          </>
+        ) : (
+          <span className={s.label}>{idle ?? `your result shows here after each ${unit}`}</span>
+        )}
+      </div>
+      <div className={s.keys}>
+        {done ? (
+          <button ref={againRef} type="button" className={`btn ${primary ? "btn-primary" : "btn-ghost"} ${s.key}`} onClick={onAgain} disabled={againDisabled}>
+            {againLabel}
+          </button>
+        ) : null}
+        <Link href="/games" className={`btn btn-ghost ${s.key}`}>
+          <span aria-hidden>←</span> All games
+        </Link>
+      </div>
+    </section>
+  );
+}

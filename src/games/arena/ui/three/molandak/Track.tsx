@@ -1,63 +1,62 @@
 "use client";
 /**
- * The velvet back room's race track: six lanes of purple felt ruled in brass, a brass starting
- * gate under a neon plaque, a checkered line under a neon arch, furlong poles with lit caps, a
- * tufted velvet wall with a cyan neon edge, and the room beyond (lacquer floor, pleated velvet,
- * a marquee of bulbs that chase while they run).
+ * The Molandak Derby oval under the floodlights: a groomed dirt track inside white rails, the
+ * starting gate on the finish line (its doors spring, then it sinks into the track before the
+ * field comes round), the finish post with its mirror disc, striped furlong poles, the grandstand
+ * full of cheering little Molandaks under a neon fascia, the infield (turf, a lake, flower beds,
+ * the live tote board), floodlight towers, a ring of trees and the night sky.
  *
- * Draw calls are kept low by merging: every static brass piece is one mesh, every neon tube one
- * mesh (colour and gain in its vertex colours), the velvet rails one mesh.
+ * Draw calls are kept low by merging (the rails, the gate frame, the stand, the towers) and
+ * instancing (posts, poles, crowd, flowers, trees, doors).
  */
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import {
   AdditiveBlending,
+  BackSide,
   BoxGeometry,
   BufferAttribute,
+  BufferGeometry,
   CanvasTexture,
   Color,
+  ConeGeometry,
+  Curve,
   CylinderGeometry,
   DoubleSide,
   Euler,
+  Float32BufferAttribute,
   Matrix4,
   MeshBasicMaterial,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
-  NoColorSpace,
+  PointsMaterial,
   Quaternion,
-  RepeatWrapping,
   SphereGeometry,
-  Vector2,
+  TubeGeometry,
   Vector3,
-  type BufferGeometry,
   type InstancedMesh,
+  type Group,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { brassMaterial } from "@/casino/scene/brass";
-import { tuftedNormalMap } from "@/casino/scene/textures";
 import type { ShowFrame } from "./frame";
-import { FINISH_X, GATE_X, LANES, LANE_W, RUNOUT, START_X, TRACK_BACK, TRACK_HALF_W, TRACK_L, clamp01, easeOutBack, laneZ } from "./layout";
-import { bannerTexture, checkerTexture, feltTextures, laneNumberTexture, neonText } from "./textures";
+import { BEND_R, FINISH_X, LANES, LAP, LAPS, STRAIGHT, TRACK_W, clamp01, easeOutBack, gateD, lapOf, makePoint, pathAt, rng, setValue } from "./layout";
+import { checkerTexture, dirtTextures, neonText, skyTexture, toteBoard, turfTexture, whenFont } from "./textures";
 
 type Tier = { quality: "high" | "mid"; constrained: boolean };
 
-const TRACK_END = FINISH_X + RUNOUT;
-const TRACK_LEN = TRACK_END - TRACK_BACK;
-const TRACK_MID = (TRACK_END + TRACK_BACK) / 2;
-const FAR_WALL_Z = -(TRACK_HALF_W + 0.14);
-const NEAR_CURB_Z = TRACK_HALF_W + 0.1;
-const ARCH_Z = TRACK_HALF_W + 0.24;
-/** the finish gantry's beam: from the far post out to the near edge of the felt */
-const BEAM_LEN = ARCH_Z + TRACK_HALF_W;
-const BEAM_MID = (TRACK_HALF_W - ARCH_Z) / 2;
-const BACK_Z = -4.6;
-const BULBS = 72;
-const BULB_X0 = -15;
-const BULB_STEP = 0.5;
-
 const v3 = (x: number, y: number, z: number) => new Vector3(x, y, z);
+const pt = makePoint();
 
-/** bake a transform into a geometry (and an optional flat vertex colour) */
+/** the grandstand: along the home straight, outside the outer rail */
+export const STAND = { z0: BEND_R + TRACK_W + 5, step: 0.85, rise: 0.42, rows: 9, halfLen: 15 } as const;
+const GATE_FRONT = FINISH_X - 0.02;
+const GATE_BACK = FINISH_X - 1.18;
+/** stall walls, out from the rail */
+const stallEdge = (k: number) => gateD(0) - 0.35 + k * 0.7;
+/** the tote board, in the infield facing the stand */
+const TOTE = { x: -3.2, z: -1.6, w: 6.4, h: 3.2, y: 1.3 } as const;
+
+/** bake a transform (and an optional flat vertex colour) into a geometry */
 function bake(g: BufferGeometry, p: Vector3, r: Euler = new Euler(), color?: Color): BufferGeometry {
   g.applyMatrix4(new Matrix4().compose(p, new Quaternion().setFromEuler(r), v3(1, 1, 1)));
   if (color) {
@@ -68,388 +67,597 @@ function bake(g: BufferGeometry, p: Vector3, r: Euler = new Euler(), color?: Col
   }
   return g;
 }
-/** a cylinder lying along x */
-const rodX = (r: number, len: number, seg = 12) => new CylinderGeometry(r, r, len, seg, 1).rotateZ(Math.PI / 2);
-/** a cylinder lying along z */
-const rodZ = (r: number, len: number, seg = 12) => new CylinderGeometry(r, r, len, seg, 1).rotateX(Math.PI / 2);
+const merge = (gs: BufferGeometry[]) => {
+  const out = mergeGeometries(
+    gs.map((g) => {
+      const n = g.index ? g.toNonIndexed() : g;
+      if (n !== g) g.dispose();
+      return n;
+    }),
+    false,
+  )!;
+  gs.forEach((g) => g.dispose());
+  return out;
+};
 
-/** soft vertical pleats for the room's velvet (normal map) */
-function pleatNormals() {
-  const W = 256;
-  const c = document.createElement("canvas");
-  c.width = W;
-  c.height = 4;
-  const ctx = c.getContext("2d")!;
-  const img = ctx.createImageData(W, 4);
-  for (let x = 0; x < W; x++) {
-    const a = (x / W) * Math.PI * 2 * 3;
-    const slope = Math.cos(a) * 0.55 + Math.cos(a * 2.3) * 0.18;
-    const n = new Vector3(-slope, 0, 1).normalize();
-    for (let y = 0; y < 4; y++) {
-      const i = (y * W + x) * 4;
-      img.data[i] = (n.x * 0.5 + 0.5) * 255;
-      img.data[i + 1] = 128;
-      img.data[i + 2] = (n.z * 0.5 + 0.5) * 255;
-      img.data[i + 3] = 255;
-    }
+/** a loop round the oval, `d` out from the rail, at height y */
+class OvalCurve extends Curve<Vector3> {
+  constructor(
+    private d: number,
+    private y: number,
+  ) {
+    super();
   }
-  ctx.putImageData(img, 0, 0);
+  getPoint(t: number, target = new Vector3()) {
+    pathAt(t * LAP, this.d, pt);
+    return target.set(pt.x, this.y, pt.z);
+  }
+}
+
+/** a flat band round the oval between d0 and d1 (u along the track every `tile` m, v across) */
+function band(d0: number, d1: number, y: number, tile: number, n = 320): BufferGeometry {
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  for (let i = 0; i <= n; i++) {
+    const s = (i / n) * LAP;
+    pathAt(s, d0, pt);
+    pos.push(pt.x, y, pt.z);
+    uv.push(s / tile, 0);
+    pathAt(s, d1, pt);
+    pos.push(pt.x, y, pt.z);
+    uv.push(s / tile, 1);
+  }
+  for (let i = 0; i < n; i++) {
+    const a = i * 2;
+    idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute("position", new Float32BufferAttribute(pos, 3));
+  g.setAttribute("uv", new Float32BufferAttribute(uv, 2));
+  const nrm = new Float32Array(pos.length);
+  for (let i = 1; i < nrm.length; i += 3) nrm[i] = 1;
+  g.setAttribute("normal", new BufferAttribute(nrm, 3));
+  g.setIndex(idx);
+  return g;
+}
+
+/** a disc filling the infield (inside the rail) */
+function infield(d: number, y: number, n = 160): BufferGeometry {
+  const pos: number[] = [0, y, 0];
+  const idx: number[] = [];
+  for (let i = 0; i <= n; i++) {
+    pathAt((i / n) * LAP, d, pt);
+    pos.push(pt.x, y, pt.z);
+  }
+  for (let i = 0; i < n; i++) idx.push(0, i + 2, i + 1);
+  const g = new BufferGeometry();
+  g.setAttribute("position", new Float32BufferAttribute(pos, 3));
+  const uv: number[] = [];
+  for (let i = 0; i < pos.length; i += 3) uv.push(pos[i] / 3, pos[i + 2] / 3);
+  g.setAttribute("uv", new Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** stall numbers for the gate's header: gold on plum, lane 1 on the right as you face the gate */
+function stallNumbers() {
+  const C = 128;
+  const c = document.createElement("canvas");
+  c.width = C * LANES;
+  c.height = C;
+  const ctx = c.getContext("2d")!;
+  const draw = () => {
+    ctx.fillStyle = "#2a0f3a";
+    ctx.fillRect(0, 0, c.width, C);
+    for (let k = 0; k < LANES; k++) {
+      const lane = LANES - 1 - k;
+      ctx.strokeStyle = "#e9bf5a";
+      ctx.lineWidth = 4;
+      ctx.strokeRect(k * C + 6, 8, C - 12, C - 16);
+      ctx.fillStyle = "#ffd36e";
+      ctx.font = `900 84px "Arial Black", Arial, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(lane + 1), k * C + C / 2, C / 2 + 4);
+    }
+  };
+  draw();
   const t = new CanvasTexture(c);
-  t.colorSpace = NoColorSpace;
-  t.wrapS = t.wrapT = RepeatWrapping;
+  t.colorSpace = "srgb";
+  t.anisotropy = 8;
   return t;
 }
 
 export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier: Tier; reduced: boolean }) {
   const high = tier.quality === "high";
+  const crowdN = high ? 760 : tier.constrained ? 300 : 480;
 
   const res = useMemo(() => {
-    /* felt */
-    const felt = feltTextures(LANES);
-    const laneSpan = LANES * LANE_W;
-    for (const t of [felt.map, felt.bump]) {
-      t.repeat.set(TRACK_LEN / 2, (2 * TRACK_HALF_W) / laneSpan);
-      t.offset.set(0, -(TRACK_HALF_W - laneSpan / 2) / laneSpan);
-    }
-    const feltMat = high
-      ? new MeshPhysicalMaterial({
-          map: felt.map,
-          bumpMap: felt.bump,
-          bumpScale: 0.35,
-          roughness: 0.88,
-          sheen: 0.45,
-          sheenRoughness: 0.55,
-          sheenColor: new Color("#9a5cff"),
-        })
-      : new MeshStandardMaterial({ map: felt.map, roughness: 0.9 });
+    const bag: { dispose: () => void }[] = [];
+    const keep = <T extends { dispose: () => void }>(x: T) => {
+      bag.push(x);
+      return x;
+    };
 
-    /* static brass: lane rules, rails, gate posts and trims, arch, furlong poles, marquee rail */
-    const brass: BufferGeometry[] = [];
-    const ruleLen = TRACK_END - 0.25 - (START_X - 1.1);
-    const ruleMid = (TRACK_END - 0.25 + START_X - 1.1) / 2;
-    for (let k = 0; k <= LANES; k++) brass.push(bake(new BoxGeometry(ruleLen, 0.006, 0.024), v3(ruleMid, 0.003, (k - LANES / 2) * LANE_W)));
-    brass.push(bake(rodX(0.022, TRACK_LEN), v3(TRACK_MID, 0.135, NEAR_CURB_Z)));
-    brass.push(bake(rodX(0.03, TRACK_LEN), v3(TRACK_MID, 0.565, FAR_WALL_Z + 0.02)));
-    for (let k = 0; k <= LANES; k++) brass.push(bake(new CylinderGeometry(0.028, 0.032, 1.66, 16), v3(GATE_X, 0.83, (k - LANES / 2) * LANE_W)));
-    for (const y of [1.17, 1.67]) brass.push(bake(new BoxGeometry(0.2, 0.026, 2 * TRACK_HALF_W + 0.12), v3(GATE_X, y, 0)));
-    // the finish gantry: one post behind the far rail, its beam reaching out over all six lanes
-    brass.push(bake(new CylinderGeometry(0.05, 0.058, 2.6, 20), v3(FINISH_X, 1.3, -ARCH_Z)));
-    brass.push(bake(new CylinderGeometry(0.1, 0.12, 0.09, 24), v3(FINISH_X, 0.045, -ARCH_Z)));
-    brass.push(bake(new SphereGeometry(0.075, 20, 14), v3(FINISH_X, 2.66, -ARCH_Z)));
-    brass.push(bake(new BoxGeometry(0.1, 0.09, BEAM_LEN), v3(FINISH_X, 2.47, BEAM_MID)));
-    brass.push(bake(new SphereGeometry(0.06, 20, 14), v3(FINISH_X, 2.47, TRACK_HALF_W)));
+    /* sky */
+    const sky = keep(skyTexture());
+    const skyMat = keep(new MeshBasicMaterial({ map: sky, side: BackSide, fog: false, depthWrite: false }));
+    const skyGeo = keep(new SphereGeometry(140, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.56));
+    const starGeo = keep(new BufferGeometry());
     {
-      const a = v3(FINISH_X, 1.55, -ARCH_Z);
-      const b = v3(FINISH_X, 2.43, -ARCH_Z + 1.5);
-      const brace = new CylinderGeometry(0.018, 0.018, a.distanceTo(b), 10);
-      brace.applyMatrix4(new Matrix4().makeRotationX(Math.atan2(b.z - a.z, b.y - a.y)));
-      brass.push(bake(brace, a.clone().add(b).multiplyScalar(0.5)));
+      const r = rng(77);
+      const p: number[] = [];
+      for (let i = 0; i < 420; i++) {
+        const th = r() * Math.PI * 2;
+        const y = 0.18 + r() * 0.82;
+        const rr = Math.sqrt(1 - y * y);
+        p.push(Math.cos(th) * rr * 130, y * 130, Math.sin(th) * rr * 130);
+      }
+      starGeo.setAttribute("position", new Float32BufferAttribute(p, 3));
     }
-    for (let k = 1; k < 8; k++) brass.push(bake(new CylinderGeometry(0.016, 0.02, 0.8, 10), v3(START_X + (k * TRACK_L) / 8, 0.4, FAR_WALL_Z + 0.13)));
-    brass.push(bake(rodX(0.02, BULBS * BULB_STEP + 1), v3(BULB_X0 + (BULBS * BULB_STEP) / 2, 1.97, BACK_Z + 0.12)));
-    const brassGeo = mergeGeometries(
-      brass.map((g) => g.toNonIndexed()),
-      false,
-    )!;
-    brass.forEach((g) => g.dispose());
-    const brassMat = brassMaterial(0.2);
+    const starMat = keep(new PointsMaterial({ color: new Color(1.6, 1.5, 1.9), size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.8, depthWrite: false }));
 
-    /* velvet rails: the low near curb and the tufted far wall */
-    const velvetGeo = mergeGeometries(
-      [bake(new BoxGeometry(TRACK_LEN, 0.12, 0.13), v3(TRACK_MID, 0.06, NEAR_CURB_Z)), bake(new BoxGeometry(TRACK_LEN, 0.54, 0.2), v3(TRACK_MID, 0.27, FAR_WALL_Z))].map((g) =>
-        g.toNonIndexed(),
-      ),
-      false,
-    )!;
-    const tuft = tuftedNormalMap().clone();
-    tuft.repeat.set(TRACK_LEN / 0.42, 1.3);
-    tuft.needsUpdate = true;
-    const velvetMat = new MeshPhysicalMaterial({
-      color: "#3a0f3c",
-      roughness: 0.78,
-      normalMap: tuft,
-      normalScale: new Vector2(0.9, 0.9),
-      sheen: high ? 1 : 0,
-      sheenRoughness: 0.4,
-      sheenColor: new Color("#ff9ad8"),
-    });
+    /* ground: turf everywhere, the dirt band on top */
+    const turf = keep(turfTexture());
+    turf.repeat.set(60, 60);
+    const groundMat = keep(new MeshStandardMaterial({ map: turf, roughness: 0.95 }));
+    const infieldTurf = keep(turfTexture());
+    infieldTurf.repeat.set(1, 1);
+    const infieldMat = keep(new MeshStandardMaterial({ map: infieldTurf, roughness: 0.9, color: new Color(1.08, 1.12, 1.05) }));
+    const infieldGeo = keep(infield(-0.3, 0.004));
+    const dirt = dirtTextures();
+    keep(dirt.map);
+    keep(dirt.bump);
+    const trackMat = keep(
+      high
+        ? new MeshPhysicalMaterial({ map: dirt.map, bumpMap: dirt.bump, bumpScale: 0.6, roughness: 0.92, sheen: 0.25, sheenRoughness: 0.7, sheenColor: new Color("#ffcf9e") })
+        : new MeshStandardMaterial({ map: dirt.map, roughness: 0.92 }),
+    );
+    const trackGeo = keep(band(-0.3, TRACK_W + 0.3, 0.008, 4));
+    // the cushion's edges: a darker raked strip along each rail
+    const edgeGeo = keep(merge([band(-0.3, -0.05, 0.01, 4), band(TRACK_W + 0.05, TRACK_W + 0.3, 0.01, 4)]));
+    const edgeMat = keep(new MeshStandardMaterial({ map: dirt.map, color: new Color(0.62, 0.55, 0.52), roughness: 0.95 }));
 
-    /* neon: cyan along the far wall, pink up the arch and across the back wall (gain in the colour) */
-    const cyan = new Color(0.32, 0.86, 1.0).multiplyScalar(3.4);
-    const pink = new Color(1.0, 0.24, 0.66).multiplyScalar(3.8);
-    const pinkSoft = new Color(1.0, 0.3, 0.7).multiplyScalar(3.0);
-    const neon: BufferGeometry[] = [];
-    neon.push(bake(rodX(0.011, TRACK_LEN, 8), v3(TRACK_MID, 0.46, FAR_WALL_Z + 0.105), undefined, cyan));
-    neon.push(bake(rodX(0.011, TRACK_LEN, 8), v3(TRACK_MID, 0.1, NEAR_CURB_Z + 0.07), undefined, cyan.clone().multiplyScalar(0.8)));
-    for (const dx of [-0.07, 0.07]) neon.push(bake(new CylinderGeometry(0.016, 0.016, 2.3, 8), v3(FINISH_X + dx, 1.3, -ARCH_Z + 0.06), undefined, pink));
-    for (const dx of [-0.065, 0.065]) neon.push(bake(rodZ(0.014, BEAM_LEN - 0.12, 8), v3(FINISH_X + dx, 2.41, BEAM_MID), undefined, pink));
-    neon.push(bake(rodX(0.02, 40, 8), v3(3, 2.48, BACK_Z + 0.08), undefined, pinkSoft));
-    neon.push(bake(rodX(0.014, 40, 8), v3(3, 0.32, BACK_Z + 0.08), undefined, cyan.clone().multiplyScalar(0.7)));
-    const neonGeo = mergeGeometries(
-      neon.map((g) => {
-        g.deleteAttribute("uv");
-        g.deleteAttribute("normal");
-        return g.toNonIndexed();
-      }),
-      false,
-    )!;
-    neon.forEach((g) => g.dispose());
-    const neonMat = new MeshBasicMaterial({
-      vertexColors: true,
-      toneMapped: false,
-      fog: false,
-    });
+    /* rails: white, glossy; posts instanced */
+    const railGeo = keep(
+      merge([
+        new TubeGeometry(new OvalCurve(-0.14, 0.66), 420, 0.04, 8, true),
+        new TubeGeometry(new OvalCurve(-0.14, 0.42), 420, 0.016, 6, true),
+        new TubeGeometry(new OvalCurve(TRACK_W + 0.14, 0.66), 440, 0.04, 8, true),
+        new TubeGeometry(new OvalCurve(TRACK_W + 0.14, 0.42), 440, 0.016, 6, true),
+      ]),
+    );
+    const railMat = keep(new MeshPhysicalMaterial({ color: "#f4f1f7", roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.08 }));
+    const postGeo = keep(new CylinderGeometry(0.03, 0.035, 0.66, 8).translate(0, 0.33, 0));
+    const posts: Matrix4[] = [];
+    for (const d of [-0.14, TRACK_W + 0.14]) {
+      const n = Math.round(LAP / 1.2);
+      for (let k = 0; k < n; k++) {
+        pathAt((k / n) * LAP + 0.3, d, pt);
+        posts.push(new Matrix4().makeTranslation(pt.x, 0, pt.z));
+      }
+    }
 
-    /* the room */
-    // the room's carpet: deep plum, matte, so the track is the lit thing in the room
-    const floorMat = new MeshStandardMaterial({ color: "#100510", roughness: 0.95, metalness: 0 });
-    const pleats = pleatNormals();
-    pleats.repeat.set(16, 1);
-    const curtainMat = new MeshStandardMaterial({
-      color: "#2b0a26",
-      roughness: 0.82,
-      normalMap: pleats,
-      normalScale: new Vector2(1.4, 1.4),
-    });
-    const lacquer = new MeshPhysicalMaterial({
-      color: "#240a33",
-      roughness: 0.38,
-      clearcoat: 1,
-      clearcoatRoughness: 0.08,
-    });
+    /* furlong poles (every eighth of a lap) on the inside, red and white */
+    const poles: { m: Matrix4; c: Color }[] = [];
+    for (let k = 1; k < 8; k++) {
+      pathAt((k * LAP) / 8, -0.42, pt);
+      poles.push({ m: new Matrix4().makeTranslation(pt.x, 0, pt.z), c: k % 2 ? new Color("#f7f2f8") : new Color("#e02c4a") });
+    }
+    const poleGeo = keep(new CylinderGeometry(0.035, 0.04, 1.35, 10).translate(0, 0.675, 0));
+    const poleMat = keep(new MeshPhysicalMaterial({ roughness: 0.3, clearcoat: 1 }));
+    const capGeo = keep(new SphereGeometry(0.075, 14, 10).translate(0, 1.4, 0));
+    const capMat = keep(new MeshBasicMaterial({ color: new Color(1.0, 0.72, 0.34).multiplyScalar(3.2), toneMapped: false }));
 
-    /* lines, numbers, banner */
-    const checker = checkerTexture(Math.round((2 * TRACK_HALF_W) / 0.16));
-    const checkerMat = new MeshStandardMaterial({
-      map: checker,
-      roughness: 0.6,
-    });
-    const banner = bannerTexture(36, 2);
-    const bannerMat = new MeshStandardMaterial({
-      map: banner,
-      roughness: 0.7,
-      side: DoubleSide,
-    });
-    const numbers = laneNumberTexture(LANES);
-    const numbersMat = new MeshStandardMaterial({
-      map: numbers.map,
-      transparent: true,
-      roughness: 0.35,
-      metalness: 0.6,
-      depthWrite: false,
-    });
-    const plaque = neonText("Molandak Derby", "#ffb347");
-    const plaqueCore = new MeshBasicMaterial({
-      map: plaque.core,
-      transparent: true,
-      depthWrite: false,
-      toneMapped: false,
-      fog: false,
-      color: new Color(1, 1, 1).multiplyScalar(3.2),
-    });
-    const plaqueHalo = new MeshBasicMaterial({
-      map: plaque.halo,
-      transparent: true,
-      depthWrite: false,
-      blending: AdditiveBlending,
-      toneMapped: false,
-      fog: false,
-      color: new Color(1, 1, 1).multiplyScalar(0.9),
-    });
+    /* the finish post: a red-and-white pole with a mirror disc; the photo mast across the track */
+    const postBands: BufferGeometry[] = [];
+    pathAt(0, -0.5, pt);
+    const fpX = pt.x;
+    const fpZ = pt.z;
+    for (let k = 0; k < 8; k++) postBands.push(bake(new CylinderGeometry(0.06, 0.06, 0.3, 14), v3(fpX, 0.15 + k * 0.3, fpZ), undefined, k % 2 ? new Color("#f6f2f8") : new Color("#d8203f")));
+    postBands.push(bake(new CylinderGeometry(0.36, 0.36, 0.05, 32), v3(fpX, 2.7, fpZ), new Euler(Math.PI / 2, 0, 0), new Color("#e02c4a")));
+    postBands.push(bake(new CylinderGeometry(0.3, 0.3, 0.06, 32), v3(fpX, 2.7, fpZ + 0.01), new Euler(Math.PI / 2, 0, 0), new Color("#f6f2f8")));
+    pathAt(-1.6, TRACK_W + 0.55, pt);
+    postBands.push(bake(new CylinderGeometry(0.05, 0.06, 2.4, 12), v3(pt.x, 1.2, pt.z), undefined, new Color("#f6f2f8")));
+    postBands.push(bake(new BoxGeometry(0.34, 0.22, 0.24), v3(pt.x, 2.5, pt.z - 0.02), undefined, new Color("#2a0f3a")));
+    const finishGeo = keep(merge(postBands));
+    const finishMat = keep(new MeshPhysicalMaterial({ vertexColors: true, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.05 }));
+    const checker = keep(checkerTexture(Math.round(TRACK_W / 0.16)));
+    const checkerMat = keep(new MeshStandardMaterial({ map: checker, roughness: 0.7 }));
 
-    /* moving parts: gate bars, marquee bulbs, furlong caps */
-    const bar = rodZ(0.021, LANE_W - 0.07, 14).translate(0, 0, -(LANE_W - 0.07) / 2);
-    const barMat = brassMaterial(0.16);
-    const bulb = new SphereGeometry(0.045, 12, 8);
-    const bulbMat = new MeshBasicMaterial({ toneMapped: false });
-    const cap = new SphereGeometry(0.036, 14, 10);
-    const capMat = new MeshBasicMaterial({
-      color: new Color(1.0, 0.72, 0.34).multiplyScalar(3.1),
-      toneMapped: false,
-    });
+    /* the starting gate (on the line; moves as one group) */
+    const gw: BufferGeometry[] = [];
+    const gz = (d: number) => BEND_R + d;
+    const gMid = (GATE_FRONT + GATE_BACK) / 2;
+    const gLen = GATE_FRONT - GATE_BACK;
+    for (let k = 0; k <= LANES; k++) {
+      const z = gz(stallEdge(k));
+      for (const x of [GATE_FRONT, GATE_BACK]) gw.push(bake(new CylinderGeometry(0.045, 0.05, 1.9, 12), v3(x, 0.95, z)));
+      gw.push(bake(new BoxGeometry(gLen, 0.05, 0.06), v3(gMid, 1.25, z)));
+    }
+    const across = stallEdge(LANES) - stallEdge(0) + 0.2;
+    const acrossMid = gz((stallEdge(0) + stallEdge(LANES)) / 2);
+    for (const x of [GATE_FRONT, GATE_BACK]) gw.push(bake(new BoxGeometry(0.1, 0.1, across), v3(x, 1.9, acrossMid)));
+    gw.push(bake(new BoxGeometry(gLen + 0.1, 0.05, across), v3(gMid, 1.96, acrossMid)));
+    // wheels at each end, so it reads as a gate that rolls away
+    for (const z of [gz(stallEdge(0)) - 0.12, gz(stallEdge(LANES)) + 0.12]) for (const x of [GATE_FRONT - 0.1, GATE_BACK + 0.1]) gw.push(bake(new CylinderGeometry(0.22, 0.22, 0.1, 20), v3(x, 0.22, z), new Euler(Math.PI / 2, 0, 0)));
+    const gateFrameGeo = keep(merge(gw));
+    const gateFrameMat = keep(new MeshPhysicalMaterial({ color: "#f5f0fa", roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.06 }));
+    const gp: BufferGeometry[] = [];
+    for (let k = 0; k <= LANES; k++) gp.push(bake(new BoxGeometry(gLen - 0.1, 0.3, 0.05), v3(gMid, 0.3, gz(stallEdge(k)))));
+    gp.push(bake(new BoxGeometry(0.14, 0.42, across), v3(GATE_FRONT + 0.02, 1.62, acrossMid)));
+    const gatePadGeo = keep(merge(gp));
+    const gatePadMat = keep(new MeshPhysicalMaterial({ color: "#5b2a86", roughness: 0.5, sheen: 1, sheenRoughness: 0.4, sheenColor: new Color("#d6a8ff"), clearcoat: 0.4 }));
+    const nums = keep(stallNumbers());
+    const numsMat = keep(new MeshStandardMaterial({ map: nums, roughness: 0.4, emissive: new Color("#ffffff"), emissiveMap: nums, emissiveIntensity: 0.35 }));
+    const doorGeo = keep(new BoxGeometry(0.035, 0.24, 0.33).translate(0, 0.25, 0.165));
+    const doorMat = keep(new MeshPhysicalMaterial({ color: "#7a3fb0", roughness: 0.4, clearcoat: 0.8, clearcoatRoughness: 0.1 }));
+
+    /* neon lettering (the gate's crown, the stand's fascia) */
+    const plaque = neonText("Molandak Derby", "#ff5fb8");
+    keep(plaque.core);
+    keep(plaque.halo);
+    const plaqueCore = keep(new MeshBasicMaterial({ map: plaque.core, transparent: true, depthWrite: false, toneMapped: false, fog: false, color: new Color(1, 1, 1).multiplyScalar(3.2), side: DoubleSide }));
+    const plaqueHalo = keep(new MeshBasicMaterial({ map: plaque.halo, transparent: true, depthWrite: false, blending: AdditiveBlending, toneMapped: false, fog: false, color: new Color(1, 1, 1).multiplyScalar(0.9), side: DoubleSide }));
+
+    /* the grandstand: stepped tiers, a back wall, a roof on slim columns; neon along the front */
+    const st: BufferGeometry[] = [];
+    const L = STAND.halfLen * 2;
+    for (let k = 0; k < STAND.rows; k++) {
+      const h = STAND.rise * (k + 1);
+      st.push(bake(new BoxGeometry(L, h, STAND.step), v3(0, h / 2, STAND.z0 + (k + 0.5) * STAND.step)));
+    }
+    const backZ = STAND.z0 + STAND.rows * STAND.step;
+    st.push(bake(new BoxGeometry(L, 7.4, 0.3), v3(0, 3.7, backZ + 0.15)));
+    for (const sx of [-1, 1]) st.push(bake(new BoxGeometry(0.3, 7.4, backZ - STAND.z0 + 0.3), v3(sx * (STAND.halfLen + 0.15), 3.7, (STAND.z0 + backZ) / 2)));
+    st.push(bake(new BoxGeometry(L + 1, 0.22, backZ - STAND.z0 + 1.6), v3(0, 7.3, (STAND.z0 + backZ) / 2 - 0.6)));
+    st.push(bake(new BoxGeometry(L + 1, 0.9, 0.12), v3(0, 6.85, STAND.z0 - 1.36)));
+    for (let k = 0; k <= 8; k++) st.push(bake(new CylinderGeometry(0.07, 0.08, 7.2, 10), v3(-STAND.halfLen + (k * L) / 8, 3.6, STAND.z0 - 1.1)));
+    st.push(bake(new BoxGeometry(L, 0.75, 0.18), v3(0, 0.37, STAND.z0 - 0.1)));
+    const standGeo = keep(merge(st));
+    const standMat = keep(new MeshPhysicalMaterial({ color: "#2b1238", roughness: 0.55, clearcoat: 0.6, clearcoatRoughness: 0.2 }));
+    const neonGeo = keep(
+      merge([
+        bake(new CylinderGeometry(0.025, 0.025, L, 8), v3(0, 0.76, STAND.z0 - 0.2), new Euler(0, 0, Math.PI / 2), new Color(1.0, 0.3, 0.72).multiplyScalar(3.4)),
+        bake(new CylinderGeometry(0.03, 0.03, L + 1, 8), v3(0, 6.38, STAND.z0 - 1.44), new Euler(0, 0, Math.PI / 2), new Color(0.35, 0.85, 1.0).multiplyScalar(3.2)),
+        bake(new CylinderGeometry(0.03, 0.03, L + 1, 8), v3(0, 7.31, STAND.z0 - 1.44), new Euler(0, 0, Math.PI / 2), new Color(0.35, 0.85, 1.0).multiplyScalar(3.2)),
+        // under-roof light strips
+        ...[0.2, 0.45, 0.7].map((f) => bake(new BoxGeometry(L - 1, 0.04, 0.18), v3(0, 7.15, STAND.z0 - 0.6 + f * (backZ - STAND.z0)), undefined, new Color(1.0, 0.86, 0.7).multiplyScalar(2.4))),
+      ]),
+    );
+    const neonMat = keep(new MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false }));
+
+    /* the crowd: little round Molandak fans with ears, bobbing (instanced, shader-animated) */
+    const fan = keep(merge([new SphereGeometry(0.2, 12, 9).scale(1, 1.1, 0.95), new SphereGeometry(0.06, 8, 6).translate(0.11, 0.19, 0), new SphereGeometry(0.06, 8, 6).translate(-0.11, 0.19, 0)]));
+    const crowdU = { uTime: { value: 0 }, uCheer: { value: 0.3 } };
+    const crowdMat = keep(new MeshStandardMaterial({ roughness: 0.55 }));
+    crowdMat.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, crowdU);
+      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime; uniform float uCheer;").replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          float id = float(gl_InstanceID);
+          float rate = 5.0 + mod(id * 7.13, 4.0);
+          transformed.y += max(0.0, sin(uTime * rate + id * 1.7)) * 0.16 * uCheer * (0.4 + mod(id * 3.31, 1.0));
+        #endif`,
+      );
+    };
+    crowdMat.customProgramCacheKey = () => "molandak-crowd";
+    const crowd: { m: Matrix4; c: Color }[] = [];
+    {
+      const r = rng(31);
+      const palette = ["#7f5493", "#9b6bd6", "#c084fc", "#f0abfc", "#6d28d9", "#ffd36e", "#93c5fd", "#fda4af", "#86efac", "#e9d5ff"];
+      const cand: { x: number; y: number; z: number }[] = [];
+      for (let k = 0; k < STAND.rows; k++)
+        for (let x = -STAND.halfLen + 0.4; x < STAND.halfLen - 0.4; x += 0.52) cand.push({ x, y: STAND.rise * (k + 1) + 0.2, z: STAND.z0 + (k + 0.55) * STAND.step });
+      for (let i = cand.length - 1; i > 0; i--) {
+        const j = Math.floor(r() * (i + 1));
+        [cand[i], cand[j]] = [cand[j], cand[i]];
+      }
+      for (const p of cand.slice(0, crowdN)) {
+        const s = 0.85 + r() * 0.3;
+        crowd.push({
+          m: new Matrix4().compose(v3(p.x + (r() - 0.5) * 0.14, p.y, p.z), new Quaternion().setFromEuler(new Euler(0, (r() - 0.5) * 0.6 + Math.PI, 0)), v3(s, s, s)),
+          c: new Color(palette[Math.floor(r() * palette.length)]).multiplyScalar(0.7 + r() * 0.4),
+        });
+      }
+    }
+
+    /* infield: the lake, flower beds, the tote board */
+    const lakeGeo = keep(new SphereGeometry(1, 48, 8, 0, Math.PI * 2, 0, 0.12).scale(3.4 / Math.sin(0.12), 0.02, 1.6 / Math.sin(0.12)));
+    const lakeMat = keep(new MeshPhysicalMaterial({ color: "#1b0f3a", roughness: 0.05, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.02 }));
+    const flowers: { m: Matrix4; c: Color }[] = [];
+    {
+      const r = rng(12);
+      const cols = ["#ff5fa2", "#ffd1e6", "#c084fc", "#fff4d6", "#ff3b6b", "#f0abfc"];
+      // a bed along the inside rail of the home straight, and a ring round the lake
+      for (let k = 0; k < 170; k++) {
+        const x = -STRAIGHT / 2 + r() * STRAIGHT;
+        const z = BEND_R - 0.75 - r() * 0.55;
+        const s = 0.7 + r() * 0.6;
+        flowers.push({ m: new Matrix4().compose(v3(x, 0.04 * s, z), new Quaternion(), v3(s, s, s)), c: new Color(cols[Math.floor(r() * cols.length)]) });
+      }
+      for (let k = 0; k < 90; k++) {
+        const a = (k / 90) * Math.PI * 2 + r() * 0.05;
+        const s = 0.7 + r() * 0.5;
+        flowers.push({ m: new Matrix4().compose(v3(4.2 + Math.cos(a) * (3.7 + r() * 0.3), 0.08 * s, 0.8 + Math.sin(a) * (1.9 + r() * 0.2)), new Quaternion(), v3(s, s, s)), c: new Color(cols[Math.floor(r() * cols.length)]) });
+      }
+    }
+    const flowerGeo = keep(new SphereGeometry(0.07, 8, 6).scale(1, 0.7, 1));
+    const flowerMat = keep(new MeshPhysicalMaterial({ roughness: 0.5, sheen: 1, sheenRoughness: 0.4, sheenColor: new Color("#ffffff") }));
+    const tote = toteBoard();
+    keep(tote.map);
+    const toteMat = keep(new MeshBasicMaterial({ map: tote.map, toneMapped: false, color: new Color(1.5, 1.5, 1.5) }));
+    const toteFrameGeo = keep(
+      merge([
+        bake(new BoxGeometry(TOTE.w + 0.3, TOTE.h + 0.3, 0.2), v3(TOTE.x, TOTE.y + TOTE.h / 2, TOTE.z - 0.12)),
+        bake(new BoxGeometry(0.18, TOTE.y, 0.18), v3(TOTE.x - TOTE.w / 3, TOTE.y / 2, TOTE.z - 0.12)),
+        bake(new BoxGeometry(0.18, TOTE.y, 0.18), v3(TOTE.x + TOTE.w / 3, TOTE.y / 2, TOTE.z - 0.12)),
+      ]),
+    );
+
+    /* floodlight towers at the four corners, their lamp banks blazing */
+    const tw: BufferGeometry[] = [];
+    const lamps: BufferGeometry[] = [];
+    const TOWERS = [
+      [-21, -14],
+      [21, -14],
+      [-21, 15],
+      [21, 15],
+    ] as const;
+    for (const [x, z] of TOWERS) {
+      tw.push(bake(new CylinderGeometry(0.16, 0.26, 15, 10), v3(x, 7.5, z)));
+      const yaw = Math.atan2(-x, -z);
+      const head = new Euler(0.35, yaw, 0, "YXZ");
+      tw.push(bake(new BoxGeometry(3.4, 1.8, 0.25), v3(x, 15.2, z), head));
+      const lampColor = new Color(1.0, 0.95, 0.85).multiplyScalar(6);
+      for (let r = 0; r < 3; r++)
+        for (let c = 0; c < 5; c++) {
+          const off = new Vector3(-1.32 + c * 0.66, -0.55 + r * 0.55, 0.14).applyEuler(head);
+          lamps.push(bake(new CylinderGeometry(0.2, 0.2, 0.05, 12).rotateX(Math.PI / 2), v3(x + off.x, 15.2 + off.y, z + off.z), head, lampColor));
+        }
+    }
+    const towerGeo = keep(merge(tw));
+    const towerMat = keep(new MeshStandardMaterial({ color: "#3a3046", roughness: 0.6, metalness: 0.5 }));
+    const lampGeo = keep(merge(lamps));
+
+    /* a ring of trees beyond, fading into the night */
+    const trees: Matrix4[] = [];
+    {
+      const r = rng(8);
+      for (let k = 0; k < 90; k++) {
+        const a = (k / 90) * Math.PI * 2 + r() * 0.04;
+        const rad = 36 + r() * 10;
+        const x = Math.cos(a) * rad * 1.15;
+        const z = Math.sin(a) * rad * 0.85;
+        if (z > 12 && Math.abs(x) < 20) continue;
+        const s = 2.4 + r() * 2.2;
+        trees.push(new Matrix4().compose(v3(x, s * 1.1, z), new Quaternion(), v3(s, s * 1.15, s)));
+      }
+    }
+    const treeGeo = keep(new ConeGeometry(0.9, 2.2, 7));
+    const treeMat = keep(new MeshStandardMaterial({ color: "#14261f", roughness: 0.9 }));
 
     return {
-      felt,
-      feltMat,
-      brassGeo,
-      brassMat,
-      velvetGeo,
-      tuft,
-      velvetMat,
-      neonGeo,
-      neonMat,
-      floorMat,
-      pleats,
-      curtainMat,
-      lacquer,
-      checker,
+      bag,
+      skyMat,
+      skyGeo,
+      starGeo,
+      starMat,
+      groundMat,
+      infieldMat,
+      infieldGeo,
+      trackMat,
+      trackGeo,
+      edgeGeo,
+      edgeMat,
+      railGeo,
+      railMat,
+      postGeo,
+      posts,
+      poles,
+      poleGeo,
+      poleMat,
+      capGeo,
+      capMat,
+      finishGeo,
+      finishMat,
       checkerMat,
-      banner,
-      bannerMat,
-      numbers,
-      numbersMat,
+      gateFrameGeo,
+      gateFrameMat,
+      gatePadGeo,
+      gatePadMat,
+      nums,
+      numsMat,
+      across,
+      acrossMid,
+      doorGeo,
+      doorMat,
       plaque,
       plaqueCore,
       plaqueHalo,
-      bar,
-      barMat,
-      bulb,
-      bulbMat,
-      cap,
-      capMat,
+      standGeo,
+      standMat,
+      neonGeo,
+      neonMat,
+      fan,
+      crowd,
+      crowdMat,
+      crowdU,
+      lakeGeo,
+      lakeMat,
+      flowers,
+      flowerGeo,
+      flowerMat,
+      tote,
+      toteMat,
+      toteFrameGeo,
+      towerGeo,
+      towerMat,
+      lampGeo,
+      trees,
+      treeGeo,
+      treeMat,
     };
-  }, [high]);
+  }, [high, crowdN]);
 
   useEffect(
     () => () => {
-      res.felt.map.dispose();
-      res.felt.bump.dispose();
-      res.numbers.stop();
-      res.numbers.map.dispose();
       res.plaque.stop();
-      res.plaque.core.dispose();
-      res.plaque.halo.dispose();
-      for (const d of [
-        res.feltMat,
-        res.brassGeo,
-        res.brassMat,
-        res.velvetGeo,
-        res.tuft,
-        res.velvetMat,
-        res.neonGeo,
-        res.neonMat,
-        res.floorMat,
-        res.pleats,
-        res.curtainMat,
-        res.lacquer,
-        res.checker,
-        res.checkerMat,
-        res.banner,
-        res.bannerMat,
-        res.numbersMat,
-        res.plaqueCore,
-        res.plaqueHalo,
-        res.bar,
-        res.barMat,
-        res.bulb,
-        res.bulbMat,
-        res.cap,
-        res.capMat,
-      ])
-        d.dispose();
+      res.bag.forEach((d) => d.dispose());
     },
     [res],
   );
 
-  const bars = useRef<InstancedMesh>(null);
-  const bulbs = useRef<InstancedMesh>(null);
-  const caps = useRef<InstancedMesh>(null);
-  const tmp = useMemo(
-    () => ({
-      m: new Matrix4(),
-      q: new Quaternion(),
-      p: new Vector3(),
-      s: new Vector3(1, 1, 1),
-      x: new Vector3(1, 0, 0),
-      c: new Color(),
-    }),
-    [],
-  );
+  const postsRef = useRef<InstancedMesh>(null);
+  const polesRef = useRef<InstancedMesh>(null);
+  const capsRef = useRef<InstancedMesh>(null);
+  const crowdRef = useRef<InstancedMesh>(null);
+  const flowersRef = useRef<InstancedMesh>(null);
+  const treesRef = useRef<InstancedMesh>(null);
+  const doors = useRef<InstancedMesh>(null);
+  const gate = useRef<Group>(null);
 
+  // static instances, set once
   useLayoutEffect(() => {
-    // the furlong caps never move
-    const m = caps.current;
-    if (!m) return;
-    for (let k = 1; k < 8; k++) m.setMatrixAt(k - 1, tmp.m.makeTranslation(START_X + (k * TRACK_L) / 8, 0.82, FAR_WALL_Z + 0.13));
-    m.instanceMatrix.needsUpdate = true;
-  }, [tmp]);
+    const set = (m: InstancedMesh | null, list: { m: Matrix4; c?: Color }[] | Matrix4[]) => {
+      if (!m) return;
+      list.forEach((it, k) => {
+        if (it instanceof Matrix4) m.setMatrixAt(k, it);
+        else {
+          m.setMatrixAt(k, it.m);
+          if (it.c) m.setColorAt(k, it.c);
+        }
+      });
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      m.computeBoundingSphere();
+    };
+    set(postsRef.current, res.posts);
+    set(polesRef.current, res.poles);
+    set(capsRef.current, res.poles.map((p) => p.m));
+    set(crowdRef.current, res.crowd);
+    set(flowersRef.current, res.flowers);
+    set(treesRef.current, res.trees);
+  }, [res]);
+
+  // the tote board's numbers: repainted only when something on it changes
+  const toteKey = useRef("");
+  useEffect(() => {
+    const stop = whenFont(() => {
+      toteKey.current = "";
+    });
+    return stop;
+  }, []);
+
+  const tmp = useMemo(() => ({ m: new Matrix4(), q: new Quaternion(), p: new Vector3(), s: new Vector3(1, 1, 1), y: new Vector3(0, 1, 0) }), []);
 
   useFrame(() => {
     const f = frame.current;
-    // gate bars swing up, lane by lane
-    const b = bars.current;
-    if (b) {
-      for (let i = 0; i < LANES; i++) {
-        const g = f.round ? clamp01(f.gate * 1.25 - i * 0.04) : 0;
-        const ang = 1.42 * easeOutBack(g, 2.2);
-        tmp.q.setFromAxisAngle(tmp.x, ang);
-        tmp.p.set(GATE_X, 0.3, laneZ(i) + LANE_W / 2 - 0.035);
-        b.setMatrixAt(i, tmp.m.compose(tmp.p, tmp.q, tmp.s));
-      }
-      b.instanceMatrix.needsUpdate = true;
+    // the gate: doors spring open, then it sinks away into the track
+    const g = gate.current;
+    if (g) {
+      g.position.y = -2.4 * f.gateSink;
+      g.visible = f.gateSink < 0.999;
     }
-    // marquee: a soft breathing while betting; a chase that runs with the leaders during the race
-    const bl = bulbs.current;
-    if (bl) {
-      const t = f.t;
-      const running = f.round && f.ms > 0;
-      for (let k = 0; k < BULBS; k++) {
-        let g = 1.7 + 0.25 * Math.sin(t * 1.4 + k * 0.5);
-        if (running && !reduced) {
-          const chase = (k - f.ms * 0.012) % 6;
-          g = (chase + 6) % 6 < 1.2 ? 4.2 : 1.5;
+    const dm = doors.current;
+    if (dm && (g?.visible ?? true)) {
+      for (let i = 0; i < LANES; i++) {
+        const open = f.round ? easeOutBack(clamp01(f.gate * 1.2 - i * 0.03), 1.8) : 0;
+        const a = 1.75 * open;
+        for (const side of [0, 1]) {
+          const z = BEND_R + stallEdge(i + side);
+          tmp.p.set(GATE_FRONT + 0.03, 0, z);
+          tmp.q.setFromAxisAngle(tmp.y, side === 0 ? a : Math.PI - a);
+          dm.setMatrixAt(i * 2 + side, tmp.m.compose(tmp.p, tmp.q, tmp.s));
         }
-        if (f.celebrate >= 0) g = (k + Math.floor(f.celebrate * (reduced ? 3 : 8))) % 2 ? 4.0 : 1.4;
-        bl.setColorAt(k, tmp.c.setRGB(1.0 * g, 0.66 * g, 0.32 * g));
       }
-      if (bl.instanceColor) bl.instanceColor.needsUpdate = true;
+      dm.instanceMatrix.needsUpdate = true;
+    }
+    // the crowd: a murmur while betting, on their feet for the finish
+    setValue(res.crowdU.uTime, f.t);
+    const lead = f.order[0];
+    const leadS = f.s[lead] ?? 0;
+    const finalStraight = f.round && f.started && lapOf(leadS) === LAPS && leadS % LAP > LAP * 0.75;
+    const cheer = !f.round ? 0.25 : f.celebrate >= 0 ? 1.0 : finalStraight ? 0.85 : f.started ? 0.5 : 0.35;
+    setValue(res.crowdU.uCheer, reduced ? cheer * 0.4 : cheer);
+
+    // tote board
+    const names = f.names;
+    const lapTxt = !f.round ? `${LAPS} LAPS` : f.celebrate >= 0 ? "RESULT" : f.started ? `LAP ${lapOf(leadS)}/${LAPS}` : "AT THE GATE";
+    const key = `${lapTxt}|${f.order.join("")}|${names.join(",")}|${f.colors.map((c) => c.accent).join("")}`;
+    if (key !== toteKey.current && names.length === LANES && f.colors.length === LANES) {
+      toteKey.current = key;
+      res.tote.draw(
+        "Molandak Derby",
+        lapTxt,
+        f.order.map((lane) => ({ lane, name: names[lane], accent: f.colors[lane].accent, body: f.colors[lane].body })),
+      );
     }
   });
 
-  useLayoutEffect(() => {
-    const bl = bulbs.current;
-    if (!bl) return;
-    for (let k = 0; k < BULBS; k++) {
-      bl.setMatrixAt(k, tmp.m.makeTranslation(BULB_X0 + k * BULB_STEP, 2.06, BACK_Z + 0.14));
-      bl.setColorAt(k, tmp.c.setRGB(1.7, 1.1, 0.5));
-    }
-    bl.instanceMatrix.needsUpdate = true;
-    if (bl.instanceColor) bl.instanceColor.needsUpdate = true;
-  }, [tmp]);
-
-  const plaqueW = 2.5;
+  const plaqueW = 2.6;
+  const signW = 9;
+  const gMid = (GATE_FRONT + GATE_BACK) / 2;
   return (
     <group>
-      {/* floor and room */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[3, -0.004, -2]} material={res.floorMat}>
-        <planeGeometry args={[70, 50]} />
+      {/* sky and ground */}
+      <mesh geometry={res.skyGeo} material={res.skyMat} renderOrder={-10} />
+      <points geometry={res.starGeo} material={res.starMat} renderOrder={-9} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]} material={res.groundMat} receiveShadow>
+        <planeGeometry args={[220, 220]} />
       </mesh>
-      <mesh position={[3, 3.4, BACK_Z]} material={res.curtainMat}>
-        <planeGeometry args={[60, 7]} />
-      </mesh>
-      <mesh position={[-13.5, 3.4, -2]} rotation={[0, Math.PI / 2, 0]} material={res.curtainMat}>
-        <planeGeometry args={[30, 7]} />
-      </mesh>
+      <mesh geometry={res.infieldGeo} material={res.infieldMat} receiveShadow />
       {/* the track */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[TRACK_MID, 0, 0]} material={res.feltMat} receiveShadow>
-        <planeGeometry args={[TRACK_LEN, 2 * TRACK_HALF_W]} />
+      <mesh geometry={res.trackGeo} material={res.trackMat} receiveShadow />
+      <mesh geometry={res.edgeGeo} material={res.edgeMat} receiveShadow />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[FINISH_X, 0.016, BEND_R + TRACK_W / 2]} material={res.checkerMat} receiveShadow>
+        <planeGeometry args={[0.2, TRACK_W + 0.5]} />
       </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[FINISH_X, 0.0035, 0]} material={res.checkerMat} receiveShadow>
-        <planeGeometry args={[0.32, 2 * TRACK_HALF_W]} />
-      </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[GATE_X + 0.62, 0.004, 0]} material={res.numbersMat}>
-        <planeGeometry args={[LANE_W * 0.62, LANES * LANE_W]} />
-      </mesh>
-      <mesh geometry={res.brassGeo} material={res.brassMat} castShadow={high} />
-      <mesh geometry={res.velvetGeo} material={res.velvetMat} receiveShadow={high} />
+      <mesh geometry={res.railGeo} material={res.railMat} castShadow={high} />
+      <instancedMesh ref={postsRef} args={[res.postGeo, res.railMat, res.posts.length]} castShadow={high} />
+      <instancedMesh ref={polesRef} args={[res.poleGeo, res.poleMat, res.poles.length]} />
+      <instancedMesh ref={capsRef} args={[res.capGeo, res.capMat, res.poles.length]} />
+      <mesh geometry={res.finishGeo} material={res.finishMat} castShadow={high} />
+      {/* the starting gate */}
+      <group ref={gate}>
+        <mesh geometry={res.gateFrameGeo} material={res.gateFrameMat} castShadow={high} />
+        <mesh geometry={res.gatePadGeo} material={res.gatePadMat} castShadow={high} />
+        <mesh position={[GATE_FRONT + 0.1, 1.62, res.acrossMid]} rotation={[0, Math.PI / 2, 0]} material={res.numsMat}>
+          <planeGeometry args={[res.across - 0.2, 0.36]} />
+        </mesh>
+        <instancedMesh ref={doors} args={[res.doorGeo, res.doorMat, LANES * 2]} frustumCulled={false} castShadow={high} />
+        <mesh position={[gMid, 2.32, res.acrossMid]} rotation={[0, Math.PI / 2, 0]} material={res.plaqueHalo} renderOrder={4}>
+          <planeGeometry args={[plaqueW * 1.08, (plaqueW * 1.08) / res.plaque.aspect]} />
+        </mesh>
+        <mesh position={[gMid + 0.01, 2.32, res.acrossMid]} rotation={[0, Math.PI / 2, 0]} material={res.plaqueCore} renderOrder={5}>
+          <planeGeometry args={[plaqueW, plaqueW / res.plaque.aspect]} />
+        </mesh>
+      </group>
+      {/* the grandstand and its crowd */}
+      <mesh geometry={res.standGeo} material={res.standMat} receiveShadow={high} />
       <mesh geometry={res.neonGeo} material={res.neonMat} />
-      {/* gate: lacquered sign beam, neon plaque, swinging bars */}
-      <mesh position={[GATE_X, 1.42, 0]} material={res.lacquer} castShadow={high}>
-        <boxGeometry args={[0.16, 0.48, 2 * TRACK_HALF_W + 0.1]} />
+      <instancedMesh ref={crowdRef} args={[res.fan, res.crowdMat, res.crowd.length]} />
+      <mesh position={[0, 6.85, STAND.z0 - 1.44]} rotation={[0, Math.PI, 0]} material={res.plaqueHalo} renderOrder={4}>
+        <planeGeometry args={[signW * 1.08, (signW * 1.08) / res.plaque.aspect]} />
       </mesh>
-      <mesh position={[GATE_X + 0.095, 1.42, 0]} rotation={[0, Math.PI / 2, 0]} material={res.plaqueHalo} renderOrder={4}>
-        <planeGeometry args={[plaqueW * 1.08, (plaqueW * 1.08) / res.plaque.aspect]} />
+      <mesh position={[0, 6.85, STAND.z0 - 1.46]} rotation={[0, Math.PI, 0]} material={res.plaqueCore} renderOrder={5}>
+        <planeGeometry args={[signW, signW / res.plaque.aspect]} />
       </mesh>
-      <mesh position={[GATE_X + 0.1, 1.42, 0]} rotation={[0, Math.PI / 2, 0]} material={res.plaqueCore} renderOrder={5}>
-        <planeGeometry args={[plaqueW, plaqueW / res.plaque.aspect]} />
+      {/* infield */}
+      <mesh geometry={res.lakeGeo} material={res.lakeMat} position={[4.2, -0.012, 0.8]} />
+      <instancedMesh ref={flowersRef} args={[res.flowerGeo, res.flowerMat, res.flowers.length]} />
+      <mesh geometry={res.toteFrameGeo} material={res.standMat} castShadow={high} />
+      <mesh position={[TOTE.x, TOTE.y + TOTE.h / 2, TOTE.z]} material={res.toteMat}>
+        <planeGeometry args={[TOTE.w, TOTE.h]} />
       </mesh>
-      <instancedMesh ref={bars} args={[res.bar, res.barMat, LANES]} frustumCulled={false} castShadow={high} />
-      {/* finish arch banner */}
-      <mesh position={[FINISH_X, 2.27, BEAM_MID + 0.06]} rotation={[0, Math.PI / 2, 0]} material={res.bannerMat}>
-        <planeGeometry args={[BEAM_LEN - 0.3, 0.3]} />
-      </mesh>
-      <instancedMesh ref={caps} args={[res.cap, res.capMat, 7]} frustumCulled={false} />
-      <instancedMesh ref={bulbs} args={[res.bulb, res.bulbMat, BULBS]} frustumCulled={false} />
+      {/* floodlights, trees */}
+      <mesh geometry={res.towerGeo} material={res.towerMat} />
+      <mesh geometry={res.lampGeo} material={res.neonMat} />
+      <instancedMesh ref={treesRef} args={[res.treeGeo, res.treeMat, res.trees.length]} />
     </group>
   );
 }

@@ -1243,8 +1243,14 @@
     border: 1px solid rgb(217 168 69 / 0.3);
     background: rgb(33 15 48 / 0.88);
   }
+  /* the way back to the games, small, above the name */
   .crumb {
-    display: none;
+    font-size: 12px;
+    line-height: 1.2;
+  }
+  .crumb a {
+    display: inline-block;
+    padding: 4px 0;
   }
   .title {
     font-size: 20px !important;

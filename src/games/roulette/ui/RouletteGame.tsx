@@ -15,6 +15,7 @@ import { fmt, useRouletteGame, type RouletteGameApi } from "./useRouletteGame";
 import type { WheelDriver } from "./wheelBridge";
 import { devCount } from "./devCount";
 import styles from "./roulette.module.css";
+import { RoundResult } from "../../shared/RoundResult";
 
 /**
  * Roulette's client surface. First paint (server-rendered): the felt board, the HUD and the flat
@@ -340,6 +341,17 @@ function Hud({ game }: { game: RouletteGameApi }) {
       </div>
 
       <Actions game={game} className={styles.hudActions} />
+
+      <RoundResult
+        unit="spin"
+        net={game.phase === "result" && game.result ? game.result.totalWin - game.result.total : null}
+        balance={ready ? game.serverBalance : null}
+        roundKey={game.result?.spinId}
+        againLabel={`Spin again · ${fmt(total)}`}
+        onAgain={() => void game.spin()}
+        againDisabled={!game.canSpin}
+        offOnPhone
+      />
 
       <p className={styles.hint}>{hint ?? <span data-howto>Spin when ready. Space works too.</span>}</p>
     </div>

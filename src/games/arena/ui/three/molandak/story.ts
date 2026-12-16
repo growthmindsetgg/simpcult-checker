@@ -1,0 +1,254 @@
+/**
+ * The race's story, worked out once per round from the script (pure, cached by script):
+ *   events  what the commentator says and when (the off, lead changes, surges, the laps, the
+ *           bell, the run-in, the finish with its true margin)
+ *   shots   the camera plan: which shot is live when, keyed to where the leader is on the oval
+ *           and to when the winner crosses, merged so no shot is shorter than MIN_SHOT
+ * Both are sampled from the same functions the scene draws with, so the words and the pictures
+ * always agree with the race.
+ */
+import type { RaceScript } from "../../../engine";
+import { HOME_RUN, LAP, LAPS, LENGTH_M, S_END, distancesAt, lapOf, orderOf, planOf, segmentOf, type Seg } from "./layout";
+
+export type RaceEvent =
+  | { ms: number; kind: "gate" }
+  | { ms: number; kind: "off"; lane: number }
+  | { ms: number; kind: "lead"; lane: number }
+  | { ms: number; kind: "surge"; lane: number; place: number }
+  | { ms: number; kind: "lap"; lap: number; lane: number }
+  | { ms: number; kind: "bell"; lane: number; lengths: number }
+  | { ms: number; kind: "runin"; lane: number; lengths: number }
+  | { ms: number; kind: "finish"; lane: number; lengths: number; second: number };
+
+export type ShotKind = "gate" | "stand" | "bend1" | "back" | "bend2" | "wide" | "headon" | "photo" | "winner";
+export type Shot = { kind: ShotKind; from: number; to: number };
+
+export type Story = {
+  events: RaceEvent[];
+  shots: Shot[];
+  /** winner's margin over second (lengths) */
+  margin: number;
+  /** each lane's lengths behind the winner as the winner hit the line */
+  behind: number[];
+};
+
+const MIN_SHOT = 1700;
+const STEP = 50;
+const stories = [new WeakMap<RaceScript, Story>(), new WeakMap<RaceScript, Story>()];
+
+const PRIORITY: Record<RaceEvent["kind"], number> = { gate: 0, off: 5, surge: 1, lead: 2, lap: 3, bell: 4, runin: 4, finish: 9 };
+
+/** `calm` (reduced motion: the show runs 2.5× faster) keeps the camera on a few long shots */
+export function storyOf(s: RaceScript, winner: number, calm = false): Story {
+  const cache = stories[calm ? 1 : 0];
+  const hit = cache.get(s);
+  if (hit) return hit;
+  const plan = planOf(s);
+  const n = s.splits.length;
+  const wc = plan.cross[winner] ?? plan.cross[s.order[0]];
+  const dist: number[] = [];
+  const ord: number[] = [];
+
+  /* ── commentary ─────────────────────────────────────────────────────────────────────── */
+  const raw: RaceEvent[] = [{ ms: 0, kind: "gate" }];
+  const history: { ms: number; rank: number[] }[] = [];
+  let leader = -1;
+  let leaderSince = 0;
+  let announcedLeader = -1;
+  let lastLap = 1;
+  let runin = false;
+  const lastSurge = new Array(n).fill(-1e9);
+  for (let ms = plan.runStart; ms < wc; ms += STEP) {
+    distancesAt(s, ms, dist);
+    orderOf(dist, [], ord);
+    const rank = new Array(n);
+    ord.forEach((l, k) => (rank[l] = k));
+    history.push({ ms, rank });
+    const lead = ord[0];
+    const gapL = (dist[ord[0]] - dist[ord[1]]) / LENGTH_M;
+    if (ms === plan.runStart) {
+      raw.push({ ms: ms - 150, kind: "off", lane: lead });
+      leader = announcedLeader = lead;
+      leaderSince = ms;
+    }
+    if (lead !== leader) {
+      leader = lead;
+      leaderSince = ms;
+    }
+    // a lead change counts once the new leader has held it for 400 ms
+    if (leader !== announcedLeader && ms - leaderSince >= 400) {
+      raw.push({ ms: leaderSince, kind: "lead", lane: leader });
+      announcedLeader = leader;
+    }
+    // a surge: up two or more places in two seconds, into the top three
+    const back = history[Math.max(0, history.length - 1 - Math.round(2000 / STEP))];
+    for (let l = 0; l < n; l++) {
+      if (rank[l] <= 2 && rank[l] > 0 && back.rank[l] - rank[l] >= 2 && ms - lastSurge[l] > 4000) {
+        raw.push({ ms, kind: "surge", lane: l, place: rank[l] });
+        lastSurge[l] = ms;
+      }
+    }
+    const lap = lapOf(dist[lead]);
+    if (lap !== lastLap) {
+      lastLap = lap;
+      raw.push(lap === LAPS ? { ms, kind: "bell", lane: lead, lengths: gapL } : { ms, kind: "lap", lap, lane: lead });
+    }
+    if (!runin && dist[lead] >= S_END - HOME_RUN) {
+      runin = true;
+      raw.push({ ms, kind: "runin", lane: lead, lengths: gapL });
+    }
+  }
+  // the finish: the true margin, from where the runner-up was when the winner's nose hit the line
+  distancesAt(s, wc, dist);
+  const fin = s.order.length ? s.order : [winner];
+  const second = fin.find((l) => l !== winner) ?? winner;
+  const margin = Math.max(0, (S_END - dist[second]) / LENGTH_M);
+  const behind = dist.slice(0, n).map((d, l) => (l === winner ? 0 : Math.max(0, (S_END - d) / LENGTH_M)));
+  raw.push({ ms: wc, kind: "finish", lane: winner, lengths: margin, second });
+
+  // thin the chatter: keep a line on air at least 1.4 s unless something bigger happens
+  raw.sort((a, b) => a.ms - b.ms);
+  const events: RaceEvent[] = [];
+  for (const e of raw) {
+    const prev = events[events.length - 1];
+    if (prev && e.ms - prev.ms < 1400) {
+      if (PRIORITY[e.kind] > PRIORITY[prev.kind]) events[events.length - 1] = e;
+      else if (PRIORITY[e.kind] >= 4) events.push(e);
+      continue;
+    }
+    events.push(e);
+  }
+
+  /* ── camera plan ─────────────────────────────────────────────────────────────────────── */
+  const lapMs = (wc - plan.runStart) / LAPS;
+  const short = calm || lapMs < 6000; // reduced motion, or an old-length (~8 s) race: fewer, wider shots
+  const photoFrom = wc - Math.min(600, lapMs * 0.2);
+  const raw2: Shot[] = [];
+  const push = (kind: ShotKind, ms: number) => {
+    const last = raw2[raw2.length - 1];
+    if (last && last.kind === kind) return;
+    if (last) last.to = ms;
+    raw2.push({ kind, from: ms, to: Infinity });
+  };
+  push("gate", -1);
+  const headonFrom = (() => {
+    for (let ms = plan.runStart; ms < wc; ms += STEP) {
+      distancesAt(s, ms, dist);
+      if (Math.max(...dist.slice(0, n)) >= S_END - HOME_RUN - 5) return ms;
+    }
+    return wc;
+  })();
+  const seg2shot = (seg: Seg, lap: number): ShotKind => {
+    if (seg === "home" || seg === "run-in") return lap === 2 && seg === "home" ? "wide" : "stand";
+    if (seg === "bend1") return lap === 2 ? "wide" : "bend1";
+    if (seg === "back") return "back";
+    return "bend2";
+  };
+  for (let ms = plan.runStart + 450; ms < photoFrom; ms += STEP) {
+    if (short) {
+      push("wide", ms);
+      continue;
+    }
+    if (ms >= headonFrom) {
+      push("headon", ms);
+      continue;
+    }
+    distancesAt(s, ms, dist);
+    const lead = Math.max(...dist.slice(0, n));
+    push(seg2shot(segmentOf(lead), lapOf(lead)), ms);
+  }
+  push("photo", photoFrom);
+  push("winner", wc + 1300);
+
+  // merge shots shorter than MIN_SHOT into the one before (the gate, photo and winner shots stay)
+  const shots: Shot[] = [];
+  let carry = -1;
+  for (const sh of raw2) {
+    const prev = shots[shots.length - 1];
+    const len = sh.to - sh.from;
+    const keep = sh.kind === "photo" || sh.kind === "winner" || sh.kind === "gate" || (sh.kind === "headon" && len >= 800);
+    if (carry >= 0) {
+      // a short shot straight after the break hands its time to the next one
+      sh.from = carry;
+      carry = -1;
+    }
+    if (prev && !keep && len < MIN_SHOT && prev.kind === "gate") {
+      carry = sh.from;
+      continue;
+    }
+    if (prev && !keep && len < MIN_SHOT) {
+      prev.to = sh.to;
+      continue;
+    }
+    if (prev && prev.kind === sh.kind) {
+      prev.to = sh.to;
+      continue;
+    }
+    shots.push({ ...sh });
+  }
+  // a too-short shot right before a kept one is folded back too
+  for (let i = shots.length - 2; i > 0; i--) {
+    if (shots[i].to - shots[i].from < MIN_SHOT * 0.6 && shots[i].kind !== "photo" && shots[i].kind !== "headon") {
+      shots[i - 1].to = shots[i].to;
+      shots.splice(i, 1);
+    }
+  }
+  const story = { events, shots, margin, behind };
+  cache.set(s, story);
+  return story;
+}
+
+export const shotAt = (st: Story, ms: number): Shot => {
+  for (let i = st.shots.length - 1; i >= 0; i--) if (ms >= st.shots[i].from) return st.shots[i];
+  return st.shots[0];
+};
+
+/** the line on air at `ms` (null before the first) */
+export const eventAt = (st: Story, ms: number): RaceEvent | null => {
+  let e: RaceEvent | null = null;
+  for (const ev of st.events) {
+    if (ev.ms <= ms) e = ev;
+    else break;
+  }
+  return e;
+};
+
+const ordinal = (k: number) => `${k + 1}${k === 0 ? "st" : k === 1 ? "nd" : k === 2 ? "rd" : "th"}`;
+
+/** "1¾", "a neck", … for the commentary */
+export function lengthsText(l: number): string {
+  if (l < 0.08) return "a nose";
+  if (l < 0.25) return "a short head";
+  if (l < 0.45) return "a head";
+  if (l < 0.7) return "a neck";
+  const q = Math.round(l * 4) / 4;
+  const whole = Math.floor(q);
+  const frac = q - whole;
+  const f = frac === 0.25 ? "¼" : frac === 0.5 ? "½" : frac === 0.75 ? "¾" : "";
+  return `${whole > 0 ? whole : ""}${f} length${q > 1 ? "s" : ""}`;
+}
+
+/** the commentator's line (short on purpose: it has to fit a phone) */
+export function eventText(e: RaceEvent, name: (lane: number) => string): string {
+  switch (e.kind) {
+    case "gate":
+      return "They're in the gate…";
+    case "off":
+      return "And they're off!";
+    case "lead":
+      return `${name(e.lane)} takes the lead!`;
+    case "surge":
+      return `${name(e.lane)} surges into ${ordinal(e.place)}!`;
+    case "lap":
+      return `Lap ${e.lap} · ${name(e.lane)} leads`;
+    case "bell":
+      return `Bell! Final lap · ${name(e.lane)} in front`;
+    case "runin":
+      return e.lengths >= 0.7 ? `Home straight · ${name(e.lane)} by ${lengthsText(e.lengths)}` : `Home straight · neck and neck!`;
+    case "finish":
+      return e.lengths < 0.45 ? `Photo finish! ${name(e.lane)} by ${lengthsText(e.lengths)}` : `${name(e.lane)} wins by ${lengthsText(e.lengths)}!`;
+  }
+}
+
+/** for the HUD's lap line: the leader's lap, or 0 before the off */
+export const lapLabel = (leadS: number, started: boolean) => (started ? Math.min(LAPS, Math.max(1, Math.floor(leadS / LAP) + 1)) : 0);

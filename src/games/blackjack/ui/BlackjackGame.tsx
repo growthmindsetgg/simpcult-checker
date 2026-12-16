@@ -15,6 +15,7 @@ import { getStage, setStage, subscribeStage } from "./scene";
 import { TableLazy } from "./TableLazy";
 import { fmt, useBlackjack, type BlackjackApi } from "./useBlackjack";
 import styles from "./blackjack.module.css";
+import { RoundResult } from "../../shared/RoundResult";
 
 type Drawer = "rules" | "fairness" | null;
 
@@ -306,6 +307,17 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
           </button>
         </div>
       </div>
+
+      <RoundResult
+        unit="hand"
+        net={!live && !busy ? net : null}
+        balance={ready ? game.serverBalance : null}
+        roundKey={game.lastHand?.handId}
+        againLabel={`Deal again · ${fmt(bet)}`}
+        onAgain={() => void game.deal()}
+        againDisabled={!game.canDeal}
+        idle={signedOut || status === "error" ? "" : undefined}
+      />
 
       <p className={styles.hint}>
         {status === "loading" ? (

@@ -1,25 +1,35 @@
 "use client";
 /**
- * Camera and lights. The camera is a pure function of the show clock during a round:
- *   gate shot   three-quarter front of the gate, faces toward us (betting and the intro)
- *   tracking    side-on from the near rail, dollying with the leaders (smoothed by averaging
- *               the race over the last half second), the lens easing longer as the pack bunches
- *   finish shot past the line, looking back at the winner as it coasts in and celebrates
- * Shots blend by time windows, so there are no cuts and nothing integrates frame to frame.
- * Distance is fitted to the stage's aspect (16:8 desktop, about 4:3.4 on a phone).
+ * Camera and lights. During a round the camera follows the story's shot plan (story.ts), a pure
+ * function of the show clock: each shot moves smoothly on its own, and shots change by clean cuts
+ * (never a swoop across the infield):
+ *   gate     three-quarter front of the stalls (betting, the load, the break)
+ *   stand    from the apron in front of the grandstand, tracking along the home straight
+ *   bend1/2  a high camera outside each bend, panning with the field
+ *   back     from outside the back straight, dollying with the leaders, the stand lit beyond
+ *   wide     the whole oval from high over the stand (lap 2, and the whole run of a short race)
+ *   headon   low and long-lens down the home straight as the field comes at us on the last lap
+ *   photo    side-on at the post: the line crossing the frame, the photo-finish moment
+ *   winner   a slow orbit round the winner as the roses go on
+ * Distances are fitted to the stage's aspect (16:8 desktop, about 4:3.4 on a phone).
  *
- * Lights stay the same count all show (no recompiles): a warm key that follows the action and
- * (high tier) casts the one soft shadow, a cool rim from behind for the quills' silhouettes, a
- * hemisphere fill, and on high a gold spot on the picked racer and the finish arch's pink spill.
+ * Lights keep the same count all show (no recompiles): a floodlight key that follows the field
+ * and (high tier) casts the one soft shadow, a cool rim from across the track, a hemisphere fill,
+ * and on high a gold spot on the picked racer.
  */
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
-import { MathUtils, Object3D, Vector3, type DirectionalLight, type PerspectiveCamera, type SpotLight } from "three";
-import { RACE } from "../../timeline";
+import { Fog, MathUtils, Object3D, Vector3, type DirectionalLight, type PerspectiveCamera, type SpotLight } from "three";
 import type { ShowFrame } from "./frame";
-import { FINISH_X, GATE_OPEN_MS, START_X, focusX, laneZ, lerp, smooth } from "./layout";
+import { BEND_R, assign, FINISH_X, STRAIGHT, S_START, TRACK_W, focusS, lerp, makePoint, pathAt, planOf, smooth } from "./layout";
+import { shotAt } from "./story";
+import { STAND } from "./Track";
 
 type Tier = { quality: "high" | "mid"; constrained: boolean };
+
+const H = STRAIGHT / 2;
+const pA = makePoint();
+const pB = makePoint();
 
 export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier: Tier; reduced: boolean }) {
   const high = tier.quality === "high";
@@ -28,18 +38,23 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
   const rim = useRef<DirectionalLight>(null);
   const spot = useRef<SpotLight>(null);
   const targets = useMemo(() => ({ key: new Object3D(), fill: new Object3D(), rim: new Object3D(), spot: new Object3D() }), []);
-  const view = useRef({
-    pos: new Vector3(),
-    look: new Vector3(),
-    a: new Vector3(),
-    b: new Vector3(),
-    la: new Vector3(),
-    lb: new Vector3(),
-    curPos: new Vector3(),
-    curLook: new Vector3(),
-    init: false,
-    fov: 30,
-  });
+  const v = useRef({ pos: new Vector3(), look: new Vector3(), tmp: new Vector3(), curPos: new Vector3(), curLook: new Vector3(), init: false, fov: 30, focus: new Vector3() });
+
+  // an outdoor night: a longer view and a thinner haze than the back-room stage default
+  const { scene, camera } = useThree();
+  useEffect(() => {
+    const prevFog = scene.fog;
+    const cam = camera as PerspectiveCamera;
+    const prevFar = cam.far;
+    assign(scene, { fog: new Fog("#1a0b26", 42, 150) });
+    assign(cam, { far: 320 });
+    cam.updateProjectionMatrix();
+    return () => {
+      assign(scene, { fog: prevFog });
+      assign(cam, { far: prevFar });
+      cam.updateProjectionMatrix();
+    };
+  }, [scene, camera]);
 
   useEffect(() => {
     if (key.current) key.current.target = targets.key;
@@ -49,110 +64,173 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
   }, [targets]);
 
   useFrame((state) => {
-    const v = view.current;
+    const c = v.current;
     const f = frame.current;
     const cam = state.camera as PerspectiveCamera;
     const aspect = state.size.width / Math.max(1, state.size.height);
     // how much narrower than the 16:8 desktop stage this is
     const fit = MathUtils.clamp(Math.pow(2.0 / aspect, 0.9), 1, 1.9);
-
-    // gate shot
-    // on a narrow stage, aim further along the gate (toward the far lanes) so all six stay in frame
-    const gLook = v.la.set(START_X + 0.2 - (fit - 1) * 0.3, 0.46, 0.3 - (fit - 1) * 1.1);
-    const gOff = v.a.set(3.7, 1.65, 4.7).multiplyScalar(1 + (fit - 1) * 0.8);
+    const back = (k: number) => 1 + (fit - 1) * k;
+    const pos = c.pos;
+    const look = c.look;
     let fov = 30;
-    let focus = START_X + 1.2;
 
-    if (!f.round || !f.script) {
-      // betting: the gate shot, breathing slowly; eased in from wherever the camera was
-      const drift = reduced ? 0 : 1;
-      gLook.x += 0.12 * Math.sin(f.t * 0.21) * drift;
-      gOff.x += 0.35 * Math.sin(f.t * 0.17) * drift;
-      gOff.y += 0.12 * Math.sin(f.t * 0.13 + 1) * drift;
-      v.pos.copy(gLook).add(gOff);
-      v.look.copy(gLook);
-      if (!v.init) {
-        v.curPos.copy(v.pos);
-        v.curLook.copy(v.look);
-        v.init = true;
+    // where the field is: a point mid-pack on the focus distance
+    const fs = f.round && f.script && f.started ? focusS(f.script, f.ms) : S_START + 1.2;
+    pathAt(fs, 1.7, pA);
+    const fx = pA.x;
+    const fz = pA.z;
+    c.focus.set(fx, 0.45, fz);
+
+    const gateShot = (drift: number) => {
+      // in front of the stalls, three-quarter, the whole gate in frame
+      look.set(FINISH_X - 0.6, 0.5, BEND_R + TRACK_W * 0.5 + 0.1);
+      pos.set(FINISH_X + 4.6, 2.3, BEND_R + TRACK_W + 0.9);
+      pos.x += 0.4 * Math.sin(f.t * 0.17) * drift;
+      pos.y += 0.15 * Math.sin(f.t * 0.13 + 1) * drift;
+      pos.sub(look).multiplyScalar(back(0.85)).add(look);
+      fov = 32;
+    };
+
+    if (!f.round || !f.script || !f.story) {
+      gateShot(reduced ? 0 : 1);
+      if (!c.init) {
+        c.curPos.copy(pos);
+        c.curLook.copy(look);
+        c.init = true;
       }
       const k = 1 - Math.exp(-2.4 * f.dt);
-      v.curPos.lerp(v.pos, k);
-      v.curLook.lerp(v.look, k);
-      v.fov = lerp(v.fov, fov, k);
+      c.curPos.lerp(pos, k);
+      c.curLook.lerp(look, k);
+      c.fov = lerp(c.fov, fov, k);
     } else {
-      const s = f.script;
       const ms = f.ms;
-      const wc = f.cross[f.winner];
-      // tracking
-      const fx = ms < RACE.introMs ? START_X : focusX(s, ms);
-      const tLook = v.lb.set(fx + 0.9, 0.34, 0.05);
-      const tOff = v.b.set(-1.0, 3.8, 7.3).multiplyScalar(1 + (fit - 1) * 0.45);
-      const tFov = reduced ? 30 : 31.5 - 4 * smooth(RACE.introMs, RACE.introMs + 4200, ms);
-      const wT = smooth(200, RACE.introMs + 1100, ms);
-      v.look.copy(gLook).lerp(tLook, wT);
-      v.pos.copy(gLook).add(gOff).lerp(tLook.clone().add(tOff), wT);
-      fov = lerp(30, tFov, wT);
-      focus = lerp(START_X + 1.2, fx, wT);
-      // finish shot
-      const wF = smooth(wc - 500, wc + 1400, ms);
-      if (wF > 0) {
-        const wx = Math.max(f.x[f.winner], FINISH_X);
-        const wz = laneZ(f.winner);
-        const fLook = new Vector3(wx + 0.15, 0.55, wz * 0.55 + 0.15);
-        const dolly = 1 - (reduced ? 0 : 0.12) * smooth(1, 6, f.celebrate);
-        const fOff = new Vector3(2.6, 1.4, 3.8).multiplyScalar((1 + (fit - 1) * 0.8) * dolly);
-        v.look.lerp(fLook, wF);
-        v.pos.lerp(fLook.add(fOff), wF);
-        fov = lerp(fov, 29, wF);
-        focus = lerp(focus, wx, wF);
+      const shot = shotAt(f.story, ms);
+      const tIn = (ms - Math.max(0, shot.from)) / 1000;
+      const w = f.winner;
+      switch (shot.kind) {
+        case "gate": {
+          gateShot(0);
+          // push in on the break, then pan after the field
+          const go = smooth(-200, 1600, ms - planOf(f.script).runStart);
+          look.lerp(c.focus, smooth(0.3, 1.0, go) * 0.5);
+          break;
+        }
+        case "stand": {
+          look.copy(c.focus);
+          const x = MathUtils.clamp(fx - 2.2, -H - 3, H + 3);
+          pos.set(x, 2.5, BEND_R + TRACK_W + 1.9);
+          pos.sub(look).multiplyScalar(back(0.7)).add(look);
+          fov = 27;
+          break;
+        }
+        case "bend1":
+        case "bend2": {
+          const sgn = shot.kind === "bend1" ? 1 : -1;
+          look.copy(c.focus);
+          pos.set(sgn * (H + BEND_R + TRACK_W + 6.5), 6.2, sgn * -1.5);
+          pos.sub(look).multiplyScalar(back(0.5)).add(look);
+          fov = 29 - 4 * smooth(0, 3, tIn);
+          break;
+        }
+        case "back": {
+          look.copy(c.focus);
+          const x = MathUtils.clamp(fx + 2.6, -H - 4, H + 4);
+          pos.set(x, 2.3, -(BEND_R + TRACK_W + 3.2));
+          pos.sub(look).multiplyScalar(back(0.7)).add(look);
+          fov = 25;
+          break;
+        }
+        case "wide": {
+          // the whole oval from high beyond the back straight, the lit grandstand across it
+          look.set(lerp(0, fx, 0.35), 0, lerp(1.5, fz, 0.25));
+          pos.set(lerp(-5, 5, smooth(0, 12, tIn)), 13.5, -(BEND_R + TRACK_W + 13));
+          pos.sub(look).multiplyScalar(back(0.55)).add(look);
+          fov = 42;
+          break;
+        }
+        case "headon": {
+          // past the post on the rail side, long lens, looking back down the straight
+          look.copy(c.focus);
+          look.y = 0.55;
+          pos.set(FINISH_X + 9.5, 1.15, BEND_R + 1.2);
+          fov = MathUtils.clamp(10 + (pos.distanceTo(look) - 6) * 0.9, 12, 26) * back(0.6);
+          break;
+        }
+        case "photo": {
+          // the finish camera: high and square-on to the line from the stand side, looking down
+          // over the outside rail; a narrow stage widens the lens rather than backing into the stand
+          look.set(FINISH_X + 0.25, 0.4, BEND_R + 1.9);
+          pos.set(FINISH_X + 0.25, 3.4, BEND_R + TRACK_W + 1.2);
+          fov = 38 + (fit - 1) * 26;
+          break;
+        }
+        case "winner": {
+          // a slow drift round the winner (swinging, so it never wanders out past the rails)
+          const a = (reduced ? 0.1 : 0.4) * Math.sin(tIn * 0.16);
+          const wx = f.px[w];
+          const wz = f.pz[w];
+          look.set(wx, 0.58, wz);
+          const r = 2.5 * back(0.45) * (1 - 0.1 * smooth(0, 6, tIn));
+          // from inside the rails: toward the middle of the track, a little ahead of the winner
+          pathAt(f.s[w], 0, pB);
+          const outward = f.d[w] < TRACK_W / 2 ? 1 : -1;
+          const base = Math.atan2(pB.nz * outward, pB.nx * outward);
+          const ahead = Math.atan2(pB.tz, pB.tx);
+          const lean = Math.atan2(Math.sin(ahead - base), Math.cos(ahead - base)) * 0.45;
+          pos.set(wx + Math.cos(base + lean + a) * r, 1.2, wz + Math.sin(base + lean + a) * r);
+          fov = 30;
+          break;
+        }
       }
-      // a small jolt as the gate bangs open
-      if (!reduced && ms > GATE_OPEN_MS) {
-        const tr = Math.max(0, 0.32 * (1 - (ms - GATE_OPEN_MS) / 520));
-        const sh = tr * tr * 0.09;
-        v.pos.x += sh * Math.sin(ms * 0.047);
-        v.pos.y += sh * Math.sin(ms * 0.061 + 1);
+      // a small jolt as the doors bang open
+      if (!reduced && f.gate > 0 && f.gate < 1 && shot.kind === "gate") {
+        const sh = (1 - f.gate) * 0.03;
+        pos.x += sh * Math.sin(ms * 0.047);
+        pos.y += sh * Math.sin(ms * 0.061 + 1);
       }
-      v.curPos.copy(v.pos);
-      v.curLook.copy(v.look);
-      v.fov = fov;
-      v.init = true;
+      // never back into the grandstand's columns
+      if (Math.abs(pos.x) < STAND.halfLen + 1 && pos.y < 7.6) pos.z = Math.min(pos.z, STAND.z0 - 1.6);
+      c.curPos.copy(pos);
+      c.curLook.copy(look);
+      c.fov = fov;
+      c.init = true;
     }
 
-    cam.position.copy(v.curPos);
-    cam.lookAt(v.curLook);
-    if (Math.abs(cam.fov - v.fov) > 1e-3) {
-      cam.fov = v.fov;
+    cam.position.copy(c.curPos);
+    cam.lookAt(c.curLook);
+    if (Math.abs(cam.fov - c.fov) > 1e-3) {
+      cam.fov = c.fov;
       cam.updateProjectionMatrix();
     }
 
-    // the key light (and its shadow box) follows the action, snapped to stop the shadow swimming
-    const fxs = Math.round(focus * 8) / 8;
+    // the key light (and its shadow box) follows the field, snapped to stop the shadow swimming
+    const kx = Math.round(fx * 4) / 4;
+    const kz = Math.round(fz * 4) / 4;
     if (key.current) {
-      key.current.position.set(fxs - 1.6, 9.5, 3.6);
-      targets.key.position.set(fxs + 0.5, 0, 0);
+      key.current.position.set(kx - 2.5, 13, kz + 6);
+      targets.key.position.set(kx, 0, kz);
       targets.key.updateMatrixWorld();
     }
     if (fill.current) {
-      fill.current.position.set(fxs + 2, 3, 9);
-      targets.fill.position.set(fxs, 0.4, 0);
+      fill.current.position.set(kx + 4, 6, kz + 12);
+      targets.fill.position.set(kx, 0.4, kz);
       targets.fill.updateMatrixWorld();
     }
     if (rim.current) {
-      rim.current.position.set(fxs + 3, 3.2, -6.5);
-      targets.rim.position.set(fxs, 0.4, 0);
+      rim.current.position.set(kx + 3, 4.5, kz - 10);
+      targets.rim.position.set(kx, 0.4, kz);
       targets.rim.updateMatrixWorld();
     }
     if (spot.current) {
       const p = f.pick;
       const on = p >= 0 && p < 6;
-      const px = f.round ? (f.x[p] ?? START_X) : START_X;
-      const pz = on ? laneZ(p) : 0;
-      spot.current.position.set(px - 0.4, 3.6, pz + 1.3);
+      const px = on ? f.px[p] : 0;
+      const pz = on ? f.pz[p] : 0;
+      spot.current.position.set(px - 0.4, 4.2, pz + 1.6);
       targets.spot.position.set(px, 0.4, pz);
       targets.spot.updateMatrixWorld();
-      spot.current.intensity = on ? 26 : 0;
+      spot.current.intensity = on ? 30 : 0;
     }
   }, -0.5);
 
@@ -162,28 +240,29 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
       <primitive object={targets.rim} />
       <primitive object={targets.fill} />
       <primitive object={targets.spot} />
-      <hemisphereLight args={["#a993ff", "#1a0714", 0.16]} />
-      {/* the key: a soft pool of light from high above that follows the action */}
+      <hemisphereLight args={["#b9a6ff", "#24301e", 0.55]} />
+      {/* the floodlight key: a broad pool of warm white that follows the field */}
       <spotLight
         ref={key}
-        color="#fff0e2"
-        intensity={520}
-        angle={0.44}
-        penumbra={1}
+        color="#fff3e4"
+        intensity={1500}
+        angle={0.62}
+        penumbra={0.9}
         decay={2}
-        distance={24}
+        distance={45}
         castShadow={high}
         shadow-mapSize={[2048, 2048]}
-        shadow-camera-near={5}
-        shadow-camera-far={16}
+        shadow-camera-near={6}
+        shadow-camera-far={30}
         shadow-bias={-0.0003}
         shadow-normalBias={0.02}
         shadow-radius={4}
       />
-      <directionalLight ref={fill} color="#ffd9c2" intensity={0.42} />
-      <directionalLight ref={rim} color="#8fd6ff" intensity={2.6} />
-      {high && <spotLight ref={spot} color="#ffcf7a" intensity={0} angle={0.3} penumbra={0.75} decay={2} distance={9} />}
-      {high && <pointLight position={[FINISH_X - 0.2, 2.1, 0]} color="#ff4fb4" intensity={7} distance={7} decay={2} />}
+      <directionalLight ref={fill} color="#ffd9c2" intensity={0.8} />
+      <directionalLight ref={rim} color="#8fd6ff" intensity={2.4} />
+      {/* a broad wash over the whole oval from the floodlight towers, so wide shots aren't a black hole */}
+      <directionalLight position={[-10, 18, 14]} color="#f3e8ff" intensity={0.9} />
+      {high && <spotLight ref={spot} color="#ffcf7a" intensity={0} angle={0.3} penumbra={0.75} decay={2} distance={10} />}
     </>
   );
 }

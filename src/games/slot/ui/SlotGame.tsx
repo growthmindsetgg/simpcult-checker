@@ -8,6 +8,7 @@ import { CasinoLazy } from "@/casino/CasinoLazy";
 import { setDowngradeHold, useQuality } from "@/casino/quality";
 import { ThreeDToggle } from "@/casino/ThreeDToggle";
 import { useDialog } from "@/components/motion";
+import { RoundResult } from "../../shared/RoundResult";
 import { DomMachine } from "./DomMachine";
 import { Paytable } from "./Paytable";
 import { Fairness } from "./Fairness";
@@ -297,6 +298,17 @@ function Hud({
           </button>
         </div>
       </div>
+
+      <RoundResult
+        unit="spin"
+        net={!spinning && game.lastSpin ? game.lastSpin.totalWin - game.lastSpin.bet : null}
+        balance={game.lastSpin?.balance ?? (ready ? game.serverBalance : null)}
+        roundKey={game.lastSpin?.spinId}
+        againLabel={`Spin again · ${fmt(bet)}`}
+        onAgain={() => void game.spin()}
+        againDisabled={!canSpin}
+        idle={signedOut || status === "error" ? "" : undefined}
+      />
 
       <p className={styles.hint}>
         {intro ? (

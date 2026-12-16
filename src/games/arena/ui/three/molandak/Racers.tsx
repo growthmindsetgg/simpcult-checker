@@ -1,18 +1,20 @@
 "use client";
 /**
- * The six racers: each a Molandak balanced on a lacquered pool ball in its silks' colour,
- * scurrying on top of it as it rolls. Idle fidgets at the gate (rocking, looking round, quill
- * ruffles, blinks), a crouch before the gate, the run (legs and roll driven by distance, a lean
- * and swept-back quills with speed), the coast past the line, and the winner's hop-and-spin.
+ * The six racers: Molandaks in jockey caps and numbered satin saddle cloths, bounding round the
+ * oval on their own four paws. Idle fidgets in the stalls (rocking, looking round, quill ruffles,
+ * blinks), a crouch before the doors spring, the run (a bounding gait whose stride follows the
+ * speed, quills swept back, a lean into the bends), the coast past the post, and the winner's
+ * hop-and-spin under a garland of roses.
  *
- * Per racer: ball, body and quills (3 draw calls). Shared across racers: legs, contact shadows,
- * the pick ring and the place medallions (1 each).
+ * Per racer: body and quills (2 draw calls). Shared across racers: legs, saddle cloths, number
+ * tags, contact shadows, the pick ring, the place medallions and the garland (1 each).
  */
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import {
   AdditiveBlending,
   Color,
+  DoubleSide,
   DynamicDrawUsage,
   InstancedBufferAttribute,
   Matrix4,
@@ -25,34 +27,46 @@ import {
   Vector3,
   type Group,
   type InstancedMesh,
-  type Mesh,
   type Texture,
 } from "three";
 import type { Contestant } from "../../../config";
-import { bodyGeometry, legGeometry, quillGeometry, quillLayout, quillMaterial, bodyMaterial, racerLook, type BodyUniforms, type QuillUniforms } from "./character";
+import { LEG_LEN, bodyGeometry, clothGeometry, legGeometry, quillGeometry, quillLayout, quillMaterial, bodyMaterial, racerLook, type BodyUniforms, type QuillUniforms } from "./character";
 import type { ShowFrame } from "./frame";
-import { BALL_R, LANES, RACER_SCALE, START_X, clamp01, easeOutBack, laneZ, markDirty, rng, setValue, smooth } from "./layout";
-import { ballTexture, placeAtlas, softDot } from "./textures";
+import { LANES, RACER_SCALE, clamp01, easeOutBack, markDirty, rng, setValue, smooth } from "./layout";
+import { clothAtlas, placeAtlas, softDot, tagAtlas } from "./textures";
 
-/** the body centre's height above the felt (sitting on the ball) */
-const BODY_Y = 2 * BALL_R + 0.158;
-const STRIDE = 0.34;
+/** the body centre's height above the track, standing */
+const BODY_Y = 0.1 + LEG_LEN + 0.012;
+/** metres per bounding stride */
+const STRIDE_M = 0.9;
+const ROSES = 26;
 
 type Tier = { quality: "high" | "mid"; constrained: boolean };
 
 type Racer = {
   body: { material: MeshPhysicalMaterial; uniforms: BodyUniforms };
   quill: { material: MeshPhysicalMaterial; uniforms: QuillUniforms };
-  ball: MeshPhysicalMaterial;
 };
 
 /** hips in body space: front left, front right, rear left, rear right */
 const HIPS = [
-  [0.115, -0.105, 0.088],
-  [0.115, -0.105, -0.088],
-  [-0.11, -0.1, 0.095],
-  [-0.11, -0.1, -0.095],
+  [0.12, -0.1, 0.09],
+  [0.12, -0.1, -0.09],
+  [-0.11, -0.095, 0.1],
+  [-0.11, -0.095, -0.1],
 ] as const;
+
+/** a billboard atlas material: picks its cell from a per-instance attribute */
+function atlasMaterial(map: Texture, cells: number, key: string) {
+  const m = new MeshBasicMaterial({ map, transparent: true, depthWrite: false, alphaTest: 0.02 });
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float aCell;")
+      .replace("#include <uv_vertex>", `#include <uv_vertex>\nvMapUv.x = (vMapUv.x + aCell) / ${cells.toFixed(1)};`);
+  };
+  m.customProgramCacheKey = () => key;
+  return m;
+}
 
 export function Racers({ frame, entrants, tier, reduced }: { frame: RefObject<ShowFrame>; entrants: Contestant["colors"][]; tier: Tier; reduced: boolean }) {
   const quillCount = tier.quality === "high" ? 720 : tier.constrained ? 320 : 480;
@@ -60,103 +74,100 @@ export function Racers({ frame, entrants, tier, reduced }: { frame: RefObject<Sh
 
   const shared = useMemo(() => {
     const layout = quillLayout(quillCount);
+    const cellAttr = (n: number, dynamic: boolean) => {
+      const a = new InstancedBufferAttribute(new Float32Array(n), 1);
+      if (dynamic) a.setUsage(DynamicDrawUsage);
+      return a;
+    };
     const badge = new PlaneGeometry(1, 1);
-    const cell = new InstancedBufferAttribute(new Float32Array(LANES), 1);
-    cell.setUsage(DynamicDrawUsage);
-    badge.setAttribute("aCell", cell);
+    const badgeCell = cellAttr(LANES, true);
+    badge.setAttribute("aCell", badgeCell);
+    const tag = new PlaneGeometry(1, 1);
+    const tagCell = cellAttr(LANES, false);
+    for (let i = 0; i < LANES; i++) tagCell.setX(i, i);
+    tag.setAttribute("aCell", tagCell);
+    const cloth = clothGeometry();
+    const clothCell = cellAttr(LANES, false);
+    for (let i = 0; i < LANES; i++) clothCell.setX(i, i);
+    cloth.setAttribute("aCell", clothCell);
     return {
-      cell,
+      badgeCell,
       badge,
+      tag,
+      cloth,
       body: bodyGeometry(tier.quality),
       quill: quillGeometry(quillRadius),
       layout,
-      ball: new SphereGeometry(BALL_R, tier.quality === "high" ? 56 : 40, tier.quality === "high" ? 40 : 28),
       leg: legGeometry(),
       legMat: new MeshPhysicalMaterial({
         vertexColors: true,
-        roughness: 0.62,
+        roughness: 0.58,
         sheen: 1,
         sheenRoughness: 0.5,
         sheenColor: new Color("#f3dcff"),
       }),
       dot: softDot(),
       plane: new PlaneGeometry(1, 1),
-      ring: new RingGeometry(0.27, 0.315, 64),
+      ring: new RingGeometry(0.34, 0.39, 64),
+      rose: new SphereGeometry(0.038, 12, 8),
     };
   }, [quillCount, quillRadius, tier.quality]);
 
-  const racers = useMemo<Racer[]>(
-    () =>
-      Array.from({ length: LANES }, () => ({
-        body: bodyMaterial(),
-        quill: quillMaterial(),
-        ball: new MeshPhysicalMaterial({
-          roughness: 0.2,
-          clearcoat: 1,
-          clearcoatRoughness: 0.03,
-        }),
-      })),
-    [],
-  );
+  const racers = useMemo<Racer[]>(() => Array.from({ length: LANES }, () => ({ body: bodyMaterial(), quill: quillMaterial() })), []);
 
-  const blobMat = useMemo(
-    () =>
-      new MeshBasicMaterial({
-        map: shared.dot,
-        color: "#000000",
-        transparent: true,
-        opacity: 0.72,
-        depthWrite: false,
-      }),
-    [shared],
-  );
-  const ringMat = useMemo(
-    () =>
-      new MeshBasicMaterial({
-        color: new Color(1.0, 0.72, 0.3).multiplyScalar(2.3),
-        transparent: true,
-        blending: AdditiveBlending,
-        depthWrite: false,
-      }),
-    [],
-  );
-  const ringGlowMat = useMemo(
-    () =>
-      new MeshBasicMaterial({
-        map: shared.dot,
-        color: new Color(1.0, 0.68, 0.25).multiplyScalar(0.7),
-        transparent: true,
-        blending: AdditiveBlending,
-        depthWrite: false,
-      }),
-    [shared],
-  );
+  const mats = useMemo(() => {
+    const blob = new MeshBasicMaterial({ map: shared.dot, color: "#000000", transparent: true, opacity: 0.62, depthWrite: false });
+    const ring = new MeshBasicMaterial({ color: new Color(1.0, 0.72, 0.3).multiplyScalar(2.3), transparent: true, blending: AdditiveBlending, depthWrite: false });
+    const ringGlow = new MeshBasicMaterial({ map: shared.dot, color: new Color(1.0, 0.68, 0.25).multiplyScalar(0.7), transparent: true, blending: AdditiveBlending, depthWrite: false });
+    const rose = new MeshPhysicalMaterial({ roughness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.2, sheen: 0.6, sheenColor: new Color("#ffb3c6") });
+    return { blob, ring, ringGlow, rose };
+  }, [shared]);
+
   const places = useMemo(() => placeAtlas(LANES), []);
-  const badgeMat = useMemo(() => {
-    const m = new MeshBasicMaterial({
-      map: places.map,
-      transparent: true,
-      depthWrite: false,
-      alphaTest: 0.02,
+  const badgeMat = useMemo(() => atlasMaterial(places.map, LANES, "molandak-badge"), [places]);
+
+  // silks: the saddle cloth and tag atlases follow the lineup's colours
+  const silks = useMemo(() => {
+    const cloth = clothAtlas(entrants);
+    const tags = tagAtlas(entrants);
+    const clothMat = new MeshPhysicalMaterial({
+      map: cloth.map,
+      roughness: 0.42,
+      sheen: 1,
+      sheenRoughness: 0.32,
+      sheenColor: new Color("#ffffff"),
+      clearcoat: 0.25,
+      clearcoatRoughness: 0.3,
+      side: DoubleSide,
     });
-    m.onBeforeCompile = (s) => {
+    clothMat.onBeforeCompile = (s) => {
       s.vertexShader = s.vertexShader
         .replace("#include <common>", "#include <common>\nattribute float aCell;")
         .replace("#include <uv_vertex>", `#include <uv_vertex>\nvMapUv.x = (vMapUv.x + aCell) / ${LANES.toFixed(1)};`);
     };
-    m.customProgramCacheKey = () => "molandak-badge";
-    return m;
-  }, [places]);
+    clothMat.customProgramCacheKey = () => "molandak-cloth";
+    const tagMat = atlasMaterial(tags, LANES, "molandak-tag");
+    return { cloth, tags, clothMat, tagMat };
+  }, [entrants]);
+  useEffect(
+    () => () => {
+      silks.cloth.map.dispose();
+      silks.tags.dispose();
+      silks.clothMat.dispose();
+      silks.tagMat.dispose();
+    },
+    [silks],
+  );
 
   // per-quill brightness jitter (instance colours), set once per mesh
   const quillRefs = useRef<(InstancedMesh | null)[]>([]);
   useLayoutEffect(() => {
-    const { mats, shade } = shared.layout;
+    const { mats: ms, shade } = shared.layout;
     const c = new Color();
     quillRefs.current.forEach((m) => {
       if (!m) return;
-      for (let k = 0; k < mats.length; k++) {
-        m.setMatrixAt(k, mats[k]);
+      for (let k = 0; k < ms.length; k++) {
+        m.setMatrixAt(k, ms[k]);
         m.setColorAt(k, c.setScalar(shade[k]));
       }
       m.instanceMatrix.needsUpdate = true;
@@ -165,15 +176,9 @@ export function Racers({ frame, entrants, tier, reduced }: { frame: RefObject<Sh
     });
   }, [shared]);
 
-  // silks and tints follow the lineup
-  const ballTex = useRef<{ map: Texture; stop: () => void }[]>([]);
+  // tints follow the lineup
   const legColors = useRef<Color[]>(Array.from({ length: LANES }, () => new Color()));
   useLayoutEffect(() => {
-    ballTex.current.forEach((b) => {
-      b.stop();
-      b.map.dispose();
-    });
-    ballTex.current = entrants.map((e, i) => ballTexture(e.accent, e.body, i + 1));
     entrants.forEach((e, i) => {
       const r = racers[i];
       const look = racerLook(e.body, e.accent);
@@ -182,42 +187,37 @@ export function Racers({ frame, entrants, tier, reduced }: { frame: RefObject<Sh
       r.body.uniforms.uEar.value.copy(look.ear);
       r.body.uniforms.uAccent.value.copy(look.accent);
       r.quill.material.color.copy(look.quill);
-      r.ball.map = ballTex.current[i].map;
-      r.ball.needsUpdate = true;
       legColors.current[i].copy(look.leg);
     });
   }, [entrants, racers]);
 
   useEffect(
     () => () => {
-      ballTex.current.forEach((b) => {
-        b.stop();
-        b.map.dispose();
-      });
-      ballTex.current = [];
-      [shared.body, shared.quill, shared.ball, shared.leg, shared.legMat, shared.dot, shared.plane, shared.badge, shared.ring].forEach((v) => v.dispose());
+      [shared.body, shared.quill, shared.leg, shared.legMat, shared.dot, shared.plane, shared.badge, shared.tag, shared.cloth, shared.ring, shared.rose].forEach((v) => v.dispose());
       racers.forEach((r) => {
         r.body.material.dispose();
         r.quill.material.dispose();
-        r.ball.dispose();
       });
-      [blobMat, ringMat, ringGlowMat, badgeMat].forEach((m) => m.dispose());
+      Object.values(mats).forEach((m) => m.dispose());
+      badgeMat.dispose();
       places.stop();
       places.map.dispose();
     },
-    [shared, racers, blobMat, ringMat, ringGlowMat, badgeMat, places],
+    [shared, racers, mats, badgeMat, places],
   );
 
   const roots = useRef<(Group | null)[]>([]);
-  const balls = useRef<(Mesh | null)[]>([]);
   const bodies = useRef<(Group | null)[]>([]);
   const legs = useRef<InstancedMesh>(null);
+  const cloths = useRef<InstancedMesh>(null);
   const blobs = useRef<InstancedMesh>(null);
   const ring = useRef<Group>(null);
   const badges = useRef<InstancedMesh>(null);
-  const cellAttr = shared.cell;
+  const tags = useRef<InstancedMesh>(null);
+  const roses = useRef<InstancedMesh>(null);
+  const cellAttr = shared.badgeCell;
 
-  // per-lane personality: phases for the fidgets
+  // per-lane personality: phases for the fidgets; the stride phase runs on the frame clock
   const seeds = useMemo(() => {
     const r = rng(99);
     return Array.from({ length: LANES }, () => ({
@@ -228,21 +228,51 @@ export function Racers({ frame, entrants, tier, reduced }: { frame: RefObject<Sh
       blink: 2.6 + r() * 2.2,
     }));
   }, []);
+  const stride = useRef(new Array<number>(LANES).fill(0));
+
+  // the garland: a ring of roses round the neck, tipped so it drapes low over the chest
+  const garland = useMemo(() => {
+    const r = rng(4);
+    const tilt = 0.6;
+    return Array.from({ length: ROSES }, (_, k) => {
+      const a = (k / ROSES) * Math.PI * 2;
+      const y = 0.2 * Math.sin(a);
+      return {
+        p: new Vector3(0.13 - y * Math.sin(tilt), -0.03 + y * Math.cos(tilt), 0.235 * Math.cos(a)),
+        s: 0.85 + r() * 0.5,
+        c: k % 3 === 2 ? new Color("#ff7aa8") : new Color("#d3123d"),
+      };
+    });
+  }, []);
 
   const tmp = useMemo(
     () => ({
       m: new Matrix4(),
       m2: new Matrix4(),
       q: new Quaternion(),
+      q2: new Quaternion(),
       p: new Vector3(),
       s: new Vector3(),
       e: new Vector3(),
+      up: new Vector3(0, 1, 0),
       one: new Vector3(1, 1, 1),
       c: new Color(),
       zero: new Matrix4().makeScale(0, 0, 0),
+      flat: new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2),
     }),
     [],
   );
+
+  useLayoutEffect(() => {
+    const m = roses.current;
+    if (!m) return;
+    garland.forEach((g, k) => {
+      m.setColorAt(k, g.c);
+      m.setMatrixAt(k, tmp.zero);
+    });
+    m.instanceMatrix.needsUpdate = true;
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  }, [garland, tmp]);
 
   useFrame((state) => {
     const f = frame.current;
@@ -251,26 +281,26 @@ export function Racers({ frame, entrants, tier, reduced }: { frame: RefObject<Sh
     const camQ = state.camera.quaternion;
     for (let i = 0; i < LANES; i++) {
       const root = roots.current[i];
-      const ball = balls.current[i];
       const body = bodies.current[i];
       const r = racers[i];
-      if (!root || !ball || !body) continue;
+      if (!root || !body) continue;
       const sd = seeds[i];
-      const z = laneZ(i);
 
-      // idle rocking on the ball (fades out as the intro begins)
+      // idle rocking in the stall (fades out as the intro begins)
       const idleW = f.round ? 1 - smooth(0, 450, f.ms) : 1;
-      const rock = 0.034 * calm * Math.sin(t * 1.15 + sd.a) * idleW;
-      let x = f.round ? f.x[i] : START_X;
-      x += rock;
-      const v = f.round ? f.v[i] : 0;
-      const speedK = clamp01(v / 2.4);
+      const rock = 0.03 * calm * Math.sin(t * 1.15 + sd.a) * idleW;
+      const v = f.round ? Math.max(0, f.v[i]) : 0;
+      const speedK = clamp01(v / 2.2);
 
-      root.position.set(x, 0, z);
+      root.position.set(f.px[i], 0, f.pz[i]);
+      root.rotation.set(0, f.yaw[i], 0);
       root.scale.setScalar(RACER_SCALE);
-      ball.rotation.set(0, 0, -(x - START_X) / (BALL_R * RACER_SCALE));
 
-      // body: breathing, bob, lean, look, crouch, celebration
+      // the stride: a bounding gait, its rate following the speed (capped so it never strobes)
+      const hz = Math.min(reduced ? 3.2 : 6.2, v / STRIDE_M);
+      stride.current[i] = (stride.current[i] + f.dt * hz * Math.PI * 2) % (Math.PI * 200);
+      const ph = stride.current[i];
+
       let by = BODY_Y + 0.006 * Math.sin(t * 2.3 + sd.b);
       let pitch = -rock * 1.6;
       let yaw = 0.26 * calm * Math.sin(t * 0.41 + sd.c) * Math.max(0, Math.sin(t * 0.23 + sd.a)) * idleW;
@@ -279,64 +309,63 @@ export function Racers({ frame, entrants, tier, reduced }: { frame: RefObject<Sh
       let puff = 0;
       let ruffle = 0.22;
       let lean = 0;
-      // idle quill ruffle: a puff every few seconds
       const pt = (t + sd.a) % sd.period;
       const pulse = pt < 0.55 ? Math.sin((pt / 0.55) * Math.PI) : 0;
       puff += 0.14 * pulse * idleW * calm;
       ruffle += 1.2 * pulse * idleW;
-
-      const legPhase = ((x - START_X) / (STRIDE * RACER_SCALE)) * Math.PI * 2;
       let legSwing = 0.12 * Math.sin(t * 2.6 + sd.b) * idleW * calm;
       let frontLift = 0;
+      let garlandT = -1;
 
       if (f.round) {
-        // crouch into the gate, then spring
-        const crouch = smooth(250, 820, f.ms) * (1 - smooth(820, 1060, f.ms));
+        // crouch into the stall, then spring
+        const rs = f.runStart;
+        const crouch = smooth(rs - 750, rs - 180, f.ms) * (1 - smooth(rs - 180, rs + 60, f.ms));
         by -= 0.035 * crouch;
         pitch += 0.12 * crouch;
         puff += 0.18 * crouch;
         ruffle += 0.6 * crouch;
-        // running
-        by += Math.abs(Math.sin(legPhase)) * 0.028 * speedK;
-        pitch -= 0.16 * speedK;
+        // bounding: up off the hind legs, a pitch rocking with the stride
+        by += Math.max(0, Math.sin(ph)) * 0.05 * speedK * calm;
+        pitch += (-0.1 + 0.13 * Math.sin(ph + Math.PI / 2) * calm) * speedK;
+        // lean into the bends (rail on the left)
+        roll -= 0.26 * f.bend[i] * speedK;
         lean = speedK;
         ruffle += 0.9 * speedK;
-        legSwing = Math.sin(legPhase) * 0.75 * speedK + legSwing * (1 - speedK);
-        // after the line: a little pant
+        legSwing = legSwing * (1 - speedK);
+        // after the line: a little pant, a look round
         if (f.place[i] >= 0 && i !== f.winner) {
           const after = (f.ms - f.cross[i]) / 1000;
           by += 0.008 * Math.sin(after * 15) * smooth(0.6, 1.2, after);
           yaw += -0.45 * smooth(1.0, 2.2, after);
         }
-        // the winner: hop, spin, puff, wave
+        // the winner: turns to the stands, hops, spins, puffs; roses drop over its shoulders
         if (i === f.winner && f.celebrate >= 0) {
           const c = f.celebrate;
-          const turn = smooth(0.35, 1.3, c);
+          const turn = smooth(0.6, 1.6, c);
           yaw += -1.05 * turn;
           puff += 0.26 * smooth(0, 0.4, c);
           ruffle += 0.8;
-          const hopT = c - 0.55;
+          garlandT = c - 0.9;
+          const hopT = c - 1.0;
           if (hopT > 0) {
             const period = hopT < 3.2 ? 0.6 : 0.9;
             const amp = (hopT < 3.2 ? 0.17 : 0.08) * calm;
-            const ph = (hopT % period) / period;
-            const h = Math.sin(ph * Math.PI);
+            const h = Math.sin(((hopT % period) / period) * Math.PI);
             by += amp * h;
-            // squash at the bottom of each hop, stretch going up
             sq = 1 + 0.12 * (h - 0.35) * (reduced ? 0.4 : 1);
             frontLift = h;
-            // one full pirouette on the first hop
             if (!reduced) yaw += Math.PI * 2 * smooth(0, 0.6, hopT);
-            roll = 0.08 * Math.sin(hopT * 5) * calm;
+            roll += 0.08 * Math.sin(hopT * 5) * calm;
           }
         }
       }
 
-      body.position.set(0, by, 0);
+      body.position.set(rock, by, 0);
       body.rotation.set(roll, yaw, pitch, "YXZ");
       body.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
 
-      // blink
+      // blink, and the picked racer's gold rim
       const bt = (t + sd.c) % sd.blink;
       const blink = bt < 0.14 ? Math.abs(bt / 0.07 - 1) : 1;
       setValue(r.body.uniforms.uBlink, Math.max(0.08, blink));
@@ -351,42 +380,73 @@ export function Racers({ frame, entrants, tier, reduced }: { frame: RefObject<Sh
       setValue(qu.uRim, rim);
 
       root.updateMatrixWorld();
-      // legs (from the body's world matrix)
+      // legs: front pair together, hind pair together half a stride later (a bound)
       if (legs.current) {
         for (let k = 0; k < 4; k++) {
           const front = k < 2;
           const side = k % 2 === 0 ? 1 : -1;
           const h = HIPS[k];
-          const ph = front ? 0 : Math.PI;
-          const swing = f.round && speedK > 0.05 ? Math.sin(legPhase + ph + (side > 0 ? 0 : Math.PI * 0.5)) * 0.75 * speedK : legSwing * (side > 0 ? 1 : -1);
-          let ang = (front ? 0.3 : -0.28) + swing;
+          const run = Math.sin(ph + (front ? 0 : Math.PI * 0.85) + (side > 0 ? 0 : 0.35)) * 0.95 * speedK;
+          const idle = legSwing * (side > 0 ? 1 : -1);
+          let ang = (front ? 0.22 : -0.2) * (1 - speedK * 0.5) + run + idle;
           if (front && frontLift > 0) ang += 1.4 * frontLift;
           tmp.p.set(h[0], h[1], h[2]);
           tmp.q.setFromAxisAngle(tmp.e.set(0, 0, 1), ang);
-          tmp.m2.makeRotationX(side * 0.12);
+          tmp.m2.makeRotationX(side * 0.1);
           tmp.m.compose(tmp.p, tmp.q, tmp.one).multiply(tmp.m2);
           tmp.m.premultiply(body.matrixWorld);
           legs.current.setMatrixAt(i * 4 + k, tmp.m);
         }
       }
-      // contact shadow on the felt
+      if (cloths.current) cloths.current.setMatrixAt(i, body.matrixWorld);
+      // the garland
+      if (roses.current && i === f.winner) {
+        const m = roses.current;
+        if (garlandT < 0) for (let k = 0; k < ROSES; k++) m.setMatrixAt(k, tmp.zero);
+        else {
+          const drop = 1 - easeOutBack(clamp01(garlandT / 0.45), 1.4);
+          for (let k = 0; k < ROSES; k++) {
+            const g = garland[k];
+            tmp.p.copy(g.p).setY(g.p.y + 0.5 * drop);
+            tmp.s.setScalar(g.s * clamp01(garlandT / 0.15));
+            tmp.m.compose(tmp.p, tmp.q.identity(), tmp.s).premultiply(body.matrixWorld);
+            m.setMatrixAt(k, tmp.m);
+          }
+        }
+        m.instanceMatrix.needsUpdate = true;
+      }
+      // contact shadow on the track, long along the heading
       if (blobs.current) {
-        tmp.p.set(x, 0.004, z);
-        tmp.q.setFromAxisAngle(tmp.e.set(1, 0, 0), -Math.PI / 2);
-        tmp.s.set(0.62 * RACER_SCALE, 0.5 * RACER_SCALE, 1);
+        tmp.p.set(f.px[i], 0.012, f.pz[i]);
+        tmp.q.setFromAxisAngle(tmp.up, f.yaw[i]).multiply(tmp.flat);
+        const lift = 1 - 0.35 * clamp01((by - BODY_Y) / 0.17);
+        tmp.s.set(0.78 * RACER_SCALE * lift, 0.5 * RACER_SCALE * lift, 1);
         blobs.current.setMatrixAt(i, tmp.m.compose(tmp.p, tmp.q, tmp.s));
       }
-      // the place medallion above a racer that has crossed
+      // the place medallion over a racer that has crossed; before that, its number tag
+      const pl = f.place[i];
+      const done = f.round && pl >= 0;
       if (badges.current) {
-        const pl = f.place[i];
-        if (f.round && pl >= 0) {
+        if (done) {
           const a = clamp01((f.ms - f.cross[i]) / 420);
-          const s = 0.3 * easeOutBack(a) * (pl === 0 ? 1.25 : 1);
-          tmp.p.set(x, (BODY_Y + 0.48 + (pl === 0 ? 0.08 : 0)) * RACER_SCALE + 0.02 * Math.sin(t * 2 + i), z);
+          // the winner's medallion bows out once the winner's card is up (the HUD says it)
+          const bow = pl === 0 ? 1 - smooth(1.2, 1.5, f.celebrate) : 1;
+          const s = 0.4 * easeOutBack(a) * (pl === 0 ? 1.3 : 1) * bow;
+          tmp.p.set(f.px[i], (BODY_Y + 0.55 + (pl === 0 ? 0.1 : 0)) * RACER_SCALE + 0.02 * Math.sin(t * 2 + i), f.pz[i]);
           tmp.s.set(s, s, s);
           badges.current.setMatrixAt(i, tmp.m.compose(tmp.p, camQ, tmp.s));
           cellAttr.setX(i, pl);
         } else badges.current.setMatrixAt(i, tmp.zero);
+      }
+      if (tags.current) {
+        const out = done ? clamp01((f.ms - f.cross[i]) / 200) : 0;
+        const s = 0.25 * (1 - out);
+        if (s <= 0.001) tags.current.setMatrixAt(i, tmp.zero);
+        else {
+          tmp.p.set(f.px[i], (BODY_Y + 0.5) * RACER_SCALE + Math.max(0, by - BODY_Y), f.pz[i]);
+          tmp.s.set(s, s, s);
+          tags.current.setMatrixAt(i, tmp.m.compose(tmp.p, camQ, tmp.s));
+        }
       }
     }
     if (legs.current) {
@@ -394,10 +454,16 @@ export function Racers({ frame, entrants, tier, reduced }: { frame: RefObject<Sh
       for (let i = 0; i < LANES; i++) for (let k = 0; k < 4; k++) legs.current.setColorAt(i * 4 + k, legColors.current[i]);
       if (legs.current.instanceColor) legs.current.instanceColor.needsUpdate = true;
     }
+    if (cloths.current) cloths.current.instanceMatrix.needsUpdate = true;
     if (blobs.current) blobs.current.instanceMatrix.needsUpdate = true;
+    if (tags.current) tags.current.instanceMatrix.needsUpdate = true;
     if (badges.current) {
       badges.current.instanceMatrix.needsUpdate = true;
       markDirty(cellAttr);
+    }
+    if (roses.current && (f.winner < 0 || !f.round)) {
+      for (let k = 0; k < ROSES; k++) roses.current.setMatrixAt(k, tmp.zero);
+      roses.current.instanceMatrix.needsUpdate = true;
     }
     // the pick ring
     const g = ring.current;
@@ -405,8 +471,7 @@ export function Racers({ frame, entrants, tier, reduced }: { frame: RefObject<Sh
       const p = f.pick;
       g.visible = p >= 0 && p < LANES;
       if (g.visible) {
-        const px = f.round ? f.x[p] : START_X;
-        g.position.set(px, 0.006, laneZ(p));
+        g.position.set(f.px[p], 0.014, f.pz[p]);
         const k = (1 + 0.05 * Math.sin(t * 3.2) * calm) * RACER_SCALE;
         g.scale.set(k, k, k);
       }
@@ -423,15 +488,6 @@ export function Racers({ frame, entrants, tier, reduced }: { frame: RefObject<Sh
             roots.current[i] = el;
           }}
         >
-          <mesh
-            ref={(el) => {
-              balls.current[i] = el;
-            }}
-            geometry={shared.ball}
-            material={r.ball}
-            position={[0, BALL_R, 0]}
-            castShadow={castShadow}
-          />
           <group
             ref={(el) => {
               bodies.current[i] = el;
@@ -448,12 +504,15 @@ export function Racers({ frame, entrants, tier, reduced }: { frame: RefObject<Sh
           </group>
         </group>
       ))}
-      <instancedMesh ref={legs} args={[shared.leg, shared.legMat, LANES * 4]} frustumCulled={false} />
-      <instancedMesh ref={blobs} args={[shared.plane, blobMat, LANES]} frustumCulled={false} renderOrder={1} />
+      <instancedMesh ref={legs} args={[shared.leg, shared.legMat, LANES * 4]} frustumCulled={false} castShadow={castShadow} />
+      <instancedMesh ref={cloths} args={[shared.cloth, silks.clothMat, LANES]} frustumCulled={false} />
+      <instancedMesh ref={roses} args={[shared.rose, mats.rose, ROSES]} frustumCulled={false} />
+      <instancedMesh ref={blobs} args={[shared.plane, mats.blob, LANES]} frustumCulled={false} renderOrder={1} />
+      <instancedMesh ref={tags} args={[shared.tag, silks.tagMat, LANES]} frustumCulled={false} renderOrder={3} />
       <instancedMesh ref={badges} args={[shared.badge, badgeMat, LANES]} frustumCulled={false} renderOrder={3} />
       <group ref={ring} visible={false}>
-        <mesh geometry={shared.ring} material={ringMat} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2} />
-        <mesh geometry={shared.plane} material={ringGlowMat} rotation={[-Math.PI / 2, 0, 0]} scale={[1.05, 1.05, 1]} renderOrder={2} />
+        <mesh geometry={shared.ring} material={mats.ring} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2} />
+        <mesh geometry={shared.plane} material={mats.ringGlow} rotation={[-Math.PI / 2, 0, 0]} scale={[1.05, 1.05, 1]} renderOrder={2} />
       </group>
     </group>
   );

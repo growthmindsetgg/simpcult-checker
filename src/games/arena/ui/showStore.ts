@@ -4,7 +4,7 @@
  * loop (no React re-render per frame) and subscribe only for coarse changes.
  */
 import type { ArenaGameId } from "../config";
-import type { Lineup, Script } from "../engine";
+import type { AnyScript, Lineup } from "../engine";
 
 export type ShowState = {
   game: ArenaGameId;
@@ -14,7 +14,7 @@ export type ShowState = {
   pick: number;
   /** the round being shown; null while betting */
   round: {
-    script: Script;
+    script: AnyScript;
     winner: number;
     /** performance.now() when the show started */
     startedAt: number;
@@ -22,6 +22,8 @@ export type ShowState = {
     speed: number;
     /** the player won */
     won: boolean;
+    /** show ms jumped over by "skip" (added to the clock) */
+    skipped?: number;
   } | null;
 };
 
@@ -42,7 +44,7 @@ export const arenaShow = {
   /** ms into the show (scaled by speed), or -1 while betting */
   elapsed(now = performance.now()): number {
     const r = state.round;
-    return r ? (now - r.startedAt) * r.speed : -1;
+    return r ? (now - r.startedAt) * r.speed + (r.skipped ?? 0) : -1;
   },
 };
 

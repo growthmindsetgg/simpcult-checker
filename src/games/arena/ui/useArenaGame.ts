@@ -6,7 +6,7 @@ import type { Lineup } from "../engine";
 import { CLIENT_SEED_RE, randomHex, verifyRound } from "../fair";
 import type { ArenaError, ArenaPlayResponse, ArenaRound, ArenaState } from "../types";
 import { arenaShow } from "./showStore";
-import { showDuration, showSpeed } from "./timeline";
+import { showDuration, showSpeed, skipTo } from "./timeline";
 import { demoApi, demoOn } from "./demo";
 
 /**
@@ -26,6 +26,16 @@ const RETRY_DELAY_MS = 700;
 const SEED_KEY = "simp-arena-seed";
 export const fmt = (n: number) => n.toLocaleString("en-US");
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** wait until the show clock passes `end` (a skip moves the clock, so this ends early with it) */
+async function untilShowEnds(end: number) {
+  for (;;) {
+    const r = arenaShow.get().round;
+    const at = arenaShow.elapsed();
+    if (!r || at < 0 || at >= end) return;
+    await sleep(Math.min(250, Math.max(16, (end - at) / r.speed)));
+  }
+}
 
 async function api<T>(url: string, init?: RequestInit): Promise<ApiResult<T>> {
   try {
@@ -182,7 +192,7 @@ export function useArenaGame(game: ArenaGameId, reducedMotion: boolean) {
       (v) => setVerification(v.hashOk && v.outcomeOk ? "ok" : "fail"),
       () => setVerification("fail"),
     );
-    await sleep(showDuration(d.script) / speed);
+    await untilShowEnds(showDuration(d.script));
     setPhase("result");
     if (d.balance !== null) setBalance(d.balance);
     setRecent((r) => [d, ...r.filter((x) => x.roundId !== d.roundId)].slice(0, 20));
@@ -195,14 +205,28 @@ export function useArenaGame(game: ArenaGameId, reducedMotion: boolean) {
     else setNextLineup(d.nextLineup);
   }, [commit, lineup, pick, phase, seed, call, stake, game, reducedMotion, setSeed, showLineup, load]);
 
-  const again = useCallback(() => {
-    setPhase("betting");
-    setPick(-1);
-    if (nextLineup) showLineup(nextLineup);
-    setNextLineup(null);
-  }, [nextLineup, showLineup, setPick]);
+  /** jump to the end of the show: the deciding moment and the outro still play */
+  const skip = useCallback(() => {
+    const r = arenaShow.get().round;
+    if (!r || phase !== "showing") return;
+    const target = skipTo(r.script);
+    const at = arenaShow.elapsed();
+    if (at >= target) return;
+    arenaShow.set({ round: { ...r, skipped: (r.skipped ?? 0) + (target - at) } });
+  }, [phase]);
 
-  return { status, phase, balance, lineup, commit, pick, setPick, stake, setStake, seed, setSeed, play, again, last, recent, verification, message };
+  /** the next round: same stake; the same contestant stays picked if it's in the new lineup */
+  const again = useCallback(() => {
+    const next = nextLineup ?? lineup;
+    const prevId = last ? last.lineup.entrants[last.pick]?.id : undefined;
+    const keep = next && prevId ? next.entrants.findIndex((e) => e.id === prevId) : -1;
+    setPhase("betting");
+    if (nextLineup) showLineup(nextLineup);
+    setPick(keep);
+    setNextLineup(null);
+  }, [nextLineup, lineup, last, showLineup, setPick]);
+
+  return { status, phase, balance, lineup, commit, pick, setPick, stake, setStake, seed, setSeed, play, again, skip, last, recent, verification, message };
 }
 
 export type ArenaGameApi = ReturnType<typeof useArenaGame>;

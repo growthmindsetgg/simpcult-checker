@@ -3,9 +3,12 @@
  * once per tier and driven by one update() per frame from the scene's useFrame.
  *
  * The show is read straight from `arenaShow` (no React state per frame): fightFrame() of the
- * round's script at arenaShow.elapsed() places everybody, so the 3D show ends exactly when the
- * shell expects. One-shot effects fire on state edges (a blow's hit passing), and particles are
- * functions of the show clock from their spawn time.
+ * round's script at arenaShow.elapsed() places everybody (three rounds of strikes, blocks, slips,
+ * clinches, knockdowns; the corners in the breaks; the KO, its slow-motion replay and the
+ * celebration), so the 3D show ends exactly when the shell expects. The camera follows the shared
+ * director's shot list (fight/director.ts); the round card, count and callouts are the shared
+ * overlay. One-shot effects fire on state edges (a contact passing, keyed per event), and
+ * particles are functions of the show clock from their spawn time.
  */
 import {
   Color,
@@ -23,16 +26,17 @@ import {
   type WebGLRenderer,
 } from "three";
 import { ARENA_GAMES } from "../../../config";
-import type { FightScript } from "../../../engine";
 import { arenaShow, type ShowState } from "../../showStore";
-import { FIGHT, fightFrame } from "../../timeline";
+import { FIGHT, fightFrame, fightOf, fightPlan } from "../../timeline";
+import { shotAt, stagingAt, traumaAt } from "../fight/director";
+import { FightOverlay } from "../fight/overlay";
 import { buildPitEnv } from "./env";
 import { buildFx } from "./fx";
 import { buildPit, hpRingMaterial } from "./pit";
-import { HIT_T, HOLD_END, applyPose, attack, guard, hitStop, idle, koLose, koWin, newPose, react, type Pose } from "./pose";
+import { HIT_T, HOLD_END, applyPose, attack, block, circle, clinch, corner, crow, dodge, floored, guard, hitStop, idle, koLose, koWin, newPose, react, whiff, type Pose } from "./pose";
 import { buildRooster, type Rooster } from "./rooster";
 import { bodyDetail, carpetTexture, eyeTexture, featherNormal, sandTextures, stripeTexture, tuftNormal } from "./textures";
-import { Bag } from "./util";
+import { Bag, easeInOut } from "./util";
 
 const ROSTER = ARENA_GAMES["moncock-fight"].roster;
 const DEFAULT_COLORS = [ROSTER[0].colors, ROSTER[6].colors];
@@ -43,8 +47,9 @@ const DIR = [1, -1];
 const YAW = [Math.PI / 2 - 0.44, -(Math.PI / 2 - 0.44)];
 /** the arm on the camera side leads (jabs): local −x for the left fighter, +x for the right */
 const LEAD = [1, 0];
-const SHAKE: Record<string, number> = { jab: 0.28, hook: 0.42, kick: 0.5, slam: 0.75 };
 const GOLD = new Color("#ffb53d");
+const PINK = new Color("#ffc4ea");
+const BLOCK_BLUE = new Color("#bcd2ff");
 
 export type WorldOpts = { quality: "high" | "mid"; constrained: boolean };
 
@@ -154,14 +159,17 @@ export function createMoncockWorld(opts: WorldOpts) {
 
   // ── show state ────────────────────────────────────────────────────────────────────────
   let lastRound: ShowState["round"] = null;
-  let lastHit = -1;
-  let koFired = false;
-  let trauma = 0;
+  let lastHit = "";
+  let koFired = 0;
+  let lastShot = -1;
+  const overlay = new FightOverlay();
+  group.add(overlay.group);
   const hpShown = [1, 1];
   const flash = [0, 0];
   const rim = [0, 0];
   const v = new Vector3();
   const camTarget = new Vector3(0, 0.8, 0);
+  const bodyAt = new Vector3();
   const camPos = new Vector3();
   const look = new Vector3();
   let camInit = false;
@@ -188,55 +196,128 @@ export function createMoncockWorld(opts: WorldOpts) {
     const round = st.round && st.round.script.kind === "fight" ? st.round : null;
     if (round !== lastRound) {
       lastRound = round;
-      lastHit = -1;
-      koFired = false;
-      if (round && labQ?.has("mpin")) console.info(`[moncock] round winner ${round.winner} won ${round.won} blows ${(round.script as FightScript).blows.map((b) => b.by + b.kind[0] + b.power).join(" ")}`);
+      lastHit = "";
+      koFired = 0;
     }
-    const script = round?.script as FightScript | undefined;
-    // lab only: window.__moncockT pins the show clock (ms) so stills can be taken at exact beats
-    const pinned = labQ?.has("mpin") ? (window as unknown as { __moncockT?: number }).__moncockT : undefined;
-    const ms = round ? Math.max(0, typeof pinned === "number" ? pinned : arenaShow.elapsed()) : -1;
-    const f = script ? fightFrame(script, ms) : null;
+    const script = round ? fightOf(round.script) : null;
+    const plan = script ? fightPlan(script) : null;
+    // lab: window.__arenaT / __moncockT pin the show clock (ms) so stills can be taken at exact beats
+    const w = typeof window !== "undefined" && labQ ? (window as unknown as { __arenaT?: number; __moncockT?: number }) : null;
+    const pinned = w ? (w.__arenaT ?? w.__moncockT) : undefined;
+    const raw = round ? Math.max(0, typeof pinned === "number" ? pinned : arenaShow.elapsed()) : -1;
+    // the real frame (HUD, outro) and the clock the birds are drawn at (earlier during the replay)
+    const real = plan ? fightFrame(plan.script, raw) : null;
+    const replay = !!real?.replay;
+    const ms = real?.replay ? real.replay.ms : raw;
+    const f = plan ? (replay ? fightFrame(plan.script, ms) : real) : null;
+    const stg = plan && f ? stagingAt(plan, f, ms) : null;
+    const winner = round?.winner ?? 0;
 
     for (let i = 0; i < 2; i++) {
       guard(poses[i], LEAD[i]);
       // idle life keeps going under everything, calmer once the bird is down or celebrating
-      const calm = f?.phase === "ko" ? (round!.winner === i ? 0.4 : 0) : 1;
+      const down = stg ? stg.down[i] : 0;
+      const calm = f?.phase === "ko" ? (winner === i ? 0.4 : 0) : 1 - down;
       idle(poses[i], now, i * 1.37, LEAD[i], calm);
       flash[i] = 0;
-    }
-
-    if (f && script && f.phase === "fight" && f.blow >= 0) {
-      const b = script.blows[f.blow];
-      const atk = b.by;
-      const vic = 1 - atk;
-      attack(poses[atk], b.kind, hitStop(f.blowT), LEAD[atk]);
-      if (f.blowT >= HIT_T) {
-        const after = Math.max(0, f.blowT - HOLD_END) * FIGHT.blowMs;
-        // which side of the victim the blow comes from, in the victim's local frame
-        flash[vic] = react(poses[vic], b.kind, b.power, after, vic === 0 ? -1 : 1) * (reduced ? 0.35 : 1);
-        if (lastHit !== f.blow) {
-          lastHit = f.blow;
-          const tHit = FIGHT.introMs + f.blow * FIGHT.blowMs + HIT_T * FIGHT.blowMs;
-          trauma = Math.min(1, trauma + SHAKE[b.kind] * (0.6 + b.power / 50));
-          // contact point: between them, at the victim's chest/face
-          const hy = b.kind === "kick" ? 0.8 : b.kind === "slam" ? 1.15 : 1.3;
-          v.set(BASE_X[vic] + DIR[vic] * 0.32, hy, 0.25);
-          fx.spawnStar(tHit, v, Math.min(1, b.power / 22), b.kind === "slam" ? GOLD : new Color("#ffc4ea"));
-          const n = b.kind === "jab" ? 3 : b.kind === "hook" ? 5 : b.kind === "kick" ? 6 : 9;
-          fx.spawnFeathers(f.blow * 977 + script.blows.length * 13 + (round!.startedAt | 0), tHit, v.setY(hy - 0.15), -DIR[vic], n, bodyCol[vic].clone().multiplyScalar(1.25));
-        }
+      if (stg) {
+        // worn down: the guard sags
+        const tr = stg.tired[i];
+        poses[i].arm[0].pitch += 0.18 * tr;
+        poses[i].arm[1].pitch += 0.18 * tr;
+        poses[i].headPitch += 0.08 * tr;
       }
     }
-    if (f && script && f.phase === "ko") {
-      const w = round!.winner;
-      koWin(poses[w], f.koT, now);
-      koLose(poses[1 - w], f.koT, now, Math.PI / 2 - 0.44);
-      if (!koFired) {
-        koFired = true;
-        if (round!.won) {
-          const tKo = FIGHT.introMs + script.blows.length * FIGHT.blowMs;
-          fx.spawnConfetti(tKo + 180, v.set(BASE_X[w], 1.45, 0.25));
+
+    if (f && plan && stg) {
+      if (f.phase === "intro" || f.phase === "break") {
+        for (let i = 0; i < 2; i++) corner(poses[i], stg.corner, now, i, stg.tired[i]);
+        if (f.phase === "intro") {
+          // touch gloves in the middle before the bell
+          const touch = ms - 2050;
+          if (touch > 0 && touch < 650) {
+            const n = Math.sin((touch / 650) * Math.PI);
+            for (let i = 0; i < 2; i++) {
+              poses[i].x += 0.22 * n;
+              poses[i].arm[LEAD[i]].len += 0.25 * n;
+              poses[i].headPitch += 0.15 * n;
+            }
+          }
+        }
+      } else if (f.phase === "fight" && stg.ev) {
+        const e = stg.ev;
+        const u = stg.u;
+        if (e.k === "strike") {
+          const atk = e.by;
+          const vic = 1 - atk;
+          const side = vic === 0 ? -1 : 1;
+          const power = e.out === "hit" ? e.dmg * (e.down || e.ko ? 1.5 : 1) : 8;
+          if (e.out === "miss") {
+            attack(poses[atk], e.kind, Math.min(hitStop(u), HIT_T + (u - HIT_T) * 0.5), LEAD[atk]);
+            whiff(poses[atk], u);
+            dodge(poses[vic], "jab", u, side);
+          } else {
+            attack(poses[atk], e.kind, e.out === "hit" ? hitStop(u) : u, LEAD[atk]);
+            if (e.out === "block") block(poses[vic], u, power / 10);
+            else if (e.out === "dodge") dodge(poses[vic], e.kind, u, side);
+          }
+          if (e.out === "hit" && u >= HIT_T) {
+            const after = Math.max(0, u - HOLD_END) * e.d;
+            flash[vic] = react(poses[vic], e.kind, power, after, side) * (reduced ? 0.35 : 1);
+          }
+          // one-shot effects on the contact (keyed per event; the replay fires its own)
+          const key = `${e.i}${replay ? "r" : ""}`;
+          if (u >= HIT_T && lastHit !== key && (e.out === "hit" || e.out === "block")) {
+            lastHit = key;
+            const hy = e.kind === "kick" ? 0.8 : e.kind === "slam" ? 1.15 : 1.3;
+            v.set(BASE_X[vic] + DIR[vic] * (e.out === "block" ? 0.42 : 0.32), hy, 0.25);
+            if (e.out === "hit") {
+              fx.spawnStar(e.hit, v, Math.min(1, power / 18), e.kind === "slam" || e.down || e.ko ? GOLD : PINK);
+              const n = (e.kind === "jab" ? 3 : e.kind === "hook" ? 5 : e.kind === "kick" ? 6 : 9) + (e.down || e.ko ? 6 : 0);
+              fx.spawnFeathers(e.i * 977 + plan.events.length * 13 + (round!.startedAt | 0) + (replay ? 7 : 0), e.hit, v.setY(hy - 0.15), -DIR[vic], n, bodyCol[vic].clone().multiplyScalar(1.25));
+            } else fx.spawnStar(e.hit, v, 0.25, BLOCK_BLUE);
+          }
+          if (e.ko && ms >= e.hit) koLose(poses[vic], Math.min(1, (ms - e.hit) / 1600), now, Math.PI / 2 - 0.44);
+        } else if (e.k === "clinch") {
+          for (let i = 0; i < 2; i++) clinch(poses[i], stg.close, now, i, i === e.by);
+        } else if (e.k === "circle") {
+          for (let i = 0; i < 2; i++) {
+            const feint = e.d > 1100 && e.i % 2 === i ? Math.sin(Math.min(1, Math.max(0, (u - 0.4) / 0.2)) * Math.PI) : 0;
+            circle(poses[i], ms, i, LEAD[i], feint);
+          }
+        } else if (e.k === "taunt") {
+          crow(poses[e.by], u, now);
+        } else if (e.k === "down") {
+          // the one still standing backs off and crows
+          const up = 1 - e.by;
+          const n = stg.neutral[up];
+          poses[up].x -= 0.5 * n;
+          poses[up].back += 0.3 * n;
+          crow(poses[up], 0.5, now);
+          // crow() at its peak, scaled back by the neutral amount
+          poses[up].turn *= 0.4 + 0.6 * n;
+        }
+        // a knockdown: down from the blow, on the sand through the count, back up
+        for (let i = 0; i < 2; i++) if (stg.down[i] > 0) floored(poses[i], easeInOut(stg.down[i]), now, Math.PI / 2 - 0.44);
+      } else if (f.phase === "ko") {
+        const koMs = ms - plan.koStart;
+        koWin(poses[winner], Math.min(1, koMs / 1600), now);
+        if (f.koPart === "celebrate") {
+          // a lap of honour on the spot: more hops, wings beating
+          const c = Math.min(1, (koMs - FIGHT.countMs - FIGHT.replayMs) / 500);
+          poses[winner].y += Math.abs(Math.sin(koMs / 260)) * 0.1 * c * (reduced ? 0 : 1);
+          poses[winner].turn += 0.3 * c;
+        }
+        koLose(poses[1 - winner], Math.min(1, (ms - plan.koHit) / 1600), now, Math.PI / 2 - 0.44);
+      }
+      if (real && real.phase === "ko" && !replay) {
+        if (round!.won && koFired === 0) {
+          koFired = 1;
+          fx.spawnConfetti(plan.koStart + 180, v.set(BASE_X[winner], 1.45, 0.25));
+        }
+        if (round!.won && koFired === 1 && real.koPart === "celebrate") {
+          koFired = 2;
+          fx.spawnConfetti(plan.koStart + FIGHT.countMs + FIGHT.replayMs + 120, v.set(BASE_X[winner], 1.45, 0.25));
         }
       }
     }
@@ -249,52 +330,140 @@ export function createMoncockWorld(opts: WorldOpts) {
       rim[i] += (want - rim[i]) * (1 - Math.exp(-dt * 6));
       birds[i].fx.uRim.value.copy(GOLD).multiplyScalar(rim[i] * 0.7);
       birds[i].fx.uFlash.value = flash[i];
-      // hp
-      const hp = f ? f.hp[i] / 100 : 1;
+      // hp (the real clock's, not the replay's)
+      const hp = real ? real.hp[i] / 100 : 1;
       hpShown[i] += (hp - hpShown[i]) * (1 - Math.exp(-dt * 10));
       const u = rings[i].mat.uniforms;
       u.uFill.value = hpShown[i];
       u.uPick.value = rim[i];
       u.uFlash.value = flash[i] * 1.6;
       u.uTime.value = now;
+      // the rings follow the birds round the pit (corners, clinches)
+      rings[i].mesh.position.x = birds[i].root.position.x;
+      rings[i].mesh.position.z = birds[i].root.position.z;
     }
 
     // the pick spot and the win light
     pickBlend += ((st.pick >= 0 ? 1 : 0) - pickBlend) * (1 - Math.exp(-dt * 5));
     if (st.pick >= 0) {
-      pickSpot.target.position.set(birds[st.pick].root.position.x, 0.7, 0);
+      pickSpot.target.position.set(birds[st.pick].root.position.x, 0.7, birds[st.pick].root.position.z);
     }
-    pickSpot.intensity = pickBlend * (high ? 30 : 26) * (f?.phase === "ko" && round && round.winner !== st.pick ? 0.35 : 1);
+    pickSpot.intensity = pickBlend * (high ? 30 : 26) * (real?.phase === "ko" && round && round.winner !== st.pick ? 0.35 : 1);
     if (winLight) {
-      const on = f?.phase === "ko" && round?.won ? Math.min(1, f.koT * 4) : 0;
+      const on = real?.phase === "ko" && round?.won && !replay ? Math.min(1, real.koMs / 400) : 0;
       winLight.position.x = round ? BASE_X[round.winner] : 0;
       winLight.intensity = on * (8 + 3 * Math.sin(now * 6));
     }
 
     fx.update(ms, camera, reduced);
 
-    // ── camera: framing for the aspect, a gentle drift, a push in on the KO, shake ─────────
+    // ── camera: the director's shot, framed for the aspect; a new shot cuts, a held one eases ──
     const cam = camera as PerspectiveCamera;
     const aspect = size.width / Math.max(1, size.height);
     const tanH = Math.tan((cam.fov * Math.PI) / 360);
+    const fit = (hh: number, hw: number) => Math.max(hh / tanH, hw / (tanH * aspect));
     // fit both fighters and the full height (≈ 1.32 m above/below the target). A wide stage shows
     // the set around them (±2.3 m); a near-square phone stage frames the fighters tighter (±1.85 m)
     const halfW = 1.85 + 0.45 * Math.min(1, Math.max(0, aspect - 1.1) / 0.9);
     let dist = Math.max(1.32 / tanH, halfW / (tanH * aspect));
     let elev = 0.29;
     let tx = 0;
+    let ty = 0.72;
+    let tz = 0;
     let yaw = Math.sin(now * 0.13) * 0.05;
-    if (f?.phase === "ko") {
-      const k = Math.min(1, f.koT * 1.6);
-      const e = k * k * (3 - 2 * k);
-      tx = BASE_X[round!.winner] * 0.12 * e;
-      dist *= 1 - 0.05 * e;
-      elev -= 0.04 * e;
+    let key = -1;
+    if (real && plan && round) {
+      const shot = shotAt(plan, real, raw, winner);
+      key = shot.key;
+      const bx = (i: number) => birds[i].root.position.x;
+      const mid = 0.5 * (bx(0) + bx(1));
+      const fx0 = shot.focus >= 0 ? bx(shot.focus) : mid;
+      const drift = reduced ? 0 : shot.since / 1000;
+      switch (shot.kind) {
+        case "open": {
+          const a = Math.min(1, shot.since / FIGHT.introMs);
+          const e = a * a * (3 - 2 * a);
+          dist *= 1.2 - 0.2 * e;
+          elev = 0.36 - 0.07 * e;
+          yaw = 0.3 * (1 - e);
+          break;
+        }
+        case "wide":
+          yaw = shot.side * 0.14 + (reduced ? 0 : 0.01 * drift);
+          dist *= 0.97 - 0.01 * Math.min(4, drift);
+          tx = mid * 0.4;
+          if (real.round === real.rounds && real.roundLeftMs < 5000) dist *= 0.93;
+          break;
+        case "punch":
+          dist = fit(0.85, 1.35) * (1 - 0.04 * Math.min(1.5, drift));
+          tx = fx0 * 0.6 + mid * 0.4;
+          ty = 1.0;
+          elev = 0.06;
+          yaw = shot.focus === 1 ? -0.3 : 0.3;
+          break;
+        case "two":
+          dist = fit(0.75, 1.05);
+          tx = mid;
+          ty = 0.85;
+          elev = 0.14;
+          yaw = shot.side * 0.32;
+          break;
+        case "down":
+          // high over the bird where it actually lies (its face up, not its feet), from the pit's middle
+          birds[shot.focus].torso.getWorldPosition(bodyAt);
+          dist = fit(0.75, 1.05);
+          tx = bodyAt.x * 0.85;
+          tz = bodyAt.z;
+          ty = 0.3;
+          elev = 0.72;
+          yaw = (bodyAt.x < 0 ? 0.3 : -0.3) + (reduced ? 0 : 0.04 * drift);
+          break;
+        case "corner":
+          // from the middle of the pit, looking into the bird's corner
+          dist = fit(0.72, 0.82);
+          tx = fx0 * 0.9;
+          ty = 0.75;
+          elev = 0.16;
+          yaw = (shot.focus === 0 ? 0.45 : -0.45) + (reduced ? 0 : (shot.focus === 0 ? -1 : 1) * 0.03 * drift);
+          break;
+        case "ko": {
+          const a = Math.min(1, shot.since / 1800);
+          birds[shot.focus].torso.getWorldPosition(bodyAt);
+          dist = fit(0.75, 1.15) * (1.08 - 0.08 * a);
+          tx = bodyAt.x * 0.8;
+          tz = bodyAt.z;
+          ty = 0.32;
+          elev = 0.62;
+          yaw = bodyAt.x < 0 ? 0.35 : -0.35;
+          break;
+        }
+        case "replay": {
+          const a = Math.min(1, shot.since / FIGHT.replayMs);
+          dist = fit(0.58, 0.9);
+          tx = mid;
+          ty = 1.0;
+          elev = 0.05;
+          yaw = (winner === 0 ? -0.7 : 0.7) + (winner === 0 ? 1 : -1) * 0.3 * a;
+          break;
+        }
+        case "hero": {
+          const a = Math.min(1, shot.since / 2600);
+          // the winner low in frame (the card sits above), over the rail, from the pit's middle side
+          dist = fit(1.05, 1.05) * (1.06 - 0.08 * a);
+          tx = fx0 * 0.85;
+          ty = 1.1;
+          elev = 0.13;
+          yaw = fx0 < 0 ? 0.28 : -0.28;
+          break;
+        }
+      }
     }
-    if (reduced) yaw = 0;
-    camTarget.set(tx, 0.72, 0);
+    if (reduced) yaw *= 0.5;
+    camTarget.set(tx, ty, tz);
     v.set(Math.sin(yaw) * Math.cos(elev), Math.sin(elev), Math.cos(yaw) * Math.cos(elev)).multiplyScalar(dist).add(camTarget);
-    if (!camInit) {
+    const cut = key !== lastShot && key >= 0 && !reduced;
+    lastShot = key;
+    if (!camInit || cut) {
       camPos.copy(v);
       look.copy(camTarget);
       camInit = true;
@@ -302,8 +471,8 @@ export function createMoncockWorld(opts: WorldOpts) {
     const kk = 1 - Math.exp(-dt * 3);
     camPos.lerp(v, kk);
     look.lerp(camTarget, kk);
-    trauma = Math.max(0, trauma - dt * 1.7);
-    const sh = trauma * trauma * (reduced ? 0.2 : 1);
+    const trauma = plan && round ? traumaAt(plan, ms) * (replay ? 0.6 : 1) + (real?.phase === "ko" && !replay ? 0.45 * Math.exp(-Math.max(0, raw - plan.koHit - 700) / 220) * (raw > plan.koHit + 700 ? 1 : 0) : 0) : 0;
+    const sh = Math.min(1, trauma) ** 2 * (reduced ? 0.2 : 1);
     cam.position.copy(camPos);
     cam.position.x += 0.07 * sh * Math.sin(now * 47);
     cam.position.y += 0.05 * sh * Math.sin(now * 61 + 1.3);
@@ -315,9 +484,20 @@ export function createMoncockWorld(opts: WorldOpts) {
       cam.lookAt(look);
     }
     cam.rotateZ(0.012 * sh * Math.sin(now * 37 + 0.7));
+
+    // the broadcast graphics
+    const L = st.lineup;
+    overlay.update(
+      cam,
+      round ? real : null,
+      raw,
+      { names: [L?.entrants[0]?.name ?? "Moncock", L?.entrants[1]?.name ?? "Moncock"], colors: [L?.entrants[0]?.colors.accent ?? "#ef4444", L?.entrants[1]?.colors.accent ?? "#f97316"], winner },
+      reduced,
+    );
   }
 
   function dispose() {
+    overlay.dispose();
     bag.dispose();
     env?.dispose();
     env = null;

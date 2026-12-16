@@ -10,14 +10,15 @@
  *     from round 0. The first big-endian uint32 below the rejection limit, mod the lineup's total
  *     weight, lands in the WINNER's weight band (engine.winnerFromDigest), so every entrant wins
  *     with exactly weight / total.
- *     The show (blows, race splits) comes from a separate message, "<version>:script:" + clientSeed
- *     + ":" + nonce, so it can't influence the result.
+ *     The show (the fight's rounds, the race's splits) comes from a separate message,
+ *     "<version>:script:" + clientSeed + ":" + nonce, so it can't influence the result; its
+ *     generator is versioned (engine.SCRIPT_VERSION), and old scripts re-derive with scriptFor(…, 1).
  *  4. After the round the server reveals `serverSeed`; `verifyRound` recomputes everything.
  *
  * Each server seed is used for exactly one round.
  */
 import { ARENA_GAMES, type ArenaGameId } from "./config";
-import { fightScript, lineupFor, raceScript, settle, winnerFromDigest, type Lineup, type Script, type Settlement } from "./engine";
+import { SCRIPT_VERSION, fightScript, fightScriptV1, lineupFor, raceScript, raceScriptV1, settle, winnerFromDigest, type AnyScript, type Lineup, type Script, type Settlement } from "./engine";
 
 const enc = new TextEncoder();
 
@@ -65,12 +66,23 @@ export async function winnerFor(game: ArenaGameId, lineup: Lineup, serverSeed: s
   throw new Error("no winner after the maximum number of rounds");
 }
 
-/** the show for a decided round */
-export async function scriptFor(game: ArenaGameId, lineup: Lineup, winner: number, serverSeed: string, clientSeed: string, nonce: number): Promise<Script> {
+/**
+ * The show for a decided round, from its own HMAC message (never the winner's). `version` picks
+ * the generator: the current one for new rounds; 1 re-derives a script stored before v2 (same
+ * message, same seed). A stored script says which it is: v2 scripts carry `v: 2`.
+ */
+export async function scriptFor(game: ArenaGameId, lineup: Lineup, winner: number, serverSeed: string, clientSeed: string, nonce: number): Promise<Script>;
+export async function scriptFor(game: ArenaGameId, lineup: Lineup, winner: number, serverSeed: string, clientSeed: string, nonce: number, version: number): Promise<AnyScript>;
+export async function scriptFor(game: ArenaGameId, lineup: Lineup, winner: number, serverSeed: string, clientSeed: string, nonce: number, version = SCRIPT_VERSION): Promise<AnyScript> {
   const sign = await hmac(serverSeed);
   const bytes = await sign(`${ARENA_GAMES[game].fairnessVersion}:script:${clientSeed}:${nonce}`);
-  return ARENA_GAMES[game].kind === "fight" ? fightScript(bytes, winner) : raceScript(bytes, winner, lineup.entrants.length);
+  const fight = ARENA_GAMES[game].kind === "fight";
+  if (version === 1) return fight ? fightScriptV1(bytes, winner) : raceScriptV1(bytes, winner, lineup.entrants.length);
+  return fight ? fightScript(bytes, winner) : raceScript(bytes, winner, lineup.entrants.length);
 }
+
+/** the generator version a stored script came from */
+export const scriptVersionOf = (s: AnyScript): number => (s.v === 2 ? 2 : 1);
 
 export type VerifyInput = {
   game: ArenaGameId;

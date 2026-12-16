@@ -96,59 +96,52 @@ function mouthD(g: CanvasRenderingContext2D, cx: number, cy: number, hw: number,
 function paintFace(expr: Expression): HTMLCanvasElement {
   const { c, g } = canvas(FN, FN);
   const r = rng(11 + expr);
-  // the mask: an oval of cream, darker toward its edge
+  // the mask: the art's rounded shield of cream (broad cheeks, a round chin), its top edge cut by
+  // three points of fur hanging into the forehead (the zigzag "bangs")
   const cx = FN / 2;
-  const cy = fy(1.5);
-  const hw = (0.93 / (2 * FACE.phiHalf)) * FN;
-  const hh = (0.66 / FACE.thLen) * FN;
-  const gr = g.createRadialGradient(cx, cy - hh * 0.1, hh * 0.15, cx, cy, Math.max(hw, hh));
+  const cy = fy(1.52);
+  const hw = (0.86 / (2 * FACE.phiHalf)) * FN;
+  const top = fy(0.98);
+  const chin = fy(2.12);
+  const notches: [x: number, depth: number, half: number][] = [
+    [cx - 96, 50, 30],
+    [cx + 4, 40, 26],
+    [cx + 98, 48, 30],
+  ];
+  const mask = new Path2D();
+  mask.moveTo(cx - hw, top + 34);
+  mask.quadraticCurveTo(cx - hw * 0.96, top + 4, cx - hw * 0.7, top);
+  for (const [x, depth, half] of notches) {
+    mask.lineTo(x - half, top - 2);
+    mask.lineTo(x, top + depth);
+    mask.lineTo(x + half, top - 2);
+  }
+  mask.lineTo(cx + hw * 0.7, top);
+  mask.quadraticCurveTo(cx + hw * 0.96, top + 4, cx + hw, top + 34);
+  mask.bezierCurveTo(cx + hw * 1.04, cy + 70, cx + hw * 0.78, chin, cx, chin);
+  mask.bezierCurveTo(cx - hw * 0.78, chin, cx - hw * 1.04, cy + 70, cx - hw, top + 34);
+  mask.closePath();
+  const gr = g.createRadialGradient(cx, cy - 30, 30, cx, cy + 20, hw * 1.05);
   gr.addColorStop(0, CHOG.creamHi);
-  gr.addColorStop(0.62, CHOG.cream);
+  gr.addColorStop(0.6, CHOG.cream);
   gr.addColorStop(1, CHOG.creamShade);
   g.fillStyle = gr;
-  g.beginPath();
-  g.ellipse(cx, cy, hw, hh, 0, 0, Math.PI * 2);
-  g.fill();
+  g.fill(mask);
   // velvet grain
+  g.save();
+  g.clip(mask);
   for (let i = 0; i < 2600; i++) {
     g.fillStyle = r() < 0.5 ? "rgba(255,255,255,0.05)" : "rgba(120,90,60,0.05)";
     g.fillRect(r() * FN, r() * FN, 1.5, 1.5);
   }
-  // the fringe: spikes of fur hang into the forehead (cut out, so the fur shows through)
-  const fringe: [number, number][] = [
-    [0, 150],
-    [70, 128],
-    [118, 168],
-    [160, 124],
-    [204, 176],
-    [252, 120],
-    [300, 178],
-    [344, 126],
-    [392, 166],
-    [440, 126],
-    [512, 150],
-  ];
-  g.save();
-  g.globalCompositeOperation = "destination-out";
-  g.beginPath();
-  g.moveTo(0, 0);
-  for (const [x, y] of fringe) g.lineTo(x, y);
-  g.lineTo(FN, 0);
-  g.closePath();
-  g.fill();
   g.restore();
   // a soft dark line where the mask meets the fur (the art's outline, felt rather than drawn)
   g.save();
   g.globalCompositeOperation = "source-atop";
-  g.strokeStyle = "rgba(70,40,80,0.55)";
-  g.lineWidth = 9;
+  g.strokeStyle = "rgba(70,30,90,0.6)";
+  g.lineWidth = 10;
   g.filter = "blur(3px)";
-  g.beginPath();
-  g.ellipse(cx, cy, hw, hh, 0, 0, Math.PI * 2);
-  g.stroke();
-  g.beginPath();
-  for (const [x, y] of fringe) g.lineTo(x, y);
-  g.stroke();
+  g.stroke(mask);
   g.filter = "none";
 
   // sockets: a faint shade where the eyes sit, so they read as set into the face
@@ -161,8 +154,17 @@ function paintFace(expr: Expression): HTMLCanvasElement {
   for (const s of [-1, 1]) {
     const bx = fx(s * BLUSH.phi);
     const by = fy(BLUSH.theta);
-    softEllipse(g, bx, by, 0.074 * kx(BLUSH.theta), 0.05 * ky, CHOG.blush, 0.95);
-    softEllipse(g, bx - s * 6, by - 4, 0.04 * kx(BLUSH.theta), 0.026 * ky, "#f48ccc", 0.55);
+    const rx = 0.05 * kx(BLUSH.theta);
+    const ry = 0.04 * ky;
+    g.save();
+    g.filter = "blur(1.5px)";
+    g.fillStyle = CHOG.blush;
+    g.beginPath();
+    g.ellipse(bx, by, rx, ry, s * 0.25, 0, Math.PI * 2);
+    g.fill();
+    g.filter = "none";
+    g.restore();
+    softEllipse(g, bx - s * rx * 0.25, by - ry * 0.3, rx * 0.5, ry * 0.4, "#f17aac", 0.6);
   }
 
   const mx = cx;

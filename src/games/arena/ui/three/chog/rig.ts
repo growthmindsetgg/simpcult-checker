@@ -1,7 +1,10 @@
 /**
- * Chog, built in code: the two-legged "curious kid" look (a long onesie body with no neck, a big
- * head crowned by leaf-shaped violet spikes, the cream face mask with a fur fringe, big glossy
- * black eyes, pink under-eye blush, pink nose and pink feet), in boxing gloves and a satin belt.
+ * Chog, built in code after the official art (chog.xyz): the two-legged "curious kid" look — a
+ * long onesie body with no neck; a big head (about half the height) crowned by a star of thick
+ * leaf-shaped violet spikes that frames the face; the cream face mask with zigzag bangs; big glossy
+ * black oval eyes; the pink blush against each eye's lower-outer corner; a tiny pink triangle nose;
+ * pink boots with jagged cuffs. For the ring it wears boxing gloves (in the fighter's colours, so a
+ * pair is told apart) over its pink mitten hands, and a satin belt.
  *
  * Geometry is shared by both fighters (ChogKit); each fighter owns only its tinted materials. The
  * rig is a tree of groups posed from a Pose every frame:
@@ -85,7 +88,8 @@ function spike(dir: Vector3, len: number, width: number): BufferGeometry {
   const pts: Vector2[] = [new Vector2(0, -0.03)];
   for (let i = 0; i <= 10; i++) {
     const v = i / 10;
-    pts.push(new Vector2(width * Math.pow(1 - v, 0.9) * (0.72 + 1.15 * v) + 1e-4, v * len));
+    // a thick cone with a slight leaf belly and a sharp tip
+    pts.push(new Vector2(width * Math.pow(1 - v, 1.15) * (0.95 + 0.55 * v) + 1e-4, v * len));
   }
   const g = new LatheGeometry(pts, 12);
   const p = g.getAttribute("position");
@@ -106,34 +110,31 @@ function spike(dir: Vector3, len: number, width: number): BufferGeometry {
   return g;
 }
 
-type SpikeSpec = [az: number, el: number, len: number, width: number];
-/** az 0 points straight back, ±π/2 to the sides, ±π to the front; el up */
+/**
+ * The crown: thick leaf-shaped spikes fanning round the face like a star (the official art's
+ * silhouette: up, two upper, two side, two low), tipped back a little so their roots sit on the
+ * back of the head, plus two behind for depth. `a` is the angle round the face (0 = straight up,
+ * + to Chog's left), `tilt` how far each one leans back, then length and root width.
+ */
+type SpikeSpec = [a: number, tilt: number, len: number, width: number];
 const SPIKES: SpikeSpec[] = [
-  [0, 1.18, 0.44, 0.14],
-  [0.55, 0.98, 0.4, 0.13],
-  [-0.55, 0.98, 0.4, 0.13],
-  [2.55, 1.12, 0.33, 0.12],
-  [-2.55, 1.12, 0.33, 0.12],
-  [Math.PI, 1.32, 0.34, 0.12],
-  [1.15, 0.62, 0.37, 0.13],
-  [-1.15, 0.62, 0.37, 0.13],
-  [1.62, 0.2, 0.33, 0.12],
-  [-1.62, 0.2, 0.33, 0.12],
-  [1.95, -0.22, 0.25, 0.1],
-  [-1.95, -0.22, 0.25, 0.1],
-  [0, 0.45, 0.37, 0.14],
-  [0.7, 0.12, 0.32, 0.12],
-  [-0.7, 0.12, 0.32, 0.12],
-  [0, -0.18, 0.28, 0.12],
+  [0, 0.55, 0.46, 0.2],
+  [0.78, 0.5, 0.43, 0.19],
+  [-0.78, 0.5, 0.43, 0.19],
+  [1.5, 0.48, 0.4, 0.18],
+  [-1.5, 0.48, 0.4, 0.18],
+  [2.25, 0.5, 0.32, 0.16],
+  [-2.25, 0.5, 0.32, 0.16],
+  [0.38, 1.25, 0.36, 0.17],
+  [-0.38, 1.25, 0.36, 0.17],
 ];
 
 function headGeometry(): BufferGeometry {
   const parts: BufferGeometry[] = [];
   const head = ellipsoid(HEAD.rx, HEAD.ry, HEAD.rz, 56, 40).translate(0, HEAD.cy, 0);
   parts.push(paint(head, (_x, y, _z, o) => furRamp(y, o)));
-  for (const [az, el, len, w] of SPIKES) {
-    const d = new Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
-    d.add(new Vector3(0, 0.12, -0.32)).normalize();
+  for (const [a, tilt, len, w] of SPIKES) {
+    const d = new Vector3(-Math.sin(a) * Math.cos(tilt), Math.cos(a) * Math.cos(tilt), -Math.sin(tilt)).normalize();
     const g = spike(d, len, w);
     // root sits inside the head surface along its direction
     const base = new Vector3(d.x * HEAD.rx, d.y * HEAD.ry, d.z * HEAD.rz).multiplyScalar(0.72);
@@ -188,6 +189,8 @@ function gloveGeometry(): BufferGeometry {
 
 /* ── the kit (shared by both fighters) ────────────────────────────────────────────────────── */
 
+const SCRATCH = new Vector3();
+
 export class ChogKit {
   head = headGeometry();
   body = bodyGeometry();
@@ -203,7 +206,20 @@ export class ChogKit {
     return o;
   });
   leg = paint(new CapsuleGeometry(0.074, 0.16, 6, 16).translate(0, -0.11, 0), (_x, y, _z, o) => furRamp(y + 0.3, o));
-  foot = ellipsoid(0.082, 0.052, 0.118, 28, 18);
+  foot = ellipsoid(0.086, 0.056, 0.122, 28, 18);
+  /** the boot's cuff: pink, its top edge cut in fur-like points (the art's jagged boots) */
+  bootCuff = (() => {
+    const g = new CylinderGeometry(0.082, 0.088, 0.09, 32, 2, true);
+    const p = g.getAttribute("position");
+    for (let i = 0; i < p.count; i++) {
+      if (p.getY(i) < 0.04) continue;
+      const a = Math.atan2(p.getZ(i), p.getX(i));
+      const zig = Math.abs(((a / (Math.PI * 2)) * 9 + 1e3) % 1 - 0.5) * 2;
+      p.setY(i, p.getY(i) - 0.035 * zig);
+    }
+    g.computeVertexNormals();
+    return g;
+  })();
   glove = gloveGeometry();
   cuff = new CylinderGeometry(0.07, 0.076, 0.062, 28, 1);
   belt = new TorusGeometry(0.2, 0.03, 14, 56).rotateX(Math.PI / 2).scale(1.0, 1, 0.9);
@@ -236,8 +252,8 @@ export class ChogKit {
       const c = p.clone().addScaledVector(n, 0.002);
       const e = ellipsoid(EYE.rx, EYE.ry, EYE.rz, 32, 24).applyMatrix4(m).translate(c.x, c.y + HEAD.cy, c.z);
       eyes.push(e);
-      const g1 = new SphereGeometry(0.017, 14, 10).translate(0.012, 0.03, EYE.rz * 0.9).applyMatrix4(m).translate(c.x, c.y + HEAD.cy, c.z);
-      const g2 = new SphereGeometry(0.008, 10, 8).translate(-0.016, -0.03, EYE.rz * 0.82).applyMatrix4(m).translate(c.x, c.y + HEAD.cy, c.z);
+      const g1 = new SphereGeometry(0.019, 14, 10).scale(1, 1.25, 0.5).translate(s * 0.014, 0.03, EYE.rz * 0.95).applyMatrix4(m).translate(c.x, c.y + HEAD.cy, c.z);
+      const g2 = new SphereGeometry(0.008, 10, 8).scale(1, 1, 0.5).translate(-s * 0.018, -0.032, EYE.rz * 0.9).applyMatrix4(m).translate(c.x, c.y + HEAD.cy, c.z);
       glints.push(g1, g2);
     }
     this.eyeY = eyeY;
@@ -253,11 +269,20 @@ export class ChogKit {
     headNormal(p, n);
     const nm = new Matrix4().makeRotationFromQuaternion(new Quaternion().setFromUnitVectors(Z, n));
     const c = p.clone().addScaledVector(n, 0.008);
-    this.nose = ellipsoid(0.034, 0.024, 0.024, 20, 14).applyMatrix4(nm).translate(c.x, c.y + HEAD.cy, c.z);
+    // the nose: a tiny rounded triangle, point down
+    const nose = ellipsoid(0.03, 0.02, 0.014, 20, 14);
+    const np = nose.getAttribute("position");
+    for (let i = 0; i < np.count; i++) {
+      const y = np.getY(i);
+      const pinch = y < 0 ? 1 + (y / 0.02) * 0.78 : 1 + (y / 0.02) * 0.08;
+      np.setX(i, np.getX(i) * pinch);
+    }
+    nose.computeVertexNormals();
+    this.nose = nose.applyMatrix4(nm).translate(c.x, c.y + HEAD.cy, c.z);
   }
 
   dispose() {
-    [this.head, this.body, this.face, this.eyes, this.glints, this.nose, this.arm, this.leg, this.foot, this.glove, this.cuff, this.belt, this.buckle].forEach((g) => g.dispose());
+    [this.head, this.body, this.face, this.eyes, this.glints, this.nose, this.arm, this.leg, this.foot, this.bootCuff, this.glove, this.cuff, this.belt, this.buckle].forEach((g) => g.dispose());
     [this.furNormal, ...this.faces].forEach((t) => t.dispose());
     [this.pink, this.glossPink, this.eye, this.glint, this.brass].forEach((m) => m.dispose());
   }
@@ -318,6 +343,9 @@ export class ChogFighter {
       const m = mesh(kit.leg, this.fur);
       const foot = mesh(kit.foot, kit.pink);
       foot.position.set(0, -0.255, 0.036);
+      const cuff = mesh(kit.bootCuff, kit.pink);
+      foot.add(cuff);
+      cuff.position.set(0, 0.055, -0.036);
       g.add(m, foot);
       this.base.add(g);
       return { g, mesh: m, foot };
@@ -383,11 +411,28 @@ export class ChogFighter {
     return this.head.localToWorld(out.set(0, HEAD.cy - NECK_Y, 0));
   }
 
+  /**
+   * Keep a falling chog inside the ropes: as it goes down, slide its stance in just far enough that
+   * the head (and its crown) lands on the canvas, not over the ropes. A pure function of the pose,
+   * so it never jitters; a standing chog is left exactly where its pose puts it.
+   */
+  keepInside(p: Pose, limit = 1.02) {
+    const home = this.side === 0 ? -STANCE_X : STANCE_X;
+    this.root.position.set(home, 0, 0);
+    const k = Math.min(1, Math.max(0, p.fall / 0.9));
+    if (k <= 0) return;
+    this.root.updateMatrixWorld(true);
+    const h = this.headWorld(SCRATCH);
+    const over = (v: number) => Math.sign(v) * Math.max(0, Math.abs(v) - limit);
+    this.root.position.x = home - over(h.x) * k;
+    this.root.position.z = -over(h.z) * k;
+  }
+
   apply(p: Pose) {
     const s = this.side === 0 ? 1 : -1;
     this.fallG.rotation.set(-p.fall, s * p.fallYaw, 0, "YXZ");
     this.fallG.position.y = p.fallLift;
-    this.base.position.set(0, p.lift, p.fwd);
+    this.base.position.set(s * p.back, p.lift, p.fwd);
     this.base.rotation.y = -s * p.turn;
     const sq = Math.max(0.55, p.sq);
     const xz = 1 / Math.sqrt(sq);

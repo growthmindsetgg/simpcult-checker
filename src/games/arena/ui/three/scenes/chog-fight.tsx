@@ -4,8 +4,9 @@
  * three.js graph built once per tier in ../chog/world.ts and advanced from `arenaShow` inside one
  * frame callback; React mounts it and nothing re-renders per frame.
  *
- * Dev only: `?t=<ms>` (or `window.__chogT`) freezes the show clock at that point of a round (stills of exact hits/KOs),
- * and `window.__chogCalls` reports the draw calls of the last frame (scene + post passes).
+ * Dev only: `?t=<ms>` (or `window.__arenaT` / `window.__chogT`) freezes the show clock at that point of a round
+ * (stills of exact hits/KOs), `?ccam=face0|face1` frames a chog's face, and `window.__chogCalls` reports the draw
+ * calls of the last frame (scene + post passes).
  */
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useState } from "react";
@@ -33,13 +34,14 @@ export default function Scene({ quality, constrained, reducedMotion }: SceneProp
     const { camera, size, clock } = state;
     const h = state.gl.getDrawingBufferSize(buf).y;
     world.bindEnv(state.scene.environment);
-    const wt = DEV ? (window as Window & { __chogT?: number }).__chogT : undefined;
+    const ww = DEV ? (window as Window & { __chogT?: number; __arenaT?: number }) : null;
+    const wt = ww ? (ww.__arenaT ?? ww.__chogT) : undefined;
     world.update(camera as PerspectiveCamera, size.width / Math.max(1, size.height), clock.elapsedTime, dt, h, typeof wt === "number" ? wt : devT);
     if (DEV) {
-      const w = window as Window & { __chogCalls?: number; __chogRound?: unknown; __chogCam?: unknown };
+      const w = window as Window & { __chogCalls?: number; __chogRound?: unknown; __arenaRound?: unknown; __chogCam?: unknown };
       w.__chogCam = camera;
       w.__chogCalls = world.drawCalls(state.gl);
-      w.__chogRound = arenaShow.get().round;
+      w.__chogRound = w.__arenaRound = arenaShow.get().round;
     }
   });
 

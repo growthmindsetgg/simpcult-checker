@@ -123,24 +123,318 @@ export function settle(lineup: Lineup, pick: number, stake: number, winner: numb
 
 /* ── the show: derived from the revealed seed, so it can be replayed and checked ─────────── */
 
-export type Blow = { by: number; power: number; kind: "jab" | "hook" | "kick" | "slam" };
-export type FightScript = { kind: "fight"; blows: Blow[]; hp: [number, number] };
-export type RaceScript = { kind: "race"; order: number[]; splits: number[][] };
-export type Script = FightScript | RaceScript;
+/**
+ * The show generator's version. Version 1 (rounds settled before 2026-12-17) was one short burst
+ * of blows or an 8-split dash; version 2 is three 30-second rounds or a three-lap race. A stored
+ * script keeps its own shape: `scriptFor(..., version)` re-derives either from the same seed, and
+ * the client plays both (ui/timeline.ts upgrades a v1 fight). Who wins never depends on this.
+ */
+export const SCRIPT_VERSION = 2;
 
-const KINDS: Blow["kind"][] = ["jab", "hook", "kick", "slam"];
+/** the fight format (v2): three rounds, each at least `roundMs` of action, decided by a KO in the last */
+export const FIGHT_FORMAT = { rounds: 3, roundMs: 30_000 } as const;
+/** the race format (v2): laps, and timed splits per lap (each split is an equal slice of distance) */
+export const RACE_FORMAT = { laps: 3, splitsPerLap: 8 } as const;
+
+export type BlowKind = "jab" | "hook" | "kick" | "slam";
+/** a landed blow in the v1 shape (also sent with v2 fights, for tabs still running the v1 show) */
+export type Blow = { by: number; power: number; kind: BlowKind };
+/** a v1 fight: one 700 ms exchange per landed blow */
+export type FightScriptV1 = { kind: "fight"; v?: undefined; blows: Blow[]; hp: [number, number] };
+
+export type StrikeOutcome = "hit" | "block" | "dodge" | "miss";
+/**
+ * One beat of a v2 fight. `at` is ms from the start of its round, `d` its length; beats tile the
+ * round exactly. A strike connects (or is blocked, slipped, whiffed) `HIT_AT` of the way through.
+ *  - strike: `by` throws `kind`; `dmg` HP comes off the other fighter on a hit; `combo` numbers
+ *    the punches of a flurry (0, 1, 2…); `down`: a knockdown (a `down` beat follows); `ko`: the end
+ *  - clinch: `by` ties the other up; circle: footwork and feints; taunt: `by` showboats
+ *  - down: `by` is on the canvas while the ref counts to `count`, and beats it
+ */
+export type FightEvent =
+  | { k: "strike"; at: number; d: number; by: number; kind: BlowKind; out: StrikeOutcome; dmg: number; combo?: number; down?: true; ko?: true }
+  | { k: "clinch"; at: number; d: number; by: number }
+  | { k: "circle"; at: number; d: number }
+  | { k: "taunt"; at: number; d: number; by: number }
+  | { k: "down"; at: number; d: number; by: number; count: number };
+export type FightRound = { ms: number; events: FightEvent[] };
+/** the shape of the fight, for commentary: who has the upper hand when */
+export type FightStory = "domination" | "comeback" | "seesaw" | "slugfest";
+export type FightScript = {
+  kind: "fight";
+  v: 2;
+  story: FightStory;
+  rounds: FightRound[];
+  /** HP at the end (the loser's is 0) */
+  hp: [number, number];
+  /** the landed blows in the v1 shape: only for clients that predate v2 */
+  blows: Blow[];
+};
+/**
+ * A race: finishing order (winner first) and, per lane, the cumulative times (in units of the
+ * show's run length) at which it covers each equal slice of the distance. v2: 3 laps × 8 splits.
+ */
+export type RaceScript = { kind: "race"; v?: 2; laps?: number; order: number[]; splits: number[][] };
+export type Script = FightScript | RaceScript;
+/** what a stored round may hold: a current script or a v1 fight */
+export type AnyScript = Script | FightScriptV1;
+
+/** a strike connects this far through its beat (the scenes' contact frame) */
+export const HIT_AT = 0.45;
+
+const KINDS: BlowKind[] = ["jab", "hook", "kick", "slam"];
+
+type Rand = { u: () => number; int: (lo: number, hi: number) => number; pick: <T>(a: readonly T[]) => T; chance: (p: number) => boolean };
+function rand(bytes: Uint8Array): Rand {
+  // two words of the digest, so neighbouring seeds don't share a stream
+  const w = (i: number) => ((bytes[i] << 24) | (bytes[i + 1] << 16) | (bytes[i + 2] << 8) | bytes[i + 3]) >>> 0;
+  const next = stream((w(0) ^ Math.imul(w(4) || 1, 0x9e3779b1)) >>> 0);
+  const u = () => next() / 4294967296;
+  return {
+    u,
+    int: (lo, hi) => lo + Math.floor(u() * (hi - lo + 1)),
+    pick: (a) => a[Math.floor(u() * a.length)],
+    chance: (p) => u() < p,
+  };
+}
+
+/* ── fights (v2) ──────────────────────────────────────────────────────────────────────────── */
+
+/** a beat's length (ms) by what's thrown; a flurry's follow-ups come faster */
+const STRIKE_MS: Record<BlowKind, number> = { jab: 640, hook: 800, kick: 880, slam: 1060 };
+const COMBO_MS: Record<BlowKind, number> = { jab: 440, hook: 560, kick: 640, slam: 780 };
+/** nominal damage of a landed blow (scaled to the round's plan) */
+const NOMINAL: Record<BlowKind, [number, number]> = { jab: [4, 6], hook: [7, 10], kick: [8, 11], slam: [11, 15] };
 
 /**
- * A fight the winner wins: exchanges until the loser's HP hits 0. Seeded from the script digest
- * (a separate HMAC message), so it never feeds back into who won.
+ * HP each fighter holds at the end of rounds 1 and 2 (w: the winner, l: the loser), the winner's
+ * HP at the KO, and the knockdowns ([round index, who]) the story calls for.
+ */
+const STORIES: Record<FightStory, { w: [number, number]; l: [number, number]; wEnd: number; downs: [number, "w" | "l"][][] }> = {
+  // the winner controls it from the bell, drops the loser in round 2, finishes in 3
+  domination: { w: [90, 76], l: [72, 46], wEnd: 56, downs: [[[1, "l"]], [[1, "l"], [2, "l"]]] },
+  // the loser starts hot and drops the winner in round 1; the winner climbs off the canvas and takes over
+  comeback: { w: [62, 46], l: [90, 70], wEnd: 22, downs: [[[0, "w"]], [[0, "w"], [2, "l"]]] },
+  // even, then swinging, then the winner pulls away
+  seesaw: { w: [80, 58], l: [82, 52], wEnd: 34, downs: [[[1, "l"]], [[0, "w"], [1, "l"]]] },
+  // both swing for the fences: one knockdown each, a war, a KO
+  slugfest: { w: [70, 42], l: [68, 40], wEnd: 16, downs: [[[1, "w"], [2, "l"]], [[0, "l"], [1, "w"]]] },
+};
+const STORY_KEYS = Object.keys(STORIES) as FightStory[];
+/** who presses in each round (-1: the loser has the edge, +1: the winner), shapes the beat order */
+const PRESSURE: Record<FightStory, [number, number, number]> = {
+  domination: [0.3, 0.4, 0.5],
+  comeback: [-0.45, 0.1, 0.55],
+  seesaw: [0, -0.25, 0.45],
+  slugfest: [0.05, -0.1, 0.4],
+};
+
+type Unit = { key: number; beats: FightEvent[] };
+const strike = (by: number, kind: BlowKind, out: StrikeOutcome, dmg: number, d: number, extra: Partial<Extract<FightEvent, { k: "strike" }>> = {}): FightEvent => ({
+  k: "strike",
+  at: 0,
+  d,
+  by,
+  kind,
+  out,
+  dmg,
+  ...extra,
+});
+
+/** split `budget` HP of damage into `n` landed blows, heavier kinds taking more */
+function landed(r: Rand, n: number, budget: number): { kind: BlowKind; dmg: number }[] {
+  if (n <= 0 || budget <= 0) return [];
+  n = Math.min(n, budget);
+  const kinds = Array.from({ length: n }, () => {
+    const x = r.u();
+    return x < 0.36 ? "jab" : x < 0.66 ? "hook" : x < 0.86 ? "kick" : ("slam" as BlowKind);
+  });
+  const nom = kinds.map((k) => r.int(NOMINAL[k][0], NOMINAL[k][1]));
+  const sum = nom.reduce((a, x) => a + x, 0);
+  const dmg = nom.map((x) => Math.max(1, Math.floor((x * budget) / sum)));
+  let left = budget - dmg.reduce((a, x) => a + x, 0);
+  for (let i = 0; left !== 0; i = (i + 1) % n) {
+    if (left > 0) {
+      dmg[i]++;
+      left--;
+    } else if (dmg[i] > 1) {
+      dmg[i]--;
+      left++;
+    }
+  }
+  return kinds.map((kind, i) => ({ kind, dmg: dmg[i] }));
+}
+
+/** a big blow that puts someone down: hooks, slams and the odd kick */
+const bigKind = (r: Rand): BlowKind => r.pick(["hook", "slam", "slam", "kick"] as const);
+
+/**
+ * A fight the winner wins, by KO in the last round. Seeded from the script digest (a separate
+ * HMAC message), so it never feeds back into who won. Planned backward from the ending: a story
+ * picks each round's HP targets and knockdowns, the landed blows share those targets exactly, then
+ * blocks, slips, whiffs, clinches and footwork fill each round to its length.
  */
 export function fightScript(bytes: Uint8Array, winner: number): FightScript {
+  const r = rand(bytes);
+  const w = winner;
+  const l = 1 - winner;
+  const story = r.pick(STORY_KEYS);
+  const S = STORIES[story];
+  const jit = () => r.int(-5, 5);
+  // HP at the end of each round, per fighter
+  const w1 = Math.min(96, S.w[0] + jit());
+  const w2 = Math.min(w1 - 8, S.w[1] + jit());
+  const wEnd = Math.max(10, Math.min(w2 - 8, S.wEnd + jit()));
+  const l1 = Math.min(96, S.l[0] + jit());
+  const l2 = Math.max(26, Math.min(l1 - 10, S.l[1] + jit()));
+  const koDmg = Math.min(l2 - 10, r.int(12, 19));
+  const hpEnd: [number, number][] = [];
+  const at = (wh: number, lh: number): [number, number] => (w === 0 ? [wh, lh] : [lh, wh]);
+  hpEnd.push(at(w1, l1), at(w2, l2), at(wEnd, 0));
+  const downs = r.pick(S.downs);
+  const { rounds: R, roundMs } = FIGHT_FORMAT;
+  const rounds: FightRound[] = [];
+  let hp: [number, number] = [100, 100];
+
+  for (let ri = 0; ri < R; ri++) {
+    const last = ri === R - 1;
+    const end = hpEnd[ri];
+    // damage each fighter DEALS this round (excluding the KO blow)
+    const deal: [number, number] = [hp[1] - end[1], hp[0] - end[0]];
+    if (last) deal[w] -= koDmg;
+    const units: Unit[] = [];
+    const press = PRESSURE[story][ri];
+    // how early in the round a fighter's work tends to come (the presser finishes stronger)
+    const bias = (by: number) => (by === w ? press : -press) * 0.35;
+    for (const by of [0, 1]) {
+      let budget = deal[by];
+      const target = 1 - by;
+      const kd = downs.find(([dr, who]) => dr === ri && (who === "w" ? w : l) === target);
+      if (kd && budget >= 12) {
+        const big = Math.min(budget - 4, r.int(15, 20));
+        budget -= big;
+        const count = r.int(3, 7);
+        const beats: FightEvent[] = [];
+        if (r.chance(0.6)) beats.push(strike(by, "jab", "block", 0, COMBO_MS.jab, { combo: 0 }));
+        const kind = bigKind(r);
+        beats.push(strike(by, kind, "hit", big, STRIKE_MS[kind] + 120, { down: true, ...(beats.length ? { combo: 1 } : {}) }));
+        beats.push({ k: "down", at: 0, d: 900 + count * 560, by: target, count });
+        if (r.chance(0.55)) beats.push({ k: "taunt", at: 0, d: r.int(1000, 1400), by });
+        units.push({ key: 0.35 + 0.4 * r.u(), beats });
+      }
+      // the final flurry of the last round is the winner's own unit, kept for the end
+      let hits = landed(r, Math.max(budget > 0 ? 1 : 0, Math.min(9, Math.round(budget / 7.5))), budget);
+      let flurry: { kind: BlowKind; dmg: number }[] = [];
+      if (last && by === w) {
+        flurry = hits.slice(-Math.min(hits.length, r.int(2, 3)));
+        hits = hits.slice(0, hits.length - flurry.length);
+      }
+      // group into singles and combos
+      for (let i = 0; i < hits.length; ) {
+        const len = r.chance(0.42) ? Math.min(hits.length - i, r.int(2, 3)) : 1;
+        const beats: FightEvent[] = [];
+        const lead = len > 1 && r.chance(0.35);
+        if (lead) beats.push(strike(by, "jab", "block", 0, COMBO_MS.jab, { combo: 0 }));
+        for (let j = 0; j < len; j++) {
+          const h = hits[i + j];
+          const c = beats.length;
+          beats.push(strike(by, h.kind, "hit", h.dmg, c > 0 ? COMBO_MS[h.kind] : STRIKE_MS[h.kind], len > 1 || lead ? { combo: c } : {}));
+        }
+        // a counter: the other one swings first and gets slipped
+        if (len === 1 && r.chance(0.3)) beats.unshift(strike(target, r.pick(["jab", "hook"] as const), "dodge", 0, STRIKE_MS.hook));
+        units.push({ key: Math.min(0.97, Math.max(0.02, r.u() + bias(by) * (r.u() * 2))), beats });
+        i += len;
+      }
+      if (flurry.length) {
+        const beats = flurry.map((h, j) => strike(by, h.kind, "hit", h.dmg, j ? COMBO_MS[h.kind] : STRIKE_MS[h.kind], { combo: j }));
+        units.push({ key: 2, beats });
+      }
+    }
+    units.sort((a, b) => a.key - b.key);
+    // the bell: both feel each other out first
+    const open: FightEvent = { k: "circle", at: 0, d: r.int(900, 1500) };
+    // the last round ends on the winner's flurry and the KO blow
+    const finish: FightEvent[] = [];
+    if (last) {
+      if (units.length && units[units.length - 1].key === 2) finish.push(...units.pop()!.beats);
+      const kind: BlowKind = r.pick(["slam", "hook", "slam", "kick"] as const);
+      finish.push(strike(w, kind, "hit", koDmg, STRIKE_MS[kind] + 260, { ko: true }));
+    }
+    const len = (bs: FightEvent[]) => bs.reduce((a, b) => a + b.d, 0);
+    let used = open.d + units.reduce((a, u) => a + len(u.beats), 0) + len(finish);
+    // trim if the plan overflows the round (rare): drop the lead-in jabs and counters first
+    for (const u of units) {
+      if (used <= roundMs - 2500) break;
+      const i = u.beats.findIndex((b) => b.k === "strike" && b.dmg === 0 && !b.down);
+      if (i >= 0 && u.beats.length > 1) {
+        used -= u.beats[i].d;
+        u.beats.splice(i, 1);
+      }
+    }
+    // fill: blocks, slips, whiffs, clinches and footwork between the scoring exchanges
+    const fillers: FightEvent[][] = [];
+    let clinches = 0;
+    const presserOf = () => (r.u() < 0.5 + press * 0.4 ? w : l);
+    while (roundMs - used >= 1500) {
+      const x = r.u();
+      let bs: FightEvent[];
+      const by = presserOf();
+      if (x < 0.3) {
+        const kind = r.pick(KINDS);
+        const two = r.chance(0.35);
+        bs = [strike(by, kind, "block", 0, STRIKE_MS[kind], two ? { combo: 0 } : {})];
+        if (two) bs.push(strike(by, r.pick(["jab", "hook"] as const), "block", 0, COMBO_MS.hook, { combo: 1 }));
+      } else if (x < 0.5) {
+        const kind = r.pick(["jab", "hook", "hook", "kick"] as const);
+        bs = [strike(by, kind, "dodge", 0, STRIKE_MS[kind])];
+      } else if (x < 0.64) {
+        const kind = r.pick(["hook", "slam", "kick"] as const);
+        bs = [strike(by, kind, "miss", 0, STRIKE_MS[kind] + 80)];
+      } else if (x < 0.74 && clinches < 2) {
+        clinches++;
+        bs = [{ k: "clinch", at: 0, d: r.int(1700, 2500), by }];
+      } else {
+        bs = [{ k: "circle", at: 0, d: r.int(700, 1400) }];
+      }
+      const bl = len(bs);
+      if (used + bl > roundMs - 400) break;
+      used += bl;
+      fillers.push(bs);
+    }
+    // interleave the fillers among the units (never after the KO)
+    const seq: FightEvent[][] = units.map((u) => u.beats);
+    for (const f of fillers) seq.splice(r.int(0, seq.length), 0, f);
+    // the remainder goes to footwork (before the finish in the last round) so the round is exact
+    const rest = roundMs - used;
+    if (rest >= 500) seq.push([{ k: "circle", at: 0, d: rest }]);
+    else open.d += rest;
+    const flat: FightEvent[] = [];
+    for (const e of [open, ...seq.flat(), ...finish]) {
+      // back-to-back footwork reads as one stretch
+      const prev = flat[flat.length - 1];
+      if (prev && prev.k === "circle" && e.k === "circle") prev.d += e.d;
+      else flat.push(e);
+    }
+    let t = 0;
+    for (const e of flat) {
+      e.at = t;
+      t += e.d;
+    }
+    rounds.push({ ms: t, events: flat });
+    hp = end;
+  }
+  const blows: Blow[] = [];
+  for (const rd of rounds) for (const e of rd.events) if (e.k === "strike" && e.out === "hit") blows.push({ by: e.by, power: e.dmg, kind: e.kind });
+  return { kind: "fight", v: 2, story, rounds, hp: [...hpEnd[R - 1]] as [number, number], blows };
+}
+
+/** v1 fight generator, kept so a round settled before v2 can be re-derived exactly */
+export function fightScriptV1(bytes: Uint8Array, winner: number): FightScriptV1 {
   const next = stream(((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0);
   const hp: [number, number] = [100, 100];
   const blows: Blow[] = [];
   const loser = 1 - winner;
   for (let n = 0; n < 40 && hp[loser] > 0; n++) {
-    // the winner lands ~60% of exchanges; never finishes itself
     let by = next() % 100 < 60 ? winner : loser;
     if (by === loser && hp[winner] <= 18) by = winner;
     const kind = KINDS[next() % KINDS.length];
@@ -159,8 +453,89 @@ export function fightScript(bytes: Uint8Array, winner: number): FightScript {
   return { kind: "fight", blows, hp };
 }
 
-/** a race the winner wins: finishing order (winner first) and 8 split times per lane */
+/* ── races (v2) ───────────────────────────────────────────────────────────────────────────── */
+
+/** cosine interpolation through control values at evenly spaced split indices */
+function curve(ctrl: number[], k: number, n: number): number {
+  const x = (k / n) * (ctrl.length - 1);
+  const i = Math.min(ctrl.length - 2, Math.floor(x));
+  const f = x - i;
+  const s = (1 - Math.cos(f * Math.PI)) / 2;
+  return ctrl[i] * (1 - s) + ctrl[i + 1] * s;
+}
+
+/**
+ * A race the winner wins, three laps long: the field leaves together and runs as a pack through
+ * lap 1, a front-runner (never the winner) breaks clear in lap 2, and the winner, sitting back,
+ * surges through the last lap to win going away (at least ~1% of the distance clear at the line:
+ * a couple of lengths on the oval, never a photo finish).
+ *
+ * Each lane's split k (of N) is at time F·k/N + offset(k): F is its finish time, the offset a
+ * smooth curve that is 0 at the start and the finish (negative = ahead of its average pace).
+ */
 export function raceScript(bytes: Uint8Array, winner: number, field: number): RaceScript {
+  const r = rand(bytes);
+  const { laps, splitsPerLap } = RACE_FORMAT;
+  const N = laps * splitsPerLap;
+  const rest = Array.from({ length: field }, (_, i) => i).filter((i) => i !== winner);
+  for (let i = rest.length - 1; i > 0; i--) {
+    const j = r.int(0, i);
+    [rest[i], rest[j]] = [rest[j], rest[i]];
+  }
+  const order = [winner, ...rest];
+  // finish times by place: a clear gap to second, then the pack strings out
+  const finish: number[] = [1];
+  finish.push(1 + 0.011 + r.u() * 0.009);
+  for (let p = 2; p < field; p++) finish.push(finish[p - 1] + 0.006 + r.u() * 0.016);
+  // the decoy: someone from places 2–4 who leads mid-race and fades
+  const decoyPlace = Math.min(field - 1, r.int(1, 3));
+  // 9 control points (every lap/3): 0 at the start and at the finish
+  const ctrlFor = (place: number): number[] => {
+    const c = Array.from({ length: 9 }, () => (r.u() - 0.5) * 0.016);
+    c[1] *= 0.5; // the pack in lap 1
+    c[2] *= 0.6;
+    if (place === 0) {
+      // sits in behind, then the late surge
+      const back = 0.022 + r.u() * 0.014;
+      c[3] = back * 0.55;
+      c[4] = back * 0.85;
+      c[5] = back;
+      c[6] = back * (0.85 + r.u() * 0.15);
+      c[7] = back * 0.45;
+    } else if (place === decoyPlace) {
+      const go = -(0.03 + r.u() * 0.015);
+      c[2] = go * 0.4;
+      c[3] = go * 0.85;
+      c[4] = go;
+      c[5] = go * 0.95;
+      c[6] = go * 0.7;
+      c[7] = go * 0.3;
+    }
+    c[0] = 0;
+    c[8] = 0;
+    return c;
+  };
+  const splits: number[][] = Array.from({ length: field }, () => []);
+  order.forEach((lane, place) => {
+    const F = finish[place];
+    const c = ctrlFor(place);
+    let prev = 0;
+    const min = (F / N) * 0.55;
+    for (let k = 1; k <= N; k++) {
+      let t = (F * k) / N + curve(c, k, N);
+      if (k === N) t = F;
+      t = Math.max(t, prev + min);
+      prev = t;
+      splits[lane].push(Math.round(t * 10000) / 10000);
+    }
+    // the floor above can push the last split past F; pull it back so the order holds
+    splits[lane][N - 1] = Math.round(F * 10000) / 10000;
+  });
+  return { kind: "race", v: 2, laps, order, splits };
+}
+
+/** v1 race generator (8 splits, one dash), kept so a round settled before v2 can be re-derived */
+export function raceScriptV1(bytes: Uint8Array, winner: number, field: number): RaceScript {
   const next = stream(((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0);
   const rest = Array.from({ length: field }, (_, i) => i).filter((i) => i !== winner);
   for (let i = rest.length - 1; i > 0; i--) {
@@ -170,7 +545,6 @@ export function raceScript(bytes: Uint8Array, winner: number, field: number): Ra
   const order = [winner, ...rest];
   const splits: number[][] = Array.from({ length: field }, () => []);
   order.forEach((lane, place) => {
-    // finish time grows with place; the path there wanders (lead changes are part of the show)
     const finish = 1 + place * 0.035 + (next() % 20) / 1000;
     let acc = 0;
     const raw = Array.from({ length: 8 }, () => 0.7 + (next() % 600) / 1000);

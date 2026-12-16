@@ -1,7 +1,7 @@
 /**
- * Molandak Derby textures, drawn in code (no image files): the felt, the pool-ball rides, the
- * checkered line, the painted lane numbers, the place medallions, the neon plaque and a soft
- * dot for dust and contact shadows. All small; every creator returns textures the caller owns
+ * Molandak Derby textures, drawn in code (no image files): the dirt and the turf, the sky, the
+ * saddle cloths and number tags, the tote board, the checkered line, the place medallions, the
+ * neon lettering and a soft dot for dust and contact shadows. All small; every creator returns textures the caller owns
  * and disposes.
  */
 import { CanvasTexture, LinearFilter, RepeatWrapping, SRGBColorSpace, NoColorSpace } from "three";
@@ -35,38 +35,38 @@ export function whenFont(redraw: () => void) {
   };
 }
 
-/* ── felt ──────────────────────────────────────────────────────────────────────────────── */
+/* ── ground ────────────────────────────────────────────────────────────────────────────── */
 
 /**
- * The track felt, one tile covering all six lanes across and 2 m along: alternate lanes a shade
- * apart (like mown turf), with a fine fibre grain. Plus a matching bump map of the grain.
+ * The racing surface: groomed sand-and-loam, one tile 4 m along × the track's width across, with
+ * harrow lines running along the track and a fine grain. Plus a matching bump map.
  */
-export function feltTextures(lanes: number) {
-  const W = 256;
-  const H = 64 * lanes;
+export function dirtTextures() {
+  const W = 512;
+  const H = 256;
   const { c, ctx } = canvas(W, H);
   const { c: bc, ctx: bctx } = canvas(W, H);
   const img = ctx.createImageData(W, H);
   const bimg = bctx.createImageData(W, H);
-  const r = rng(7);
-  // fibre: a few octaves of streaky value noise, stretched along the lane
+  const r = rng(11);
   const grain = new Float32Array(W * H);
   for (let i = 0; i < W * H; i++) grain[i] = r();
   const at = (x: number, y: number) => grain[((y + H) % H) * W + ((x + W) % W)];
+  // harrow furrows: a fixed comb across the track, a touch irregular
+  const furrow = new Float32Array(H);
+  for (let y = 0; y < H; y++) furrow[y] = 0.5 + 0.5 * Math.sin((y / H) * Math.PI * 2 * 46 + Math.sin(y * 0.13) * 0.8);
   for (let y = 0; y < H; y++) {
-    const lane = Math.floor(y / 64);
-    const edge = Math.min(y % 64, 63 - (y % 64)) / 64; // 0 at the lane line
     for (let x = 0; x < W; x++) {
-      const streak = (at(x, y) + at(x - 1, y) + at(x + 1, y) + at(x - 2, y) + at(x + 2, y)) / 5;
-      const n = streak * 0.6 + at(x, y) * 0.4;
+      const streak = (at(x, y) + at(x - 2, y) + at(x + 2, y) + at(x - 4, y) + at(x + 4, y)) / 5;
+      const n = streak * 0.5 + at(x, y) * 0.5;
+      const f = furrow[y];
+      const k = 0.8 + 0.16 * f + (n - 0.5) * 0.22;
       const i = (y * W + x) * 4;
-      const shade = (lane % 2 ? 1.0 : 0.88) * (0.9 + 0.1 * Math.min(1, edge * 8));
-      const k = shade * (0.86 + n * 0.22);
-      img.data[i] = 38 * k;
-      img.data[i + 1] = 12 * k;
-      img.data[i + 2] = 66 * k;
+      img.data[i] = Math.min(255, 168 * k);
+      img.data[i + 1] = Math.min(255, 118 * k);
+      img.data[i + 2] = Math.min(255, 86 * k);
       img.data[i + 3] = 255;
-      const b = 128 + (n - 0.5) * 160;
+      const b = 128 + (f - 0.5) * 120 + (n - 0.5) * 70;
       bimg.data[i] = bimg.data[i + 1] = bimg.data[i + 2] = b;
       bimg.data[i + 3] = 255;
     }
@@ -75,59 +75,202 @@ export function feltTextures(lanes: number) {
   bctx.putImageData(bimg, 0, 0);
   const map = tex(c);
   const bump = tex(bc, false);
-  for (const t of [map, bump]) {
-    t.wrapS = t.wrapT = RepeatWrapping;
-  }
+  for (const t of [map, bump]) t.wrapS = t.wrapT = RepeatWrapping;
   return { map, bump };
 }
 
-/* ── the rides ─────────────────────────────────────────────────────────────────────────── */
+/** the infield and apron turf: mown stripes (two greens) with a fine blade noise; repeats */
+export function turfTexture() {
+  const W = 256;
+  const { c, ctx } = canvas(W, W);
+  const img = ctx.createImageData(W, W);
+  const r = rng(5);
+  for (let y = 0; y < W; y++)
+    for (let x = 0; x < W; x++) {
+      const stripe = x < W / 2 ? 1 : 0.84;
+      const n = 0.86 + r() * 0.24;
+      const i = (y * W + x) * 4;
+      img.data[i] = 34 * stripe * n;
+      img.data[i + 1] = 96 * stripe * n;
+      img.data[i + 2] = 48 * stripe * n;
+      img.data[i + 3] = 255;
+    }
+  ctx.putImageData(img, 0, 0);
+  const t = tex(c);
+  t.wrapS = t.wrapT = RepeatWrapping;
+  return t;
+}
+
+/** the night sky for the dome: deep violet at the zenith to a warm plum glow at the horizon */
+export function skyTexture() {
+  const { c, ctx } = canvas(4, 256);
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, "#07030f");
+  g.addColorStop(0.45, "#160a2c");
+  g.addColorStop(0.78, "#3a1640");
+  g.addColorStop(0.9, "#5a2148");
+  g.addColorStop(1, "#1a0a1c");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 4, 256);
+  return tex(c, true, 1);
+}
+
+/* ── silks ─────────────────────────────────────────────────────────────────────────────── */
+
+type Silks = { body: string; accent: string };
+
+/** black or white ink for a fill, by luminance */
+function inkFor(hex: string) {
+  const n = parseInt(hex.replace("#", ""), 16);
+  const L = 0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255);
+  return L > 150 ? "#1a0b24" : "#ffffff";
+}
+
+const NUM_FONT = `900 %px "Arial Black", "Helvetica Neue", Arial, sans-serif`;
 
 /**
- * A solid pool ball in the racer's accent colour (equirect, sphere UVs): ivory roundels with the
- * lane number on both sides (facing ±z, so it spins in place toward the camera as it rolls), a
- * thin gold ring around each, and a band of the racer's body colour round the equator.
+ * Saddle cloths, one cell (256 × 128) per lane, side by side: satin in the lane's accent colour,
+ * a hem in its body colour under a gold piping, and the lane number on an ivory roundel on each
+ * flank, upright when seen from that side (see clothGeometry for the UV layout).
  */
-export function ballTexture(accent: string, body: string, num: number) {
-  const W = 512;
-  const H = 256;
-  const { c, ctx } = canvas(W, H);
+export function clothAtlas(silks: readonly Silks[]) {
+  const CW = 256;
+  const CH = 128;
+  const n = silks.length;
+  const { c, ctx } = canvas(CW * n, CH);
   const draw = () => {
-    ctx.fillStyle = accent;
-    ctx.fillRect(0, 0, W, H);
-    // a soft darker band of body colour around the rolling equator (u: 0 → 1 circles the y axis)
-    ctx.globalAlpha = 0.9;
-    ctx.fillStyle = body;
-    ctx.fillRect(0, H * 0.5 - 9, W, 18);
-    ctx.globalAlpha = 1;
-    for (const u of [0.25, 0.75]) {
-      const cx = u * W;
-      const cy = H * 0.5;
-      // ring scales with the equirect stretch (×1 near the equator)
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, 50, 50, 0, 0, Math.PI * 2);
-      ctx.fillStyle = "#d9a845";
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, 44, 44, 0, 0, Math.PI * 2);
-      ctx.fillStyle = "#f6efe1";
-      ctx.fill();
-      ctx.fillStyle = "#1a0b24";
-      // a heavy face (pool-ball style) so it reads small; 6 and 9 are underlined as on real balls
-      ctx.font = `900 60px "Arial Black", "Helvetica Neue", Arial, sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(String(num), cx, cy + 2);
-      if (num === 6 || num === 9) ctx.fillRect(cx - 15, cy + 26, 30, 5);
+    for (let k = 0; k < n; k++) {
+      const x0 = k * CW;
+      const { body, accent } = silks[k];
+      ctx.fillStyle = accent;
+      ctx.fillRect(x0, 0, CW, CH);
+      // hems (u = 0 and u = 1) in the body colour, gold piping inside them and along the spine
+      ctx.fillStyle = body;
+      ctx.fillRect(x0, 0, 22, CH);
+      ctx.fillRect(x0 + CW - 22, 0, 22, CH);
+      ctx.fillStyle = "#e9bf5a";
+      ctx.fillRect(x0 + 22, 0, 4, CH);
+      ctx.fillRect(x0 + CW - 26, 0, 4, CH);
+      ctx.fillRect(x0 + CW / 2 - 3, 0, 6, CH);
+      // tail and shoulder edges
+      ctx.fillRect(x0, 0, CW, 4);
+      ctx.fillRect(x0, CH - 4, CW, 4);
+      for (const side of [-1, 1]) {
+        const cx = x0 + (side < 0 ? CW * 0.27 : CW * 0.73);
+        const cy = CH / 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 40, 0, Math.PI * 2);
+        ctx.fillStyle = "#e9bf5a";
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cx, cy, 35, 0, Math.PI * 2);
+        ctx.fillStyle = "#fbf6ec";
+        ctx.fill();
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(side < 0 ? Math.PI / 2 : -Math.PI / 2);
+        ctx.fillStyle = "#1a0b24";
+        ctx.font = NUM_FONT.replace("%", "50");
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(k + 1), 0, 3);
+        ctx.restore();
+      }
     }
   };
   draw();
   const t = tex(c);
-  const stop = whenFont(() => {
-    draw();
+  return { map: t, stop: () => {} };
+}
+
+/**
+ * Floating number tags, one cell (128 × 128) per lane: the lane number on a disc of its accent
+ * colour, ringed in ivory and gold, so you can find your racer from any shot.
+ */
+export function tagAtlas(silks: readonly Silks[]) {
+  const C = 128;
+  const n = silks.length;
+  const { c, ctx } = canvas(C * n, C);
+  for (let k = 0; k < n; k++) {
+    const cx = k * C + C / 2;
+    const cy = C / 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 56, 0, Math.PI * 2);
+    ctx.fillStyle = "#e9bf5a";
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 50, 0, Math.PI * 2);
+    ctx.fillStyle = "#fbf6ec";
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 44, 0, Math.PI * 2);
+    ctx.fillStyle = silks[k].accent;
+    ctx.fill();
+    ctx.fillStyle = inkFor(silks[k].accent);
+    ctx.font = NUM_FONT.replace("%", "62");
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(String(k + 1), cx, cy + 4);
+  }
+  return tex(c);
+}
+
+/* ── the tote board ────────────────────────────────────────────────────────────────────── */
+
+/**
+ * The infield tote board (1024 × 512): the title, the lap and the running order with each lane's
+ * colours. `draw` repaints it (call only when something on it changes).
+ */
+export function toteBoard() {
+  const W = 1024;
+  const H = 512;
+  const { c, ctx } = canvas(W, H);
+  const t = tex(c);
+  const draw = (title: string, lap: string, rows: { lane: number; name: string; accent: string; body: string }[]) => {
+    ctx.fillStyle = "#0b0614";
+    ctx.fillRect(0, 0, W, H);
+    // LED dot field
+    ctx.fillStyle = "rgba(120, 80, 200, 0.08)";
+    for (let y = 6; y < H; y += 12) for (let x = 6; x < W; x += 12) ctx.fillRect(x, y, 4, 4);
+    ctx.fillStyle = "#ffcf6b";
+    ctx.font = `italic 600 64px ${DISPLAY}`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(title, 36, 56);
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#7df3ff";
+    ctx.font = NUM_FONT.replace("%", "54");
+    ctx.fillText(lap, W - 36, 58);
+    ctx.fillStyle = "#e9bf5a";
+    ctx.fillRect(36, 104, W - 72, 4);
+    const rowH = 93;
+    rows.slice(0, 6).forEach((r, k) => {
+      const col = k < 3 ? 0 : 1;
+      const x = 48 + col * 490;
+      const yy = 140 + (k % 3) * rowH;
+      ctx.textAlign = "left";
+      ctx.fillStyle = k === 0 ? "#ffe08a" : "#d9c9f5";
+      ctx.font = NUM_FONT.replace("%", "44");
+      ctx.fillText(`${k + 1}`, x, yy + 22);
+      ctx.beginPath();
+      ctx.arc(x + 88, yy + 22, 30, 0, Math.PI * 2);
+      ctx.fillStyle = r.accent;
+      ctx.fill();
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = r.body;
+      ctx.stroke();
+      ctx.fillStyle = inkFor(r.accent);
+      ctx.textAlign = "center";
+      ctx.font = NUM_FONT.replace("%", "34");
+      ctx.fillText(`${r.lane + 1}`, x + 88, yy + 24);
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#fbf6ec";
+      ctx.font = `600 46px "Helvetica Neue", Arial, sans-serif`;
+      ctx.fillText(r.name.toUpperCase(), x + 136, yy + 24);
+    });
     t.needsUpdate = true;
-  });
-  return { map: t, stop };
+  };
+  return { map: t, draw };
 }
 
 /* ── line, numbers, medallions ─────────────────────────────────────────────────────────── */
@@ -156,36 +299,6 @@ export function bannerTexture(cols: number, rows: number) {
       ctx.fillRect(x * S, y * S, S, S);
     }
   return tex(c, true, 8);
-}
-
-/**
- * The lane numbers painted in gold on the felt before the gate: one strip, one number per lane,
- * top of each glyph toward the gate (they read from the front).
- */
-export function laneNumberTexture(lanes: number) {
-  const C = 128;
-  const { c, ctx } = canvas(C, C * lanes);
-  const draw = () => {
-    ctx.clearRect(0, 0, C, C * lanes);
-    for (let i = 0; i < lanes; i++) {
-      ctx.save();
-      ctx.translate(C / 2, C * i + C / 2);
-      ctx.rotate(Math.PI / 2);
-      ctx.fillStyle = "#e7bf5c";
-      ctx.font = `600 92px ${DISPLAY}`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(String(i + 1), 0, 6);
-      ctx.restore();
-    }
-  };
-  draw();
-  const t = tex(c);
-  const stop = whenFont(() => {
-    draw();
-    t.needsUpdate = true;
-  });
-  return { map: t, stop };
 }
 
 /** the place medallions in one strip: gold, silver, bronze, then plum with gold numerals */

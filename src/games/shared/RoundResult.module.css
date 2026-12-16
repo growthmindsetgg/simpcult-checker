@@ -1,0 +1,115 @@
+/* the end-of-round slip: a brass-edged strip under the controls, same in every game */
+.slip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  /* holds its height before the first result so nothing below jumps */
+  min-height: 72px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid rgb(var(--gold-rgb) / 0.28);
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.045), rgb(255 255 255 / 0) 60%),
+    rgb(20 12 40 / 0.72);
+  transition: border-color 300ms var(--ease-out), box-shadow 300ms var(--ease-out);
+}
+.slip[data-tone="up"] {
+  border-color: rgb(255 63 174 / 0.55);
+  box-shadow: 0 0 0 1px rgb(255 63 174 / 0.12), 0 10px 40px -18px rgb(255 63 174 / 0.55);
+}
+
+.readout {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  min-width: 0;
+}
+/* a new result slides up into place (interruptible: it's a plain enter, keyed per round) */
+.slip:not([data-tone="idle"]) .readout {
+  animation: land 320ms var(--ease-out) both;
+}
+@keyframes land {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.label {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.net {
+  font-family: var(--display);
+  font-size: clamp(26px, 6vw, 34px);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.net small {
+  font-family: inherit;
+  font-size: 15px;
+  font-style: italic;
+  color: var(--text-2);
+}
+.slip[data-tone="up"] .net {
+  color: var(--neon-hot);
+  text-shadow: 0 0 18px rgb(255 63 174 / 0.45);
+}
+.slip[data-tone="down"] .net {
+  color: var(--text-2);
+}
+.balance {
+  font-size: 14px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.note {
+  flex-basis: 100%;
+  font-size: 13px;
+  color: var(--gold-hi);
+}
+
+.keys {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+/* thumb-sized on every screen */
+.key {
+  min-height: 44px;
+}
+
+@media (max-width: 520px) {
+  .slip {
+    padding: 12px;
+  }
+  .keys {
+    width: 100%;
+  }
+  .key {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+}
+
+/* a game whose phone layout already fills the screen with its own result plaque and play key */
+@media (max-width: 639px) {
+  .slip[data-phone-off] {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slip:not([data-tone="idle"]) .readout {
+    animation: none;
+  }
+}

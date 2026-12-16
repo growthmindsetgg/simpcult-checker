@@ -1,10 +1,11 @@
 "use client";
 /**
  * Effects, all pure functions of the show clock (so they are right on any frame rate):
- *   dust    soft lavender puffs kicked up behind each rolling ball, by speed
+ *   dust    puffs of warm track dirt kicked up behind each runner, by speed
+ *   flashes camera flashes popping in the grandstand, a storm of them at the finish
  *   glitter gold twinkles around the winner when the player backed it (they cross the bloom)
- *   confetti gold leaf fired from the finish arch over the winner when the player won: it
- *           flutters down, glints as it turns, and stays on the felt for the result
+ *   confetti gold leaf fired over the winner when the player won: it flutters down, glints as it
+ *           turns, and stays on the track for the result
  * Mounted from the start (hidden by alpha 0 or scale 0), so nothing compiles at the finish.
  */
 import { useFrame } from "@react-three/fiber";
@@ -26,13 +27,16 @@ import {
   type PerspectiveCamera,
 } from "three";
 import type { ShowFrame } from "./frame";
-import { BALL_R, RACER_SCALE, FINISH_X, GATE_OPEN_MS, LANES, TRACK_HALF_W, clamp01, laneZ, lanesAt, rng, setValue, speedsAt } from "./layout";
+import { LANES, RACER_SCALE, clamp01, distancesAt, laneD, makePoint, pathAt, planOf, rng, setValue, speedsAt } from "./layout";
+import { STAND } from "./Track";
 import { softDot } from "./textures";
 
 type Tier = { quality: "high" | "mid"; constrained: boolean };
 
 const DUST_PERIOD = 520;
 const GLITTER = 48;
+const FLASHES = 40;
+const pt = makePoint();
 
 /** a cheap hash → 0..1 */
 const hash = (a: number, b: number, c: number) => {
@@ -44,7 +48,7 @@ export function Fx({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier
   const perLane = tier.quality === "high" ? 12 : tier.constrained ? 6 : 9;
   const confettiN = tier.quality === "high" ? 240 : tier.constrained ? 80 : 140;
   const dustN = perLane * LANES;
-  const pointsN = dustN + GLITTER;
+  const pointsN = dustN + GLITTER + FLASHES;
 
   const res = useMemo(() => {
     const geo = new BufferGeometry();
@@ -72,10 +76,11 @@ export function Fx({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier
     // confetti: per-piece launch parameters (seeded)
     const r = rng(2024);
     const pieces = Array.from({ length: confettiN }, (_, k) => {
+      // two cannons either side of the winner, firing up and inward (offsets from the winner)
       const side = k % 2 ? 1 : -1;
-      const origin = new Vector3(FINISH_X, 2.5, side * (TRACK_HALF_W + 0.24));
-      const aim = new Vector3(FINISH_X + 1.4 + (r() - 0.3) * 2.2, 2.2 + r() * 1.6, side * (0.4 + r() * 1.6) * -0.4).sub(origin).normalize();
-      const speed = 4.2 + r() * 3.4;
+      const origin = new Vector3((r() - 0.5) * 0.6, 0.3, side * 1.6);
+      const aim = new Vector3((r() - 0.5) * 1.6, 3.2 + r() * 1.4, -side * (0.6 + r() * 0.9)).normalize();
+      const speed = 3.6 + r() * 2.8;
       const tone = r();
       const color = tone < 0.65 ? new Color(1.0, 0.74, 0.3) : tone < 0.85 ? new Color(1.0, 0.56, 0.42) : new Color(1.0, 0.94, 0.8);
       return {
@@ -114,6 +119,7 @@ export function Fx({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier
     () => ({
       xb: new Array<number>(LANES).fill(0),
       vb: new Array<number>(LANES).fill(0),
+      fwd: new Vector3(),
       m: new Matrix4(),
       q: new Quaternion(),
       q2: new Quaternion(),
@@ -137,6 +143,7 @@ export function Fx({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier
     const s = f.script;
 
     /* dust */
+    const runStart = s ? planOf(s).runStart : Infinity;
     for (let j = 0; j < perLane; j++) {
       const o = (j / perLane) * DUST_PERIOD;
       let ok = false;
@@ -147,8 +154,8 @@ export function Fx({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier
         const b = f.ms - since;
         cycle = Math.floor((f.ms - o) / DUST_PERIOD);
         age = since / DUST_PERIOD;
-        if (b > GATE_OPEN_MS + 120) {
-          lanesAt(s, b, tmp.xb);
+        if (b > runStart + 80) {
+          distancesAt(s, b, tmp.xb);
           speedsAt(s, b, tmp.vb);
           ok = true;
         }
@@ -162,10 +169,13 @@ export function Fx({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier
         }
         const h1 = hash(i, j, cycle);
         const h2 = hash(j, cycle, i + 3);
-        const a = Math.pow(1 - age, 1.8) * clamp01(tmp.vb[i] / 2.2) * 0.2;
-        pos.setXYZ(k, tmp.xb[i] - BALL_R * RACER_SCALE * 0.7 - age * (0.2 + h1 * 0.25), 0.035 + age * (0.12 + h2 * 0.1), laneZ(i) + (h1 - 0.5) * 0.2 + (h2 - 0.5) * age * 0.3);
-        col.setXYZ(k, 0.72 * a, 0.5 * a, 1.0 * a);
-        size.setX(k, 0.1 + age * 0.28);
+        const a = Math.pow(1 - age, 1.8) * clamp01(tmp.vb[i] / 2.4) * 0.16;
+        // kicked up at the hind paws where the runner was, drifting back and out
+        const back = 0.32 * RACER_SCALE + age * (0.25 + h1 * 0.3);
+        pathAt(tmp.xb[i] - back, laneD(i, tmp.xb[i]) + (h1 - 0.5) * 0.25 + (h2 - 0.5) * age * 0.35, pt);
+        pos.setXYZ(k, pt.x, 0.04 + age * (0.14 + h2 * 0.12), pt.z);
+        col.setXYZ(k, 0.95 * a, 0.68 * a, 0.48 * a);
+        size.setX(k, 0.12 + age * 0.34);
       }
     }
 
@@ -186,10 +196,30 @@ export function Fx({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier
       const th = hash(g, cyc, 1) * Math.PI * 2;
       const rr = 0.25 + hash(cyc, g, 2) * 0.45;
       const yy = 0.35 + hash(g, cyc, 3) * 0.75 + age * 0.25;
-      pos.setXYZ(k, f.x[w] + Math.cos(th) * rr, yy, laneZ(w) + Math.sin(th) * rr);
+      pos.setXYZ(k, f.px[w] + Math.cos(th) * rr, yy, f.pz[w] + Math.sin(th) * rr);
       const b = Math.pow(Math.sin(age * Math.PI), 3) * (reduced ? 2.2 : 5.0);
       col.setXYZ(k, 1.0 * b, 0.78 * b, 0.4 * b);
       size.setX(k, 0.02 + 0.035 * Math.sin(age * Math.PI));
+    }
+    /* camera flashes in the stand: a few while they run, a storm at the finish */
+    const rate = !f.round ? 0.06 : f.celebrate >= 0 ? (f.celebrate < 4 ? 0.9 : 0.3) : f.started ? 0.22 : 0.1;
+    for (let q = 0; q < FLASHES; q++) {
+      const k = dustN + GLITTER + q;
+      const period = 0.7 + hash(q, 3, 3) * 1.3;
+      const tt = f.t + hash(q, 7, 1) * period;
+      const cyc = Math.floor(tt / period);
+      const age = (tt % period) / period;
+      const live = hash(q, cyc, 4) < rate && !reduced;
+      if (!live || age > 0.12) {
+        col.setXYZ(k, 0, 0, 0);
+        size.setX(k, 0);
+        continue;
+      }
+      const row = Math.floor(hash(cyc, q, 5) * STAND.rows);
+      pos.setXYZ(k, (hash(q, cyc, 6) - 0.5) * STAND.halfLen * 1.9, STAND.rise * (row + 1) + 0.45, STAND.z0 + (row + 0.4) * STAND.step);
+      const b = 6 * (1 - age / 0.12);
+      col.setXYZ(k, b, b, b * 1.05);
+      size.setX(k, 0.16);
     }
     pos.needsUpdate = col.needsUpdate = size.needsUpdate = true;
 
@@ -197,7 +227,16 @@ export function Fx({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier
     const m = confetti.current;
     if (m) {
       const on = f.round && f.won && w >= 0 && f.celebrate >= 0;
-      const T = f.celebrate - 0.12;
+      const T = f.celebrate - 1.15;
+      // fired where the winner comes to rest
+      let ax = 0;
+      let az = 0;
+      if (on && s) {
+        distancesAt(s, f.cross[w] + 8000, tmp.xb);
+        pathAt(tmp.xb[w], laneD(w, tmp.xb[w]), pt);
+        ax = pt.x;
+        az = pt.z;
+      }
       const drag = 0.42;
       const g = 2.3;
       for (let k = 0; k < res.pieces.length; k++) {
@@ -223,8 +262,7 @@ export function Fx({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier
           tmp.q.setFromAxisAngle(pc.axis, pc.spin * t + pc.phase);
           bright = 0.6 + (reduced ? 1.6 : 3.8) * Math.pow(Math.abs(Math.sin(pc.spin * t * 0.5 + pc.phase)), 10);
         }
-        x = Math.max(FINISH_X - 2.5, x);
-        m.setMatrixAt(k, tmp.m.compose(tmp.p.set(x, y, z), tmp.q, tmp.s));
+        m.setMatrixAt(k, tmp.m.compose(tmp.p.set(ax + x, y, az + z), tmp.q, tmp.s));
         m.setColorAt(k, tmp.c.copy(pc.color).multiplyScalar(bright));
       }
       m.instanceMatrix.needsUpdate = true;

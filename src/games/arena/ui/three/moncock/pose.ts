@@ -6,7 +6,8 @@
  * HOLD_END, then the rest of the blow plays a little faster, so the show still ends exactly
  * when the shell expects.
  */
-import type { Blow } from "../../../engine";
+import type { BlowKind } from "../../../engine";
+type Blow = { kind: BlowKind };
 import { ARM_REST, HIP_Y, type Rooster } from "./rooster";
 import { clamp01, easeIn, easeInOut, easeOut, easeOutBack, easeOutBounce, lerp, pulse, seg, smooth, spring } from "./util";
 
@@ -24,6 +25,8 @@ export type ArmPose = { yaw: number; pitch: number; len: number };
 export type Pose = {
   /** step toward the opponent (m, along the line between them) */
   x: number;
+  /** toward the back of the pit (m): the corners between rounds */
+  back: number;
   /** whole-body hop */
   y: number;
   /** extra turn toward the camera (rad) */
@@ -57,7 +60,7 @@ export type Pose = {
 
 export function newPose(): Pose {
   return {
-    x: 0, y: 0, turn: 0, fall: 0, crouch: 0, lean: 0, twist: 0, roll: 0, squash: 1, puff: 0,
+    x: 0, back: 0, y: 0, turn: 0, fall: 0, crouch: 0, lean: 0, twist: 0, roll: 0, squash: 1, puff: 0,
     headPitch: 0, headYaw: 0, headRoll: 0, headFwd: 0, beak: 0,
     arm: [{ yaw: 0, pitch: 0, len: ARM_REST }, { yaw: 0, pitch: 0, len: ARM_REST }],
     wing: [0, 0], flap: [0, 0], leg: [0, 0], tailFan: 0, tailLift: 0, wattle: 0,
@@ -69,7 +72,7 @@ export function newPose(): Pose {
  * little further out; the rear hand guards the chin and throws the hook.
  */
 export function guard(p: Pose, lead: number) {
-  p.x = p.y = p.turn = p.fall = p.crouch = p.twist = p.roll = p.puff = 0;
+  p.x = p.back = p.y = p.turn = p.fall = p.crouch = p.twist = p.roll = p.puff = 0;
   p.lean = 0.06;
   p.squash = 1;
   p.headPitch = 0.05;
@@ -283,7 +286,7 @@ export function koWin(p: Pose, koT: number, now: number) {
 
 /** write a pose into the rig */
 export function applyPose(r: Rooster, p: Pose, baseX: number, dir: number, baseYaw: number) {
-  r.root.position.set(baseX + dir * p.x, Math.max(0, p.y), 0);
+  r.root.position.set(baseX + dir * p.x, Math.max(0, p.y), -p.back);
   r.root.rotation.y = baseYaw - dir * p.turn;
   r.fall.rotation.x = -p.fall;
   const hy = HIP_Y + p.crouch;
@@ -315,4 +318,147 @@ export function applyPose(r: Rooster, p: Pose, baseX: number, dir: number, baseY
   }
   r.tail.rotation.x = -0.05 - p.tailLift;
   r.tail.scale.x = 1 + p.tailFan * 0.9;
+}
+
+/* ── the other beats (u: 0..1 through the beat; HIT_T the contact) ─────────────────────────── */
+
+/** a cover-up: both gloves in front of the face, chin tucked, shoved back on contact */
+export function block(p: Pose, u: number, power: number) {
+  const up = smooth(seg(u, 0.1, 0.36)) * (1 - smooth(seg(u, 0.72, 0.98)));
+  for (let a = 0; a < 2; a++) {
+    const s = a === 0 ? 1 : -1;
+    p.arm[a].yaw = lerp(p.arm[a].yaw, -s * 0.62, up);
+    p.arm[a].pitch = lerp(p.arm[a].pitch, -0.85, up);
+    p.arm[a].len = lerp(p.arm[a].len, 0.2, up);
+  }
+  p.headPitch += 0.25 * up;
+  p.crouch -= 0.03 * up;
+  p.wing[0] += 0.12 * up;
+  p.wing[1] += 0.12 * up;
+  if (u >= HIT_T) {
+    const k = seg(u, HIT_T, 1);
+    const push = (1 - Math.exp(-k * 18)) * (1 - smooth(seg(k, 0.25, 0.9)));
+    p.x -= 0.1 * (power / 1.0) * push;
+    p.squash *= 1 - 0.05 * Math.exp(-k * 8) * Math.cos(k * 18);
+  }
+}
+
+/** a slip: duck a hook or a slam, sway off a jab or a kick */
+export function dodge(p: Pose, kind: BlowKind, u: number, attackerSide: number) {
+  const k = smooth(seg(u, HIT_T - 0.22, HIT_T - 0.02)) * (1 - smooth(seg(u, HIT_T + 0.14, 0.92)));
+  if (kind === "hook" || kind === "slam") {
+    p.crouch -= 0.13 * k;
+    p.lean += 0.3 * k;
+    p.headPitch += 0.2 * k;
+    p.squash *= 1 - 0.06 * k;
+  } else {
+    p.lean -= 0.32 * k;
+    p.x -= 0.12 * k;
+    p.roll += 0.16 * k * attackerSide;
+    p.headYaw += 0.3 * k * attackerSide;
+  }
+  p.wing[0] += 0.25 * k;
+  p.wing[1] += 0.25 * k;
+  p.tailFan += 0.2 * k;
+}
+
+/** a whiff: the blow sails through and carries the bird into a stumble */
+export function whiff(p: Pose, u: number) {
+  const s = smooth(seg(u, HIT_T, HIT_T + 0.2)) * (1 - smooth(seg(u, 0.68, 1)));
+  p.x += 0.14 * s;
+  p.lean += 0.28 * s;
+  p.roll += 0.12 * s;
+  p.headPitch += 0.2 * s;
+  p.wing[0] += 0.5 * s;
+  p.wing[1] += 0.5 * s;
+  p.flap[0] += 0.4 * s * Math.sin(u * 50);
+  p.flap[1] += 0.4 * s * Math.sin(u * 50 + 1);
+}
+
+/** tied up: wings and gloves wrapped round each other, heads down, swaying */
+export function clinch(p: Pose, c: number, now: number, side: number, leader: boolean) {
+  p.x += 0.4 * c;
+  p.lean += 0.26 * c;
+  p.headPitch += 0.3 * c;
+  for (let a = 0; a < 2; a++) {
+    const s = a === 0 ? 1 : -1;
+    p.arm[a].yaw = lerp(p.arm[a].yaw, -s * 0.85, c);
+    p.arm[a].pitch = lerp(p.arm[a].pitch, -0.55, c);
+    p.arm[a].len = lerp(p.arm[a].len, 0.5, c);
+    p.wing[a] += 0.55 * c;
+  }
+  const sway = Math.sin(now * 5.2) * c;
+  p.twist += 0.12 * sway * (side ? -1 : 1);
+  p.x += (leader ? 0.05 : -0.03) * Math.max(0, Math.sin(now * 2.6)) * c;
+  p.tailFan += 0.2 * c;
+}
+
+/** footwork: in and out, head bobbing, the odd feint */
+export function circle(p: Pose, ms: number, side: number, lead: number, feint: number) {
+  const ph = ms / 1000;
+  p.x += 0.08 * Math.sin(ph * 4.2 + side * 2.1) - 0.04;
+  p.twist += 0.06 * Math.sin(ph * 2.3 + side);
+  p.headYaw += 0.1 * Math.sin(ph * 3.1 + side * 1.3);
+  if (feint > 0) {
+    const A = p.arm[lead];
+    A.len = lerp(A.len, 0.52, feint);
+    p.x += 0.07 * feint;
+    p.headPitch += 0.06 * feint;
+  }
+}
+
+/** showboating: turns to the crowd, wings wide, puffs up and crows */
+export function crow(p: Pose, u: number, now: number) {
+  const k = smooth(seg(u, 0, 0.18)) * (1 - smooth(seg(u, 0.82, 1)));
+  p.turn += 0.75 * k;
+  p.puff += 0.12 * k;
+  p.headPitch = lerp(p.headPitch, -0.7, k);
+  p.beak = lerp(p.beak, 0.6, k) + 0.06 * Math.sin(now * 30) * k;
+  p.lean -= 0.18 * k;
+  for (let a = 0; a < 2; a++) {
+    p.wing[a] += 1.1 * k;
+    p.flap[a] += (0.3 + 0.4 * Math.sin(now * 14 + a)) * k;
+    p.arm[a].pitch = lerp(p.arm[a].pitch, -1.1, k);
+    p.arm[a].yaw = lerp(p.arm[a].yaw, (a === 0 ? 1 : -1) * 0.8, k);
+  }
+  p.tailFan += 0.6 * k;
+  p.tailLift += 0.25 * k;
+  p.wattle += 0.5 * Math.sin(now * 9) * k;
+}
+
+/** on the sand (a knockdown): over backwards, legs up, wings splayed; `a` 0..1 */
+export function floored(p: Pose, a: number, now: number, faceCam: number) {
+  p.turn += faceCam * 0.6 * a;
+  p.fall = lerp(p.fall, 1.42, a);
+  p.headPitch = lerp(p.headPitch, 0.5, a);
+  p.headRoll += 0.3 * a + 0.05 * Math.sin(now * 3) * a;
+  p.beak = lerp(p.beak, 0.35, a);
+  for (let q = 0; q < 2; q++) {
+    p.arm[q].pitch = lerp(p.arm[q].pitch, -1.5 - q * 0.3, a);
+    p.arm[q].yaw = lerp(p.arm[q].yaw, (q === 0 ? 1 : -1) * 0.9, a);
+    p.wing[q] = lerp(p.wing[q], 0.75, a);
+  }
+  p.leg[0] = lerp(p.leg[0], -0.55, a);
+  p.leg[1] = lerp(p.leg[1], -0.3, a);
+  p.y *= 1 - a;
+  p.x -= 0.1 * a;
+}
+
+/** the corner between rounds: back on the rail, wings resting on it, panting */
+export function corner(p: Pose, c: number, now: number, side: number, tired: number) {
+  const breath = Math.sin(now * (3.2 + 1.6 * tired) + side);
+  p.x += c * -0.55;
+  p.back += c * 0.85;
+  p.turn += c * 1.05;
+  p.lean += c * -0.16;
+  p.puff += c * 0.04 * breath * (0.5 + tired);
+  p.squash *= 1 + c * 0.025 * breath;
+  p.beak = lerp(p.beak, 0.18 + 0.15 * Math.abs(breath) * tired, c);
+  p.headPitch += c * (-0.15 + 0.08 * tired);
+  for (let a = 0; a < 2; a++) {
+    p.wing[a] += 0.55 * c;
+    p.flap[a] += -0.15 * c;
+    p.arm[a].pitch = lerp(p.arm[a].pitch, -0.15, c);
+    p.arm[a].len = lerp(p.arm[a].len, 0.26, c);
+  }
 }

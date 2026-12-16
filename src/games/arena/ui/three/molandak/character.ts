@@ -176,6 +176,8 @@ export function quillLayout(count: number) {
     if (p.x - 0.9 * p.y > 0.12) continue;
     if (p.distanceTo(CAP) < 0.125) continue;
     if (Math.hypot(p.x - EAR_AT.x, p.y - EAR_AT.y, Math.abs(p.z) - EAR_AT.z) < 0.045) continue;
+    // the saddle cloth's two flank panels lie on the skin (a crest of quills stays up the spine)
+    if (inCloth(p)) continue;
     n.set(d.x / BODY.a, d.y / BODY.b, d.z / BODY.c).normalize();
     const top = Math.max(0, n.y);
     dir
@@ -210,17 +212,78 @@ export function quillLayout(count: number) {
   return { mats, shade };
 }
 
+/* ── saddle cloth ──────────────────────────────────────────────────────────────────────── */
+
+/** the cloth's extent: along the body (x) and round from the spine (radians either side) */
+const CLOTH = { x0: -0.2, x1: 0.035, p0: 0.34, p1: 1.38 } as const;
+function inCloth(p: Vector3): boolean {
+  if (p.x < CLOTH.x0 - 0.01 || p.x > CLOTH.x1 + 0.01) return false;
+  const phi = Math.atan2(Math.abs(p.z) / BODY.c, p.y / BODY.b);
+  return phi > CLOTH.p0 - 0.06 && phi < CLOTH.p1 + 0.08;
+}
+
+/**
+ * The saddle cloth: two satin panels on the flanks, fitted to the body a little above the skin,
+ * the lower edge flared out a touch. UV: u 0..0.5 the left panel (top edge at 0.5), 0.5..1 the
+ * right; v from the tail end to the shoulder.
+ */
+export function clothGeometry(): BufferGeometry {
+  const NU = 14;
+  const NV = 10;
+  const panels: BufferGeometry[] = [];
+  for (const side of [-1, 1]) {
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    for (let j = 0; j <= NV; j++) {
+      const v = j / NV;
+      const x = CLOTH.x0 + (CLOTH.x1 - CLOTH.x0) * v;
+      const sx = Math.sqrt(Math.max(0, 1 - (x / BODY.a) ** 2));
+      for (let i = 0; i <= NU; i++) {
+        const w = i / NU; // 0 at the spine edge, 1 at the hem
+        const phi = CLOTH.p0 + (CLOTH.p1 - CLOTH.p0) * w;
+        const off = 0.02 + 0.018 * w * w;
+        let y = BODY.b * sx * Math.cos(phi);
+        if (y < 0) y *= 0.74;
+        const z = side * (BODY.c * sx * Math.sin(phi) + off * Math.sin(phi));
+        y += off * Math.cos(phi);
+        pos.push(x, y, z);
+        uv.push(side < 0 ? 0.5 - 0.5 * w : 0.5 + 0.5 * w, v);
+      }
+    }
+    for (let j = 0; j < NV; j++)
+      for (let i = 0; i < NU; i++) {
+        const a = j * (NU + 1) + i;
+        const b = a + 1;
+        const c = a + NU + 1;
+        const d = c + 1;
+        if (side > 0) idx.push(a, c, b, b, c, d);
+        else idx.push(a, b, c, b, d, c);
+      }
+    const g = new BufferGeometry();
+    g.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute("uv", new BufferAttribute(new Float32Array(uv), 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    panels.push(g);
+  }
+  const g = mergeGeometries(panels, false)!;
+  panels.forEach((p) => p.dispose());
+  return g;
+}
+
 /* ── legs ──────────────────────────────────────────────────────────────────────────────── */
 
-/** a stubby leg from the hip (y 0) down, its paw darker */
+/** a short running leg from the hip (y 0) down (its foot 0.167 below), its paw darker */
+export const LEG_LEN = 0.167;
 export function legGeometry(): BufferGeometry {
-  const g = new CapsuleGeometry(0.03, 0.085, 6, 12);
-  g.translate(0, -0.06, 0);
+  const g = new CapsuleGeometry(0.033, 0.12, 6, 12);
+  g.translate(0, -0.075, 0);
   const pos = g.getAttribute("position");
   const col = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
     const y = pos.getY(i);
-    const k = y < -0.1 ? 0.55 : 1;
+    const k = y < -0.13 ? 0.5 : 1;
     col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = k;
   }
   g.setAttribute("color", new BufferAttribute(col, 3));
