@@ -47,12 +47,21 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* skip rides on the stage, where your eyes (and thumb) are during the show */
+.skip {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 3;
+  min-height: 44px;
+  backdrop-filter: blur(6px);
+}
 .stage {
   position: relative;
   aspect-ratio: 16 / 8;
   /* a phone on its side: the whole stage fits under the menu */
-  max-height: calc(100svh - 96px);
-  width: 100%;
+  width: min(100%, calc((100svh - 96px) * 2));
+  margin-inline: auto;
   /* clear the fixed menu when play brings the stage back into view */
   scroll-margin-top: 76px;
   border-radius: 18px;

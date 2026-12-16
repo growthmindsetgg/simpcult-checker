@@ -8,6 +8,8 @@
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
+  /* clear the fixed menu when it's scrolled into view */
+  scroll-margin: 80px 0 12px;
   /* holds its height before the first result so nothing below jumps */
   min-height: 72px;
   padding: 12px 14px;

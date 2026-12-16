@@ -41,15 +41,26 @@ export type RoundResultProps = {
 
 export function RoundResult({ net, balance, unit, roundKey, againLabel, onAgain, againDisabled, primary, focusOnResult, note, demo, idle, offOnPhone }: RoundResultProps) {
   const againRef = useRef<HTMLButtonElement>(null);
+  const slipRef = useRef<HTMLElement>(null);
   const done = net !== null;
   const tone = !done ? "idle" : net > 0 ? "up" : net < 0 ? "down" : "flat";
 
   useEffect(() => {
-    if (done && focusOnResult) againRef.current?.focus({ preventScroll: true });
+    if (!done || !focusOnResult) return;
+    // a long show: you may have scrolled away (to skip, to read the cards); bring the result to you
+    const el = slipRef.current;
+    if (el) {
+      const r = el.getBoundingClientRect();
+      if (r.top < 64 || r.bottom > window.innerHeight) {
+        const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        el.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
+      }
+    }
+    againRef.current?.focus({ preventScroll: true });
   }, [done, focusOnResult, roundKey]);
 
   return (
-    <section className={s.slip} data-tone={tone} data-phone-off={offOnPhone || undefined} aria-label={`last ${unit}`}>
+    <section ref={slipRef} className={s.slip} data-tone={tone} data-phone-off={offOnPhone || undefined} aria-label={`last ${unit}`}>
       <div className={s.readout} key={roundKey ?? "idle"} role="status" aria-live="polite" aria-atomic>
         {done ? (
           <>

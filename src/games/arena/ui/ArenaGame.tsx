@@ -142,8 +142,28 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
           <img className={s.still} src={`/games/${game}/stage.webp`} alt="" width={1600} height={800} fetchPriority="high" decoding="async" data-dim={g.lineup ? "1" : undefined} />
           <FlatShow />
         </div>
+        {g.phase === "showing" ? (
+          <button type="button" className={`btn btn-ghost btn-sm ${s.skip}`} onClick={g.skip}>
+            Skip to the finish
+          </button>
+        ) : null}
         {tier && open3d && <ArenaStage game={game} quality={tier.quality} constrained={tier.constrained} reducedMotion={reduced} className={s.canvas} />}
       </div>
+
+      {g.phase === "result" && g.last ? (
+        <RoundResult
+          unit={cfg.playUnit}
+          net={g.last.win - g.last.stake}
+          balance={g.balance}
+          roundKey={g.last.roundId}
+          againLabel={`Next ${cfg.playUnit} · ${fmt(g.stake)}`}
+          onAgain={g.again}
+          primary
+          focusOnResult
+          demo={demo}
+          note={g.message}
+        />
+      ) : null}
 
       {g.status === "signedOut" ? (
         <div className={s.panel}>
@@ -217,20 +237,7 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
             })}
           </div>
 
-          {g.phase === "result" && g.last ? (
-            <RoundResult
-              unit={cfg.playUnit}
-              net={g.last.win - g.last.stake}
-              balance={g.balance}
-              roundKey={g.last.roundId}
-              againLabel={`Next ${cfg.playUnit} · ${fmt(g.stake)}`}
-              onAgain={g.again}
-              primary
-              focusOnResult
-              demo={demo}
-              note={g.message}
-            />
-          ) : (
+          {g.phase === "result" ? null : (
             <div className={s.controls}>
               <div className={s.stakes} role="radiogroup" aria-label="Stake">
                 {BET_STEPS.map((b) => (
@@ -240,8 +247,8 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
                 ))}
               </div>
               {g.phase === "showing" ? (
-                <button type="button" className="btn btn-ghost btn-lg" onClick={g.skip}>
-                  Skip to the finish
+                <button type="button" className="btn btn-primary btn-lg" disabled>
+                  {cfg.kind === "race" ? "they’re off…" : "fight on…"}
                 </button>
               ) : (
                 <button type="button" className="btn btn-primary btn-lg" disabled={g.pick < 0 || !g.commit || (g.balance ?? 0) < g.stake} onClick={playNow}>
