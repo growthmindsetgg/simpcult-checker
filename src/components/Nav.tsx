@@ -15,8 +15,9 @@ function subscribeScroll(cb: () => void) {
 }
 
 export const NAV_ITEMS = [
-  { href: "/games/slot", match: "/games", label: "Machine", note: "Spin your points" },
+  { href: "/games", match: "/games", label: "Machine", note: "Six tables: slot, roulette, 21, fights, derby" },
   { href: "/portal", match: "/portal", label: "Earn", note: "Check in, post, bring alpha" },
+  { href: "/portal#leaderboard", match: "#leaderboard", label: "Leaderboard", note: "Who’s on top this season" },
   { href: "/dao", match: "/dao", label: "DAO", note: "One NFT, one vote" },
   { href: "/join", match: "/join", label: "Join", note: "Start earning" },
 ];

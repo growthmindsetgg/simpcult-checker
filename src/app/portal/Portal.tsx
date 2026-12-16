@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useAccount, useDisconnect } from "wagmi";
 import { useQuery } from "@tanstack/react-query";
@@ -135,6 +135,16 @@ export function Portal() {
     requestAnimationFrame(() => goTo("submit", `tab-${kind}`));
   };
 
+  // /portal#leaderboard (the menu's Leaderboard link): the board renders after the page's data,
+  // so the browser's own jump to the anchor misses it; scroll there once it's on the page
+  const jumped = useRef(false);
+  const boardShown = view !== "loading" && view !== "jammed";
+  useEffect(() => {
+    if (jumped.current || !boardShown || window.location.hash !== "#leaderboard") return;
+    jumped.current = true;
+    requestAnimationFrame(() => goTo("leaderboard"));
+  }, [boardShown]);
+
   const myRank = m?.rank;
   const pending = m ? m.submissions.filter((x) => x.status === "pending").length : 0;
 
@@ -142,6 +152,7 @@ export function Portal() {
     <Fold
       id="leaderboard"
       title="Leaderboard"
+      defaultOpen
       peek={myRank?.rank ? `You’re #${myRank.rank}` : season.data ? `${fmt(season.data.simps)} earning` : undefined}
     >
       <Board me={address} myRank={myRank} warming={warming} onSignIn={address ? undefined : signIn} />

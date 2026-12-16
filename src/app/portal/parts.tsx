@@ -1059,9 +1059,9 @@ function PrintedReceipt({ sub }: { sub: Submission }) {
  * A native <details>: keyboard and screen readers get the disclosure for
  * free. Left uncontrolled so a refetch never snaps an open section shut.
  */
-export function Fold({ id, title, peek, children }: { id: string; title: string; peek?: ReactNode; children: ReactNode }) {
+export function Fold({ id, title, peek, defaultOpen, children }: { id: string; title: string; peek?: ReactNode; defaultOpen?: boolean; children: ReactNode }) {
   return (
-    <details className={s.fold} id={id}>
+    <details className={s.fold} id={id} open={defaultOpen}>
       <summary className={s.foldSum}>
         <h2 className={s.foldTitle}>{title}</h2>
         {peek && <span className={s.foldPeek}>{peek}</span>}
