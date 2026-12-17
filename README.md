@@ -78,6 +78,27 @@ Server-only (secrets):
 - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_GROUP_ID`, `TELEGRAM_WEBHOOK_SECRET`
 - `CRON_SECRET` — matches `vercel.json`'s daily cron auth
 
+## 2b. run on Monad testnet (chain 10143)
+
+Set `NEXT_PUBLIC_CHAIN=testnet` at build time. The site, wallet modal,
+sign-in and server reads then use Monad testnet (`testnet-rpc.monad.xyz`,
+explorer `testnet.monadexplorer.com`). Unset, it stays on mainnet (143).
+
+A testnet deploy needs:
+
+- its own Upstash database: never point it at production's, or testnet
+  rounds would move real points
+- `NEXT_PUBLIC_NFT_ADDRESS` set to a testnet copy of the collection (there
+  is no default on testnet)
+- `MONAD_RPC` either unset or set to a testnet RPC
+
+Vercel previews refuse every game round (arena, slot, roulette, blackjack),
+because previews share production's points database.
+
+Still mainnet-only for now: staking addresses (`src/lib/staking/config.ts`),
+the Monad card and "50+ Monad txs" eligibility checks (`src/lib/points/`),
+and `contracts/foundry.toml`.
+
 ## 3. deploy the DAO contract (Monad mainnet, chain 143)
 
 ```bash
