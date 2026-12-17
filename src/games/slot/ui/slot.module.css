@@ -58,7 +58,7 @@
   margin-top: auto;
   padding-top: 56px;
   /* the machine's voice line sits on at least ~70% plum, so it holds 4.5:1 over the lit cabinet */
-  background: linear-gradient(to top, rgb(28 13 41 / 0.94) 0%, rgb(28 13 41 / 0.84) 55%, rgb(28 13 41 / 0.7) 78%, transparent 100%);
+  background: linear-gradient(to top, rgb(30 10 76 / 0.94) 0%, rgb(30 10 76 / 0.84) 55%, rgb(30 10 76 / 0.7) 78%, transparent 100%);
 }
 /* the zoom punch on large wins scales the view from about where the reels sit */
 .room[data-mode="stage"] .stage {
@@ -78,7 +78,7 @@
   box-shadow:
     var(--hairline),
     inset 0 2px 0 rgb(255 220 240 / 0.07),
-    0 60px 120px -50px rgba(14, 9, 28, 0.85),
+    0 60px 120px -50px rgba(12, 4, 44, 0.85),
     0 0 140px -40px rgb(110 84 255 / 0.3);
 }
 .topper {
@@ -137,7 +137,7 @@
   padding: 9px;
   border-radius: 8px;
   background:
-    linear-gradient(#140a1f, #140a1f) content-box,
+    linear-gradient(#170638, #170638) content-box,
     linear-gradient(150deg, var(--gold-hi), #b8862f 28%, var(--gold-lo) 52%, var(--gold) 78%, var(--gold-hi));
   box-shadow:
     inset 0 1px 0 rgb(255 245 210 / 0.8),
@@ -148,7 +148,7 @@
   position: relative;
   padding: 6px;
   border-radius: 3px;
-  background: #140a1f;
+  background: #170638;
   box-shadow: inset 0 3px 12px rgb(0 0 0 / 0.95);
   transition: opacity 0.25s var(--ease);
 }
@@ -370,7 +370,7 @@
   background: var(--noise), rgb(26 7 20 / 0.94);
   box-shadow:
     var(--hairline),
-    0 24px 60px -24px rgba(14, 9, 28, 0.8);
+    0 24px 60px -24px rgba(12, 4, 44, 0.8);
   transform: translateX(-50%);
   /* the counter's companion: it arrives a beat after the line starts drawing */
   transition:
@@ -416,7 +416,7 @@
   color: var(--text);
   text-align: center;
   text-wrap: balance;
-  text-shadow: 0 1px 12px rgb(28 13 41 / 0.9);
+  text-shadow: 0 1px 12px rgb(30 10 76 / 0.9);
   transition: opacity 0.2s var(--ease);
 }
 .hudVoice[data-quiet] {
@@ -436,10 +436,10 @@
   display: grid;
   grid-template-columns: auto auto;
   border-radius: 3px;
-  background: var(--noise), linear-gradient(180deg, #3d2156, #2a1640);
+  background: var(--noise), linear-gradient(180deg, #4a1f9e, #2f1172);
   box-shadow:
     var(--hairline),
-    0 18px 40px -20px rgba(14, 9, 28, 0.8);
+    0 18px 40px -20px rgba(12, 4, 44, 0.8);
 }
 .plaqueCell {
   display: grid;
@@ -520,7 +520,7 @@
   height: 68px; /* level with the spin key */
   padding: 0 14px 3px; /* 3px: the keys stand on their skirts */
   border-radius: var(--key-radius-xl, 12px);
-  background: rgb(28 13 41 / 0.72);
+  background: rgb(30 10 76 / 0.72);
   box-shadow: var(--hairline);
 }
 .betValue {
@@ -609,7 +609,7 @@
   padding: 15px 18px 14px 20px;
   isolation: isolate;
   color: var(--paper-ink);
-  filter: drop-shadow(0 20px 24px rgba(14, 9, 28, 0.5));
+  filter: drop-shadow(0 20px 24px rgba(12, 4, 44, 0.5));
 }
 /* the stock lives on a layer whose top and bottom edges are punched with a mask (the
    perforations read over any frame), so the stamp above it is never clipped */
@@ -682,7 +682,7 @@
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgb(14 9 28 / 0.6);
+  background: rgb(12 4 44 / 0.6);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.26s var(--ease);
@@ -703,11 +703,11 @@
   /* the notch / home bar / rounded corners: the panel paints edge to edge, its content stays clear */
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 0;
   contain: layout paint;
-  background: var(--noise), linear-gradient(180deg, #3a1f52, #271338);
+  background: var(--noise), linear-gradient(180deg, #3a1f52, #2a0d66);
   box-shadow:
     -1px 0 0 var(--gold-lo),
     inset 1px 0 0 rgb(246 220 149 / 0.2),
-    -30px 0 80px -20px rgba(14, 9, 28, 0.8);
+    -30px 0 80px -20px rgba(12, 4, 44, 0.8);
   transform: translateX(104%);
   visibility: hidden;
   transition:
@@ -887,7 +887,7 @@
   height: 44px;
   padding: 0 12px;
   border-radius: var(--key-radius-sm, 6px);
-  background: rgb(14 9 28 / 0.45);
+  background: rgb(12 4 44 / 0.45);
   box-shadow: var(--hairline);
   color: var(--text);
   font-family: var(--f-mono);
@@ -988,7 +988,7 @@
   text-wrap: balance;
 }
 .room[data-mode="stage"] .credits {
-  background: rgb(28 13 41 / 0.94);
+  background: rgb(30 10 76 / 0.94);
 }
 /* the art credits arrive with the art manifest, seconds after first paint: on narrow screens they
    wrap to four lines, so the line keeps that room from the start (the bottom-anchored HUD sat on

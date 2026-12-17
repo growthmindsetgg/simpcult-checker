@@ -1,247 +1,370 @@
-/* The games hub: one lit table on a Monad-purple field, one reserved table on cream. */
+/* The game-choice screen: two neon-signed rooms of lit cabinets on the electric-violet floor. */
 
 .hub {
   width: 100%;
-  max-width: 1120px;
+  max-width: 1200px;
   margin-inline: auto;
-  padding: clamp(112px, 13vw, 148px) max(var(--gutter, 20px), env(safe-area-inset-right)) clamp(80px, 9vw, 120px)
+  padding: clamp(104px, 12vw, 140px) max(var(--gutter, 20px), env(safe-area-inset-right)) clamp(80px, 9vw, 120px)
     max(var(--gutter, 20px), env(safe-area-inset-left));
   color: var(--text);
 }
 
+/* ── the sign over the door ─────────────────────────────────────── */
 .head {
-  max-width: 640px;
+  max-width: 720px;
 }
-/* size, weight and tracking come from .t-h1 (the one h1 token) */
+.kicker {
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--gold-hi);
+}
 .title {
+  margin-top: 10px;
   color: var(--text);
 }
+.neonWord {
+  font-style: italic;
+  color: #ffe3f5;
+  text-shadow:
+    0 0 6px rgb(255 63 174 / 0.9),
+    0 0 22px rgb(255 63 174 / 0.75),
+    0 0 60px rgb(255 63 174 / 0.45);
+  animation: flicker 2.6s steps(1, end) 0.3s both;
+}
+@keyframes flicker {
+  0% {
+    opacity: 0.15;
+  }
+  6% {
+    opacity: 1;
+  }
+  9% {
+    opacity: 0.3;
+  }
+  13%,
+  100% {
+    opacity: 1;
+  }
+}
 .lead {
-  margin-top: 18px;
-  max-width: 48ch;
+  margin-top: 16px;
+  max-width: 50ch;
   font-size: clamp(16px, 1.3vw, 18px);
   line-height: 1.55;
   color: var(--text-2);
   text-wrap: pretty;
 }
 
-.floor {
-  display: grid;
-  gap: 28px;
-  margin-top: clamp(40px, 5vw, 64px);
+/* ── a room ─────────────────────────────────────────────────────── */
+.room {
+  margin-top: clamp(44px, 6vw, 72px);
 }
-/* the lit tables: one row of equal cards on desktop, art over text */
-.tables {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 24px;
-  align-items: stretch;
+.roomHead {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-bottom: 18px;
 }
-.tables .feature {
-  grid-template-columns: 1fr;
-  grid-template-rows: auto 1fr;
+.sign {
+  font-family: var(--display);
+  font-style: italic;
+  font-size: clamp(28px, 3.4vw, 40px);
+  line-height: 1;
+  color: #fff4fb;
+  text-shadow:
+    0 0 4px rgb(255 255 255 / 0.6),
+    0 0 18px rgb(180 140 255 / 0.85),
+    0 0 44px rgb(124 92 255 / 0.6);
+}
+.roomLine {
+  font-size: 14px;
+  color: var(--text-3);
 }
 
-/* the lit table */
-.feature {
+.row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  border-radius: 10px;
-  overflow: hidden;
-  background: linear-gradient(180deg, #3d2156 0%, #321a47 100%);
-  box-shadow:
-    0 0 0 1px rgba(217, 168, 69, 0.4),
-    inset 0 1px 0 rgba(246, 220, 149, 0.18),
-    0 40px 80px -40px rgba(14, 9, 28, 0.8);
-  transition: box-shadow 0.25s var(--ease-out);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 22px;
+  perspective: 1200px;
 }
-/* the art panel is a Monad-purple field with a lamp pool over the reel window */
-.featureArt {
+
+/* ── a cabinet ──────────────────────────────────────────────────── */
+.cabinet {
+  --rx: 0deg;
+  --ry: 0deg;
+  --gx: 50%;
+  --gy: 0%;
   position: relative;
   display: grid;
-  align-content: center;
-  justify-items: center;
-  gap: 22px;
-  padding: 44px 24px;
-  background:
-    radial-gradient(ellipse 70% 60% at 50% 40%, rgba(255, 255, 255, 0.22), transparent 70%),
-    var(--monad);
-}
-/* white on a deep-purple plate: over the lamp pool the bare field measured 3.6:1, this is 7:1+ */
-.featureSign {
-  padding: 3px 9px 4px;
-  border-radius: 4px;
-  color: #ffffff;
-  background: rgb(32 18 102 / 0.62);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.14);
-}
-.window {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  padding: 8px;
-  width: min(250px, 100%);
-  border-radius: 6px;
-  background: linear-gradient(150deg, var(--gold-hi), #c8963a 28%, #8a6220 52%, var(--gold) 78%, var(--gold-hi));
-  box-shadow:
-    inset 0 1px 0 rgb(255 245 210 / 0.8),
-    0 3px 0 #2a1d7a,
-    0 18px 30px -14px rgba(20, 10, 70, 0.7);
-}
-.reel {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 3 / 4;
-  border-radius: 2px;
-  background: linear-gradient(180deg, #b9b2cf, #f7f5ff 30%, #ffffff 50%, #f7f5ff 70%, #b9b2cf);
-  box-shadow: inset 0 0 0 1px rgb(40 20 90 / 0.35);
-}
-.reel img {
-  width: 80%;
-  height: 80%;
-  object-fit: contain;
-}
-.featureText {
-  display: grid;
-  align-content: center;
-  justify-items: start;
-  gap: 12px;
-  padding: 36px 32px;
-}
-.stakes {
-  color: var(--monad-text);
-}
-.name {
-  font-family: var(--display);
-  font-variation-settings: "opsz" 24;
-  font-weight: 600;
-  font-size: clamp(30px, 3.2vw, 40px);
-  line-height: 1;
-  letter-spacing: -0.03em;
+  grid-template-rows: auto 1fr;
+  min-width: 0;
+  border-radius: 20px;
+  overflow: hidden;
+  isolation: isolate;
   color: var(--text);
-}
-.tagline {
-  font-size: 14.5px;
-  line-height: 1.55;
-  color: var(--text-2);
-  text-wrap: pretty;
-}
-.seat {
-  margin-top: 10px;
-}
-.feature:focus-visible {
-  outline: 2px solid var(--gold-hi);
-  outline-offset: 4px;
+  text-decoration: none;
+  background: linear-gradient(180deg, #3d1690 0%, #22094f 100%);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--neon) 45%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 0.16),
+    0 30px 60px -30px rgb(12 4 44 / 0.9),
+    0 0 40px -18px var(--neon);
+  transform: rotateX(var(--rx)) rotateY(var(--ry));
+  transform-style: preserve-3d;
+  transition:
+    transform 450ms var(--ease-out),
+    box-shadow 300ms var(--ease-out);
+  -webkit-tap-highlight-color: transparent;
 }
 @media (hover: hover) and (pointer: fine) {
-  .feature:hover {
+  .cabinet:hover {
+    transition:
+      transform 120ms linear,
+      box-shadow 300ms var(--ease-out);
     box-shadow:
-      0 0 0 1px var(--gold),
-      inset 0 1px 0 rgba(246, 220, 149, 0.28),
-      0 44px 90px -40px rgba(14, 9, 28, 0.9);
+      0 0 0 1.5px var(--neon),
+      inset 0 1px 0 rgb(255 255 255 / 0.22),
+      0 40px 70px -30px rgb(12 4 44 / 0.95),
+      0 0 70px -10px var(--neon);
+  }
+  .cabinet:hover .art img {
+    transform: scale(1.07);
+  }
+  .cabinet:hover .play {
+    background: var(--neon);
+    color: #1a0533;
+    box-shadow: 0 0 24px -2px var(--neon);
+  }
+  .cabinet:hover .gloss {
+    opacity: 1;
+  }
+}
+.cabinet:active {
+  transform: scale(0.985);
+}
+.cabinet:focus-visible {
+  outline: 2px solid var(--neon);
+  outline-offset: 4px;
+}
+
+/* marquee bulbs along the top edge, chasing slowly */
+.bulbs {
+  position: absolute;
+  z-index: 3;
+  inset: 8px 14px auto;
+  height: 6px;
+  border-radius: 3px;
+  background: radial-gradient(circle, #fff6d8 0 1.6px, transparent 2.4px) 0 50% / 14px 6px repeat-x;
+  filter: drop-shadow(0 0 3px #ffd98a);
+  opacity: 0.85;
+  animation: chase 1.6s linear infinite;
+}
+@keyframes chase {
+  to {
+    background-position: 14px 50%;
   }
 }
 
-/* reserved tables: pit slips, cream stock, perforations punched with a mask */
-.slips {
-  display: grid;
-  gap: 22px;
-  padding-top: 14px;
-}
-.slip {
+/* the game's own 3D room, under glass */
+.art {
   position: relative;
-  isolation: isolate;
-  padding: 26px 24px 24px;
-  color: var(--paper-ink);
-  rotate: 0.8deg;
-  filter: drop-shadow(0 22px 26px rgba(14, 9, 28, 0.45));
+  display: block;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: #1a0848;
 }
-/* the stock is its own layer, perforated top and bottom with a mask (a mask on .slip itself
-   would also cut away its drop shadow) */
-.slip::before {
+.art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 700ms var(--ease-out);
+}
+.art::after {
   content: "";
   position: absolute;
   inset: 0;
-  z-index: -1;
-  background: linear-gradient(170deg, var(--paper-hi), var(--paper) 55%, var(--paper-2));
-  -webkit-mask:
-    radial-gradient(circle 3.4px at 7px 0, #0000 96%, #000) 0 0 / 14px 51% repeat-x,
-    radial-gradient(circle 3.4px at 7px 100%, #0000 96%, #000) 0 100% / 14px 51% repeat-x;
-  mask:
-    radial-gradient(circle 3.4px at 7px 0, #0000 96%, #000) 0 0 / 14px 51% repeat-x,
-    radial-gradient(circle 3.4px at 7px 100%, #0000 96%, #000) 0 100% / 14px 51% repeat-x;
+  background:
+    linear-gradient(180deg, transparent 55%, rgb(34 9 79 / 0.95) 100%),
+    radial-gradient(90% 60% at 50% 0%, transparent 60%, rgb(12 4 44 / 0.35));
+}
+/* the gloss that follows the pointer (and a fixed sheen on touch) */
+.gloss {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(40% 30% at var(--gx) var(--gy), rgb(255 255 255 / 0.22), transparent 70%),
+    linear-gradient(120deg, rgb(255 255 255 / 0.1) 0%, transparent 30%);
+  mix-blend-mode: screen;
+  opacity: 0.55;
+  transition: opacity 300ms var(--ease-out);
+}
+
+/* the brass plate under the glass */
+.plate {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: -34px;
+  padding: 0 18px 18px;
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.no {
+  margin-right: 4px;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--gold-hi);
+}
+.chip {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: #fff;
+  background: color-mix(in oklab, var(--neon) 26%, rgb(255 255 255 / 0.06));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--neon) 55%, transparent);
+}
+.name {
+  font-family: var(--display);
+  font-size: clamp(26px, 2.6vw, 32px);
+  line-height: 1.05;
+  color: #fff;
+  text-shadow: 0 0 24px color-mix(in oklab, var(--neon) 55%, transparent);
+}
+.tagline {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+.stakes {
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.play {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  font-family: var(--display);
+  font-style: italic;
+  font-size: 18px;
+  color: #fff;
+  background: color-mix(in oklab, var(--neon) 22%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--neon);
+  transition:
+    background 200ms var(--ease-out),
+    color 200ms var(--ease-out),
+    box-shadow 200ms var(--ease-out);
+}
+
+/* ── tablets: two across ────────────────────────────────────────── */
+@media (max-width: 960px) {
+  .row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ── phones: each room is a swipeable row, the next cabinet peeking in ── */
+@media (max-width: 640px) {
+  .row {
+    display: flex;
+    gap: 14px;
+    margin-inline: calc(-1 * max(var(--gutter, 20px), env(safe-area-inset-left)));
+    padding: 4px max(var(--gutter, 20px), env(safe-area-inset-left)) 18px;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: max(var(--gutter, 20px), env(safe-area-inset-left));
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    perspective: none;
+  }
+  .row::-webkit-scrollbar {
+    display: none;
+  }
+  .cabinet {
+    flex: 0 0 82%;
+    scroll-snap-align: start;
+    border-radius: 18px;
+  }
+  .plate {
+    padding: 0 16px 16px;
+  }
+}
+
+/* ── reserved tables and the house line ─────────────────────────── */
+.slips {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 16px;
+  margin-top: 40px;
+}
+.slip {
+  position: relative;
+  padding: 20px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, var(--paper-hi), var(--paper));
+  color: var(--paper-ink);
 }
 .stamp {
   position: absolute;
-  top: 18px;
-  right: 16px;
-  padding: 1px 8px 3px;
-  border: 1.5px solid var(--stamp);
-  border-radius: 2px;
-  font-family: var(--display);
-  font-style: italic;
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.1;
-  color: var(--stamp);
-  /* full ink: at 0.9 the stamp fell to 3.6:1 on cream */
-  rotate: -6deg;
-}
-.slipNo {
-  color: var(--paper-ink-2);
+  top: 12px;
+  right: 12px;
+  padding: 2px 8px;
+  border: 1.5px solid var(--paper-red);
+  border-radius: 3px;
+  color: var(--paper-red);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  transform: rotate(4deg);
 }
 .slipName {
-  margin-top: 8px;
   font-family: var(--display);
-  font-variation-settings: "opsz" 24;
-  font-style: italic;
-  font-weight: 600;
-  font-size: 26px;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
+  font-size: 22px;
 }
 .slipText {
-  margin-top: 8px;
+  margin-top: 6px;
   font-size: 14px;
-  line-height: 1.5;
   color: var(--paper-ink-2);
 }
 .house {
-  padding: 0 4px;
-  font-size: 14px;
-  line-height: 1.55;
+  margin-top: clamp(40px, 5vw, 56px);
+  font-size: 13px;
   color: var(--text-3);
-  text-wrap: pretty;
+  text-align: center;
 }
 
-@media (min-width: 601px) and (max-width: 1060px) {
-  /* one card per row: art beside text again */
-  .tables {
-    grid-template-columns: 1fr;
+@media (prefers-reduced-motion: reduce) {
+  .neonWord,
+  .bulbs {
+    animation: none;
   }
-  .tables .feature {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: auto;
+  .cabinet,
+  .art img {
+    transition: none;
   }
-}
-@media (max-width: 600px) {
-  .feature {
-    grid-template-columns: 1fr;
-  }
-  .featureText {
-    padding: 26px 22px 30px;
-  }
-  .featureArt {
-    padding: 32px 20px 30px;
-  }
-}
-
-/* stacked cards: keep every "Take a seat" on the same baseline */
-.tables .featureText {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-}
-.tables .seat {
-  margin-top: auto;
 }

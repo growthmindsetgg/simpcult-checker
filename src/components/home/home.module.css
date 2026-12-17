@@ -22,12 +22,12 @@
   inset: 0;
   z-index: 1;
   pointer-events: none;
-  background: linear-gradient(0deg, rgb(41 19 58) 0%, rgb(41 19 58 / 0.72) 28%, rgb(41 19 58 / 0) 54%);
+  background: linear-gradient(0deg, rgb(44 14 107) 0%, rgb(44 14 107 / 0.72) 28%, rgb(44 14 107 / 0) 54%);
 }
 @media (min-width: 900px) {
   .scrim {
     background:
-      linear-gradient(0deg, rgb(41 19 58) 0%, rgb(41 19 58 / 0.6) 16%, rgb(41 19 58 / 0) 42%),
+      linear-gradient(0deg, rgb(44 14 107) 0%, rgb(44 14 107 / 0.6) 16%, rgb(44 14 107 / 0) 42%),
       linear-gradient(90deg, rgba(28, 13, 41, 0.72) 0%, rgba(28, 13, 41, 0.22) 38%, rgba(28, 13, 41, 0) 56%);
   }
 }
@@ -53,7 +53,7 @@
   max-width: 34ch;
   line-height: 1.5;
   color: var(--gold-hi);
-  text-shadow: 0 1px 12px rgb(14 9 28 / 0.8);
+  text-shadow: 0 1px 12px rgb(12 4 44 / 0.8);
 }
 @media (min-width: 900px) {
   .heroEyebrow {
@@ -222,7 +222,7 @@
   --r: 0deg;
   position: relative;
   rotate: var(--r);
-  filter: drop-shadow(0 22px 22px rgba(14, 9, 28, 0.45)) drop-shadow(0 3px 4px rgba(14, 9, 28, 0.35));
+  filter: drop-shadow(0 22px 22px rgba(12, 4, 44, 0.45)) drop-shadow(0 3px 4px rgba(12, 4, 44, 0.35));
 }
 /* cream stock with a notch punched in each side */
 .paper {
@@ -407,7 +407,7 @@
     inset 0 1px 0 rgba(255, 246, 214, 0.75),
     inset 0 -2px 0 rgba(60, 35, 5, 0.3),
     inset 0 0 0 1px rgba(60, 35, 5, 0.28),
-    0 22px 36px -18px rgba(14, 9, 28, 0.7);
+    0 22px 36px -18px rgba(12, 4, 44, 0.7);
   text-shadow: 0 1px 0 rgba(255, 238, 190, 0.45);
 }
 @media (min-width: 980px) {

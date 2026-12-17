@@ -92,7 +92,7 @@ export default function ArenaStage({ game, quality, constrained, reducedMotion, 
           void ACESFilmicToneMapping;
         }}
       >
-        <color attach="background" args={["#140a1f"]} />
+        <color attach="background" args={["#170638"]} />
         <fog attach="fog" args={["#1d0e2c", 14, 36]} />
         <Env />
         <Suspense fallback={null}>

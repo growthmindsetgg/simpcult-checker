@@ -17,7 +17,7 @@
   border: 1px solid rgb(var(--gold-rgb) / 0.28);
   background:
     linear-gradient(180deg, rgb(255 255 255 / 0.045), rgb(255 255 255 / 0) 60%),
-    rgb(20 12 40 / 0.72);
+    rgb(23 8 64 / 0.72);
   transition: border-color 300ms var(--ease-out), box-shadow 300ms var(--ease-out);
 }
 .slip[data-tone="up"] {

@@ -16,13 +16,13 @@
    ═══════════════════════════════════════════════════════════════ */
 :root {
   /* ── the palette (3D + DOM share these) ─────────────────────── */
-  --ink: #29133a; /* plum: the page */
-  --ink-2: #371c4e; /* raised */
-  --ink-3: #442861; /* raised twice */
-  --deep: #0e091c; /* deepest: footer, wells */
-  --velvet: #3a1a52;
-  --velvet-hi: #55306f;
-  --velvet-lo: #1c0f2c;
+  --ink: #2c0e6b; /* plum: the page */
+  --ink-2: #3b1689; /* raised */
+  --ink-3: #4c22a8; /* raised twice */
+  --deep: #12052f; /* deepest: footer, wells */
+  --velvet: #3c158f;
+  --velvet-hi: #5d2fc6;
+  --velvet-lo: #1a0848;
   --neon: #ff3fae; /* wins + the primary key only */
   --neon-hot: #ff8ee4;
   --gold: #d9a845; /* brass: hardware */
@@ -43,7 +43,7 @@
   --paper-bad: #a8361b; /* brief: #B23A1E, darkened for the cream-2 end of a card (4.4:1+) */
   --lav: #f1edff; /* lavender: lit bands and fields */
   --lav-2: #ddd7fe;
-  --lav-ink: #0e091c; /* text on lavender */
+  --lav-ink: #12052f; /* text on lavender */
   --lav-ink-2: #4b3a99; /* secondary text on lavender (7.7:1) */
   --lav-link: #5b45e0; /* links on lavender (5.4:1) */
   --stamp: #a3166a;
@@ -52,8 +52,8 @@
   --bg: var(--ink);
   --bg-2: var(--ink-2);
   --bg-3: var(--ink-3);
-  --panel: rgba(68, 40, 97, 0.55);
-  --panel-hover: rgba(85, 48, 111, 0.6);
+  --panel: rgba(86, 44, 178, 0.55);
+  --panel-hover: rgba(104, 56, 200, 0.6);
   --line: rgba(217, 168, 69, 0.2);
   --line-strong: rgba(217, 168, 69, 0.4);
   --edge: rgba(246, 220, 149, 0.12); /* top-edge highlight: the room is lit from above */
@@ -84,8 +84,8 @@
   --bad: #ff8a70;
 
   /* shadows: deep plum, never grey */
-  --shadow-1: 0 1px 2px rgba(14, 9, 28, 0.45), 0 12px 30px -16px rgba(14, 9, 28, 0.7);
-  --shadow-2: 0 2px 4px rgba(14, 9, 28, 0.45), 0 30px 60px -24px rgba(14, 9, 28, 0.8);
+  --shadow-1: 0 1px 2px rgba(12, 4, 44, 0.45), 0 12px 30px -16px rgba(12, 4, 44, 0.7);
+  --shadow-2: 0 2px 4px rgba(12, 4, 44, 0.45), 0 30px 60px -24px rgba(12, 4, 44, 0.8);
   --glow: 0 0 0 1px rgb(var(--simp-rgb) / 0.45), 0 0 28px -4px rgb(var(--simp-rgb) / 0.6);
 
   /* radius: printed matter is crisp; only neon tubes are round */
@@ -135,9 +135,9 @@
   --key-travel-lg: 4px;
   --key-insert-lit: linear-gradient(180deg, #ff86cf 0%, #ff3fae 52%, #e0238f 100%);
   --key-insert-lit-hover: linear-gradient(180deg, #ffc2e8 0%, #ff6cc4 46%, #ff3fae 100%);
-  --key-insert-unlit: linear-gradient(180deg, #4a2b68 0%, #341a4a 100%);
-  --key-insert-unlit-hover: linear-gradient(180deg, #644088 0%, #47285f 100%);
-  --key-insert-dead: linear-gradient(180deg, #33203f 0%, #281832 100%);
+  --key-insert-unlit: linear-gradient(180deg, #4a2b68 0%, #371483 100%);
+  --key-insert-unlit-hover: linear-gradient(180deg, #644088 0%, #4e23a8 100%);
+  --key-insert-dead: linear-gradient(180deg, #33203f 0%, #2a1060 100%);
   --key-insert-monad: linear-gradient(180deg, #6e54ff 0%, #6650f2 45%, #5b45e0 100%); /* white legend stays >= 4.8:1 across the insert */
   --key-insert-monad-hover: linear-gradient(180deg, #8f7bff 0%, #6e54ff 26%, #6249ea 100%);
   --key-legend-lit: #2b0518;
@@ -199,7 +199,8 @@ html {
   overflow-x: clip;
 }
 body {
-  background: var(--ink);
+  /* the room's light lives on a fixed layer behind everything (body::before) */
+  background: transparent;
   color: var(--text);
   font-family: var(--font-sans);
   font-size: var(--fs-base);
@@ -208,7 +209,22 @@ body {
   text-rendering: optimizeLegibility;
   overflow-x: clip;
 }
-/* static grain over everything: texture, no shimmer */
+/* house lights: electric violet with a pink wash top right and a cool cyan kick low left.
+   Painted once on a fixed layer (no animation, no repaint on scroll). */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(70vmax 50vmax at 88% -8%, rgb(255 63 174 / 0.26), transparent 62%),
+    radial-gradient(60vmax 55vmax at -8% 18%, rgb(124 92 255 / 0.42), transparent 64%),
+    radial-gradient(55vmax 45vmax at 30% 108%, rgb(133 230 255 / 0.13), transparent 62%),
+    radial-gradient(40vmax 30vmax at 70% 55%, rgb(176 92 255 / 0.14), transparent 70%),
+    linear-gradient(180deg, #33107c 0%, var(--ink) 45%, #250a5c 100%);
+}
+/* static grain over everything: texture, no shimmer (light, so the colour stays clean) */
 body::after {
   content: "";
   position: fixed;
@@ -216,7 +232,7 @@ body::after {
   z-index: 90;
   pointer-events: none;
   background-image: var(--noise);
-  opacity: 0.1;
+  opacity: 0.05;
 }
 /* phones keep it too: one static tile, painted once, on a layer that never repaints (no animation,
    no will-change). An on/off A/B with the room live on the mid-phone profile showed no difference
@@ -390,9 +406,11 @@ a {
      (1px gold-lo outside, a faint gold-hi line inside). no blur. */
   .glass {
     position: relative;
+    /* glossy: a lit top edge, a diagonal sheen, violet glass underneath */
     background:
-      radial-gradient(120% 70% at 50% -10%, rgba(110, 84, 255, 0.16), transparent 62%),
-      linear-gradient(180deg, #3d2156 0%, #321a47 100%);
+      linear-gradient(115deg, rgb(255 255 255 / 0.09) 0%, rgb(255 255 255 / 0.02) 28%, transparent 46%),
+      radial-gradient(120% 70% at 50% -10%, rgba(150, 112, 255, 0.3), transparent 62%),
+      linear-gradient(180deg, #4d21a6 0%, #33127c 100%);
     border: 1px solid rgba(217, 168, 69, 0.36);
     border-radius: var(--key-radius); /* cards share the keys' corner */
     box-shadow:
@@ -446,9 +464,9 @@ a {
     --legend: var(--gold-hi);
     --legend-hover: #fff6df;
     --key-hi: rgb(246 220 149 / 0.2);
-    --seam: rgb(14 9 28 / 0.4);
+    --seam: rgb(12 4 44 / 0.4);
     --skirt: var(--key-skirt);
-    --drop: rgb(14 9 28 / 0.75);
+    --drop: rgb(12 4 44 / 0.75);
     --spill-rest: 0 0 0 0 transparent;
     --spill-hover: 0 0 0 0 transparent;
     /* geometry */
@@ -751,7 +769,7 @@ a {
     width: 100%;
     height: 48px;
     padding: 0 1rem;
-    background: rgba(14, 9, 28, 0.5);
+    background: rgba(12, 4, 44, 0.5);
     border: 1px solid var(--line-strong);
     border-radius: var(--key-radius-sm);
     color: var(--text);
@@ -801,7 +819,7 @@ a {
     height: 24px;
     padding: 0 9px;
     border-radius: 4px;
-    background: rgb(14 9 28 / 0.4);
+    background: rgb(12 4 44 / 0.4);
     border: 1px solid var(--line-strong);
     color: var(--text-2);
     font-family: var(--font-sans);
@@ -866,9 +884,9 @@ a {
   .bar {
     height: 6px;
     border-radius: 2px;
-    background: rgba(14, 9, 28, 0.45);
+    background: rgba(12, 4, 44, 0.45);
     overflow: hidden;
-    box-shadow: inset 0 1px 2px rgba(14, 9, 28, 0.5);
+    box-shadow: inset 0 1px 2px rgba(12, 4, 44, 0.5);
   }
   .bar > span {
     display: block;
@@ -886,9 +904,9 @@ a {
     gap: 2px;
     padding: 3px;
     border-radius: var(--key-radius);
-    background: rgba(14, 9, 28, 0.42);
+    background: rgba(12, 4, 44, 0.42);
     border: 1px solid var(--line-strong);
-    box-shadow: inset 0 1px 3px rgb(14 9 28 / 0.45);
+    box-shadow: inset 0 1px 3px rgb(12 4 44 / 0.45);
     max-width: 100%;
     overflow-x: auto;
     scrollbar-width: none;
@@ -1082,7 +1100,7 @@ a {
   padding: 15px 14px 13px;
   isolation: isolate;
   color: var(--paper-ink);
-  filter: drop-shadow(0 16px 22px rgba(14, 9, 28, 0.5)) drop-shadow(0 2px 4px rgba(14, 9, 28, 0.3));
+  filter: drop-shadow(0 16px 22px rgba(12, 4, 44, 0.5)) drop-shadow(0 2px 4px rgba(12, 4, 44, 0.3));
   font-size: 13.5px;
   line-height: 1.4;
 }

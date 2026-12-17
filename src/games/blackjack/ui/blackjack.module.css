@@ -56,7 +56,7 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(ellipse 75% 70% at 50% 42%, transparent 55%, rgb(14 9 28 / 0.55) 100%);
+  background: radial-gradient(ellipse 75% 70% at 50% 42%, transparent 55%, rgb(12 4 44 / 0.55) 100%);
 }
 
 /* ── the DOM table (first paint, no-WebGL, and the 3D-off choice) ── */
@@ -85,7 +85,7 @@
     0 0 0 4px #5e3d10,
     0 0 0 22px #2a0d1f,
     0 0 0 23px rgb(246 220 149 / 0.25),
-    0 30px 80px -10px rgb(14 9 28 / 0.9);
+    0 30px 80px -10px rgb(12 4 44 / 0.9);
   container-type: inline-size;
   overflow: visible;
 }
@@ -291,7 +291,7 @@
   z-index: 3;
   margin-top: auto;
   padding: 56px var(--gutter, 16px) 10px;
-  background: linear-gradient(to top, rgb(28 13 41 / 0.94) 0%, rgb(28 13 41 / 0.84) 55%, rgb(28 13 41 / 0.7) 78%, transparent 100%);
+  background: linear-gradient(to top, rgb(30 10 76 / 0.94) 0%, rgb(30 10 76 / 0.84) 55%, rgb(30 10 76 / 0.7) 78%, transparent 100%);
 }
 .voiceSlot {
   position: relative;
@@ -312,7 +312,7 @@
   color: var(--text);
   text-align: center;
   text-wrap: balance;
-  text-shadow: 0 1px 12px rgb(28 13 41 / 0.9);
+  text-shadow: 0 1px 12px rgb(30 10 76 / 0.9);
   transition: opacity 0.2s var(--ease);
 }
 .voice[data-quiet] {
@@ -333,7 +333,7 @@
   background: var(--noise), rgb(26 7 20 / 0.94);
   box-shadow:
     var(--hairline),
-    0 24px 60px -24px rgba(14, 9, 28, 0.8);
+    0 24px 60px -24px rgba(12, 4, 44, 0.8);
   transform: translateX(-50%);
   transition:
     opacity 0.28s var(--ease) 0.1s,
@@ -374,10 +374,10 @@
   display: grid;
   grid-template-columns: auto auto;
   border-radius: 3px;
-  background: var(--noise), linear-gradient(180deg, #3d2156, #2a1640);
+  background: var(--noise), linear-gradient(180deg, #4a1f9e, #2f1172);
   box-shadow:
     var(--hairline),
-    0 18px 40px -20px rgba(14, 9, 28, 0.8);
+    0 18px 40px -20px rgba(12, 4, 44, 0.8);
 }
 .plaqueCell {
   display: grid;
@@ -471,7 +471,7 @@
   height: 68px;
   padding: 0 14px 3px;
   border-radius: var(--key-radius-xl, 12px);
-  background: rgb(28 13 41 / 0.72);
+  background: rgb(30 10 76 / 0.72);
   box-shadow: var(--hairline);
 }
 .betValue {
@@ -549,7 +549,7 @@
   padding: 15px 18px 14px 20px;
   isolation: isolate;
   color: var(--paper-ink);
-  filter: drop-shadow(0 20px 24px rgba(14, 9, 28, 0.5));
+  filter: drop-shadow(0 20px 24px rgba(12, 4, 44, 0.5));
 }
 .slip::before {
   content: "";
@@ -618,7 +618,7 @@
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgb(14 9 28 / 0.6);
+  background: rgb(12 4 44 / 0.6);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.26s var(--ease);
@@ -638,11 +638,11 @@
   width: min(460px, 100vw);
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 0;
   contain: layout paint;
-  background: var(--noise), linear-gradient(180deg, #3a1f52, #271338);
+  background: var(--noise), linear-gradient(180deg, #3a1f52, #2a0d66);
   box-shadow:
     -1px 0 0 var(--gold-lo),
     inset 1px 0 0 rgb(246 220 149 / 0.2),
-    -30px 0 80px -20px rgba(14, 9, 28, 0.8);
+    -30px 0 80px -20px rgba(12, 4, 44, 0.8);
   transform: translateX(104%);
   visibility: hidden;
   transition:
@@ -752,7 +752,7 @@
   height: 44px;
   padding: 0 12px;
   border-radius: var(--key-radius-sm, 6px);
-  background: rgb(14 9 28 / 0.45);
+  background: rgb(12 4 44 / 0.45);
   box-shadow: var(--hairline);
   color: var(--text);
   font-family: var(--f-mono);
@@ -863,7 +863,7 @@
   text-align: center;
   color: var(--text-3);
   text-wrap: balance;
-  background: rgb(28 13 41 / 0.94);
+  background: rgb(30 10 76 / 0.94);
 }
 
 /* ── small screens: the HUD in the bottom third, the table above it ── */

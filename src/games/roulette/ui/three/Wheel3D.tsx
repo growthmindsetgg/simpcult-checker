@@ -122,7 +122,7 @@ function buildMaterials() {
     const felt = new THREE.MeshStandardMaterial({ map: a.felt, roughness: 1, metalness: 0, color: "#8f7fa0" });
     // the felt runs out into the room: past the pool of light it melts into the plum, no edge
     felt.onBeforeCompile = (shader) => {
-      shader.uniforms.uRoom = { value: new THREE.Color("#29133a") };
+      shader.uniforms.uRoom = { value: new THREE.Color("#2c0e6b") };
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", "#include <common>\nvarying vec2 vFeltXZ;")
         .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFeltXZ = position.xz;");

@@ -69,7 +69,7 @@
   background:
     radial-gradient(ellipse 70% 80% at 50% 70%, rgb(110 84 255 / 0.18), transparent 70%),
     radial-gradient(ellipse 60% 50% at 30% 30%, rgb(74 18 54 / 0.55), transparent 70%),
-    #140a1f;
+    #170638;
   box-shadow:
     0 0 0 1px var(--gold-lo),
     0 30px 80px -30px rgb(0 0 0 / 0.8);

@@ -34,7 +34,7 @@ export type WheelStageProps = {
   className?: string;
 };
 
-const PLUM = "#29133a";
+const PLUM = "#2c0e6b";
 const FOG = "#2a1340";
 const EXPOSURE = { high: 1.2, mid: 1.15 } as const;
 

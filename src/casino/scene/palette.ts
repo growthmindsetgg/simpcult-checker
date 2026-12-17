@@ -16,9 +16,9 @@ export const C = {
   monad: "#6e54ff",
   paper: "#f1e4cc",
   /** the room's base: background and the far end of the aisle */
-  plum: "#29133a",
+  plum: "#2c0e6b",
   /** the haze the room recedes into */
-  fog: "#3a1d52",
+  fog: "#40188f",
   /** Monad lavender: the overhead light */
   lavender: "#ddd7fe",
   /** Monad cyan: the cool kicker on chrome and brass edges */

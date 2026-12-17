@@ -239,7 +239,7 @@ export function ModalShell({
             style={{ contain: "layout paint" }}
             className={
               asSheet
-                ? "glass max-h-[calc(100dvh-1.5rem)] w-full overflow-y-auto overscroll-contain !rounded-b-none !rounded-t-[var(--key-radius-xl)] !border-x-0 !border-b-0 !bg-[linear-gradient(180deg,#3d2156_0%,var(--ink-2)_100%)] px-5 pt-6 pb-[calc(24px+env(safe-area-inset-bottom,0px))] outline-none"
+                ? "glass max-h-[calc(100dvh-1.5rem)] w-full overflow-y-auto overscroll-contain !rounded-b-none !rounded-t-[var(--key-radius-xl)] !border-x-0 !border-b-0 !bg-[linear-gradient(180deg,#4a1f9e_0%,var(--ink-2)_100%)] px-5 pt-6 pb-[calc(24px+env(safe-area-inset-bottom,0px))] outline-none"
                 : `glass max-h-[calc(100dvh-2rem)] w-full overflow-y-auto !rounded-[var(--key-radius-xl)] p-6 outline-none md:p-7 ${className}`
             }
             role="dialog"
