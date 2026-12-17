@@ -7,6 +7,7 @@ import { gameWeekId } from "@/lib/points/ledger";
 import { store } from "@/lib/points/store";
 import { K } from "@/lib/points/keys";
 import { background, handle, ok } from "@/lib/points/http";
+import { cached, throttled } from "@/lib/points/memo";
 
 export const dynamic = "force-dynamic";
 
@@ -27,9 +28,13 @@ export const GET = handle(async (req: Request) => {
   const q = Number(params.get("season"));
   const season = Number.isSafeInteger(q) && q >= 1 ? q : Math.max(1, seasonAt());
   const kind = params.get("board");
+  if (kind === "week") background(() => throttled("closeDueGameWeeks", 60_000, () => closeDueGameWeeks()));
+  // every board is the same for everyone: share one build per instance for 30s
+  return ok(await cached(`board:${season}:${kind === "week" ? "week" : kind === "season" ? "season" : "games"}`, 30_000, () => build(season, kind)));
+});
 
+async function build(season: number, kind: string | null) {
   if (kind === "week") {
-    background(() => closeDueGameWeeks());
     const week = gameWeekId();
     const last = previousWeek(week);
     const [rows, plan] = await Promise.all([weekBoard(week, 20), store().get<WeekClose>(K.gameWeekClose(last))]);
@@ -37,7 +42,7 @@ export const GET = handle(async (req: Request) => {
     const names = await publicNameInfo([...rows.map((r) => r.address), ...winners.map((w) => w.address)]);
     const { prizes, minRounds } = POINTS_CONFIG.gameWeek;
     let paidPlace = 0;
-    return ok({
+    return {
       season,
       board: "week",
       week,
@@ -54,12 +59,12 @@ export const GET = handle(async (req: Request) => {
             winners: winners.map((w, i) => ({ ...w, ...nameOf(names[rows.length + i]) })),
           }
         : null,
-    });
+    };
   }
 
   const board = kind === "season" ? "season" : "games";
   const [all, banned] = await Promise.all([leaderboard(season, undefined, board), forfeitedSet()]);
   const rows = all.filter((r) => !banned.has(r.address)).map((r, i) => ({ ...r, rank: i + 1 }));
   const names = await publicNameInfo(rows.map((r) => r.address));
-  return ok({ season, board, rows: rows.map((r, i) => ({ ...r, ...nameOf(names[i]) })) });
-});
+  return { season, board, rows: rows.map((r, i) => ({ ...r, ...nameOf(names[i]) })) };
+}
