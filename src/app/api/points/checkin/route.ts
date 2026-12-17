@@ -1,6 +1,7 @@
 import { checkin } from "@/lib/points/checkin";
 import { maybeSnapshot } from "@/lib/points/snapshots";
 import { closeDueDays } from "@/lib/points/pace";
+import { throttled } from "@/lib/points/memo";
 import { background, assertSameOrigin, handle, ok, requireSession } from "@/lib/points/http";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,7 @@ export const POST = handle(async (req: Request) => {
   assertSameOrigin(req);
   const s = await requireSession();
   background(() => maybeSnapshot());
-  background(() => closeDueDays());
+  background(() => throttled("closeDueDays", 60_000, () => closeDueDays()));
   const r = await checkin(s.address);
   return ok({
     balance: r.balance,

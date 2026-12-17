@@ -1,6 +1,7 @@
 import { getBalance } from "@/lib/points";
 import { MONAD_CARD_ENABLED, POINTS_CONFIG, checkinReward, previousUtcDay, scaledReward, seasonAt, utcDay } from "@/lib/points/config";
 import { closeDueDays, quote, todayPool } from "@/lib/points/pace";
+import { throttled } from "@/lib/points/memo";
 import { store } from "@/lib/points/store";
 import { K } from "@/lib/points/keys";
 import type { LedgerEntry } from "@/lib/points/ledger";
@@ -29,7 +30,7 @@ export const GET = handle(async () => {
   const s = await requireSession();
   const a = s.address;
   background(() => maybeSnapshot());
-  background(() => closeDueDays());
+  background(() => throttled("closeDueDays", 60_000, () => closeDueDays()));
   const season = Math.max(1, seasonAt());
   // the tx count is cached (≥50 for good, otherwise 10 min); an RPC hiccup shows as null
   const profile = await walletProfile(a, { withTx: true }).catch(() => walletProfile(a));
