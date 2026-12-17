@@ -527,8 +527,9 @@ declare global {
 
 export function store(): PointsStore {
   if (globalThis.__simpPointsStore) return globalThis.__simpPointsStore;
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  // the Vercel-managed store (SIMPDB_*, Production only) wins; UPSTASH_* is the old manual one
+  const url = process.env.SIMPDB_KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.SIMPDB_KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
   if (url && token) {
     globalThis.__simpPointsStore = new UpstashStore(new Redis({ url, token }));
   } else {
