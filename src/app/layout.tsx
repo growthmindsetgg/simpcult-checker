@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import "./globals.css";
 import { Providers } from "./providers";
 import { Nav } from "@/components/Nav";
+import { SimpMusic } from "@/components/SimpMusic";
 import { Footer } from "@/components/Footer";
 import { Toaster } from "@/components/Toast";
 import { SITE } from "@/lib/config";
@@ -79,6 +80,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           <main id="main" className="flex flex-1 flex-col">{children}</main>
           <Footer />
           <Toaster />
+          <SimpMusic />
         </Providers>
       </body>
     </html>
