@@ -479,6 +479,16 @@ export default function WheelStage({ quality, constrained, software, reducedMoti
         onCreated={({ gl }) => {
           gl.toneMappingExposure = EXPOSURE[quality];
           gl.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
+          // the GPU dropped the context (a phone backgrounding the tab, a driver reset): hand the
+          // round back to the flat wheel instead of leaving a black canvas over it
+          gl.domElement.addEventListener(
+            "webglcontextlost",
+            () => {
+              setReady(false);
+              wheel.setReady(false);
+            },
+            { once: true },
+          );
         }}
         camera={{ fov: FOV, near: 0.05, far: 12, position: [0, 1.6, 1.3] }}
         aria-hidden

@@ -389,7 +389,9 @@ export class ChogWorld {
     const C = this.cam;
     const cut = key !== this.shotKey;
     this.shotKey = key;
-    if (!C.init || (cut && key >= 0 && !rm)) {
+    // reduced motion still cuts (a cut is not motion): easing between shots on the wall clock while
+    // the show runs 2.5x faster left a fighter out of frame for seconds after a knockdown
+    if (!C.init || (cut && key >= 0)) {
       Object.assign(C, { d, tx, ty, el, az, init: true });
     } else {
       C.d = damp(C.d, d, lam, dt);

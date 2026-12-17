@@ -56,7 +56,12 @@ const toBets = (l: Layout): Bet[] => Object.entries(l).map(([spot, amount]) => (
 
 async function api<T>(url: string, init?: RequestInit): Promise<ApiResult<T>> {
   try {
-    const r = await fetch(url, { ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
+    // a hung request ends as "offline" after 20s instead of leaving the round spinning forever
+    const r = await fetch(url, {
+      signal: AbortSignal.timeout(20_000),
+      ...init,
+      headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+    });
     const data = await r.json().catch(() => ({}));
     if (r.ok) return { ok: true, data: data as T };
     return { ok: false, status: r.status, err: { code: "server", error: "something went wrong", ...(data as object) } as RouletteError };
@@ -112,6 +117,8 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
   const winId = `rl-win-${useId().replace(/[^\w-]/g, "")}`;
   const countCancel = useRef<(() => void) | null>(null);
   const lossStreak = useRef(0);
+  // the "back to the board" camera move after a result; cleared when the next spin starts
+  const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lineTurn = useRef(0);
 
   const [status, setStatus] = useState<Status>("loading");
@@ -366,6 +373,8 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     const d = driverNow();
     d.highlight(null, false);
     d.focus("spin");
+    if (focusTimer.current) clearTimeout(focusTimer.current);
+    focusTimer.current = null;
     d.push();
     sfx.push();
 
@@ -462,12 +471,14 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
       if (alive.current && res.balance !== null) setBalance(res.balance);
     };
     // the camera stays on the wheel for a beat, then the board comes back
-    setTimeout(() => alive.current && d.focus("bet"), reduceMotion ? 300 : 1400);
+    if (focusTimer.current) clearTimeout(focusTimer.current);
+    focusTimer.current = setTimeout(() => alive.current && d.focus("bet"), reduceMotion ? 300 : 1400);
 
     if (res.totalWin <= 0) {
       lossStreak.current += 1;
       const nudge = lossStreak.current % BREAK_NUDGE_EVERY === 0;
       setSay(`${call} ${pick(nudge ? LINES.breather : LINES.loss)}`);
+      sfx.lose();
       settleBalance();
       return;
     }

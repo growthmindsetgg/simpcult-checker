@@ -46,6 +46,12 @@ export function SlotGame() {
   const { controls, introDone } = useCasino();
   const clock = useCabinetClock();
 
+  // a stage whose GPU context is lost would leave blank reels: fall back to the DOM machine
+  useEffect(() => {
+    const lost = () => setForceDom(true);
+    window.addEventListener("simp:stage-lost", lost);
+    return () => window.removeEventListener("simp:stage-lost", lost);
+  }, []);
   // a stage that never shows up must not lock the machine: fall back to the DOM reels
   useEffect(() => {
     if (!stageExpected || controls) return;

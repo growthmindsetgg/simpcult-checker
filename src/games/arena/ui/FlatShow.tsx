@@ -5,8 +5,8 @@
  * race, lanes with the lap and the places. Driven by the same timeline as the 3D scenes.
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { arenaShow } from "./showStore";
-import { fightFrame, fightOf, fightPlan, raceFrame } from "./timeline";
+import { arenaShow, arenaStage } from "./showStore";
+import { fightFrame, fightOf, fightPlan, raceFrame, showDuration } from "./timeline";
 import s from "./arena.module.css";
 
 const clock = (ms: number) => {
@@ -20,12 +20,26 @@ function useShowClock(): number {
   const round = useSyncExternalStore(arenaShow.subscribe, () => arenaShow.get().round, () => null);
   useEffect(() => {
     if (!round) return;
+    const end = showDuration(round.script);
+    let idle = 0;
     const tick = () => {
-      setMs(arenaShow.elapsed());
+      const now = arenaShow.elapsed();
+      // hidden under a live 3D stage: no React render per frame, just a slow check in case the
+      // stage drops out and the flat view has to take over
+      if (arenaStage.ready) {
+        idle = window.setTimeout(() => (raf.current = requestAnimationFrame(tick)), 500);
+        return;
+      }
+      setMs(now);
+      // the show is over: one last frame, then stop
+      if (now >= end) return;
       raf.current = requestAnimationFrame(tick);
     };
     raf.current = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf.current);
+    return () => {
+      cancelAnimationFrame(raf.current);
+      clearTimeout(idle);
+    };
   }, [round]);
   return round ? ms : -1;
 }
