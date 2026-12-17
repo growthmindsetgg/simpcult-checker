@@ -293,9 +293,9 @@ export function createMoncockWorld(opts: WorldOpts) {
           const n = stg.neutral[up];
           poses[up].x -= 0.5 * n;
           poses[up].back += 0.3 * n;
-          crow(poses[up], 0.5, now);
-          // crow() at its peak, scaled back by the neutral amount
-          poses[up].turn *= 0.4 + 0.6 * n;
+          // the crow blends in and out with the walk to the corner, instead of snapping on at the
+          // knockdown and off at the rise
+          crow(poses[up], 0.5 * n, now);
         }
         // a knockdown: down from the blow, on the sand through the count, back up
         for (let i = 0; i < 2; i++) if (stg.down[i] > 0) floored(poses[i], easeInOut(stg.down[i]), now, Math.PI / 2 - 0.44);
@@ -461,7 +461,8 @@ export function createMoncockWorld(opts: WorldOpts) {
     if (reduced) yaw *= 0.5;
     camTarget.set(tx, ty, tz);
     v.set(Math.sin(yaw) * Math.cos(elev), Math.sin(elev), Math.cos(yaw) * Math.cos(elev)).multiplyScalar(dist).add(camTarget);
-    const cut = key !== lastShot && key >= 0 && !reduced;
+    // reduced motion still cuts (a cut is not motion; see chog/world.ts)
+    const cut = key !== lastShot && key >= 0;
     lastShot = key;
     if (!camInit || cut) {
       camPos.copy(v);

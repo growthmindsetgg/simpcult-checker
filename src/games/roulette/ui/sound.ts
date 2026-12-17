@@ -43,11 +43,15 @@ export function unlock() {
       const d = noise.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     }
-    if (ctx.state === "suspended") void ctx.resume();
+    // "suspended", or Safari's "interrupted" after a call or an app switch
+    if (ctx.state !== "running") void ctx.resume();
+    // iOS: "playback" keeps game sounds audible with the ring/silent switch on
+    const nav = navigator as Navigator & { audioSession?: { type: string } };
+    if (nav.audioSession) nav.audioSession.type = "playback";
   } catch {}
 }
 
-const live = () => (ctx && master && !muted && ctx.state === "running" ? { ctx, master } : null);
+const live = () => (ctx && master && !muted && ctx.state !== "closed" ? { ctx, master } : null);
 
 function click(freq: number, dur: number, level: number, q = 4) {
   const a = live();
@@ -138,6 +142,11 @@ export const sfx = {
   win(big: boolean) {
     const notes = big ? [523, 659, 784, 1047] : [659, 988];
     notes.forEach((f, i) => tone(f, i * 0.09, 0.42, big ? 0.16 : 0.12));
+  },
+  /** a losing spin: a soft falling two-note "aww" */
+  lose() {
+    tone(392, 0, 0.22, 0.09);
+    tone(294, 0.18, 0.4, 0.08);
   },
   error() {
     tone(220, 0, 0.2, 0.08);

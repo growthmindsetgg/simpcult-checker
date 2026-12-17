@@ -142,6 +142,15 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
           <img className={s.still} src={`/games/${game}/stage.webp`} alt="" width={1600} height={800} fetchPriority="high" decoding="async" data-dim={g.lineup ? "1" : undefined} />
           <FlatShow />
         </div>
+        <button
+          type="button"
+          className={`btn btn-ghost btn-sm ${s.mute}`}
+          onClick={g.toggleMute}
+          aria-pressed={g.muted}
+          aria-label={g.muted ? "turn sound on" : "mute sound"}
+        >
+          <SpeakerIcon muted={g.muted} />
+        </button>
         {g.phase === "showing" ? (
           <button type="button" className={`btn btn-ghost btn-sm ${s.skip}`} onClick={g.skip}>
             Skip to the finish
@@ -311,5 +320,21 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
         </div>
       )}
     </div>
+  );
+}
+
+function SpeakerIcon({ muted }: { muted: boolean }) {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" />
+      {muted ? (
+        <path d="M16 9.5l5 5M21 9.5l-5 5" />
+      ) : (
+        <>
+          <path d="M15.5 9a4 4 0 0 1 0 6" />
+          <path d="M18 6.5a7.5 7.5 0 0 1 0 11" />
+        </>
+      )}
+    </svg>
   );
 }

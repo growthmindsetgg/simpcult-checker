@@ -261,10 +261,13 @@ export function useBlackjack() {
     if (v.fx === "blackjack") sfx.blackjack();
     else if (v.fx === "win") sfx.win();
     else if (v.fx === "push") sfx.push();
+    else if (t.hands.every((h) => h.total > 21)) sfx.bust();
     else sfx.lose();
     if (v.net > 0 && (v.fx === "blackjack" || v.net >= t.bet * 2)) {
-      setBanner({ title: v.fx === "blackjack" ? "blackjack" : "the table pays", amount: v.net, key: Date.now() });
-      setTimeout(() => alive.current && setBanner(null), 3200);
+      const key = Date.now();
+      setBanner({ title: v.fx === "blackjack" ? "blackjack" : "the table pays", amount: v.net, key });
+      // only clear this banner: a quick next hand may already show its own
+      setTimeout(() => alive.current && setBanner((b) => (b?.key === key ? null : b)), 3200);
     }
     if (h.serverSeed && h.actions) {
       setRecent((prev) =>
@@ -346,7 +349,7 @@ export function useBlackjack() {
       if (!alive.current) return;
       if (!r.ok) {
         setBalance(before);
-        sfx.lose();
+        sfx.error();
         if (r.status === 401) setStatus("signedOut");
         else if (r.err.code === "hand-live" && r.err.hand) await adopt(r.err.hand);
         else void loadState();
@@ -405,6 +408,7 @@ export function useBlackjack() {
       if (!alive.current) return;
       if (!r.ok) {
         setBalance(serverBalance);
+        sfx.error();
         if (r.status === 401) setStatus("signedOut");
         else if (r.err.hand !== undefined) await adopt(r.err.hand);
         else void loadState();

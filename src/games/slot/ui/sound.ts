@@ -34,8 +34,14 @@ export function setMuted(m: boolean) {
 
 /** Call from a click handler. */
 export function unlockAudio() {
+  // iOS: "playback" keeps game sounds audible with the ring/silent switch on
+  try {
+    const nav = navigator as Navigator & { audioSession?: { type: string } };
+    if (nav.audioSession) nav.audioSession.type = "playback";
+  } catch {}
   if (ctx) {
-    if (ctx.ac.state === "suspended") void ctx.ac.resume();
+    // "suspended", or Safari's "interrupted" after a call or an app switch
+    if (ctx.ac.state !== "running") void ctx.ac.resume();
     return;
   }
   const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -145,6 +151,12 @@ export const sfx = {
       tone(f * 1.51, at + 0.004, 0.06, "sine", 0.025);
     }
     noiseBurst(0.05, tier === "mega" ? 2.4 : 1.5, 5200, 0.7, 0.035);
+  },
+  /** a losing spin: a soft falling "aww" (most rounds end here, so it stays gentle) */
+  lose() {
+    tone(392, 0, 0.18, "triangle", 0.12, 370);
+    tone(311, 0.16, 0.34, "triangle", 0.11, 262);
+    tone(156, 0.16, 0.3, "sine", 0.1, 131);
   },
   error() {
     tone(220, 0, 0.12, "square", 0.05, 160);

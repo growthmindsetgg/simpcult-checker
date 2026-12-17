@@ -113,8 +113,11 @@ function cutsOf(p: FightPlan): Cut[] {
     } else if (e.k === "down") {
       const last = c[c.length - 1];
       // the fall's shot carries on through the count (one shot, no cut)
-      if (last && last.kind === "down" && last.focus === e.by && last.end >= e.start) last.end = e.end - 300;
-      else c.push({ kind: "down", focus: e.by, start: e.start, end: e.end - 300 });
+      // it ends before the get-up: the rise (and the other fighter walking back from the neutral
+      // corner) plays in the wide shot, so nobody is out of frame when the fighter is back up
+      const cutAt = e.end - DOWN_COUNT.riseMs - 250;
+      if (last && last.kind === "down" && last.focus === e.by && last.end >= e.start) last.end = Math.max(last.start + 400, cutAt);
+      else c.push({ kind: "down", focus: e.by, start: e.start, end: Math.max(e.start + 400, cutAt) });
       free = e.end + 1800;
     } else if (e.k === "clinch" && e.d >= 1900) {
       c.push({ kind: "two", focus: -1, start: e.start + 200, end: e.end - 100 });

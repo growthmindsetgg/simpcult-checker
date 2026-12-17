@@ -48,6 +48,17 @@
 }
 
 /* skip rides on the stage, where your eyes (and thumb) are during the show */
+/* sound on/off: bottom left of the stage (skip owns the bottom right) */
+.mute {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 3;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 10px;
+  backdrop-filter: blur(6px);
+}
 .skip {
   position: absolute;
   right: 10px;
@@ -77,6 +88,8 @@
 @media (max-width: 720px) {
   .stage {
     aspect-ratio: 4 / 3.4;
+    /* the 2:1 cap above, redone for this taller stage: a small phone on its side still fits */
+    width: min(100%, calc((100svh - 96px) * 4 / 3.4));
   }
 }
 .poster {

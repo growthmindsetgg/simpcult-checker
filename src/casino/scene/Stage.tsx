@@ -610,6 +610,8 @@ export default function CasinoStage({ mode, quality, mobile = false, lean = fals
           // process for its info logs and link status, a round trip that waits behind every queued
           // command (0.6 s in the first frame on an Iris Xe at full speed); the lab and dev keep it
           gl.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
+          // the GPU dropped the context: tell the page (the slot falls back to its DOM reels)
+          gl.domElement.addEventListener("webglcontextlost", () => window.dispatchEvent(new Event("simp:stage-lost")), { once: true });
         }}
         camera={{ fov: 30, near: 0.1, far: 40, position: [1.85, 1.05, 12.45] }}
         aria-hidden

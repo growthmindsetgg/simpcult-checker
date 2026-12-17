@@ -98,7 +98,12 @@ export function anticipationReel(grid: SymbolId[][]): number | null {
 
 async function api<T>(url: string, init?: RequestInit): Promise<ApiResult<T>> {
   try {
-    const r = await fetch(url, { ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
+    // a hung request ends as "offline" after 20s instead of leaving the round spinning forever
+    const r = await fetch(url, {
+      signal: AbortSignal.timeout(20_000),
+      ...init,
+      headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+    });
     const data = await r.json().catch(() => ({}));
     if (r.ok) return { ok: true, data: data as T };
     return { ok: false, status: r.status, err: { code: "server", error: "something went wrong", ...(data as object) } as SlotError };
@@ -453,6 +458,7 @@ export function useSlotGame({
       lossStreak.current += 1;
       const nudge = lossStreak.current % BREAK_NUDGE_EVERY === 0;
       setSay(pick(nudge ? LINES.breather : LINES.loss));
+      sfx.lose();
       if (res.balance !== null) setBalance(res.balance);
       return;
     }

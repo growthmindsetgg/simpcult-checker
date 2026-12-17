@@ -8,6 +8,8 @@ import type { ArenaError, ArenaPlayResponse, ArenaRound, ArenaState } from "../t
 import { arenaShow } from "./showStore";
 import { showDuration, showSpeed, skipTo } from "./timeline";
 import { demoApi, demoOn } from "./demo";
+import { conduct } from "./conductor";
+import { loadMuted, setMuted as persistMuted, sfx, unlock } from "./sound";
 
 /**
  * The arena's money path, with no opinion on how the show is drawn: state, the play request and
@@ -70,6 +72,21 @@ export function useArenaGame(game: ArenaGameId, reducedMotion: boolean) {
   const [verification, setVerification] = useState<Verification>("none");
   const [message, setMessage] = useState<string | null>(null);
   const busy = useRef(false);
+  const reloadOnAgain = useRef(false);
+  // sound: muted state (remembered per device) and the running round's conductor
+  const [muted, setMutedState] = useState(false);
+  const stopSound = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    void Promise.resolve().then(() => setMutedState(loadMuted())); // after mount: localStorage is client-only
+    return () => stopSound.current?.();
+  }, []);
+  const toggleMute = useCallback(() => {
+    setMutedState((m) => {
+      persistMuted(!m);
+      if (m) unlock();
+      return !m;
+    });
+  }, []);
   // after a result: the next round's lineup waits until the player is ready to bet again
   const [nextLineup, setNextLineup] = useState<Lineup | null>(null);
 
@@ -137,6 +154,9 @@ export function useArenaGame(game: ArenaGameId, reducedMotion: boolean) {
       return;
     }
     busy.current = true;
+    // the bet tap is the user gesture browsers need before any sound
+    unlock();
+    sfx.bet();
     setMessage(null);
     setVerification("none");
     let hash = commit.hash;
@@ -182,6 +202,8 @@ export function useArenaGame(game: ArenaGameId, reducedMotion: boolean) {
     // the show: the played lineup stays on stage until it ends
     const speed = showSpeed(reducedMotion);
     arenaShow.set({ lineup: d.lineup, pick: d.pick, round: { script: d.script, winner: d.winner, startedAt: performance.now(), speed, won: d.win > 0 } });
+    stopSound.current?.();
+    stopSound.current = conduct(game, d.script, d.win > 0);
     setPhase("showing");
     setLast(d);
     setVerification("checking");
@@ -201,9 +223,12 @@ export function useArenaGame(game: ArenaGameId, reducedMotion: boolean) {
     setSeed(randomHex(8));
     busy.current = false;
     if (d.creditPending) setMessage("your win is logged and will land shortly.");
-    if (!d.nextServerSeedHash) void load();
+    // no next round in the answer: fetch it when the player is ready to bet again, not now. A reload
+    // here swapped the lineup under the result card (the win badge landed on the wrong entrant) and
+    // cleared the stage mid-outro
+    if (!d.nextServerSeedHash) reloadOnAgain.current = true;
     else setNextLineup(d.nextLineup);
-  }, [commit, lineup, pick, phase, seed, call, stake, game, reducedMotion, setSeed, showLineup, load]);
+  }, [commit, lineup, pick, phase, seed, call, stake, game, reducedMotion, setSeed, showLineup]);
 
   /** jump to the end of the show: the deciding moment and the outro still play */
   const skip = useCallback(() => {
@@ -221,12 +246,19 @@ export function useArenaGame(game: ArenaGameId, reducedMotion: boolean) {
     const prevId = last ? last.lineup.entrants[last.pick]?.id : undefined;
     const keep = next && prevId ? next.entrants.findIndex((e) => e.id === prevId) : -1;
     setPhase("betting");
-    if (nextLineup) showLineup(nextLineup);
+    stopSound.current?.();
+    if (reloadOnAgain.current) {
+      reloadOnAgain.current = false;
+      arenaShow.set({ round: null });
+      void load();
+    } else if (nextLineup) showLineup(nextLineup);
+    // never leave a finished show on stage while betting
+    else arenaShow.set({ round: null });
     setPick(keep);
     setNextLineup(null);
-  }, [nextLineup, lineup, last, showLineup, setPick]);
+  }, [nextLineup, lineup, last, showLineup, setPick, load]);
 
-  return { status, phase, balance, lineup, commit, pick, setPick, stake, setStake, seed, setSeed, play, again, skip, last, recent, verification, message };
+  return { status, phase, balance, lineup, commit, pick, setPick, stake, setStake, seed, setSeed, play, again, skip, last, recent, verification, message, muted, toggleMute };
 }
 
 export type ArenaGameApi = ReturnType<typeof useArenaGame>;
