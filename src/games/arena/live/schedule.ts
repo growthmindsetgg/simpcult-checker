@@ -43,7 +43,7 @@ export const LIVE = {
    * Derby rounds locking from here on run the v3 race (varied shapes: the early leader can win);
    * earlier rounds re-derive the v2 race they were shown with. Fights are the same either way.
    */
-  raceV3At: Date.UTC(2026, 11, 18, 20, 0, 0),
+  raceV3At: Date.UTC(2026, 11, 18, 18, 0, 0),
 } as const;
 
 /** the show generator version for a round (fair.scriptFor's `version`) */
