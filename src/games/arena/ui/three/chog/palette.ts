@@ -39,14 +39,16 @@ export const DEFAULT_COLORS: readonly { body: string; accent: string }[] = [
 ];
 
 /**
- * Chog's proportions (metres; a fighter stands about 1.4 tall to the spike tips).
- * The head is an ellipsoid; the face mask, eyes, blush and mouth are placed on it by
+ * Chog's proportions (metres; a fighter stands about 1.4 tall to the spike tips). A grown
+ * fighter's build, not a toddler's: the head is about a third of the height (it was half), set on
+ * a deep chest, so the mane of spikes and the brows carry the attitude. The head is an ellipsoid; the face mask, eyes, blush and mouth are placed on it by
  * (phi, theta) so the 3D eyes and the painted blush/mouth agree.
  */
-export const HEAD = { rx: 0.29, ry: 0.265, rz: 0.27, cy: 0.99 } as const;
+export const HEAD = { rx: 0.25, ry: 0.228, rz: 0.242, cy: 1.02 } as const;
 /** the face patch on the head sphere: phi is measured from straight ahead, theta from the crown */
 export const FACE = { phiHalf: 1.05, th0: 0.5, thLen: 1.72 } as const;
-export const EYE = { phi: 0.39, theta: 1.44, rx: 0.056, ry: 0.076, rz: 0.017 } as const;
+/** the eyes: still Chog's glossy black ovals, but smaller and set under heavy brows (no baby stare) */
+export const EYE = { phi: 0.37, theta: 1.47, rx: 0.044, ry: 0.052, rz: 0.014 } as const;
 export const NOSE = { theta: 1.66 } as const;
 /** the blush sits against each eye's lower-outer corner (the art's signature "under-eye" pink) */
 export const BLUSH = { phi: 0.51, theta: 1.585 } as const;

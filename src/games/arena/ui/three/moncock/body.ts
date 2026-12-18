@@ -15,8 +15,9 @@ type VolDef = ["torso" | "head" | "tail", number, number, number, number, /** sc
 const VOLS: VolDef[] = [
   ["torso", 0, 0.34, 0.08, 0.5],
   ["torso", 0, 0.7, 0.06, 0.4],
-  ["head", 0, 0.0, 0.03, 0.29],
-  ["head", 0, 0.27, -0.02, 0.13, true],
+  // the face is drawn at FACE_SCALE (0.84) about the head pivot, lifted 0.05 (rooster.ts)
+  ["head", 0, 0.05, 0.045, 0.25],
+  ["head", 0, 0.28, 0.0, 0.11, true],
   ["tail", 0, 0.08, -0.14, 0.2],
 ];
 export const VOL_N = VOLS.length;

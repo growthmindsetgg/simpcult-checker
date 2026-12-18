@@ -7,7 +7,9 @@
  *    delta, saturation multiplier) on top of the contestant's `colors.body`. Small enough to stay
  *    in the violet family, large enough that any two roster members differ.
  *  - `chog` / `cock`: one accessory per game, built in the rig from simple geometry and painted in
- *    the contestant's accent colour.
+ *    the contestant's accent colour. Every house fighter wears a different one (Iron Paw's medal,
+ *    Brick's title belt, Zen's prayer beads, Midnight's eyepatch; The Baron's gold chain, Thunder
+ *    Spur's taped spurs, Saber's eyepatch, Dawn Caller's sash, Ember's sweatband, Gale's earring).
  *  - `comb`: Moncock's comb height (1 = the stock comb).
  *  - `scale`: the whole fighter, about ±6%.
  *  - `quirk`: the idle and guard stance only (bob amplitude and tempo, a lean, hand height, a head
@@ -16,9 +18,9 @@
  * Unknown ids (staked entrants later) get a deterministic look from a hash of the id.
  */
 
-export const CHOG_ACCESSORIES = ["headband", "earrings", "eyepatch", "scarf", "crown", "medal"] as const;
+export const CHOG_ACCESSORIES = ["headband", "earrings", "eyepatch", "scarf", "crown", "medal", "beads", "champBelt"] as const;
 export type ChogAccessory = (typeof CHOG_ACCESSORIES)[number];
-export const COCK_ACCESSORIES = ["chain", "eyepatch", "spurBands", "tailFlare", "neckerchief"] as const;
+export const COCK_ACCESSORIES = ["chain", "eyepatch", "spurBands", "tailFlare", "neckerchief", "headband", "earring", "sash"] as const;
 export type CockAccessory = (typeof COCK_ACCESSORIES)[number];
 
 export type Quirk = {
@@ -63,19 +65,19 @@ const CHOG_LOOKS: Record<string, Entry> = {
   "chog-spike": { hue: -16, light: 0.08, sat: 1.05, scale: 1.0, chog: "crown", quirk: q(1.3, 1.14, 0.02, 0.05, 0.04) },
   "chog-midnight": { hue: -6, light: -0.13, sat: 0.9, scale: 1.02, chog: "eyepatch", quirk: q(0.8, 0.88, 0.05, 0.07, -0.04) },
   "chog-sugar": { hue: 21, light: 0.12, sat: 1.12, scale: 0.94, chog: "headband", quirk: q(1.35, 1.12, -0.04, -0.08, 0.07) },
-  "chog-brick": { hue: 7, light: -0.09, sat: 1.0, scale: 1.06, chog: "headband", quirk: q(0.75, 0.92, 0.06, 0.1, 0) },
-  "chog-zen": { hue: 2, light: 0.0, sat: 0.7, scale: 0.98, chog: "scarf", quirk: q(0.6, 0.85, -0.01, 0, -0.03) },
+  "chog-brick": { hue: 7, light: -0.09, sat: 1.0, scale: 1.06, chog: "champBelt", quirk: q(0.75, 0.92, 0.06, 0.1, 0) },
+  "chog-zen": { hue: 2, light: 0.0, sat: 0.7, scale: 0.98, chog: "beads", quirk: q(0.6, 0.85, -0.01, 0, -0.03) },
 };
 
 /** Moncock Fight roster: plumage on the same kind of grid, plus a comb height per bird */
 const COCK_LOOKS: Record<string, Entry> = {
   "cock-crimson": { hue: 10, light: -0.03, sat: 1.05, scale: 1.02, cock: "neckerchief", comb: 1.3, quirk: q(1.15, 1.05, 0.03, 0.05, 0.04) },
-  "cock-dawn": { hue: -12, light: 0.07, sat: 1.0, scale: 0.96, cock: "tailFlare", comb: 1.0, quirk: q(1.3, 1.12, -0.02, -0.04, -0.05) },
+  "cock-dawn": { hue: -12, light: 0.07, sat: 1.0, scale: 0.96, cock: "sash", comb: 1.0, quirk: q(1.3, 1.12, -0.02, -0.04, -0.05) },
   "cock-thunder": { hue: -14, light: -0.08, sat: 1.0, scale: 1.05, cock: "spurBands", comb: 0.8, quirk: q(0.75, 0.9, 0.05, 0.08, 0) },
   "cock-plume": { hue: 14, light: 0.1, sat: 1.08, scale: 0.94, cock: "tailFlare", comb: 1.2, quirk: q(1.35, 1.14, -0.03, -0.07, 0.06) },
   "cock-saber": { hue: 0, light: -0.04, sat: 0.85, scale: 1.0, cock: "eyepatch", comb: 0.85, quirk: q(0.85, 0.95, 0.04, 0.06, -0.03) },
-  "cock-ember": { hue: 6, light: 0.02, sat: 1.05, scale: 0.98, cock: "spurBands", comb: 1.15, quirk: q(1.2, 1.08, 0, -0.03, 0.05) },
-  "cock-gale": { hue: -18, light: 0.03, sat: 0.95, scale: 0.97, cock: "neckerchief", comb: 0.9, quirk: q(1.05, 1.0, -0.04, 0, -0.06) },
+  "cock-ember": { hue: 6, light: 0.02, sat: 1.05, scale: 0.98, cock: "headband", comb: 1.15, quirk: q(1.2, 1.08, 0, -0.03, 0.05) },
+  "cock-gale": { hue: -18, light: 0.03, sat: 0.95, scale: 0.97, cock: "earring", comb: 0.9, quirk: q(1.05, 1.0, -0.04, 0, -0.06) },
   "cock-baron": { hue: 4, light: -0.03, sat: 0.95, scale: 1.06, cock: "chain", comb: 1.25, quirk: q(0.65, 0.86, 0.06, 0.1, 0) },
 };
 

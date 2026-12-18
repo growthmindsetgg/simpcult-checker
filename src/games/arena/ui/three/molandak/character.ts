@@ -1,7 +1,8 @@
 /**
- * Molandak, built in code: a round purple hedgehog under a dome of fine glossy quills, with an
- * original face (a soft lavender muzzle, a small pointed snout with a glossy button nose, round
- * open bead eyes with real clear-coat highlights) and a jockey cap in the racer's silks.
+ * Molandak, built in code: a purple hedgehog under a dome of long banded quills (a real
+ * hedgehog's dark root, pale band and dark tip, in Molandak's violets), with a face after the real
+ * animal: a long tapering lavender snout with a glossy wet nose, small dark eyes set back under
+ * a ridge of brow fur (no big baby stare), and a jockey cap in the racer's silks.
  *
  * Body-local axes: +x forward (the snout), +y up, z across. Origin: the body's centre.
  *
@@ -103,7 +104,7 @@ export function bodyGeometry(detail: "high" | "mid"): BufferGeometry {
   parts.push(piece(new SphereGeometry(1, 40, 24), PART.fur, { p: [-0.02, -0.075, 0], s: [0.2, 0.095, 0.16] }));
   // the snout, a touch upturned at the tip
   parts.push(
-    piece(new SphereGeometry(1, 40, 24), PART.fur, { p: [0.282, -0.07, 0], s: [0.085, 0.052, 0.058] }, (v) => {
+    piece(new SphereGeometry(1, 40, 24), PART.fur, { p: [0.292, -0.072, 0], s: [0.105, 0.05, 0.054] }, (v) => {
       if (v.x > 0) {
         const k = 1 - 0.32 * v.x;
         v.y = v.y * k + 0.1 * v.x * v.x;
@@ -111,12 +112,14 @@ export function bodyGeometry(detail: "high" | "mid"): BufferGeometry {
       }
     }),
   );
-  parts.push(piece(new SphereGeometry(0.024, 24, 16), PART.nose, { p: [0.363, -0.058, 0], s: [0.9, 0.82, 1.12] }));
+  parts.push(piece(new SphereGeometry(0.022, 24, 16), PART.nose, { p: [0.392, -0.06, 0], s: [0.9, 0.82, 1.12] }));
   for (const z of [-1, 1]) {
-    // eyes: round, open, glossy beads (no lids), each with a small catch-light glint
-    parts.push(piece(new SphereGeometry(0.031, 28, 20), PART.eye, { p: [0.232, EYE_Y, z * 0.083], s: [0.85, 1.08, 0.9] }));
-    const d = new Vector3(0.72, 0.52, z * 0.46).normalize().multiplyScalar(0.027);
-    parts.push(piece(new SphereGeometry(0.0072, 10, 8), PART.glint, { p: [0.232 + d.x, EYE_Y + d.y, z * 0.083 + d.z] }));
+    // eyes: small dark glossy beads set back in the face, each with a small catch-light glint
+    parts.push(piece(new SphereGeometry(0.023, 24, 16), PART.eye, { p: [0.236, EYE_Y, z * 0.084], s: [0.9, 0.95, 0.9] }));
+    const d = new Vector3(0.72, 0.52, z * 0.46).normalize().multiplyScalar(0.02);
+    parts.push(piece(new SphereGeometry(0.0055, 10, 8), PART.glint, { p: [0.236 + d.x, EYE_Y + d.y, z * 0.084 + d.z] }));
+    // the brow: a ridge of fur over each eye, lower toward the snout, so the eyes sit under it
+    parts.push(piece(new SphereGeometry(1, 20, 12), PART.fur, { p: [0.233, EYE_Y + 0.024, z * 0.088], s: [0.034, 0.013, 0.036], r: [z * 0.25, 0, -0.35] }));
     // ears: small rounded petals at the edge of the quills
     parts.push(piece(new SphereGeometry(1, 16, 12), PART.ear, { p: [EAR_AT.x, EAR_AT.y, z * EAR_AT.z], s: [0.027, 0.034, 0.011], r: [z * -0.5, z * 0.55, 0] }));
   }
@@ -140,7 +143,8 @@ export function quillGeometry(radius: number): BufferGeometry {
   const col = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
     const y = pos.getY(i);
-    const k = y < 0.34 ? 0.38 + y * 1.3 : y < 0.7 ? 0.82 + (y - 0.34) * 0.9 : 1.14 - (y - 0.7) * 1.0;
+    // a real hedgehog spine's banding: dark root, a pale band past the middle, a dark tip
+    const k = y < 0.3 ? 0.36 + y * 1.0 : y < 0.5 ? 0.66 + (y - 0.3) * 4.2 : y < 0.72 ? 1.5 - (y - 0.5) * 0.6 : 1.37 - (y - 0.72) * 3.0;
     col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = k;
   }
   g.setAttribute("color", new BufferAttribute(col, 3));
@@ -190,7 +194,7 @@ export function quillLayout(count: number) {
     dir.z += (r() - 0.5) * 0.25;
     dir.normalize();
     q.setFromUnitVectors(up, dir);
-    let len = (0.085 + 0.05 * top + r() * 0.03) * (d.y < -0.05 ? 0.75 : 1);
+    let len = (0.1 + 0.06 * top + r() * 0.035) * (d.y < -0.05 ? 0.75 : 1);
     // shorten (or drop) a quill that would spear through the cap: walk it base → tip
     let keep = 1;
     for (let k = 1; k <= 8; k++) {

@@ -169,26 +169,49 @@ function paintFace(expr: Expression): HTMLCanvasElement {
 
   const mx = cx;
   const my = fy(MOUTH.theta);
+  // the muzzle: a soft shade under the nose and two creases out to the mouth corners, so the
+  // lower face reads as a snout with some bone in it rather than a flat round baby face
+  softEllipse(g, mx, my - 46, 86, 30, "rgba(255,252,236,1)", 0.5);
+  g.save();
+  g.filter = "blur(2.5px)";
+  g.strokeStyle = "rgba(150,110,80,0.38)";
+  g.lineWidth = 6;
+  g.lineCap = "round";
+  for (const s of [-1, 1]) {
+    g.beginPath();
+    g.moveTo(mx + s * 22, my - 74);
+    g.quadraticCurveTo(mx + s * 70, my - 52, mx + s * 66, my - 8);
+    g.stroke();
+  }
+  // the chin: a shade under the mouth
+  softEllipse(g, mx, my + 38, 54, 16, "rgba(170,130,95,1)", 0.22);
+  g.filter = "none";
+  g.restore();
   if (expr === EXPR.focus) {
-    // intent: brows knitted down toward the nose, lips pressed into a hard flat line
-    g.strokeStyle = CHOG.eye;
+    // intent: lips pressed into a hard flat line (the 3D brows carry the glare)
     g.lineCap = "round";
-    g.lineWidth = 13;
-    for (const s of [-1, 1]) {
-      const ex = fx(s * EYE.phi);
-      const ey = fy(EYE.theta) - 64;
-      g.beginPath();
-      g.moveTo(ex + s * 40, ey - 16);
-      g.lineTo(ex - s * 34, ey + 12);
-      g.stroke();
-    }
     g.strokeStyle = CHOG.mouthLine;
     g.lineWidth = 9;
     g.beginPath();
     g.moveTo(mx - 34, my - 4);
     g.quadraticCurveTo(mx, my - 12, mx + 34, my - 4);
     g.stroke();
-  } else if (expr === EXPR.happy) mouthD(g, mx, my - 18, 44, 46);
+  } else if (expr === EXPR.happy) {
+    // the resting face: a closed, lopsided half-smile (confidence), one corner tucked up
+    g.strokeStyle = CHOG.mouthLine;
+    g.lineCap = "round";
+    g.lineWidth = 9;
+    g.beginPath();
+    g.moveTo(mx - 40, my - 6);
+    g.quadraticCurveTo(mx - 4, my + 4, mx + 30, my - 10);
+    g.quadraticCurveTo(mx + 40, my - 16, mx + 44, my - 26);
+    g.stroke();
+    g.lineWidth = 5;
+    g.beginPath();
+    g.moveTo(mx + 36, my - 30);
+    g.lineTo(mx + 46, my - 20);
+    g.stroke();
+  }
   else if (expr === EXPR.grin) mouthD(g, mx, my - 24, 64, 66);
   else if (expr === EXPR.hurt) {
     // the grimace: clenched teeth

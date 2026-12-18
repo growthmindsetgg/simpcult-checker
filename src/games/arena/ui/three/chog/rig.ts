@@ -1,10 +1,12 @@
 /**
- * Chog, built in code after the official art (chog.xyz): the two-legged "curious kid" look — a
- * long onesie body with no neck; a big head (about half the height) crowned by a star of thick
- * leaf-shaped violet spikes that frames the face; the cream face mask with zigzag bangs; big glossy
- * black oval eyes; the pink blush against each eye's lower-outer corner; a tiny pink triangle nose;
- * pink boots with jagged cuffs. For the ring it wears boxing gloves (in the fighter's colours, so a
- * pair is told apart) over its pink mitten hands, and a satin belt.
+ * Chog, built in code after the official art (chog.xyz) and the community's "sturdy, grumpy
+ * two-legged" Chog, grown up for the ring: a deep-chested body with square shoulders; a head about a
+ * third of the height crowned by a full mane of leaf-shaped violet spikes (a front star and a back
+ * layer) that frames the face; the cream face mask with zigzag bangs; glossy black oval eyes, smaller
+ * and set under heavy fur brows and cream lids (a fighter's stare, not a baby's); the pink blush
+ * against each eye's lower-outer corner; a tiny pink triangle nose; pink boots with jagged cuffs. For
+ * the ring it wears laced boxing gloves (in the fighter's colours, so a pair is told apart) over its
+ * pink mitten hands, satin trunks with a waistband and a hem in its corner's colour.
  *
  * Geometry is shared by both fighters (ChogKit); each fighter owns only its tinted materials. The
  * rig is a tree of groups posed from a Pose every frame:
@@ -35,7 +37,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { CHOG_ACCESSORIES, CORNER, type ChogAccessory, type Look } from "../looks";
 import { EYE, FACE, HEAD, NOSE, STANCE_X } from "./palette";
-import { brassMaterial, eyeMaterial, faceMaterial, furMaterial, gearColor, glintMaterial, glossPinkMaterial, lacquerMaterial, pinkMaterial, satinMaterial, tintFur } from "./materials";
+import { brassMaterial, creamMaterial, eyeMaterial, faceMaterial, furMaterial, gearColor, glintMaterial, glossPinkMaterial, lacquerMaterial, laceMaterial, pinkMaterial, satinMaterial, tintFur } from "./materials";
 import { EXPR, faceTextures, furNormal } from "./textures";
 import type { Pose } from "./pose";
 
@@ -129,12 +131,25 @@ const SPIKES: SpikeSpec[] = [
   [0.38, 1.25, 0.36, 0.17],
   [-0.38, 1.25, 0.36, 0.17],
 ];
+/** the back layer: thinner spikes between the front star's, swept further back, so the mane is full from any side */
+const BACK_SPIKES: SpikeSpec[] = [
+  [0.4, 0.95, 0.38, 0.13],
+  [-0.4, 0.95, 0.38, 0.13],
+  [1.15, 0.9, 0.36, 0.13],
+  [-1.15, 0.9, 0.36, 0.13],
+  [1.9, 0.95, 0.3, 0.12],
+  [-1.9, 0.95, 0.3, 0.12],
+  [0, 1.6, 0.32, 0.14],
+];
+
+/** a brow: a thick ridge of fur over each eye, its inner end low toward the nose (the glare) */
+const BROW = { dTheta: 0.24, phi: 0.35, len: 0.075, r: 0.02, slant: 0.32 } as const;
 
 function headGeometry(): BufferGeometry {
   const parts: BufferGeometry[] = [];
   const head = ellipsoid(HEAD.rx, HEAD.ry, HEAD.rz, 56, 40).translate(0, HEAD.cy, 0);
   parts.push(paint(head, (_x, y, _z, o) => furRamp(y, o)));
-  for (const [a, tilt, len, w] of SPIKES) {
+  for (const [a, tilt, len, w] of [...SPIKES, ...BACK_SPIKES]) {
     const d = new Vector3(-Math.sin(a) * Math.cos(tilt), Math.cos(a) * Math.cos(tilt), -Math.sin(tilt)).normalize();
     const g = spike(d, len, w);
     // root sits inside the head surface along its direction
@@ -153,6 +168,24 @@ function headGeometry(): BufferGeometry {
       }),
     );
   }
+  for (const s of [-1, 1]) {
+    // the ridge lies along the head's horizontal tangent, rolled so its inner end dips
+    const p = onHead(s * BROW.phi, EYE.theta - BROW.dTheta);
+    const n = headNormal(p);
+    const across = new Vector3(0, 1, 0).cross(n).normalize();
+    const up = new Vector3().crossVectors(n, across).normalize();
+    const axis = across.clone().multiplyScalar(Math.cos(BROW.slant)).addScaledVector(up, -s * Math.sin(BROW.slant)).normalize();
+    const g = new CapsuleGeometry(BROW.r, BROW.len, 4, 12).scale(1, 1, 0.7);
+    g.applyMatrix4(new Matrix4().makeRotationFromQuaternion(new Quaternion().setFromUnitVectors(UP, axis)));
+    g.translate(p.x + n.x * 0.006, p.y + HEAD.cy + n.y * 0.006, p.z + n.z * 0.006);
+    parts.push(paint(g, (_x, y, _z, o) => {
+      furRamp(y, o);
+      o[0] *= 0.72;
+      o[1] *= 0.66;
+      o[2] *= 0.8;
+      return o;
+    }));
+  }
   const merged = mergeGeometries(parts.map((p) => p.toNonIndexed()), false);
   parts.forEach((p) => p.dispose());
   if (!merged) throw new Error("chog head merge failed");
@@ -160,18 +193,22 @@ function headGeometry(): BufferGeometry {
 }
 
 function bodyGeometry(): BufferGeometry {
+  // a fighter's torso: a firm waist under the trunks, then a deep chest and square shoulders
+  // rising into a short thick neck under the head
   const prof = [
     [0, 0.17],
     [0.09, 0.175],
     [0.15, 0.2],
     [0.185, 0.26],
-    [0.198, 0.36],
-    [0.2, 0.46],
-    [0.197, 0.58],
-    [0.19, 0.7],
-    [0.172, 0.8],
-    [0.128, 0.88],
-    [0.0, 0.92],
+    [0.196, 0.36],
+    [0.197, 0.46],
+    [0.21, 0.56],
+    [0.222, 0.65],
+    [0.216, 0.73],
+    [0.185, 0.8],
+    [0.13, 0.87],
+    [0.1, 0.92],
+    [0.0, 0.96],
   ].map(([r, y]) => new Vector2(r + 1e-4, y));
   const g = new LatheGeometry(prof, 44).scale(1, 1, 0.9);
   return paint(g, (_x, y, _z, o) => furRamp(y, o));
@@ -186,6 +223,33 @@ function gloveGeometry(): BufferGeometry {
   [fist, thumb, pad].forEach((p) => p.dispose());
   if (!merged) throw new Error("glove merge failed");
   return merged;
+}
+
+/** the glove's laces: a white criss-cross up the inside of the wrist, under the cuff tape */
+function laceGeometry(): BufferGeometry {
+  const parts: BufferGeometry[] = [];
+  for (let i = 0; i < 3; i++) {
+    const y = 0.035 + i * 0.026;
+    for (const s of [-1, 1]) parts.push(at(new CapsuleGeometry(0.0055, 0.04, 2, 6), -0.092, y, 0.0, 0, 0, Math.PI / 2 + s * 0.55).rotateY(0.25));
+  }
+  // the bow at the top
+  parts.push(at(new TorusGeometry(0.012, 0.0045, 6, 12).scale(1, 0.6, 1), -0.096, 0.112, 0.012, 0, Math.PI / 2, 0));
+  const g = mergeGeometries(parts.map((p) => p.toNonIndexed()), false);
+  parts.forEach((p) => p.dispose());
+  if (!g) throw new Error("lace merge failed");
+  return g;
+}
+
+/** satin trunks: a short flared shell round the hips, open at the hem (the belt is its waistband) */
+function trunksGeometry(): BufferGeometry {
+  const prof = [
+    [0.238, 0.205],
+    [0.232, 0.25],
+    [0.222, 0.31],
+    [0.212, 0.37],
+    [0.208, 0.405],
+  ].map(([r, y]) => new Vector2(r, y));
+  return new LatheGeometry(prof, 40).scale(1, 1, 0.92);
 }
 
 /* ── accessories (one look each; built once, shared, toggled per fighter) ─────────────────── */
@@ -281,9 +345,9 @@ function accessoryGeometry(kind: ChogAccessory): AccessoryGeo {
     }
     case "scarf": {
       // a thick knit scarf under the chin, one end hanging over the chest
-      const ring = new TorusGeometry(0.2, 0.045, 12, 40).rotateX(Math.PI / 2).scale(1, 1, 0.92).translate(0, 0.735, 0.005);
-      const end = at(new RoundedBoxGeometry(0.08, 0.2, 0.03, 2, 0.012), 0.075, 0.6, 0.2, -0.12, 0, 0.16);
-      const fringe = at(new CylinderGeometry(0.044, 0.04, 0.025, 12), 0.059, 0.495, 0.213, -0.12, 0, 0.16);
+      const ring = new TorusGeometry(0.205, 0.045, 12, 40).rotateX(Math.PI / 2).scale(1, 1, 0.92).translate(0, 0.775, 0.005);
+      const end = at(new RoundedBoxGeometry(0.08, 0.2, 0.03, 2, 0.012), 0.075, 0.62, 0.222, -0.12, 0, 0.16);
+      const fringe = at(new CylinderGeometry(0.044, 0.04, 0.025, 12), 0.059, 0.515, 0.234, -0.12, 0, 0.16);
       return { on: "torso", main: mergeParts([ring, end, fringe]) };
     }
     case "crown": {
@@ -311,11 +375,31 @@ function accessoryGeometry(kind: ChogAccessory): AccessoryGeo {
     }
     case "medal": {
       // a champion's medal on a ribbon: the ribbon round the neck in the accent, the disc brass
-      const ribbon = new TorusGeometry(0.198, 0.014, 6, 40).rotateX(Math.PI / 2).scale(1, 1, 0.94).translate(0, 0.735, 0.005);
-      const legs = [-1, 1].map((s) => at(new RoundedBoxGeometry(0.03, 0.17, 0.01, 1, 0.004), s * 0.03, 0.645, 0.203, -0.1, 0, -s * 0.33));
-      const disc = new CylinderGeometry(0.052, 0.052, 0.014, 26).rotateX(Math.PI / 2).translate(0, 0.545, 0.215);
-      const rim = new TorusGeometry(0.052, 0.007, 6, 26).translate(0, 0.545, 0.215);
+      const ribbon = new TorusGeometry(0.2, 0.014, 6, 40).rotateX(Math.PI / 2).scale(1, 1, 0.94).translate(0, 0.78, 0.005);
+      const legs = [-1, 1].map((s) => at(new RoundedBoxGeometry(0.03, 0.17, 0.01, 1, 0.004), s * 0.03, 0.67, 0.212, -0.1, 0, -s * 0.33));
+      const disc = new CylinderGeometry(0.052, 0.052, 0.014, 26).rotateX(Math.PI / 2).translate(0, 0.57, 0.224);
+      const rim = new TorusGeometry(0.052, 0.007, 6, 26).translate(0, 0.57, 0.224);
       return { on: "torso", main: mergeParts([ribbon, ...legs]), metal: mergeParts([disc, rim]) };
+    }
+    case "beads": {
+      // a string of wooden prayer beads round the neck, a bigger bead hanging at the breastbone
+      const beads: BufferGeometry[] = [];
+      for (let i = 0; i < 22; i++) {
+        const a = (i / 22) * Math.PI * 2;
+        const dip = 0.05 * ((Math.cos(a) + 1) / 2) ** 2;
+        beads.push(new SphereGeometry(0.019, 10, 8).translate(Math.sin(a) * 0.212, 0.785 - dip, Math.cos(a) * 0.2));
+      }
+      beads.push(new SphereGeometry(0.03, 14, 10).translate(0, 0.69, 0.218));
+      const tassel = at(new CylinderGeometry(0.008, 0.022, 0.07, 10), 0, 0.64, 0.22);
+      return { on: "torso", main: mergeParts(beads), metal: tassel };
+    }
+    case "champBelt": {
+      // a title belt over the waistband: a wide strap in the accent and a big brass plate in front
+      const strap = new TorusGeometry(0.207, 0.042, 10, 48).rotateX(Math.PI / 2).scale(1, 0.9, 0.9).translate(0, 0.4, 0);
+      const plate = at(new RoundedBoxGeometry(0.2, 0.13, 0.026, 3, 0.012), 0, 0.4, 0.205);
+      const sides = [-1, 1].map((s) => at(new RoundedBoxGeometry(0.07, 0.085, 0.02, 2, 0.008), s * 0.15, 0.4, 0.16, 0, s * 0.62, 0));
+      const gem = at(new SphereGeometry(0.03, 16, 10).scale(1, 1, 0.5), 0, 0.405, 0.222);
+      return { on: "torso", main: mergeParts([strap, gem]), metal: mergeParts([plate, ...sides]) };
     }
   }
 }
@@ -332,7 +416,7 @@ export class ChogKit {
   glints: BufferGeometry;
   nose: BufferGeometry;
   eyeY: number;
-  arm = paint(new CapsuleGeometry(0.058, 0.2, 6, 16).translate(0, -0.13, 0), (_x, _y, _z, o) => {
+  arm = paint(new CapsuleGeometry(0.065, 0.2, 6, 16).translate(0, -0.13, 0), (_x, _y, _z, o) => {
     o[0] = 1.12;
     o[1] = 0.95;
     o[2] = 1.05;
@@ -354,7 +438,12 @@ export class ChogKit {
     return g;
   })();
   glove = gloveGeometry();
-  cuff = new CylinderGeometry(0.07, 0.076, 0.062, 28, 1);
+  laces = laceGeometry();
+  trunks = trunksGeometry();
+  hem = new TorusGeometry(0.238, 0.012, 8, 48).rotateX(Math.PI / 2).scale(1, 1, 0.92).translate(0, 0.207, 0);
+  /** cream upper lids over the top of each eye, the lid line sloping down toward the nose */
+  lids: BufferGeometry;
+  cuff = new CylinderGeometry(0.07, 0.076, 0.07, 28, 1);
   belt = new TorusGeometry(0.2, 0.03, 14, 56).rotateX(Math.PI / 2).scale(1.0, 1, 0.9);
   buckle = new RoundedBoxGeometry(0.095, 0.072, 0.03, 3, 0.012);
 
@@ -365,6 +454,8 @@ export class ChogKit {
   eye = eyeMaterial();
   glint = glintMaterial();
   brass = brassMaterial(0.18);
+  cream = creamMaterial();
+  lace = laceMaterial();
   /** every accessory, built once and shared by both fighters */
   accessories = Object.fromEntries(CHOG_ACCESSORIES.map((k) => [k, accessoryGeometry(k)])) as Record<ChogAccessory, AccessoryGeo>;
 
@@ -387,11 +478,26 @@ export class ChogKit {
       const c = p.clone().addScaledVector(n, 0.002);
       const e = ellipsoid(EYE.rx, EYE.ry, EYE.rz, 32, 24).applyMatrix4(m).translate(c.x, c.y + HEAD.cy, c.z);
       eyes.push(e);
-      const g1 = new SphereGeometry(0.019, 14, 10).scale(1, 1.25, 0.5).translate(s * 0.014, 0.03, EYE.rz * 0.95).applyMatrix4(m).translate(c.x, c.y + HEAD.cy, c.z);
-      const g2 = new SphereGeometry(0.008, 10, 8).scale(1, 1, 0.5).translate(-s * 0.018, -0.032, EYE.rz * 0.9).applyMatrix4(m).translate(c.x, c.y + HEAD.cy, c.z);
+      // catchlights sit under the lid line (the lid hoods the top quarter of the eye)
+      const g1 = new SphereGeometry(0.0125, 14, 10).scale(1, 1.2, 0.5).translate(s * 0.011, 0.004, EYE.rz * 0.95).applyMatrix4(m).translate(c.x, c.y + HEAD.cy, c.z);
+      const g2 = new SphereGeometry(0.0055, 10, 8).scale(1, 1, 0.5).translate(-s * 0.014, -0.024, EYE.rz * 0.9).applyMatrix4(m).translate(c.x, c.y + HEAD.cy, c.z);
       glints.push(g1, g2);
     }
     this.eyeY = eyeY;
+    const lids: BufferGeometry[] = [];
+    for (const s of [-1, 1]) {
+      onHead(s * EYE.phi, EYE.theta, p);
+      headNormal(p, n);
+      const m = new Matrix4().makeRotationFromQuaternion(new Quaternion().setFromUnitVectors(Z, n));
+      // the upper cap of a slightly larger eye, rolled so the inner corner sits lower
+      const lid = new SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, Math.PI * 0.42);
+      lid.scale(EYE.rx * 1.16, EYE.ry * 1.12, EYE.rz * 1.9).rotateZ(-s * 0.32).translate(0, EYE.ry * 0.08, 0.002);
+      lids.push(lid.applyMatrix4(m).translate(p.x + n.x * 0.003, p.y + HEAD.cy + n.y * 0.003, p.z + n.z * 0.003));
+    }
+    const lm = mergeGeometries(lids.map((g) => g.toNonIndexed()), false);
+    lids.forEach((g) => g.dispose());
+    if (!lm) throw new Error("lid merge failed");
+    this.lids = lm;
     const em = mergeGeometries(eyes.map((g) => g.toNonIndexed()), false);
     const gm = mergeGeometries(glints.map((g) => g.toNonIndexed()), false);
     [...eyes, ...glints].forEach((g) => g.dispose());
@@ -417,10 +523,10 @@ export class ChogKit {
   }
 
   dispose() {
-    [this.head, this.body, this.face, this.eyes, this.glints, this.nose, this.arm, this.leg, this.foot, this.bootCuff, this.glove, this.cuff, this.belt, this.buckle].forEach((g) => g.dispose());
+    [this.head, this.body, this.face, this.eyes, this.glints, this.nose, this.lids, this.arm, this.leg, this.foot, this.bootCuff, this.glove, this.laces, this.trunks, this.hem, this.cuff, this.belt, this.buckle].forEach((g) => g.dispose());
     for (const a of Object.values(this.accessories)) [a.main, a.metal].forEach((g) => g?.dispose());
     [this.furNormal, ...this.faces].forEach((t) => t.dispose());
-    [this.pink, this.glossPink, this.eye, this.glint, this.brass].forEach((m) => m.dispose());
+    [this.pink, this.glossPink, this.eye, this.glint, this.brass, this.cream, this.lace].forEach((m) => m.dispose());
   }
 }
 
@@ -429,9 +535,9 @@ export class ChogKit {
 type ArmRig = { g: Group; mesh: Mesh; glove: Group; gloveMesh: Mesh };
 type LegRig = { g: Group; mesh: Mesh; foot: Mesh };
 
-const NECK_Y = 0.83;
+const NECK_Y = 0.86;
 const HIP_Y = 0.3;
-const SHOULDER = { x: 0.2, y: 0.69 };
+const SHOULDER = { x: 0.222, y: 0.71 };
 
 export class ChogFighter {
   root = new Group();
@@ -440,6 +546,7 @@ export class ChogFighter {
   torso = new Group();
   head = new Group();
   eyesG = new Group();
+  lidsG = new Group();
   armL: ArmRig;
   armR: ArmRig;
   legL: LegRig;
@@ -504,7 +611,12 @@ export class ChogFighter {
     belt.position.y = 0.4 - HIP_Y;
     const buckle = mesh(kit.buckle, kit.brass);
     buckle.position.set(0, 0.4 - HIP_Y, 0.2 * 0.9 + 0.022);
-    this.torso.add(body, belt, buckle);
+    // the trunks in the fighter's colour (the belt is their waistband), hemmed in the corner's colour
+    const trunks = mesh(kit.trunks, this.belt);
+    trunks.position.y = -HIP_Y;
+    const hem = mesh(kit.hem, this.trim, false);
+    hem.position.y = -HIP_Y;
+    this.torso.add(body, trunks, hem, belt, buckle);
 
     // arms with gloves (the right glove is mirrored so both thumbs sit inside)
     const arm = (x: number): ArmRig => {
@@ -517,7 +629,9 @@ export class ChogFighter {
       if (x < 0) gm.scale.x = -1;
       const cuff = mesh(kit.cuff, this.trim);
       cuff.position.y = 0.112;
-      glove.add(gm, cuff);
+      const laces = mesh(kit.laces, kit.lace, false);
+      if (x < 0) laces.scale.x = -1;
+      glove.add(gm, cuff, laces);
       glove.position.y = -0.3;
       g.add(m, glove);
       this.torso.add(g);
@@ -538,7 +652,10 @@ export class ChogFighter {
     nose.position.y = -NECK_Y;
     this.eyesG.position.y = kit.eyeY - NECK_Y;
     this.eyesG.add(mesh(kit.eyes, kit.eye, false), mesh(kit.glints, kit.glint, false));
-    this.head.add(headMesh, face, nose, this.eyesG);
+    const lids = mesh(kit.lids, kit.cream, false);
+    lids.position.y = -NECK_Y;
+    this.lidsG.add(lids);
+    this.head.add(headMesh, face, nose, this.eyesG, this.lidsG);
 
     // every accessory is mounted (hidden) once, so the environment binding reaches it; a look shows one
     for (const k of CHOG_ACCESSORIES) {
@@ -622,7 +739,7 @@ export class ChogFighter {
     this.leg(fl, p.lF, p.lFs, -nearX * p.legSpread, aim);
 
     this.eyesG.scale.y = Math.max(0.06, p.eyes);
-    this.eyesG.visible = p.face !== EXPR.ko;
+    this.eyesG.visible = this.lidsG.visible = p.face !== EXPR.ko;
     const map = this.kit.faces[p.face];
     if (this.faceMat.map !== map) this.faceMat.map = map;
     this.fur.emissive.copy(this.accent).multiplyScalar(0.22 * p.hit);
