@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import { headers } from "next/headers";
 import "./globals.css";
 import { Providers } from "./providers";
+import { Analytics } from "@/components/Analytics";
 import { Nav } from "@/components/Nav";
 import { SimpMusic } from "@/components/SimpMusic";
 import { Footer } from "@/components/Footer";
@@ -82,6 +83,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           <Toaster />
           <SimpMusic />
         </Providers>
+        <Analytics />
       </body>
     </html>
   );
