@@ -101,6 +101,9 @@ export const pinkMaterial = () =>
 export const creamMaterial = () =>
   envLevel(new MeshPhysicalMaterial({ color: CHOG.cream, roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.3, sheen: 0.5, sheenRoughness: 0.5, sheenColor: new Color("#fff4dc") }), 0.3);
 
+/** the white of the eye: glossy, a touch warm, clear-coated so it mirrors the room like the pupil */
+export const scleraMaterial = () => envLevel(capSpec(new MeshPhysicalMaterial({ color: "#f3efe6", roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05 }), 1.2), 0.6);
+
 /** waxed cotton laces on the gloves */
 export const laceMaterial = () => envLevel(new MeshPhysicalMaterial({ color: "#f4efe6", roughness: 0.7, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new Color("#ffffff") }), 0.3);
 

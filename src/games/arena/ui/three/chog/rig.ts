@@ -2,9 +2,10 @@
  * Chog, built in code after the official art (chog.xyz) and the community's "sturdy, grumpy
  * two-legged" Chog, grown up for the ring: a deep-chested body with square shoulders; a head about a
  * third of the height crowned by a full mane of leaf-shaped violet spikes (a front star and a back
- * layer) that frames the face; the cream face mask with zigzag bangs; glossy black oval eyes, smaller
- * and set under heavy fur brows and cream lids (a fighter's stare, not a baby's); the pink blush
- * against each eye's lower-outer corner; a tiny pink triangle nose; pink boots with jagged cuffs. For
+ * layer, and a low ruff by the cheeks) that frames the whole face; the cream face mask with zigzag
+ * bangs; the community art's eyes (white with a black pupil) set under heavy fur brows and cream
+ * lids, with the puffy pink bags right under them (weary and unimpressed, not a baby's stare); a
+ * pink pig-snout nose with two nostrils; a small deadpan mouth; pink boots with jagged cuffs. For
  * the ring it wears laced boxing gloves (in the fighter's colours, so a pair is told apart) over its
  * pink mitten hands, satin trunks with a waistband and a hem in its corner's colour.
  *
@@ -37,7 +38,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { CHOG_ACCESSORIES, CORNER, type ChogAccessory, type Look } from "../looks";
 import { EYE, FACE, HEAD, NOSE, STANCE_X } from "./palette";
-import { brassMaterial, creamMaterial, eyeMaterial, faceMaterial, furMaterial, gearColor, glintMaterial, glossPinkMaterial, lacquerMaterial, laceMaterial, pinkMaterial, satinMaterial, tintFur } from "./materials";
+import { brassMaterial, creamMaterial, eyeMaterial, scleraMaterial, faceMaterial, furMaterial, gearColor, glintMaterial, glossPinkMaterial, lacquerMaterial, laceMaterial, pinkMaterial, satinMaterial, tintFur } from "./materials";
 import { EXPR, faceTextures, furNormal } from "./textures";
 import type { Pose } from "./pose";
 
@@ -140,6 +141,9 @@ const BACK_SPIKES: SpikeSpec[] = [
   [1.9, 0.95, 0.3, 0.12],
   [-1.9, 0.95, 0.3, 0.12],
   [0, 1.6, 0.32, 0.14],
+  // the low ruff beside the cheeks, so the spikes ring the whole face as in the community art
+  [2.62, 0.62, 0.26, 0.13],
+  [-2.62, 0.62, 0.26, 0.13],
 ];
 
 /** a brow: a thick ridge of fur over each eye, its inner end low toward the nose (the glare) */
@@ -412,9 +416,12 @@ export class ChogKit {
   head = headGeometry();
   body = bodyGeometry();
   face: BufferGeometry;
+  /** the pupils (glossy black); the whites are `sclera` */
   eyes: BufferGeometry;
+  sclera: BufferGeometry;
   glints: BufferGeometry;
   nose: BufferGeometry;
+  nostrils: BufferGeometry;
   eyeY: number;
   arm = paint(new CapsuleGeometry(0.065, 0.2, 6, 16).translate(0, -0.13, 0), (_x, _y, _z, o) => {
     o[0] = 1.12;
@@ -438,7 +445,8 @@ export class ChogKit {
     return g;
   })();
   glove = gloveGeometry();
-  laces = laceGeometry();
+  /** the glove laces: only at the high tier (two draw calls a fighter saved on phones) */
+  laces: BufferGeometry | null;
   trunks = trunksGeometry();
   hem = new TorusGeometry(0.238, 0.012, 8, 48).rotateX(Math.PI / 2).scale(1, 1, 0.92).translate(0, 0.207, 0);
   /** cream upper lids over the top of each eye, the lid line sloping down toward the nose */
@@ -452,6 +460,7 @@ export class ChogKit {
   pink = pinkMaterial();
   glossPink = glossPinkMaterial();
   eye = eyeMaterial();
+  white = scleraMaterial();
   glint = glintMaterial();
   brass = brassMaterial(0.18);
   cream = creamMaterial();
@@ -459,12 +468,14 @@ export class ChogKit {
   /** every accessory, built once and shared by both fighters */
   accessories = Object.fromEntries(CHOG_ACCESSORIES.map((k) => [k, accessoryGeometry(k)])) as Record<ChogAccessory, AccessoryGeo>;
 
-  constructor() {
+  constructor(quality: "high" | "mid" = "high") {
+    this.laces = quality === "high" ? laceGeometry() : null;
     const f = new SphereGeometry(1.004, 44, 36, Math.PI / 2 - FACE.phiHalf, 2 * FACE.phiHalf, FACE.th0, FACE.thLen);
     f.scale(HEAD.rx, HEAD.ry, HEAD.rz).translate(0, HEAD.cy, 0);
     this.face = f;
 
     const eyes: BufferGeometry[] = [];
+    const whites: BufferGeometry[] = [];
     const glints: BufferGeometry[] = [];
     const p = new Vector3();
     const n = new Vector3();
@@ -476,11 +487,13 @@ export class ChogKit {
       eyeY = p.y + HEAD.cy;
       const m = new Matrix4().makeRotationFromQuaternion(new Quaternion().setFromUnitVectors(Z, n));
       const c = p.clone().addScaledVector(n, 0.002);
-      const e = ellipsoid(EYE.rx, EYE.ry, EYE.rz, 32, 24).applyMatrix4(m).translate(c.x, c.y + HEAD.cy, c.z);
-      eyes.push(e);
-      // catchlights sit under the lid line (the lid hoods the top quarter of the eye)
-      const g1 = new SphereGeometry(0.0125, 14, 10).scale(1, 1.2, 0.5).translate(s * 0.011, 0.004, EYE.rz * 0.95).applyMatrix4(m).translate(c.x, c.y + HEAD.cy, c.z);
-      const g2 = new SphereGeometry(0.0055, 10, 8).scale(1, 1, 0.5).translate(-s * 0.014, -0.024, EYE.rz * 0.9).applyMatrix4(m).translate(c.x, c.y + HEAD.cy, c.z);
+      whites.push(ellipsoid(EYE.rx, EYE.ry, EYE.rz, 32, 24).applyMatrix4(m).translate(c.x, c.y + HEAD.cy, c.z));
+      // the pupil: a black disc on the front of the white, a little low and toward the nose (the glare)
+      const e = ellipsoid(EYE.rx * 0.56, EYE.ry * 0.6, EYE.rz * 0.55, 24, 18).translate(-s * EYE.rx * 0.12, -EYE.ry * 0.12, EYE.rz * 0.62);
+      eyes.push(e.applyMatrix4(m).translate(c.x, c.y + HEAD.cy, c.z));
+      // catchlights on the pupil, under the lid line
+      const g1 = new SphereGeometry(0.0075, 12, 8).scale(1, 1.2, 0.5).translate(-s * EYE.rx * 0.12 + s * 0.007, -EYE.ry * 0.05, EYE.rz * 1.2).applyMatrix4(m).translate(c.x, c.y + HEAD.cy, c.z);
+      const g2 = new SphereGeometry(0.0035, 8, 6).scale(1, 1, 0.5).translate(-s * EYE.rx * 0.12 - s * 0.008, -EYE.ry * 0.3, EYE.rz * 1.15).applyMatrix4(m).translate(c.x, c.y + HEAD.cy, c.z);
       glints.push(g1, g2);
     }
     this.eyeY = eyeY;
@@ -490,7 +503,7 @@ export class ChogKit {
       headNormal(p, n);
       const m = new Matrix4().makeRotationFromQuaternion(new Quaternion().setFromUnitVectors(Z, n));
       // the upper cap of a slightly larger eye, rolled so the inner corner sits lower
-      const lid = new SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, Math.PI * 0.42);
+      const lid = new SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, Math.PI * 0.34);
       lid.scale(EYE.rx * 1.16, EYE.ry * 1.12, EYE.rz * 1.9).rotateZ(-s * 0.32).translate(0, EYE.ry * 0.08, 0.002);
       lids.push(lid.applyMatrix4(m).translate(p.x + n.x * 0.003, p.y + HEAD.cy + n.y * 0.003, p.z + n.z * 0.003));
     }
@@ -499,34 +512,43 @@ export class ChogKit {
     if (!lm) throw new Error("lid merge failed");
     this.lids = lm;
     const em = mergeGeometries(eyes.map((g) => g.toNonIndexed()), false);
+    const wm = mergeGeometries(whites.map((g) => g.toNonIndexed()), false);
     const gm = mergeGeometries(glints.map((g) => g.toNonIndexed()), false);
-    [...eyes, ...glints].forEach((g) => g.dispose());
-    if (!em || !gm) throw new Error("eye merge failed");
+    [...eyes, ...whites, ...glints].forEach((g) => g.dispose());
+    if (!em || !wm || !gm) throw new Error("eye merge failed");
     // eyes blink about their own centre line
     this.eyes = em.translate(0, -eyeY, 0);
+    this.sclera = wm.translate(0, -eyeY, 0);
     this.glints = gm.translate(0, -eyeY, 0);
 
     onHead(0, NOSE.theta, p);
     headNormal(p, n);
     const nm = new Matrix4().makeRotationFromQuaternion(new Quaternion().setFromUnitVectors(Z, n));
     const c = p.clone().addScaledVector(n, 0.008);
-    // the nose: a tiny rounded triangle, point down
-    const nose = ellipsoid(0.03, 0.02, 0.014, 20, 14);
+    // the nose: the community art's pink pig snout, a broad flat oval with two nostrils
+    const nose = ellipsoid(0.042, 0.028, 0.018, 24, 16);
     const np = nose.getAttribute("position");
     for (let i = 0; i < np.count; i++) {
       const y = np.getY(i);
-      const pinch = y < 0 ? 1 + (y / 0.02) * 0.78 : 1 + (y / 0.02) * 0.08;
-      np.setX(i, np.getX(i) * pinch);
+      // a touch wider at the bottom
+      np.setX(i, np.getX(i) * (1 - (y / 0.028) * 0.12));
+      // flat across the front
+      if (np.getZ(i) > 0.009) np.setZ(i, 0.009 + (np.getZ(i) - 0.009) * 0.35);
     }
     nose.computeVertexNormals();
     this.nose = nose.applyMatrix4(nm).translate(c.x, c.y + HEAD.cy, c.z);
+    const nostrils = [-1, 1].map((s) => ellipsoid(0.0085, 0.0115, 0.006, 12, 8).rotateZ(s * 0.35).translate(s * 0.0155, -0.002, 0.0105).applyMatrix4(nm).translate(c.x, c.y + HEAD.cy, c.z));
+    const nm2 = mergeGeometries(nostrils.map((g) => g.toNonIndexed()), false);
+    nostrils.forEach((g) => g.dispose());
+    if (!nm2) throw new Error("nostril merge failed");
+    this.nostrils = nm2;
   }
 
   dispose() {
-    [this.head, this.body, this.face, this.eyes, this.glints, this.nose, this.lids, this.arm, this.leg, this.foot, this.bootCuff, this.glove, this.laces, this.trunks, this.hem, this.cuff, this.belt, this.buckle].forEach((g) => g.dispose());
+    [this.head, this.body, this.face, this.eyes, this.sclera, this.glints, this.nose, this.nostrils, this.lids, this.arm, this.leg, this.foot, this.bootCuff, this.glove, this.laces, this.trunks, this.hem, this.cuff, this.belt, this.buckle].forEach((g) => g?.dispose());
     for (const a of Object.values(this.accessories)) [a.main, a.metal].forEach((g) => g?.dispose());
     [this.furNormal, ...this.faces].forEach((t) => t.dispose());
-    [this.pink, this.glossPink, this.eye, this.glint, this.brass, this.cream, this.lace].forEach((m) => m.dispose());
+    [this.pink, this.glossPink, this.eye, this.white, this.glint, this.brass, this.cream, this.lace].forEach((m) => m.dispose());
   }
 }
 
@@ -629,9 +651,12 @@ export class ChogFighter {
       if (x < 0) gm.scale.x = -1;
       const cuff = mesh(kit.cuff, this.trim);
       cuff.position.y = 0.112;
-      const laces = mesh(kit.laces, kit.lace, false);
-      if (x < 0) laces.scale.x = -1;
-      glove.add(gm, cuff, laces);
+      glove.add(gm, cuff);
+      if (kit.laces) {
+        const laces = mesh(kit.laces, kit.lace, false);
+        if (x < 0) laces.scale.x = -1;
+        glove.add(laces);
+      }
       glove.position.y = -0.3;
       g.add(m, glove);
       this.torso.add(g);
@@ -651,11 +676,13 @@ export class ChogFighter {
     const nose = mesh(kit.nose, kit.glossPink, false);
     nose.position.y = -NECK_Y;
     this.eyesG.position.y = kit.eyeY - NECK_Y;
-    this.eyesG.add(mesh(kit.eyes, kit.eye, false), mesh(kit.glints, kit.glint, false));
+    this.eyesG.add(mesh(kit.sclera, kit.white, false), mesh(kit.eyes, kit.eye, false), mesh(kit.glints, kit.glint, false));
+    const nostrils = mesh(kit.nostrils, kit.eye, false);
+    nostrils.position.y = -NECK_Y;
     const lids = mesh(kit.lids, kit.cream, false);
     lids.position.y = -NECK_Y;
     this.lidsG.add(lids);
-    this.head.add(headMesh, face, nose, this.eyesG, this.lidsG);
+    this.head.add(headMesh, face, nose, nostrils, this.eyesG, this.lidsG);
 
     // every accessory is mounted (hidden) once, so the environment binding reaches it; a look shows one
     for (const k of CHOG_ACCESSORIES) {

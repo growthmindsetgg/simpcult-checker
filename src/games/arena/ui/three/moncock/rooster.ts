@@ -1,10 +1,11 @@
 /**
- * Moncock, built in code: a deep-breasted purple game-fowl fighter, its smallish head carried on a
- * long hackle cape, a ragged pink comb, a striped wattle, lacquered pink boxing gloves, sickle tail
- * feathers over a fan of coverts, and scaled shanks with long horn spurs. The face follows a real
- * rooster's: bare red facial skin round each eye, an earlobe behind it, a two-part horn beak with a
- * hooked tip, and smaller amber eyes under a hooded lid, with heavy brow tufts slanting down
- * toward the beak.
+ * Moncock, built in code after the community's Moncock: a lean, upright purple game-fowl fighter
+ * (a tapering body rather than a ball), its smallish head carried on a long hackle cape, a ragged
+ * pink comb swept back, a striped wattle, lacquered pink boxing gloves, a short pointed tail of
+ * sickles over coverts, and thin scaled shanks with horn spurs. The face: bare red skin round
+ * each eye, an earlobe behind it, a broad flat salmon beak (the community art's wide "lips"), and
+ * big white eyes with small pupils under a heavy hooded lid (the flat, unimpressed stare), with
+ * brow tufts slanting down toward the beak.
  *
  * The rig is a tree of groups the pose code writes each frame (pose.ts). Local +z is forward,
  * +y up, feet at y = 0. Each fighter gets its own materials so it can be tinted by its colours
@@ -81,8 +82,8 @@ function sickleGeometry(): BufferGeometry {
   const N = 28;
   const p0 = new Vector3(0, 0, 0);
   const p1 = new Vector3(0, 0.42, -0.02);
-  const p2 = new Vector3(0, 0.66, -0.42);
-  const p3 = new Vector3(0, 0.3, -0.78);
+  const p2 = new Vector3(0, 0.58, -0.36);
+  const p3 = new Vector3(0, 0.34, -0.62);
   const pos: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
@@ -124,7 +125,7 @@ function sickleGeometry(): BufferGeometry {
   return g;
 }
 
-/** a plump pear: breast pushed forward, back slightly flatter, head end narrowing (no neck) */
+/** a lean pear: breast pushed forward, narrow across, back slightly flatter, tapering up into the neck */
 function bodyGeometry(): BufferGeometry {
   const prof = new SplineCurve(
     [
@@ -150,8 +151,8 @@ function bodyGeometry(): BufferGeometry {
     let x = a.getX(i);
     const y = a.getY(i);
     let z = a.getZ(i);
-    x *= 0.9;
-    if (z > 0) z *= 1 + 0.16 * Math.exp(-(((y - 0.42) / 0.26) ** 2));
+    x *= 0.8;
+    if (z > 0) z *= 1 + 0.1 * Math.exp(-(((y - 0.42) / 0.26) ** 2));
     else z *= 0.94;
     z += 0.05 * Math.max(0, y - 0.3);
     a.setXYZ(i, x, y, z);
@@ -189,8 +190,8 @@ function beakUpperGeometry() {
   for (let i = 0; i < a.count; i++) {
     const z = a.getZ(i);
     const t = (z + 0.115) / 0.23;
-    // a raptor-like curve: the ridge arches and the tip hooks down past the lower mandible
-    a.setXYZ(i, a.getX(i) * 1.1, a.getY(i) * 0.78 - 0.085 * t * t * t - 0.02 * t, z);
+    // broad and flat like the community art's wide mouth, the tip curving down over the lower mandible
+    a.setXYZ(i, a.getX(i) * (1.45 - 0.25 * t), a.getY(i) * 0.62 - 0.05 * t * t * t - 0.015 * t, z);
   }
   g.computeVertexNormals();
   g.translate(0, -0.01, 0.335);
@@ -200,7 +201,7 @@ function beakUpperGeometry() {
 function beakLowerGeometry() {
   const g = new ConeGeometry(0.052, 0.14, 24, 4);
   g.rotateX(Math.PI / 2);
-  g.scale(1.05, 0.6, 1);
+  g.scale(1.4, 0.55, 1);
   g.translate(0, -0.012, 0.07);
   return g;
 }
@@ -222,7 +223,7 @@ function eyesGeometry() {
 function lidsGeometry() {
   const parts: BufferGeometry[] = [];
   for (const s of [1, -1]) {
-    parts.push(place(new SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, Math.PI * 0.34), [s * 0.118, 0.074, 0.232], [0.2, s * 0.14, -s * 0.3], [0.066, 0.066, 0.066]));
+    parts.push(place(new SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, Math.PI * 0.42), [s * 0.118, 0.07, 0.232], [0.2, s * 0.14, -s * 0.18], [0.066, 0.066, 0.066]));
   }
   return merge(parts);
 }
@@ -295,8 +296,8 @@ function withColor(g: BufferGeometry, hex: string) {
   return g;
 }
 
-/** shin, three front toes, a hind toe and the spur; the pivot is the hip (top) */
-function legGeometry() {
+/** shin, three front toes, a hind toe and the spur; the pivot is the hip (top). `rich`: scutes and claws (high tier) */
+function legGeometry(rich = true) {
   const skin = "#a2524a";
   const parts: BufferGeometry[] = [withColor(place(new CylinderGeometry(0.036, 0.029, 0.44, 14), [0, -0.22, 0]), skin)];
   for (const yaw of [-0.48, 0, 0.48]) {
@@ -304,12 +305,12 @@ function legGeometry() {
   }
   parts.push(withColor(place(new CapsuleGeometry(0.016, 0.06, 4, 8), [0, -0.43, -0.05], [Math.PI / 2 - 0.3, 0, 0]), skin));
   // the scales (scutes) down the front of the shank: overlapping plates, a touch darker at their edges
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < (rich ? 6 : 0); i++) {
     const y = -0.08 - i * 0.055;
     parts.push(withColor(place(new SphereGeometry(1, 10, 6), [0, y, 0.026 - i * 0.0012], [0.25, 0, 0], [0.03 - i * 0.0012, 0.03, 0.014]), i % 2 ? "#8e443d" : "#b25f55"));
   }
   // claws on the front toes
-  for (const yaw of [-0.48, 0, 0.48]) {
+  for (const yaw of rich ? [-0.48, 0, 0.48] : []) {
     parts.push(withColor(place(new ConeGeometry(0.012, 0.04, 8), [Math.sin(yaw) * 0.165, -0.44, Math.cos(yaw) * 0.165], [Math.PI / 2 + 0.3, yaw, 0]), "#2a1a14"));
   }
   // the spur: a long horn point curving up and back off the inside of the shank
@@ -336,9 +337,9 @@ function bodyPoint(y: number, a: number, out: number) {
   }
   r += out;
   const ca = Math.cos(a);
-  const x = Math.sin(a) * r * 0.9;
+  const x = Math.sin(a) * r * 0.8;
   let z = ca * r;
-  z *= ca > 0 ? 1 + 0.16 * Math.exp(-(((y - 0.42) / 0.26) ** 2)) : 0.94;
+  z *= ca > 0 ? 1 + 0.1 * Math.exp(-(((y - 0.42) / 0.26) ** 2)) : 0.94;
   return new Vector3(x, y, z + 0.05 * Math.max(0, y - 0.3));
 }
 /** a closed loop hugging the body, dipping `dip` lower at the front (a chain, a scarf) */
@@ -488,7 +489,8 @@ export function buildRooster(tx: RoosterTextures, bag: Bag, shadows: boolean, si
   const metalMat = bag.add(brass(0.2));
   const fleshMat = bag.add(shine(new MeshPhysicalMaterial({ color: "#e0449e", roughness: 0.4, clearcoat: 0.45, clearcoatRoughness: 0.25, sheen: 0.7, sheenColor: new Color("#ffd0ea"), sheenRoughness: 0.4 }), 0.7, fx));
   const wattleMat = bag.add(shine(new MeshPhysicalMaterial({ color: "#e0449e", map: tx.stripes, roughness: 0.38, clearcoat: 0.5, clearcoatRoughness: 0.2, sheen: 0.5, sheenColor: new Color("#ffd0ea") }), 0.7, fx));
-  const beakMat = bag.add(shine(new MeshPhysicalMaterial({ color: "#f4ac36", roughness: 0.24, clearcoat: 1, clearcoatRoughness: 0.06, sheen: 0.3, sheenColor: new Color("#fff0c0") }), 0.9, fx));
+  // a salmon horn beak (the community art's salmon "lips"), satin rather than candy-glossy
+  const beakMat = bag.add(shine(new MeshPhysicalMaterial({ color: "#ec8f6c", roughness: 0.34, clearcoat: 0.7, clearcoatRoughness: 0.15, sheen: 0.4, sheenColor: new Color("#ffd8c4") }), 0.9, fx));
   const eyeMat = bag.add(shine(new MeshPhysicalMaterial({ map: tx.eye, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.02 }), 0.95));
   const legMat = bag.add(shine(new MeshPhysicalMaterial({ vertexColors: true, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.3 }), 0.7, fx));
 
@@ -507,7 +509,7 @@ export function buildRooster(tx: RoosterTextures, bag: Bag, shadows: boolean, si
     glove: bag.add(gloveGeometry()),
     cuff: bag.add(cuffGeometry()),
     wing: bag.add(wingGeometry()),
-    leg: bag.add(legGeometry()),
+    leg: bag.add(legGeometry(shadows)),
     tail: bag.add(sickleGeometry()),
   };
 
@@ -557,7 +559,8 @@ export function buildRooster(tx: RoosterTextures, bag: Bag, shadows: boolean, si
   eyes.position.set(0, 0.07, 0.232);
   face.add(eyes);
   mesh(geo.eyes, eyeMat, eyes).position.set(0, -0.07, -0.232);
-  mesh(geo.lids, fleshMat, eyes).position.set(0, -0.07, -0.232);
+  // the heavy lids are plumage (the community art's purple lid over the white), the skin round them red
+  mesh(geo.lids, headMat, eyes).position.set(0, -0.07, -0.232);
   const brows = new Group();
   brows.position.set(0, 0.205, 0.196);
   face.add(brows);
@@ -567,7 +570,8 @@ export function buildRooster(tx: RoosterTextures, bag: Bag, shadows: boolean, si
   face.add(beakLower);
   mesh(geo.beakL, beakMat, beakLower);
   // hackles: a cape of pointed neck feathers round the back and sides of the head
-  const HN = 30;
+  // the moncock world passes its high tier as `shadows`: the fuller cape only there
+  const HN = shadows ? 30 : 20;
   const hackleGeo = bag.add(place(new ConeGeometry(1, 1, 8, 1), [0, -0.17, 0], [Math.PI, 0, 0], [0.05, 0.3, 0.016]));
   const hackles = new InstancedMesh(hackleGeo, headMat, HN);
   hackles.castShadow = shadows;

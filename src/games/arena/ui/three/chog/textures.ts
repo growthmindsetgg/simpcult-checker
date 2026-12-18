@@ -154,17 +154,23 @@ function paintFace(expr: Expression): HTMLCanvasElement {
   for (const s of [-1, 1]) {
     const bx = fx(s * BLUSH.phi);
     const by = fy(BLUSH.theta);
-    const rx = 0.05 * kx(BLUSH.theta);
-    const ry = 0.04 * ky;
+    const rx = 0.058 * kx(BLUSH.theta);
+    const ry = 0.03 * ky;
     g.save();
     g.filter = "blur(1.5px)";
     g.fillStyle = CHOG.blush;
     g.beginPath();
-    g.ellipse(bx, by, rx, ry, s * 0.25, 0, Math.PI * 2);
+    g.ellipse(bx, by, rx, ry, s * 0.12, 0, Math.PI * 2);
     g.fill();
+    // the bag's lower crease, so it reads as a puffy pouch under the eye, not a cheek blush
+    g.strokeStyle = "rgba(120,30,70,0.45)";
+    g.lineWidth = 4;
+    g.beginPath();
+    g.ellipse(bx, by + ry * 0.2, rx * 0.92, ry * 0.85, s * 0.12, 0.15 * Math.PI, 0.85 * Math.PI);
+    g.stroke();
     g.filter = "none";
     g.restore();
-    softEllipse(g, bx - s * rx * 0.25, by - ry * 0.3, rx * 0.5, ry * 0.4, "#f17aac", 0.6);
+    softEllipse(g, bx, by - ry * 0.35, rx * 0.55, ry * 0.35, "#f17aac", 0.6);
   }
 
   const mx = cx;
@@ -197,19 +203,17 @@ function paintFace(expr: Expression): HTMLCanvasElement {
     g.quadraticCurveTo(mx, my - 12, mx + 34, my - 4);
     g.stroke();
   } else if (expr === EXPR.happy) {
-    // the resting face: a closed, lopsided half-smile (confidence), one corner tucked up
+    // the resting face: the community Chog's small, wavering deadpan mouth (unimpressed, a little
+    // weary), the corners turned down
     g.strokeStyle = CHOG.mouthLine;
     g.lineCap = "round";
-    g.lineWidth = 9;
+    g.lineJoin = "round";
+    g.lineWidth = 8;
     g.beginPath();
-    g.moveTo(mx - 40, my - 6);
-    g.quadraticCurveTo(mx - 4, my + 4, mx + 30, my - 10);
-    g.quadraticCurveTo(mx + 40, my - 16, mx + 44, my - 26);
-    g.stroke();
-    g.lineWidth = 5;
-    g.beginPath();
-    g.moveTo(mx + 36, my - 30);
-    g.lineTo(mx + 46, my - 20);
+    g.moveTo(mx - 38, my + 4);
+    g.quadraticCurveTo(mx - 26, my - 8, mx - 12, my - 4);
+    g.quadraticCurveTo(mx, my - 1, mx + 12, my - 5);
+    g.quadraticCurveTo(mx + 26, my - 9, mx + 38, my + 4);
     g.stroke();
   }
   else if (expr === EXPR.grin) mouthD(g, mx, my - 24, 64, 66);

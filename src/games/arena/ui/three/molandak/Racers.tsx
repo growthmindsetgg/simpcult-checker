@@ -69,8 +69,9 @@ function atlasMaterial(map: Texture, cells: number, key: string) {
 }
 
 export function Racers({ frame, entrants, tier, reduced }: { frame: RefObject<ShowFrame>; entrants: Contestant["colors"][]; tier: Tier; reduced: boolean }) {
-  const quillCount = tier.quality === "high" ? 720 : tier.constrained ? 320 : 480;
-  const quillRadius = tier.quality === "high" ? 0.0115 : tier.constrained ? 0.015 : 0.013;
+  // dense fine spines at the high tier (the community Molandak's bristly coat); phones keep fewer, thicker ones
+  const quillCount = tier.quality === "high" ? 900 : tier.constrained ? 320 : 480;
+  const quillRadius = tier.quality === "high" ? 0.0105 : tier.constrained ? 0.015 : 0.013;
 
   const shared = useMemo(() => {
     const layout = quillLayout(quillCount);

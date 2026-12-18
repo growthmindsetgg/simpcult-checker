@@ -4,8 +4,8 @@
  * fighter tints only the fur (`colors.body`) and its fight gear (`colors.accent`); the face,
  * blush and pink paws stay Chog's own, so both fighters always read as Chog.
  */
-/** Chog's own violet (the official art's #5B37B0 body, lit toward #B026FF magenta on top) */
-export const CHOG_VIOLET = "#6a3ed6";
+/** Chog's own violet: the community art's deep indigo-violet coat (#5B37B0 and darker), lit toward magenta on top */
+export const CHOG_VIOLET = "#5533bd";
 
 export const CHOG = {
   cream: "#fcf4cf",
@@ -49,10 +49,10 @@ export const HEAD = { rx: 0.25, ry: 0.228, rz: 0.242, cy: 1.02 } as const;
 export const FACE = { phiHalf: 1.05, th0: 0.5, thLen: 1.72 } as const;
 /** the eyes: still Chog's glossy black ovals, but smaller and set under heavy brows (no baby stare) */
 export const EYE = { phi: 0.37, theta: 1.47, rx: 0.044, ry: 0.052, rz: 0.014 } as const;
-export const NOSE = { theta: 1.66 } as const;
-/** the blush sits against each eye's lower-outer corner (the art's signature "under-eye" pink) */
-export const BLUSH = { phi: 0.51, theta: 1.585 } as const;
-export const MOUTH = { theta: 1.84 } as const;
+export const NOSE = { theta: 1.67 } as const;
+/** the pink under-eye bags sit right under each eye (the community art's signature tired look) */
+export const BLUSH = { phi: 0.375, theta: 1.735 } as const;
+export const MOUTH = { theta: 1.9 } as const;
 
 /** a fighter's stance offset from the ring centre along the fight line */
 export const STANCE_X = 0.58;
