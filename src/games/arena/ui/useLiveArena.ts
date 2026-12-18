@@ -311,10 +311,13 @@ export function useLiveArena(game: LiveGame) {
     if (!pub) return { list: [], real: 0, bots: 0 };
     const since = (now || pub.now) - pub.slot.openAt;
     const real = pub.bettors.map((b) => ({ ...b, bot: false }));
+    // demo: your pretend bet never reaches the server, so count it here
+    if (demoOn() && myBet && myBet.slot === pub.slot.slot && myBet.game === pub.slot.game)
+      real.push({ name: "you", pick: myBet.pick, stake: myBet.stake, at: myBet.at - pub.slot.openAt, bot: false });
     const bots = pub.bots.filter((b) => b.at <= since).map((b) => ({ name: b.name, pick: b.pick, stake: b.stake, at: b.at, bot: true }));
     const list = [...real, ...bots].sort((a, b) => b.at - a.at);
     return { list, real: real.length, bots: bots.length };
-  }, [pub, now]);
+  }, [pub, now, myBet]);
 
   return {
     pub,
