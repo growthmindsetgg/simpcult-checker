@@ -39,8 +39,8 @@ function tex(c: HTMLCanvasElement, color: boolean, anisotropy = 4): CanvasTextur
 
 /* ── the face ─────────────────────────────────────────────────────────────────────────────── */
 
-export type Expression = 0 | 1 | 2 | 3; // happy, hurt, ko, grin
-export const EXPR = { happy: 0, hurt: 1, ko: 2, grin: 3 } as const;
+export type Expression = 0 | 1 | 2 | 3 | 4; // happy, hurt, ko, grin, focus (the intent before a blow)
+export const EXPR = { happy: 0, hurt: 1, ko: 2, grin: 3, focus: 4 } as const;
 
 const FN = 512;
 /** canvas position of a point on the head given (phi from straight ahead, theta from the crown) */
@@ -169,7 +169,26 @@ function paintFace(expr: Expression): HTMLCanvasElement {
 
   const mx = cx;
   const my = fy(MOUTH.theta);
-  if (expr === EXPR.happy) mouthD(g, mx, my - 18, 44, 46);
+  if (expr === EXPR.focus) {
+    // intent: brows knitted down toward the nose, lips pressed into a hard flat line
+    g.strokeStyle = CHOG.eye;
+    g.lineCap = "round";
+    g.lineWidth = 13;
+    for (const s of [-1, 1]) {
+      const ex = fx(s * EYE.phi);
+      const ey = fy(EYE.theta) - 64;
+      g.beginPath();
+      g.moveTo(ex + s * 40, ey - 16);
+      g.lineTo(ex - s * 34, ey + 12);
+      g.stroke();
+    }
+    g.strokeStyle = CHOG.mouthLine;
+    g.lineWidth = 9;
+    g.beginPath();
+    g.moveTo(mx - 34, my - 4);
+    g.quadraticCurveTo(mx, my - 12, mx + 34, my - 4);
+    g.stroke();
+  } else if (expr === EXPR.happy) mouthD(g, mx, my - 18, 44, 46);
   else if (expr === EXPR.grin) mouthD(g, mx, my - 24, 64, 66);
   else if (expr === EXPR.hurt) {
     // the grimace: clenched teeth
@@ -232,7 +251,7 @@ function paintFace(expr: Expression): HTMLCanvasElement {
 }
 
 export function faceTextures(): CanvasTexture[] {
-  return ([0, 1, 2, 3] as Expression[]).map((e) => {
+  return ([0, 1, 2, 3, 4] as Expression[]).map((e) => {
     const t = tex(paintFace(e), true, 8);
     t.wrapS = t.wrapT = ClampToEdgeWrapping;
     return t;

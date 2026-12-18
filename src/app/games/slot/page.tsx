@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { SlotGame } from "@/games/slot/ui/SlotGame";
+import { TableBots } from "@/games/bots/TableBots";
 
 export const metadata: Metadata = {
   title: "the machine",
@@ -26,6 +27,7 @@ export default function SlotPage() {
         </h1>
       </header>
       <SlotGame />
+      <TableBots game="slot" />
     </section>
   );
 }

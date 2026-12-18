@@ -28,9 +28,13 @@ import {
   Vector2,
   SplineCurve,
   Vector3,
+  CatmullRomCurve3,
+  Quaternion,
+  TubeGeometry,
   type Texture,
 } from "three";
-import { fighterFx, mix, shine, type FighterFx } from "./materials";
+import { COCK_ACCESSORIES, CORNER, type CockAccessory, type Look } from "../looks";
+import { brass, fighterFx, mix, shiftHsl, shine, type FighterFx } from "./materials";
 import { Bag, merge, place } from "./util";
 
 export type RoosterTextures = { feather: Texture; body: Texture; eye: Texture; stripes: Texture };
@@ -48,13 +52,17 @@ export type Rooster = {
   head: Group;
   beakLower: Group;
   wattle: Group;
+  /** pivots at the eyes' and brows' centres (a squint scales the eyes; a glare lowers the brows) */
+  eyes: Group;
+  brows: Group;
   /** index 0 is the +x side (s = +1), index 1 the −x side */
   arms: [Arm, Arm];
   wings: [Group, Group];
   legs: [Group, Group];
   tail: Group;
   fx: FighterFx;
-  setColors(body: string, accent: string): void;
+  /** body → feathers, accent → comb tint, tail tips and the accessory; the look shifts the plumage and picks the accessory */
+  setColors(body: string, accent: string, look?: Look): void;
 };
 
 export const HIP_Y = 0.46;
@@ -274,11 +282,96 @@ function legGeometry() {
   return merge(parts);
 }
 
+/* ── accessories ──────────────────────────────────────────────────────────────────────────── */
+
+/** the body lathe's control profile (radius by height), as bodyGeometry() shapes it */
+const PROFILE = [
+  [0.0, -0.08], [0.22, -0.055], [0.38, 0.03], [0.47, 0.17], [0.5, 0.32], [0.48, 0.47], [0.43, 0.61], [0.35, 0.75], [0.27, 0.87], [0.17, 0.97], [0.0, 1.03],
+];
+/** a point on the body surface at height y, angle a round it (0 = straight ahead), pushed out by `out` */
+function bodyPoint(y: number, a: number, out: number) {
+  let r = 0;
+  for (let i = 1; i < PROFILE.length; i++) {
+    const [r0, y0] = PROFILE[i - 1];
+    const [r1, y1] = PROFILE[i];
+    if (y <= y1) {
+      r = r0 + ((r1 - r0) * (y - y0)) / (y1 - y0);
+      break;
+    }
+  }
+  r += out;
+  const ca = Math.cos(a);
+  const x = Math.sin(a) * r * 0.9;
+  let z = ca * r;
+  z *= ca > 0 ? 1 + 0.16 * Math.exp(-(((y - 0.42) / 0.26) ** 2)) : 0.94;
+  return new Vector3(x, y, z + 0.05 * Math.max(0, y - 0.3));
+}
+/** a closed loop hugging the body, dipping `dip` lower at the front (a chain, a scarf) */
+function bodyLoop(y: number, dip: number, out: number, tube: number, radial: number) {
+  const pts: Vector3[] = [];
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    pts.push(bodyPoint(y - dip * ((Math.cos(a) + 1) / 2) ** 2, a, out));
+  }
+  return new TubeGeometry(new CatmullRomCurve3(pts, true), 64, tube, radial, true);
+}
+
+const ZAX = new Vector3(0, 0, 1);
+/**
+ * Accessory geometry in the bird's own space: `main` takes the accent, `metal` (optional) brass.
+ * `on` says which part of the rig carries it (the legs carry one copy each).
+ */
+type AccessoryGeo = { on: "torso" | "head" | "legs" | "tail"; main?: BufferGeometry; metal?: BufferGeometry };
+function accessoryGeometry(kind: CockAccessory): AccessoryGeo {
+  switch (kind) {
+    case "chain": {
+      // a heavy gold chain dipping over the breast, an accent medallion on it
+      const chain = bodyLoop(0.86, 0.13, 0.03, 0.022, 5);
+      const p = bodyPoint(0.71, 0, 0.045);
+      const disc = place(new CylinderGeometry(0.075, 0.075, 0.022, 28), [p.x, p.y, p.z], [Math.PI / 2 - 0.35, 0, 0]);
+      const rim = place(new TorusGeometry(0.075, 0.012, 8, 28), [p.x, p.y, p.z + 0.004], [-0.35, 0, 0]);
+      return { on: "torso", main: disc, metal: merge([chain, rim]) };
+    }
+    case "eyepatch": {
+      // a patch over the bird's right eye (+x), the strap round the head across the brow
+      const eye = new Vector3(0.112, 0.07, 0.232);
+      const n = eye.clone().normalize();
+      const patch = new SphereGeometry(1, 20, 14).scale(0.092, 0.092, 0.03);
+      patch.applyMatrix4(new Matrix4().makeRotationFromQuaternion(new Quaternion().setFromUnitVectors(ZAX, n)));
+      patch.translate(eye.x + n.x * 0.055, eye.y + n.y * 0.055, eye.z + n.z * 0.055);
+      const plane = new Vector3().crossVectors(n, new Vector3(-0.6, 0.8, 0)).normalize();
+      const strap = new TorusGeometry(1, 0.045, 6, 64);
+      strap.applyMatrix4(new Matrix4().makeRotationFromQuaternion(new Quaternion().setFromUnitVectors(ZAX, plane)));
+      strap.scale(0.3 * 0.92, 0.3 * 1.02, 0.3 * 1.0);
+      return { on: "head", main: merge([patch, strap]) };
+    }
+    case "spurBands": {
+      // two taped bands on each shin, above the spur
+      const bands = [
+        place(new TorusGeometry(0.035, 0.014, 8, 20), [0, -0.19, 0], [Math.PI / 2, 0, 0]),
+        place(new TorusGeometry(0.034, 0.014, 8, 20), [0, -0.27, 0], [Math.PI / 2, 0, 0]),
+      ];
+      return { on: "legs", main: merge(bands) };
+    }
+    case "tailFlare":
+      // painted in setColors (more accent feathers, a bigger fan): no geometry
+      return { on: "tail" };
+    case "neckerchief": {
+      // a knotted kerchief: a band under the hackles and a triangle over the breast
+      const band = bodyLoop(0.86, 0.06, 0.02, 0.03, 8);
+      const p = bodyPoint(0.71, 0, 0.03);
+      const tri = place(new ConeGeometry(0.17, 0.27, 3, 1), [p.x, p.y, p.z], [Math.PI + 0.32, Math.PI, 0], [1, 1, 0.12]);
+      const knot = place(new SphereGeometry(0.04, 12, 10), [0, 0.82, bodyPoint(0.82, 0, 0.045).z]);
+      return { on: "torso", main: merge([band, tri, knot]) };
+    }
+  }
+}
+
 /**
  * Builds one Moncock. Textures are shared between fighters; geometries and materials are
  * tracked in `bag`. `shadows` sets castShadow on every part.
  */
-export function buildRooster(tx: RoosterTextures, bag: Bag, shadows: boolean): Rooster {
+export function buildRooster(tx: RoosterTextures, bag: Bag, shadows: boolean, side: 0 | 1 = 0): Rooster {
   const fx = fighterFx();
   const featherMat = (map?: Texture) =>
     bag.add(
@@ -326,7 +419,11 @@ export function buildRooster(tx: RoosterTextures, bag: Bag, shadows: boolean): R
     ),
   );
   const gloveMat = bag.add(shine(new MeshPhysicalMaterial({ color: "#e8429f", roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05, sheen: 0.25, sheenColor: new Color("#ffc2e6") }), 0.95, fx));
-  const cuffMat = bag.add(shine(new MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.15 }), 0.8, fx));
+  // the cuff tape is the corner's colour (red for the left fighter, blue for the right), whoever fights
+  const cuffMat = bag.add(shine(new MeshPhysicalMaterial({ color: CORNER[side], roughness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.15 }), 0.8, fx));
+  // the accessory: lacquer in the accent (same program as the gloves), its metal brass
+  const accMat = bag.add(shine(new MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.32, clearcoat: 0.9, clearcoatRoughness: 0.08, sheen: 0.25, sheenColor: new Color("#ffffff") }), 0.95, fx));
+  const metalMat = bag.add(brass(0.2));
   const fleshMat = bag.add(shine(new MeshPhysicalMaterial({ color: "#e0449e", roughness: 0.4, clearcoat: 0.45, clearcoatRoughness: 0.25, sheen: 0.7, sheenColor: new Color("#ffd0ea"), sheenRoughness: 0.4 }), 0.7, fx));
   const wattleMat = bag.add(shine(new MeshPhysicalMaterial({ color: "#e0449e", map: tx.stripes, roughness: 0.38, clearcoat: 0.5, clearcoatRoughness: 0.2, sheen: 0.5, sheenColor: new Color("#ffd0ea") }), 0.7, fx));
   const beakMat = bag.add(shine(new MeshPhysicalMaterial({ color: "#f4ac36", roughness: 0.24, clearcoat: 1, clearcoatRoughness: 0.06, sheen: 0.3, sheenColor: new Color("#fff0c0") }), 0.9, fx));
@@ -378,10 +475,21 @@ export function buildRooster(tx: RoosterTextures, bag: Bag, shadows: boolean): R
   head.position.set(0, 1.04, 0.07);
   torso.add(head);
   mesh(geo.head, headMat, head);
-  mesh(geo.comb, fleshMat, head);
+  // the comb scales about its root on the crown (a look's taller or smaller comb)
+  const combG = new Group();
+  combG.position.set(0, 0.22, 0.02);
+  head.add(combG);
+  mesh(geo.comb, fleshMat, combG).position.set(0, -0.22, -0.02);
   mesh(geo.beakU, beakMat, head);
-  mesh(geo.eyes, eyeMat, head);
-  mesh(geo.brows, browMat, head);
+  // the eyes and brows hang on pivots at their own centres, so a glare can narrow them in place
+  const eyes = new Group();
+  eyes.position.set(0, 0.07, 0.232);
+  head.add(eyes);
+  mesh(geo.eyes, eyeMat, eyes).position.set(0, -0.07, -0.232);
+  const brows = new Group();
+  brows.position.set(0, 0.205, 0.196);
+  head.add(brows);
+  mesh(geo.brows, browMat, brows).position.set(0, -0.205, -0.196);
   const beakLower = new Group();
   beakLower.position.set(0, -0.055, 0.25);
   head.add(beakLower);
@@ -471,26 +579,59 @@ export function buildRooster(tx: RoosterTextures, bag: Bag, shadows: boolean): R
   tail.add(tailMesh);
   bag.add({ dispose: () => tailMesh.dispose() });
 
+  // every accessory mounted once (hidden), so the environment binding reaches it; a look shows one
+  const gearOf = {} as Record<CockAccessory, Mesh[]>;
+  for (const k of COCK_ACCESSORIES) {
+    const a = accessoryGeometry(k);
+    const ms: Mesh[] = [];
+    const add = (g: BufferGeometry | undefined, m: MeshPhysicalMaterial) => {
+      if (!g) return;
+      bag.add(g);
+      const parents = a.on === "legs" ? legs : a.on === "head" ? [head] : a.on === "tail" ? [tail] : [torso];
+      for (const p of parents) {
+        const o = new Mesh(g, m);
+        // one-sided pieces (the eyepatch) are modelled on +x, the camera side of the right-hand
+        // bird; the left-hand one wears them mirrored so the camera still sees them
+        if (side === 0) o.scale.x = -1;
+        o.visible = false;
+        p.add(o);
+        ms.push(o);
+      }
+    };
+    add(a.main, accMat);
+    add(a.metal, metalMat);
+    gearOf[k] = ms;
+  }
+
   const c = new Color();
-  const setColors = (body: string, accent: string) => {
+  const plume = new Color();
+  const setColors = (body: string, accent: string, look?: Look) => {
+    plume.set(body);
+    if (look) shiftHsl(plume, look);
     for (const m of [bodyMat, headMat, wingMat]) {
-      m.color.set(body);
-      m.sheenColor.copy(mix(body, "#c8bcff", 0.4));
+      m.color.copy(plume);
+      m.sheenColor.copy(mix(plume, "#c8bcff", 0.4));
     }
-    browMat.color.copy(mix(body, "#0e0214", 0.72));
+    browMat.color.copy(mix(plume, "#0e0214", 0.72));
     const flesh = mix("#d8248f", accent, 0.1);
     fleshMat.color.copy(flesh);
     wattleMat.color.copy(flesh);
-    cuffMat.color.set(accent);
+    accMat.color.set(accent);
+    const flare = look?.cock === "tailFlare";
     for (let i = 0; i < N; i++) {
       const f = Math.abs(i / (N - 1) - 0.5) * 2; // 0 centre → 1 outer
-      if (f > 0.9) c.set(accent);
-      else if (f > 0.5) c.copy(mix(body, "#1a0628", 0.35));
-      else c.copy(mix(body, "#ffffff", 0.08));
+      if (f > (flare ? 0.4 : 0.9)) c.set(accent);
+      else if (f > 0.5 || (flare && f > 0.1)) c.copy(mix(plume, "#1a0628", 0.35));
+      else c.copy(mix(plume, "#ffffff", flare ? 0.3 : 0.08));
       tailMesh.setColorAt(i, c);
     }
     if (tailMesh.instanceColor) tailMesh.instanceColor.needsUpdate = true;
+    tailMesh.scale.set(1, flare ? 1.18 : 1, flare ? 1.12 : 1);
+    for (const k of COCK_ACCESSORIES) for (const m of gearOf[k]) m.visible = look?.cock === k;
+    const comb = look?.comb ?? 1;
+    combG.scale.set(1, comb, 0.85 + 0.15 * comb);
+    root.scale.setScalar(SCALE * (look?.scale ?? 1));
   };
 
-  return { root, fall, hips, torso, bulk, head, beakLower, wattle, arms, wings, legs, tail, fx, setColors };
+  return { root, fall, hips, torso, bulk, head, beakLower, wattle, eyes, brows, arms, wings, legs, tail, fx, setColors };
 }

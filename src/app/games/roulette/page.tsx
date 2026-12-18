@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { RouletteGame } from "@/games/roulette/ui/RouletteGame";
+import { TableBots } from "@/games/bots/TableBots";
 
 export const metadata: Metadata = {
   title: "roulette",
@@ -10,6 +11,7 @@ export default function RoulettePage() {
   return (
     <section className="relative w-full">
       <RouletteGame />
+      <TableBots game="roulette" />
     </section>
   );
 }

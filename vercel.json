@@ -1,6 +1,16 @@
 {
   "crons": [
-    { "path": "/api/cron/recheck", "schedule": "0 3 * * *" },
-    { "path": "/api/admin/points/holding", "schedule": "5 0 * * *" }
+    {
+      "path": "/api/cron/recheck",
+      "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/admin/points/holding",
+      "schedule": "5 0 * * *"
+    },
+    {
+      "path": "/api/cron/live-settle",
+      "schedule": "20 4 * * *"
+    }
   ]
 }

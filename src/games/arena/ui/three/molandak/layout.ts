@@ -136,18 +136,7 @@ export const S_END = LAPS * LAP - 0.42;
 /** the stall each lane starts from, out from the rail */
 export const gateD = (lane: number) => 0.62 + lane * 0.7;
 
-/**
- * How far out from the rail a lane runs at distance `s`: from its stall, the field tucks in
- * toward the rail (the lateral order never changes, so nobody runs through anybody), weaving a
- * touch, then fans out across the track for the final run-in.
- */
-export function laneD(lane: number, s: number): number {
-  const tuck = smooth(1.5, 16, s);
-  const pack = 0.5 + lane * 0.64 + 0.07 * Math.sin(s * 0.19 + lane * 1.7) * tuck;
-  const fan = smooth(S_END - HOME_RUN, S_END - HOME_RUN * 0.45, s);
-  const spread = 0.56 + lane * 0.72;
-  return lerp(lerp(gateD(lane), pack, tuck), spread, fan);
-}
+/* how far out from the rail each racer runs (the pack, passing, the fan-out) is lateral.ts */
 
 /** lap 1..LAPS from distance covered */
 export const lapOf = (s: number) => Math.max(1, Math.min(LAPS, Math.floor(s / LAP) + 1));
@@ -207,7 +196,8 @@ export function distancesAt(s: RaceScript, ms: number, out: number[]) {
     const after = (ms - plan.cross[i]) / 1000;
     if (after > 0) {
       const v = plan.vEnd[i];
-      const tau = Math.min(0.9, 6 / v);
+      // eased up over a few strides (not slammed to a stop), so those still finishing come round them
+      const tau = Math.min(1.4, 8 / v);
       d = S_END + v * tau * (1 - Math.exp(-after / tau));
     }
     out[i] = d;

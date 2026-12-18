@@ -1,0 +1,52 @@
+import "server-only";
+import { kv } from "@/lib/server/store";
+import { cached } from "@/lib/points/memo";
+import * as points from "../pointsAdapter";
+import { toHex } from "../fair";
+import { LIVE, type LiveGame } from "./schedule";
+import { liveArena, type LiveArena } from "./core";
+
+/**
+ * The live arena wired to Redis, SIMP Points and the slot secret. LIVE_ARENA_SECRET if set,
+ * else SESSION_SECRET (already required in production); domain-separated by LIVE.tag, so it
+ * reveals nothing about sessions. Rotating it mid-round is safe: bets placed against the old
+ * commitment are refunded at settlement (see core.ts).
+ */
+function secret(): string {
+  const s = process.env.LIVE_ARENA_SECRET || process.env.SESSION_SECRET;
+  if (s) return s;
+  if (process.env.NODE_ENV === "production") throw Object.assign(new Error("LIVE_ARENA_SECRET / SESSION_SECRET must be set"), { code: "storage-unconfigured" });
+  return "dev-live-arena-secret-dev-live-arena-secret";
+}
+
+let key: Promise<CryptoKey> | null = null;
+async function seed(game: LiveGame, slot: number): Promise<string> {
+  const enc = new TextEncoder();
+  key ??= crypto.subtle.importKey("raw", enc.encode(secret()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", await key, enc.encode(`${LIVE.tag}:${game}:${slot}`));
+  return toHex(new Uint8Array(sig));
+}
+
+declare global {
+  var __simpLive: { make: typeof liveArena; arena: LiveArena } | undefined;
+}
+
+export function live(): LiveArena {
+  // keyed by the module's own factory, so a dev hot reload of the live code never keeps an old instance
+  if (globalThis.__simpLive?.make !== liveArena) {
+    globalThis.__simpLive = {
+      make: liveArena,
+      arena: liveArena({
+        kv: kv(),
+        points,
+        seed,
+        now: () => Date.now(),
+        log: (m, ...r) => console.error(m, ...r),
+      }),
+    };
+  }
+  return globalThis.__simpLive.arena;
+}
+
+/** a game's public view, shared by everyone on this instance for a few seconds (Redis budget) */
+export const livePublic = (game: LiveGame, sweep: boolean) => cached(`live:public:${game}:${sweep ? 1 : 0}`, 3_000, () => live().publicState(game, { sweep }));

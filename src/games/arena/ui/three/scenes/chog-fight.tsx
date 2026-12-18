@@ -40,6 +40,7 @@ export default function Scene({ quality, constrained, reducedMotion }: SceneProp
     if (DEV) {
       const w = window as Window & { __chogCalls?: number; __chogRound?: unknown; __arenaRound?: unknown; __chogCam?: unknown };
       w.__chogCam = camera;
+      (w as unknown as { __chogWorld?: unknown }).__chogWorld = world;
       w.__chogCalls = world.drawCalls(state.gl);
       w.__chogRound = w.__arenaRound = arenaShow.get().round;
     }

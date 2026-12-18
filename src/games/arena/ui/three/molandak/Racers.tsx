@@ -32,13 +32,13 @@ import {
 import type { Contestant } from "../../../config";
 import { LEG_LEN, bodyGeometry, clothGeometry, legGeometry, quillGeometry, quillLayout, quillMaterial, bodyMaterial, racerLook, type BodyUniforms, type QuillUniforms } from "./character";
 import type { ShowFrame } from "./frame";
-import { LANES, RACER_SCALE, clamp01, easeOutBack, markDirty, rng, setValue, smooth } from "./layout";
+import { LANES, RACER_SCALE, S_START, clamp01, easeOutBack, markDirty, rng, setValue, smooth } from "./layout";
 import { clothAtlas, placeAtlas, softDot, tagAtlas } from "./textures";
 
 /** the body centre's height above the track, standing */
 const BODY_Y = 0.1 + LEG_LEN + 0.012;
-/** metres per bounding stride */
-const STRIDE_M = 0.9;
+/** metres per bounding stride: the stride cycle is locked to distance run, so legs never skate */
+const STRIDE_M = 1.15;
 const ROSES = 26;
 
 type Tier = { quality: "high" | "mid"; constrained: boolean };
@@ -276,7 +276,8 @@ export function Racers({ frame, entrants, tier, reduced }: { frame: RefObject<Sh
 
   useFrame((state) => {
     const f = frame.current;
-    const { t } = f;
+    // fidgets, blinks and quills run on the animation clock (held while the photo is frozen)
+    const t = f.at;
     const calm = reduced ? 0.4 : 1;
     const camQ = state.camera.quaternion;
     for (let i = 0; i < LANES; i++) {
@@ -296,10 +297,19 @@ export function Racers({ frame, entrants, tier, reduced }: { frame: RefObject<Sh
       root.rotation.set(0, f.yaw[i], 0);
       root.scale.setScalar(RACER_SCALE);
 
-      // the stride: a bounding gait, its rate following the speed (capped so it never strobes)
-      const hz = Math.min(reduced ? 3.2 : 6.2, v / STRIDE_M);
-      stride.current[i] = (stride.current[i] + f.dt * hz * Math.PI * 2) % (Math.PI * 200);
-      const ph = stride.current[i];
+      // the stride: a bounding gait locked to the distance covered (so the cadence is the speed,
+      // and a pinned or frozen clock shows the same pose); reduced motion runs a slower cadence
+      let ph: number;
+      if (reduced) {
+        const hz = Math.min(3.2, v / STRIDE_M);
+        stride.current[i] = (stride.current[i] + f.dt * hz * Math.PI * 2) % (Math.PI * 200);
+        ph = stride.current[i];
+      } else ph = ((f.s[i] - S_START) / STRIDE_M) * Math.PI * 2 + sd.a;
+      // intent: driving (head down, longer, harder strides) or tiring (head up, short and ragged)
+      const e = f.round ? f.effort[i] : 0;
+      const drive = Math.max(0, e) * speedK;
+      const tire = Math.max(0, -e) * speedK;
+      const reach = 1 + 0.28 * drive - 0.3 * tire;
 
       let by = BODY_Y + 0.006 * Math.sin(t * 2.3 + sd.b);
       let pitch = -rock * 1.6;
@@ -325,23 +335,37 @@ export function Racers({ frame, entrants, tier, reduced }: { frame: RefObject<Sh
         pitch += 0.12 * crouch;
         puff += 0.18 * crouch;
         ruffle += 0.6 * crouch;
+        // the break: a lunge out of the stall, low and stretched, then up into the stride
+        const brk = (f.vms - rs) / 1000;
+        const lunge = reduced ? 0 : brk > 0 && brk < 1.1 ? Math.sin((brk / 1.1) * Math.PI) * (1 - brk / 1.6) : 0;
+        pitch -= 0.3 * lunge;
+        by += 0.05 * lunge;
+        frontLift -= 0.6 * lunge;
         // bounding: up off the hind legs, a pitch rocking with the stride
-        by += Math.max(0, Math.sin(ph)) * 0.05 * speedK * calm;
-        pitch += (-0.1 + 0.13 * Math.sin(ph + Math.PI / 2) * calm) * speedK;
-        // lean into the bends (rail on the left)
+        by += Math.max(0, Math.sin(ph)) * 0.05 * speedK * calm * (1 + 0.35 * drive - 0.4 * tire);
+        pitch += (-0.1 + 0.13 * Math.sin(ph + Math.PI / 2) * calm * reach) * speedK;
+        // head down and stretched when driving; head up, rolling and labouring when tiring
+        pitch -= 0.16 * drive * calm;
+        pitch += 0.13 * tire;
+        by -= 0.018 * drive;
+        roll += 0.09 * tire * Math.sin(ph * 0.5 + sd.b) * calm;
+        // lean into the bends (rail on the left) and into a lane change; a flinch when bumped
         roll -= 0.26 * f.bend[i] * speedK;
-        lean = speedK;
-        ruffle += 0.9 * speedK;
+        roll += 0.2 * Math.max(-1, Math.min(1, f.vd[i] / 1.3)) * speedK;
+        roll += 0.07 * f.push[i] * Math.sin(f.vms * 0.04 + i) * calm;
+        yaw += 0.06 * drive * Math.sin(ph) * calm;
+        lean = speedK * (1 + 0.5 * drive - 0.35 * tire);
+        ruffle += 0.9 * speedK + 0.8 * tire;
         legSwing = legSwing * (1 - speedK);
         // after the line: a little pant, a look round
         if (f.place[i] >= 0 && i !== f.winner) {
-          const after = (f.ms - f.cross[i]) / 1000;
+          const after = (f.vms - f.cross[i]) / 1000;
           by += 0.008 * Math.sin(after * 15) * smooth(0.6, 1.2, after);
           yaw += -0.45 * smooth(1.0, 2.2, after);
         }
         // the winner: turns to the stands, hops, spins, puffs; roses drop over its shoulders
-        if (i === f.winner && f.celebrate >= 0) {
-          const c = f.celebrate;
+        if (i === f.winner && f.vcelebrate >= 0) {
+          const c = f.vcelebrate;
           const turn = smooth(0.6, 1.6, c);
           yaw += -1.05 * turn;
           puff += 0.26 * smooth(0, 0.4, c);
@@ -386,10 +410,13 @@ export function Racers({ frame, entrants, tier, reduced }: { frame: RefObject<Sh
           const front = k < 2;
           const side = k % 2 === 0 ? 1 : -1;
           const h = HIPS[k];
-          const run = Math.sin(ph + (front ? 0 : Math.PI * 0.85) + (side > 0 ? 0 : 0.35)) * 0.95 * speedK;
+          // a gallop: each pair slightly out of step (lead leg first), the reach growing with effort
+          const run = Math.sin(ph + (front ? 0 : Math.PI * 0.85) + (side > 0 ? 0 : 0.35)) * 0.95 * speedK * reach;
           const idle = legSwing * (side > 0 ? 1 : -1);
           let ang = (front ? 0.22 : -0.2) * (1 - speedK * 0.5) + run + idle;
           if (front && frontLift > 0) ang += 1.4 * frontLift;
+          // the lunge: forelegs reaching out ahead, hind legs driving out behind
+          else if (frontLift < 0) ang += front ? -1.1 * frontLift : 0.9 * frontLift;
           tmp.p.set(h[0], h[1], h[2]);
           tmp.q.setFromAxisAngle(tmp.e.set(0, 0, 1), ang);
           tmp.m2.makeRotationX(side * 0.1);
@@ -428,7 +455,7 @@ export function Racers({ frame, entrants, tier, reduced }: { frame: RefObject<Sh
       const done = f.round && pl >= 0;
       if (badges.current) {
         if (done) {
-          const a = clamp01((f.ms - f.cross[i]) / 420);
+          const a = clamp01((f.vms - f.cross[i]) / 420);
           // the winner's medallion bows out once the winner's card is up (the HUD says it)
           const bow = pl === 0 ? 1 - smooth(1.2, 1.5, f.celebrate) : 1;
           const s = 0.4 * easeOutBack(a) * (pl === 0 ? 1.3 : 1) * bow;
@@ -439,7 +466,7 @@ export function Racers({ frame, entrants, tier, reduced }: { frame: RefObject<Sh
         } else badges.current.setMatrixAt(i, tmp.zero);
       }
       if (tags.current) {
-        const out = done ? clamp01((f.ms - f.cross[i]) / 200) : 0;
+        const out = done ? clamp01((f.vms - f.cross[i]) / 200) : 0;
         const s = 0.25 * (1 - out);
         if (s <= 0.001) tags.current.setMatrixAt(i, tmp.zero);
         else {
