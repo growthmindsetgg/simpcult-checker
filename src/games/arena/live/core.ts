@@ -20,6 +20,7 @@ import { BET_STEPS, MAX_BET, MIN_BET } from "../config";
 import { lineupFor, settle, type Lineup, type Script } from "../engine";
 import { scriptFor, sha256Hex, winnerFor } from "../fair";
 import { showDuration } from "../ui/timeline";
+import { FORM_WINDOW, formGuide, summarize, type FormGuide, type PastRound } from "./form";
 import { LIVE, LIVE_GAMES, botBets, isLiveGame, liveClientSeed, liveRoundId, roundKey, shortAddr, slotAt, slotInfo, upcomingLocks, type LiveGame, type SlotInfo } from "./schedule";
 import type { LiveBetRecord, LiveBetResponse, LiveError, LiveMine, LivePayout, LivePublic } from "./types";
 
@@ -347,7 +348,54 @@ export function liveArena(d: LiveDeps) {
     return { checked: todo.size, listed: Object.keys(listed).length, cleared };
   }
 
-  return { publicState, placeBet, mine, settleSlot, sweepRecent, round };
+  /* ── the form guide: computed from the seeds alone (no storage), cached per instance ── */
+  const past = new Map<string, Promise<PastRound>>();
+  function pastRound(game: LiveGame, slot: number): Promise<PastRound> {
+    const key = roundKey(game, slot);
+    let p = past.get(key);
+    if (!p) {
+      p = (async () => {
+        const info = slotInfo(game, slot);
+        const seed = await d.seed(game, slot);
+        const hash = await sha256Hex(seed);
+        const lineup = lineupFor(game, hash);
+        const clientSeed = liveClientSeed(game, slot);
+        const winner = await winnerFor(game, lineup, seed, clientSeed, slot);
+        const script = await scriptFor(game, lineup, winner, seed, clientSeed, slot);
+        return summarize(game, slot, info.lockAt, lineup, winner, script);
+      })();
+      p.catch(() => past.delete(key));
+      past.set(key, p);
+      // ~ a guide's window for each game, plus room for the next few rounds
+      if (past.size > LIVE_GAMES.length * (FORM_WINDOW + 8)) past.delete(past.keys().next().value!);
+    }
+    return p;
+  }
+  const guides = new Map<string, Promise<FormGuide>>();
+  /**
+   * The form guide for one of the game's rounds. Only rounds whose results are public (locked
+   * before `slot`'s round opened) are read, so the round open now (or an earlier one) is the
+   * latest anyone can ask about.
+   */
+  function form(game: LiveGame, slot: number): Promise<FormGuide> {
+    if (slot > slotAt(game, d.now())) throw new LiveBetError(400, { code: "bad-request", error: "that round hasn't opened yet" });
+    const key = roundKey(game, slot);
+    let g = guides.get(key);
+    if (!g) {
+      g = (async () => {
+        const r = await round(game, slot);
+        const rows: PastRound[] = [];
+        for (let k = slot - FORM_WINDOW; k < slot; k++) if (k >= 0) rows.push(await pastRound(game, k));
+        return formGuide(game, slot, r.info.lockAt, r.lineup, rows);
+      })();
+      g.catch(() => guides.delete(key));
+      guides.set(key, g);
+      if (guides.size > 12) guides.delete(guides.keys().next().value!);
+    }
+    return g;
+  }
+
+  return { publicState, placeBet, mine, settleSlot, sweepRecent, round, form };
 }
 
 export type LiveArena = ReturnType<typeof liveArena>;

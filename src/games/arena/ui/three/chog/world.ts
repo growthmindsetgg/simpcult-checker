@@ -11,7 +11,7 @@ import type { Lineup } from "../../../engine";
 import { arenaShow } from "../../showStore";
 import { FIGHT, fightFrame, fightOf, fightPlan, type FightFrame, type FightPlan } from "../../timeline";
 import { shotAt, traumaAt } from "../fight/director";
-import { FightOverlay } from "../fight/overlay";
+import { FightOverlay, screenBox, type ScreenBox } from "../fight/overlay";
 import { Confetti, DizzyStars, Dust, FloorDisc, HpBar, ImpactStar, Spray } from "./fx";
 import { ARENA_GAMES } from "../../../config";
 import { lookFor, type Quirk } from "../looks";
@@ -369,15 +369,34 @@ export class ChogWorld {
     }
     this.devCamera(camera);
 
-    /* the broadcast graphics */
+    /* the broadcast graphics (the knockdown and KO plates keep clear of the fighters) */
     const L = st.lineup;
+    const boxes = round && real && (real.phase === "ko" || real.down) ? ([this.bodyBox(camera, 0), this.bodyBox(camera, 1)] as [ScreenBox | null, ScreenBox | null]) : undefined;
     this.overlay.update(
       camera,
       round ? real : null,
       ms,
       { names: [L?.entrants[0]?.name ?? "Chog", L?.entrants[1]?.name ?? "Chog"], colors: [this.colors[0].accent, this.colors[1].accent], winner: round?.winner ?? 0 },
       rm,
+      boxes,
     );
+  }
+
+  private boxPts = [new Vector3(), new Vector3(), new Vector3()];
+  /** a fighter's extent on screen: head (with its spikes), body and feet */
+  private bodyBox(camera: PerspectiveCamera, s: number): ScreenBox | null {
+    const f = this.fighters[s];
+    f.root.updateMatrixWorld(true);
+    const k = f.root.scale.x;
+    const [h, t, r] = this.boxPts;
+    f.headWorld(h);
+    f.torso.getWorldPosition(t);
+    f.root.getWorldPosition(r);
+    return screenBox(camera, [
+      { p: h, r: 0.4 * k },
+      { p: t, r: 0.36 * k },
+      { p: r, r: 0.16 * k },
+    ]);
   }
 
   private shotKey = -1;

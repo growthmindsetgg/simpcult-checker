@@ -17,6 +17,8 @@ import { fmt } from "./useArenaGame";
 import { useLiveArena } from "./useLiveArena";
 import { ArenaStage, SpeakerIcon, VERBS, buzz, details, useIdleGate, useReducedMotion } from "./ArenaGame";
 import { mmss } from "./LiveBanner";
+import { FormGuidePanel, cardLine, conditionText, useFormGuide } from "./FormGuide";
+import fg from "./form.module.css";
 import { LIVE, LIVE_GAMES, isLiveGame, onStage, phaseAt, roundsAt, upcomingLocks, type LiveGame } from "../live/schedule";
 import s from "./arena.module.css";
 
@@ -94,6 +96,9 @@ function LiveRoom({ game, onPick }: { game: LiveGame; onPick: (g: LiveGame) => v
   const verbs = VERBS[game];
   const lineup = g.pub?.lineup ?? null;
   const info = useMemo(() => (lineup ? details(game, lineup, []) : null), [game, lineup]);
+  // the form guide: fetched for every round (one CDN-shared request, no storage), shown in full on demand
+  const form = useFormGuide(game, g.slot?.slot ?? null);
+  const [showForm, setShowForm] = useState(false);
   const closesIn = g.slot ? g.slot.lockAt - g.now : 0;
   const canBet = g.phase === "betting" && closesIn > 3_000 && !g.myBet && g.signedIn === true;
   const winner = g.phase === "result" && g.reveal ? g.reveal.winner : -1;
@@ -190,6 +195,9 @@ function LiveRoom({ game, onPick }: { game: LiveGame; onPick: (g: LiveGame) => v
         <div className={s.panel}>
           <div className={s.lineupHead}>
             <h2>{g.phase === "betting" ? verbs.pick : "the lineup"}</h2>
+            <button type="button" className={fg.toggle} aria-expanded={showForm} aria-controls="form-guide" onClick={() => setShowForm((v) => !v)}>
+              {showForm ? "hide the form guide" : cfg.kind === "fight" ? "form guide · tale of the tape" : "form guide · full form table"}
+            </button>
             <span className={s.hint}>everyone bets on this same {cfg.playUnit} · odds fixed before betting · every pick returns {Math.round(TARGET_RTP * 1000) / 10}%</span>
           </div>
           <div className={s.lineup} data-kind={cfg.kind} role="radiogroup" aria-label="Contestants">
@@ -197,6 +205,7 @@ function LiveRoom({ game, onPick }: { game: LiveGame; onPick: (g: LiveGame) => v
               const chance = lineup ? Math.round((e.weight / lineup.total) * 1000) / 10 : 0;
               const d = info?.[i];
               const backers = g.bettors.list.filter((b) => b.pick === i).length;
+              const fl = cardLine(form.guide?.entries.find((x) => x.id === e.id), cfg.kind === "race");
               return (
                 <button
                   key={e.id}
@@ -229,9 +238,15 @@ function LiveRoom({ game, onPick }: { game: LiveGame; onPick: (g: LiveGame) => v
                   {d ? (
                     <span className={s.meta}>
                       <span>rating {d.rating}</span>
-                      <span className={s.form} data-form={d.form}>
-                        {d.form === "hot" ? "▲ hot form" : d.form === "cold" ? "▼ off form" : "steady"}
+                      <span className={s.form} data-form={e.weight / (d.rating * 10) >= 1.05 ? "hot" : e.weight / (d.rating * 10) <= 0.95 ? "cold" : "steady"}>
+                        {conditionText(e.weight / (d.rating * 10))}
                       </span>
+                      {fl ? <span>{fl.rec}</span> : null}
+                      {fl ? (
+                        <span className={fg.cardRest} data-rest={fl.state}>
+                          {fl.rest}
+                        </span>
+                      ) : null}
                       <span>{d.style}</span>
                       {backers ? <span>{`${backers} backing`}</span> : null}
                     </span>
@@ -249,6 +264,11 @@ function LiveRoom({ game, onPick }: { game: LiveGame; onPick: (g: LiveGame) => v
               );
             })}
           </div>
+          {showForm && lineup ? (
+            <div id="form-guide">
+              <FormGuidePanel guide={form.guide} failed={form.failed} retry={form.retry} lineup={lineup} kind={cfg.kind} />
+            </div>
+          ) : null}
 
           {g.signedIn === false ? (
             <div className={s.controls}>
