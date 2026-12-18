@@ -14,6 +14,7 @@ import { createHmac, randomBytes, webcrypto } from "node:crypto";
 import { settle } from "../engine";
 import { verifyRound } from "../fair";
 import { LIVE, LIVE_GAMES, roundsAt, type LiveGame } from "../live/schedule";
+import type { FormGuide } from "../live/form";
 import type { LiveBetResponse, LiveMine, LivePublic } from "../live/types";
 
 if (!globalThis.crypto) (globalThis as unknown as { crypto: Crypto }).crypto = webcrypto as unknown as Crypto;
@@ -83,6 +84,19 @@ for (const g of LIVE_GAMES) {
 ok(p.lineup.entrants.length > 1 && /^[0-9a-f]{64}$/.test(p.serverSeedHash) && p.reveal === null, `public round: ${p.slot.game} #${p.slot.slot}, lineup + hash, no reveal while betting`);
 ok(p.bots.length >= 3 && p.bots.length <= 5, `${p.bots.length} bots on the round`);
 ok(Math.abs(p.now - Date.now()) < 2_000, "server clock stamped fresh");
+
+// the form guide: only earlier rounds' results, never this round's, never a future round's
+const form = (q: string) => call<FormGuide>(null, `/api/games/arena/live/form?${q}`);
+const fg = await form(`game=${G}&slot=${p.slot.slot}`);
+ok(
+  fg.status === 200 &&
+    fg.body.entries.map((e) => e.id).join() === p.lineup.entrants.map((e) => e.id).join() &&
+    fg.body.entries.every((e) => e.last.every((x) => x.slot < p.slot.slot) && e.starts <= fg.body.window.rounds),
+  `form guide for the open round: its lineup, only earlier rounds' results (${fg.status})`,
+);
+ok((await form(`game=${G}&slot=${p.slot.slot + 1}`)).status === 400, "form guide for a future round: 400");
+ok((await form(`game=${G}&slot=${p.slot.slot - 13}`)).status === 400, "form guide too far back: 400");
+ok((await form("game=slot")).status === 400 && (await form(`game=${G}&slot=1.5`)).status === 400, "form guide for a solo game or a bad slot: 400");
 
 const player = addr();
 const twin = addr();

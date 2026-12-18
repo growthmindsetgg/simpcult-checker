@@ -57,13 +57,20 @@ export function useFormGuide(game: LiveGame, slot: number | null) {
 }
 
 export const pct = (x: number) => `${Math.round(x * 1000) / 10}%`;
-const signed = (x: number) => `${x >= 0 ? "+" : "−"}${Math.abs(Math.round(x * 100))}%`;
+/** a change as a whole percent, the same rounding everywhere (no "−0%") */
+const signed = (x: number) => {
+  const n = Math.round(Math.abs(x) * 100);
+  return n === 0 ? "0%" : `${x > 0 ? "+" : "−"}${n}%`;
+};
 
 /** this round's condition in words: weight ÷ (rating × 10) */
 export function conditionWord(c: number) {
   return c >= 1.15 ? "sharp" : c >= 1.05 ? "good" : c > 0.95 ? "steady" : c > 0.85 ? "flat" : "off colour";
 }
-export const conditionText = (c: number) => `${signed(c - 1)} ${conditionWord(c)}`;
+export const conditionText = (c: number) => {
+  const r = Math.round(c * 1000) / 1000;
+  return `${signed(r - 1)} ${conditionWord(r)}`;
+};
 
 export function ago(ms: number | null) {
   if (ms === null) return "—";

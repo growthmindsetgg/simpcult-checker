@@ -182,7 +182,8 @@ for (const game of ARENA_GAME_IDS) {
   assert.equal(bad.outcomeOk, false);
   const sc = await scriptFor(game, L, w, seed, "client-seed-1", 7);
   assert.equal(sc.kind, ARENA_GAMES[game].kind);
-  assert.equal(scriptVersionOf(sc), 2);
+  assert.equal(scriptVersionOf(sc), sc.kind === "race" ? 3 : 2, "new races are v3; a v3 fight is the v2 fight");
+  if (sc.kind === "race") assert.equal(scriptVersionOf(await scriptFor(game, L, w, seed, "client-seed-1", 7, 2)), 2, "v2 races re-derive");
   assert.deepEqual(await scriptFor(game, L, w, seed, "client-seed-1", 7), sc, "the script is a pure function of the round");
   const old = await scriptFor(game, L, w, seed, "client-seed-1", 7, 1);
   assert.equal(scriptVersionOf(old), 1, "v1 re-derives");

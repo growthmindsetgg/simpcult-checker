@@ -21,7 +21,7 @@ import { lineupFor, settle, type Lineup, type Script } from "../engine";
 import { scriptFor, sha256Hex, winnerFor } from "../fair";
 import { showDuration } from "../ui/timeline";
 import { FORM_WINDOW, formGuide, summarize, type FormGuide, type PastRound } from "./form";
-import { LIVE, LIVE_GAMES, botBets, isLiveGame, liveClientSeed, liveRoundId, roundKey, shortAddr, slotAt, slotInfo, upcomingLocks, type LiveGame, type SlotInfo } from "./schedule";
+import { LIVE, LIVE_GAMES, botBets, isLiveGame, liveClientSeed, liveRoundId, liveScriptVersion, roundKey, shortAddr, slotAt, slotInfo, upcomingLocks, type LiveGame, type SlotInfo } from "./schedule";
 import type { LiveBetRecord, LiveBetResponse, LiveError, LiveMine, LivePayout, LivePublic } from "./types";
 
 export type LiveKV = {
@@ -104,7 +104,7 @@ export function liveArena(d: LiveDeps) {
         const lineup = lineupFor(game, hash);
         const clientSeed = liveClientSeed(game, slot);
         const winner = await winnerFor(game, lineup, seed, clientSeed, slot);
-        const script = await scriptFor(game, lineup, winner, seed, clientSeed, slot);
+        const script = (await scriptFor(game, lineup, winner, seed, clientSeed, slot, liveScriptVersion(game, slot))) as Script;
         return { info, seed, hash, lineup, winner, script, showMs: Math.ceil(showDuration(script)) };
       })();
       r.catch(() => rounds.delete(key));
@@ -361,7 +361,7 @@ export function liveArena(d: LiveDeps) {
         const lineup = lineupFor(game, hash);
         const clientSeed = liveClientSeed(game, slot);
         const winner = await winnerFor(game, lineup, seed, clientSeed, slot);
-        const script = await scriptFor(game, lineup, winner, seed, clientSeed, slot);
+        const script = (await scriptFor(game, lineup, winner, seed, clientSeed, slot, liveScriptVersion(game, slot))) as Script;
         return summarize(game, slot, info.lockAt, lineup, winner, script);
       })();
       p.catch(() => past.delete(key));
