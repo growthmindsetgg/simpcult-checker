@@ -75,7 +75,10 @@ describe("Derby v3 race shapes", () => {
       const end = RACE.introMs + r.splits[winner][N - 1] * RACE.runMs;
       for (let ms = RACE.introMs + 1500; ms < end; ms += 250) {
         const p = raceFrame(r, ms).positions[0];
-        if (p !== leader) (leader = p), ch++;
+        if (p !== leader) {
+          leader = p;
+          ch++;
+        }
       }
       s.changes += ch;
       stats.set(r.shape!, s);
