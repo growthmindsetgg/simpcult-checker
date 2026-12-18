@@ -21,7 +21,7 @@ import {
   type SessionInfo,
 } from "@/lib/useSession";
 import { useMounted } from "@/lib/useMounted";
-import { CHAIN, CHAIN_ID, SITE, short } from "@/lib/config";
+import { CHAIN, CHAIN_ID, CHAIN_LABEL, SITE, short } from "@/lib/config";
 import { WalletList, FreeNote, SignInStatus } from "@/components/wallet/WalletModal";
 import { StalledNote, STALLED_COPY } from "@/components/wallet/StalledNote";
 import { useCoarsePointer } from "@/components/motion";
@@ -256,7 +256,7 @@ function SignIn({
   if (!connected || !address) {
     return (
       <div className="space-y-3">
-        <p className="text-[13px] text-dim">Choose your wallet. Monad mainnet only, and we never ask for approvals.</p>
+        <p className="text-[13px] text-dim">Choose your wallet. {CHAIN_LABEL} only, and we never ask for approvals.</p>
         <WalletList onSendInstead={onSendInstead} showSend={false} />
       </div>
     );
@@ -399,7 +399,7 @@ function SendAndSet({ prefill }: { prefill?: string }) {
     onError: (e) => {
       const wait = e instanceof ApiError && e.status === 409;
       notYet.current = wait ? notYet.current + 1 : 0;
-      const hint = wait && notYet.current >= 3 ? " Still nothing? Double-check the hash is from Monad mainnet." : "";
+      const hint = wait && notYet.current >= 3 ? ` Still nothing? Double-check the hash is from ${CHAIN_LABEL}.` : "";
       setNote({ tone: wait ? "wait" : "bad", text: humanError(e) + hint });
     },
   });

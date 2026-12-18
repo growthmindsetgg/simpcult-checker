@@ -4,7 +4,7 @@ import { CHAIN, RPC_URL, SITE } from "./config";
 
 /**
  * Wallet config — security posture:
- *  - Only Monad mainnet is configured. Nothing on this site ever asks you to
+ *  - Only one Monad chain is configured (mainnet, or testnet with NEXT_PUBLIC_CHAIN=testnet). Nothing on this site ever asks you to
  *    switch to another chain.
  *  - Connectors are limited to injected (EIP-6963 discovered) wallets and
  *    WalletConnect. No custom / unknown providers.
@@ -98,7 +98,8 @@ export const wagmiConfig = createConfig({
   multiInjectedProviderDiscovery: true,
   ssr: true,
   storage: createStorage({ storage: cookieStorage }),
-  transports: { [CHAIN.id]: http(RPC_URL) },
+  // CHAIN is mainnet or testnet (picked at build time); only that one gets a transport
+  transports: { [CHAIN.id]: http(RPC_URL) } as Record<typeof CHAIN.id, ReturnType<typeof http>>,
 });
 
 declare module "wagmi" {

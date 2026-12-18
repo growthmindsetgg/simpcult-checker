@@ -1,3 +1,4 @@
+import { previewGuard } from "@/lib/server/previewGuard";
 import { NextResponse, type NextRequest } from "next/server";
 import { getSession } from "@/lib/server/session";
 import { spin, SpinError } from "@/games/slot/server";
@@ -12,6 +13,8 @@ const noStore = { "cache-control": "no-store" };
  * reach it (and the session cookie is SameSite=Lax).
  */
 export async function POST(req: NextRequest) {
+  const preview = previewGuard();
+  if (preview) return preview;
   const s = await getSession();
   if (!s) {
     return NextResponse.json(

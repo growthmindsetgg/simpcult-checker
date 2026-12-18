@@ -1,3 +1,4 @@
+import { previewGuard } from "@/lib/server/previewGuard";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/server/session";
 import { getState } from "@/games/roulette/server";
@@ -8,6 +9,8 @@ const noStore = { "cache-control": "no-store" };
 
 /** Balance, the next spin's server-seed hash and nonce, and your last 20 spins (with revealed seeds). */
 export async function GET() {
+  const preview = previewGuard();
+  if (preview) return preview;
   const s = await getSession();
   if (!s) {
     return NextResponse.json({ code: "unauthorized", error: "sign in with your wallet to play" }, { status: 401, headers: noStore });

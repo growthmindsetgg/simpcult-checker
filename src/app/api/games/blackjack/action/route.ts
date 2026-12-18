@@ -1,3 +1,4 @@
+import { previewGuard } from "@/lib/server/previewGuard";
 import { NextResponse, type NextRequest } from "next/server";
 import { takeAction } from "@/games/blackjack/server";
 import { fail, getSession, noStore, readBody, unauthorized } from "@/games/blackjack/http";
@@ -11,6 +12,8 @@ export const dynamic = "force-dynamic";
  * revealed server seed and every action, so the browser can re-deal and check it.
  */
 export async function POST(req: NextRequest) {
+  const preview = previewGuard();
+  if (preview) return preview;
   const s = await getSession();
   if (!s) return unauthorized();
   const body = await readBody(req);
