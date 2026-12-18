@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_BET } from "../config";
 import { settle } from "../engine";
-import { verifyRound } from "../fair";
-import { LIVE, phaseAt, type LiveGame, type LivePhase } from "../live/schedule";
+import { scriptFor, verifyRound } from "../fair";
+import { LIVE, liveScriptVersion, phaseAt, type LiveGame, type LivePhase } from "../live/schedule";
 import type { LiveBetRecord, LiveBetResponse, LiveError, LiveMine, LivePublic } from "../live/types";
 import { arenaShow } from "./showStore";
 import { conduct } from "./conductor";
@@ -229,10 +229,13 @@ export function useLiveArena(game: LiveGame) {
         win: settle(pub.lineup, v.pick, v.stake, rv.winner).win,
       },
       pub.lineup,
-    ).then(
-      (x) => setVerification(x.hashOk && x.outcomeOk ? "ok" : "fail"),
-      () => setVerification("fail"),
-    );
+    )
+      .then(async (x) => {
+        // and the show itself: the fight or race you watch re-derives from the same seed
+        const sc = await scriptFor(si.game, pub.lineup, rv.winner, rv.serverSeed, rv.clientSeed, rv.nonce, liveScriptVersion(si.game, si.slot));
+        setVerification(x.hashOk && x.outcomeOk && JSON.stringify(sc) === JSON.stringify(rv.script) ? "ok" : "fail");
+      })
+      .catch(() => setVerification("fail"));
   }, [pub, shownPick, myBet, serverNow]);
 
   /* ── betting ── */

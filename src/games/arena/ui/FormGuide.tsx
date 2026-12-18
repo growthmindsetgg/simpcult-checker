@@ -206,10 +206,13 @@ function finishes(e: FormEntry) {
   return list.map(([k, n]) => `${k} ×${n}`).join(", ");
 }
 
-function earlyText(x: number | null, field: number) {
-  if (x === null) return "—";
+/** after lap 1: how often it led, and where it usually was */
+function earlyText(r: { earlyAvg: number | null; ledEarly: number; earlyRuns: number } | undefined, field: number) {
+  if (!r || r.earlyAvg === null || !r.earlyRuns) return "—";
   const third = field / 3;
-  return `${x <= third + 0.5 ? "up front" : x <= 2 * third + 0.5 ? "mid-pack" : "from behind"} (${x.toFixed(1)})`;
+  const x = r.earlyAvg;
+  const where = x <= third + 0.5 ? "up front" : x <= 2 * third + 0.5 ? "mid-pack" : "from behind";
+  return `led ${r.ledEarly} of ${r.earlyRuns} · ${where} (${x.toFixed(1)})`;
 }
 
 /** the Derby: a form table */
@@ -253,7 +256,7 @@ function Table({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
                 <td>{record(e, true)}</td>
                 <td>{e.starts ? pct(e.placed / e.starts) : "—"}</td>
                 <td>{e.race?.avgFinish == null ? "—" : e.race.avgFinish.toFixed(1)}</td>
-                <td>{earlyText(e.race?.earlyAvg ?? null, field)}</td>
+                <td>{earlyText(e.race, field)}</td>
                 <td>
                   <span className={f.rest} data-rest={e.rest.state} title={restText(e, "race")}>
                     {e.rest.state}
@@ -266,7 +269,7 @@ function Table({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
         </table>
       </div>
       <p className={f.legend}>
-        last 6: finishing positions, newest first · lap 1: where it usually is after the first lap · rest: fresh = 3+ rounds off, back-to-back = ran the last round
+        last 6: finishing positions, newest first · lap 1: how often it led after the first lap, and where it usually was (how a race is run changes every race, so this is history, not a running style) · rest: fresh = 3+ rounds off, back-to-back = ran the last round
       </p>
       <FootNote guide={guide} unit="race" />
     </div>

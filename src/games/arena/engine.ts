@@ -553,7 +553,7 @@ export const RACE_SHAPE_ODDS: Readonly<Record<RaceShape, number>> = { wire: 20, 
  *  - closer  the v2 race: a front-runner leads mid-race and fades, the winner comes from behind
  *  - duel    the winner and a rival race together clear of the rest, the lead swapping, until the
  *            winner pulls away in the last furlong
- * So the leader after lap 1 wins about one race in three, and nobody can tell which race it is
+ * So the leader after lap 1 wins about three races in ten, and nobody can tell which race it is
  * before the off: the shape is in the secret script bytes, revealed with the seed after betting.
  */
 export function raceScriptV3(bytes: Uint8Array, winner: number, field: number): RaceScript {

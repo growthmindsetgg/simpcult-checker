@@ -106,7 +106,7 @@ export type FormEntry = {
   upsets: number;
   rest: { state: RestState; roundsOff: number | null; lastAgo: number | null };
   fight?: { kdFor: number; kdAgainst: number; accuracy: number | null; dmgPerFight: number | null; finishes: Partial<Record<BlowKind, number>> };
-  race?: { avgFinish: number | null; best: number | null; earlyAvg: number | null };
+  race?: { avgFinish: number | null; best: number | null; earlyAvg: number | null; ledEarly: number; earlyRuns: number };
 };
 
 export type FormGuide = {
@@ -199,6 +199,8 @@ export function formGuide(game: LiveGame, slot: number, bell: number, lineup: Li
         avgFinish: fin.length ? fin.reduce((a, b) => a + b, 0) / fin.length : null,
         best: fin.length ? Math.min(...fin) : null,
         earlyAvg: early.length ? early.reduce((a, b) => a + b, 0) / early.length : null,
+        ledEarly: early.filter((v) => v === 1).length,
+        earlyRuns: early.length,
       };
     }
     return out;

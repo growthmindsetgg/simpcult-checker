@@ -30,7 +30,11 @@ async function seed(game: LiveGame, slot: number): Promise<string> {
     });
     key = k;
   }
-  const sig = await crypto.subtle.sign("HMAC", await key, enc.encode(`${LIVE.tag}:${game}:${slot}`));
+  // a preview deployment never derives production's seeds, even if it shares the secret and runs a
+  // different schedule (which would otherwise publish production's future rounds early)
+  const env = process.env.VERCEL_ENV;
+  const tag = env && env !== "production" ? `${LIVE.tag}:${env}` : LIVE.tag;
+  const sig = await crypto.subtle.sign("HMAC", await key, enc.encode(`${tag}:${game}:${slot}`));
   return toHex(new Uint8Array(sig));
 }
 
