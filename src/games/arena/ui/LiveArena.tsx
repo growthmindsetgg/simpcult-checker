@@ -47,10 +47,22 @@ export function LiveArena() {
     return () => window.clearInterval(id);
   }, []);
   const game = chosen ?? (now ? onStage(now) : null);
+  /** set by "bet on X now": that room scrolls its picks into view once its lineup is in */
+  const [focus, setFocus] = useState<LiveGame | null>(null);
+  const pick = (g: LiveGame | null, focusPicks = false) => {
+    setFocus(focusPicks ? g : null);
+    setChosen(g);
+    // the address follows the pick (a reload or a shared link opens the same game); ?demo=1 stays
+    const q = new URLSearchParams(window.location.search);
+    if (g) q.set("game", g);
+    else q.delete("game");
+    const qs = q.toString();
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
+  };
   return (
     <div className={s.wrap}>
-      <LiveTabs now={now} game={game} follow={chosen === null} onPick={(g) => setChosen(g)} onFollow={() => setChosen(null)} />
-      {game ? <LiveRoom key={game} game={game} onPick={setChosen} /> : <div className={s.stage} aria-busy="true" />}
+      <LiveTabs now={now} game={game} follow={chosen === null} onPick={(g) => pick(g)} onFollow={() => pick(null)} />
+      {game ? <LiveRoom key={game} game={game} onPick={(g) => pick(g, true)} focusPicks={focus === game} onFocused={() => setFocus(null)} /> : <div className={s.stage} aria-busy="true" />}
     </div>
   );
 }
@@ -83,7 +95,7 @@ function LiveTabs({ now, game, follow, onPick, onFollow }: { now: number; game: 
   );
 }
 
-function LiveRoom({ game, onPick }: { game: LiveGame; onPick: (g: LiveGame) => void }) {
+function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onPick: (g: LiveGame) => void; focusPicks: boolean; onFocused: () => void }) {
   const reduced = useReducedMotion();
   const tier = useRouletteTier();
   const g = useLiveArena(game);
@@ -91,6 +103,7 @@ function LiveRoom({ game, onPick }: { game: LiveGame; onPick: (g: LiveGame) => v
   const open3d = useIdleGate(!!tier);
   const ready3d = useSyncExternalStore(arenaStage.subscribe, () => arenaStage.ready, () => false);
   const stageEl = useRef<HTMLDivElement>(null);
+  const betEl = useRef<HTMLDivElement>(null);
 
   const cfg = ARENA_GAMES[game];
   const verbs = VERBS[game];
@@ -98,6 +111,13 @@ function LiveRoom({ game, onPick }: { game: LiveGame; onPick: (g: LiveGame) => v
   const info = useMemo(() => (lineup ? details(game, lineup, []) : null), [game, lineup]);
   // the form guide: fetched for every round (one CDN-shared request, no storage), shown in full on demand
   const form = useFormGuide(game, g.slot?.slot ?? null);
+  // arrived from "bet on X now": once the lineup is in, bring its picks into view
+  const haveLineup = !!lineup;
+  useEffect(() => {
+    if (!haveLineup || !focusPicks) return;
+    betEl.current?.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+    onFocused();
+  }, [haveLineup, focusPicks, onFocused, reduced]);
   const [showForm, setShowForm] = useState(false);
   const closesIn = g.slot ? g.slot.lockAt - g.now : 0;
   const canBet = g.phase === "betting" && closesIn > 3_000 && !g.myBet && g.signedIn === true;
@@ -145,7 +165,7 @@ function LiveRoom({ game, onPick }: { game: LiveGame; onPick: (g: LiveGame) => v
       </div>
 
       <div className={s.stage} data-kind={cfg.kind} ref={stageEl}>
-        <div className={s.poster} data-hidden={ready3d ? "1" : undefined}>
+        <div className={s.poster} data-hidden={ready3d ? "1" : undefined} aria-hidden={ready3d || undefined}>
           {/* eslint-disable-next-line @next/next/no-img-element -- a still pre-encoded at its final size */}
           <img className={s.still} src={`/games/${game}/stage.webp`} alt="" width={1600} height={800} fetchPriority="high" decoding="async" data-dim={lineup ? "1" : undefined} />
           <FlatShow />
@@ -192,7 +212,7 @@ function LiveRoom({ game, onPick }: { game: LiveGame; onPick: (g: LiveGame) => v
       ) : null}
 
       <div className={s.livePanels}>
-        <div className={s.panel}>
+        <div className={s.panel} ref={betEl} style={{ scrollMarginTop: 84 }}>
           <div className={s.lineupHead}>
             <h2>{g.phase === "betting" ? verbs.pick : "the lineup"}</h2>
             <button type="button" className={fg.toggle} aria-expanded={showForm} aria-controls="form-guide" onClick={() => setShowForm((v) => !v)}>
@@ -327,7 +347,7 @@ function LiveRoom({ game, onPick }: { game: LiveGame; onPick: (g: LiveGame) => v
         <aside className={s.panel} aria-label="Who's betting">
           <div className={s.lineupHead}>
             <h2>
-              {g.bettors.real + g.bettors.bots} players betting
+              {g.bettors.real + g.bettors.bots} {g.bettors.real + g.bettors.bots === 1 ? "player" : "players"} betting
             </h2>
             <span className={s.hint}>bots are marked; they bet pretend points and never touch yours</span>
           </div>

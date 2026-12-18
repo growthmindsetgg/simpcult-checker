@@ -387,6 +387,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* a phone: two picks a row leave little room, so a long name wraps to a second line instead of "Crimso…" */
+@media (max-width: 480px) {
+  .entrantName {
+    font-size: 1.02rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+  }
+}
 .odds {
   grid-area: odds;
   font-family: var(--display);

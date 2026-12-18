@@ -65,12 +65,16 @@ const balances = new Map<string, number>();
 const receipts = new Map<string, number>();
 let taken = 0;
 let paid = 0;
-const failNextDebit = new Set<string>();
+/** wallet → how many of its next debit calls time out (2: the bet's debit and core's one retry) */
+const failNextDebit = new Map<string, number>();
 const points = {
   async debit(a: string, amount: number, _reason: string, ref: string) {
     await tick();
     const id = `d:${a}:${ref}`;
-    if (failNextDebit.delete(a)) {
+    const fails = failNextDebit.get(a) ?? 0;
+    if (fails > 0) {
+      if (fails === 1) failNextDebit.delete(a);
+      else failNextDebit.set(a, fails - 1);
       // the debit LANDS but the answer is lost (the worst case), half the time; else it never lands
       if (Math.random() < 0.5 && !receipts.has(id) && (balances.get(a) ?? START) >= amount) {
         receipts.set(id, amount);
@@ -174,7 +178,7 @@ for (let t = t0; t < tEnd; t += 5_000) {
     const pub = await srv().publicState(game, { sweep: false });
     const pick = Math.floor(Math.random() * pub.lineup.entrants.length);
     const stake = [10, 25, 50, 100, 250, 500, 1000][Math.floor(Math.random() * 7)];
-    if (Math.random() < 0.15) failNextDebit.add(w);
+    if (Math.random() < 0.15) failNextDebit.set(w, Math.random() < 0.5 ? 1 : 2); // 1: the retry rescues it; 2: it's left pending
     const req = { game, slot: pub.slot.slot, pick, stake, serverSeedHash: pub.serverSeedHash };
     const copies = Math.random() < 0.3 ? 3 : 1; // a double-tap / retry storm
     for (let c = 0; c < copies; c++)

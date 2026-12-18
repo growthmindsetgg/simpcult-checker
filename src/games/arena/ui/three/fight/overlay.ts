@@ -347,9 +347,11 @@ export class FightOverlay {
     if (f.phase === "ko") {
       const w = info.winner;
       if (f.koPart === "count") {
-        this.ko.draw(`ko${f.koCount}`, (c, cw, ch) => {
+        // on a phone the plate is small: the count under the lettering gets bigger so it still reads
+        const narrow = aspect < 1.2;
+        this.ko.draw(`ko${f.koCount}${narrow ? "n" : ""}`, (c, cw, ch) => {
           brassText(c, "K.O.!", cw / 2, ch * 0.42, ch * 0.56);
-          if (f.koCount > 0) plainText(c, Array.from({ length: f.koCount }, (_, i) => i + 1).join(" · "), cw / 2, ch * 0.85, ch * 0.1, "#ffe0f2", 800, 0.12);
+          if (f.koCount > 0) plainText(c, Array.from({ length: f.koCount }, (_, i) => i + 1).join(" · "), cw / 2, ch * (narrow ? 0.86 : 0.85), ch * (narrow ? 0.17 : 0.1), "#ffe0f2", 800, 0.12);
         });
         const pop = reduced ? 1 : outBack(f.koMs / 380);
         const W = fit(1.45);
