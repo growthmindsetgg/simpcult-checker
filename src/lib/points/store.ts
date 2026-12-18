@@ -183,7 +183,10 @@ const asString = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v))
 
 export class UpstashStore implements PointsStore {
   readonly persistent = true;
-  constructor(private r: Redis) {}
+  private r: Redis;
+  constructor(r: Redis) {
+    this.r = r;
+  }
 
   async apply(a: ApplyArgs): Promise<ApplyResult> {
     const keys = [

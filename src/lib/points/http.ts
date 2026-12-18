@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse, after } from "next/server";
 import { getSession, type Session } from "@/lib/server/session";
 import { PointsError } from "./ledger";
@@ -7,12 +8,12 @@ import { isStorageUnconfigured } from "./store";
 /** route-handler helpers shared by /api/points/* and /api/admin/* */
 
 export class HttpError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-    public code?: string,
-  ) {
+  status: number;
+  code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
+    this.status = status;
+    this.code = code;
   }
 }
 
@@ -139,8 +140,15 @@ export async function requireAdmin(): Promise<Session> {
   return s;
 }
 
-/** Vercel cron sends `Authorization: Bearer <CRON_SECRET>`. No secret set = nobody is cron. */
+/**
+ * Vercel cron sends `Authorization: Bearer <CRON_SECRET>`. No secret set = nobody is cron.
+ * Compared as SHA-256 digests with timingSafeEqual, so the time taken says nothing about how
+ * much of the secret a guess got right (and unequal lengths need no early exit).
+ */
 export function isCron(req: Request): boolean {
   const secret = process.env.CRON_SECRET;
-  return !!secret && req.headers.get("authorization") === `Bearer ${secret}`;
+  const got = req.headers.get("authorization");
+  if (!secret || !got) return false;
+  const digest = (v: string) => createHash("sha256").update(v).digest();
+  return timingSafeEqual(digest(got), digest(`Bearer ${secret}`));
 }

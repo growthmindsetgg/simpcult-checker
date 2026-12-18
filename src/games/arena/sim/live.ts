@@ -63,6 +63,8 @@ class Insufficient extends Error {}
 const START = 5_000;
 const balances = new Map<string, number>();
 const receipts = new Map<string, number>();
+/** when each receipt was written (the ledger entry's ts) */
+const receiptAt = new Map<string, number>();
 let taken = 0;
 let paid = 0;
 /** wallet → how many of its next debit calls time out (2: the bet's debit and core's one retry) */
@@ -78,17 +80,21 @@ const points = {
       // the debit LANDS but the answer is lost (the worst case), half the time; else it never lands
       if (Math.random() < 0.5 && !receipts.has(id) && (balances.get(a) ?? START) >= amount) {
         receipts.set(id, amount);
+        receiptAt.set(id, clock);
         balances.set(a, (balances.get(a) ?? START) - amount);
         taken += amount;
       }
       throw new Error("timeout");
     }
-    if (receipts.has(id)) return;
+    // like the real ledger: a duplicate answers with the original entry (and its time)
+    if (receipts.has(id)) return { duplicate: true, entry: { ts: receiptAt.get(id) } };
     const b = balances.get(a) ?? START;
     if (b < amount) throw new Insufficient();
     receipts.set(id, amount);
+    receiptAt.set(id, clock);
     balances.set(a, b - amount);
     taken += amount;
+    return { duplicate: false, entry: { ts: clock } };
   },
   async credit(a: string, amount: number, _reason: string, ref: string) {
     await tick();
@@ -313,8 +319,10 @@ for (const [k, v] of store.dump()) {
     }
   }
 }
-assert.equal(stakesTaken, taken, "every stake taken belongs to exactly one standing bet");
-assert.equal(winsPaid, paid, "every win paid exactly once");
+// a bet whose debit landed only after the lock (settlement's retry) is void, its stake handed back
+const voidRefunds = [...receipts].filter(([id]) => id.startsWith("c:") && id.endsWith(":void")).reduce((s, [, a]) => s + a, 0);
+assert.equal(stakesTaken + voidRefunds, taken, "every stake taken belongs to exactly one standing bet, or was handed back");
+assert.equal(winsPaid + voidRefunds, paid, "every win paid exactly once");
 for (const w of wallets) {
   const debits = [...receipts].filter(([id]) => id.startsWith(`d:${w}:`)).reduce((s, [, a]) => s + a, 0);
   const credits = [...receipts].filter(([id]) => id.startsWith(`c:${w}:`)).reduce((s, [, a]) => s + a, 0);
@@ -323,7 +331,7 @@ for (const w of wallets) {
 }
 ok(`books balance: ${bets} bets (${voided} voided, ${refunded} refunded after the secret rotation), ${stakesTaken} staked, ${winsPaid} paid, no double charge or pay`);
 assert.ok(dupes > 0 && pending > 0);
-ok(`repeat requests absorbed (identical retries finish the same bet; ${dupes} second bets refused); ${pending} timed-out debits reconciled`);
+ok(`repeat requests absorbed (identical retries finish the same bet; ${dupes} second bets refused); ${pending} timed-out debits reconciled (${voidRefunds} points handed back for debits that only landed after the lock)`);
 assert.ok(refunded > 0, "the rotated secret's in-flight bets were refunded");
 assert.ok(logs.some((l) => l.includes("settlement mismatch")), "mismatch logged");
 ok("a secret rotated mid-round refunds that round's bets and logs the mismatch");

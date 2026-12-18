@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getSession } from "@/lib/server/session";
 import { live } from "@/games/arena/live/server";
 import { LiveBetError } from "@/games/arena/live/core";
+import { localLimit } from "@/lib/server/ratelimit";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,10 @@ export async function POST(req: NextRequest) {
   }
   const s = await getSession();
   if (!s) return NextResponse.json({ code: "unauthorized", error: "sign in with your wallet to bet" }, { status: 401, headers: noStore });
+  // one bet per wallet per round: a loop of repeats would only burn Redis commands
+  if (!localLimit("live-bet", s.address.toLowerCase(), 30, 60)) {
+    return NextResponse.json({ code: "server", error: "too many tries. wait a minute." }, { status: 429, headers: { ...noStore, "retry-after": "60" } });
+  }
   if (!req.headers.get("content-type")?.includes("application/json")) {
     return NextResponse.json({ code: "bad-request", error: "send JSON" }, { status: 415, headers: noStore });
   }

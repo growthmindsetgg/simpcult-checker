@@ -153,10 +153,19 @@ export function liveArena(d: LiveDeps) {
         try {
           if (!FINAL.has(b.status)) {
             if (b.status === "placing") {
-              // the bet's debit never answered: retry it (idempotent). Taken → the bet stands.
+              // the bet's debit never answered. This retry runs after the reveal, so the outcome
+              // must not depend on what the bettor did since (spending the stake elsewhere to void a
+              // loser): the bet stands only if its debit went through before the lock (a duplicate
+              // receipt carries the ledger's original entry, and its time); a debit taken now is
+              // handed back and the bet is void. Idempotent: a failed refund is retried next time.
               try {
-                await d.points.debit(addr, b.stake, `game:${game}:bet`, roundId);
-                b = { ...b, status: "placed" };
+                const rcpt = (await d.points.debit(addr, b.stake, `game:${game}:bet`, roundId)) as { entry?: { ts?: unknown } } | null | undefined;
+                const ts = rcpt?.entry?.ts;
+                if (typeof ts === "number" && ts < r.info.lockAt) b = { ...b, status: "placed" };
+                else {
+                  await d.points.credit(addr, b.stake, `game:${game}:win`, `${roundId}:void`);
+                  b = { ...b, status: "void" };
+                }
               } catch (e) {
                 if (!d.points.isInsufficient(e)) throw e;
                 b = { ...b, status: "void" };
@@ -264,6 +273,10 @@ export function liveArena(d: LiveDeps) {
     // the cron's to-do list, written before the bet so a bet can never exist off the list (a listed
     // round with no bet left, say a refused one, is cleared by the cron)
     await d.kv.hset(K.open, roundKey(game, slot), now);
+    // checked again right before the bet is written: a request that stalled must not write a bet
+    // after the lock (the seed is public from then on, and a bet written after settlement would
+    // never settle). A stray to-do entry is harmless: the cron clears a listed round with no bets.
+    if (d.now() >= r.info.lockAt) throw new LiveBetError(409, { code: "closed", error: "bets are closed for this round." });
     if (!(await d.kv.hsetnx(K.bets(game, slot), addr, rec))) {
       const had = await d.kv.hget<LiveBetRecord>(K.bets(game, slot), addr);
       // the same bet sent twice (a retry): finish it rather than refuse it
@@ -275,7 +288,15 @@ export function liveArena(d: LiveDeps) {
       await d.kv.expire(K.bets(game, slot), BETS_TTL).catch(() => {});
     }
     try {
-      await d.points.debit(addr, stake, `game:${game}:bet`, roundId);
+      try {
+        await d.points.debit(addr, stake, `game:${game}:bet`, roundId);
+      } catch (e) {
+        if (d.points.isInsufficient(e)) throw e;
+        // one immediate retry (idempotent per round id): a bet left "placing" is only decided at
+        // settlement, after the result is public, when the bettor's balance (theirs to spend
+        // meanwhile) decides whether the debit is taken or the bet is voided
+        await d.points.debit(addr, stake, `game:${game}:bet`, roundId);
+      }
     } catch (e) {
       if (d.points.isInsufficient(e)) {
         await d.kv.hdel(K.bets(game, slot), addr);

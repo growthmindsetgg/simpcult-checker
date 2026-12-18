@@ -22,7 +22,14 @@ function secret(): string {
 let key: Promise<CryptoKey> | null = null;
 async function seed(game: LiveGame, slot: number): Promise<string> {
   const enc = new TextEncoder();
-  key ??= crypto.subtle.importKey("raw", enc.encode(secret()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  if (!key) {
+    const k = crypto.subtle.importKey("raw", enc.encode(secret()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    // a failed import must not stay cached: the next round would fail the same way for good
+    k.catch(() => {
+      if (key === k) key = null;
+    });
+    key = k;
+  }
   const sig = await crypto.subtle.sign("HMAC", await key, enc.encode(`${LIVE.tag}:${game}:${slot}`));
   return toHex(new Uint8Array(sig));
 }
