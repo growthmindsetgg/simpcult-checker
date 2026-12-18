@@ -39,7 +39,8 @@ import {
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { ShowFrame } from "./frame";
-import { BEND_R, FINISH_X, LANES, LAP, LAPS, STRAIGHT, TRACK_W, clamp01, easeOutBack, gateD, lapOf, makePoint, pathAt, rng, setValue } from "./layout";
+import { BEND_R, FINISH_X, LANES, LAP, LAPS, STRAIGHT, TRACK_W, clamp01, easeOutBack, gateD, lapOf, makePoint, pathAt, rng } from "./layout";
+import { Crowd, type Seat } from "../crowd/crowd";
 import { checkerTexture, dirtTextures, neonText, skyTexture, toteBoard, turfTexture, whenFont } from "./textures";
 
 type Tier = { quality: "high" | "mid"; constrained: boolean };
@@ -172,7 +173,6 @@ function stallNumbers() {
 
 export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier: Tier; reduced: boolean }) {
   const high = tier.quality === "high";
-  const crowdN = high ? 760 : tier.constrained ? 300 : 480;
 
   const res = useMemo(() => {
     const bag: { dispose: () => void }[] = [];
@@ -317,7 +317,8 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     for (let k = 0; k <= 8; k++) st.push(bake(new CylinderGeometry(0.07, 0.08, 7.2, 10), v3(-STAND.halfLen + (k * L) / 8, 3.6, STAND.z0 - 1.1)));
     st.push(bake(new BoxGeometry(L, 0.75, 0.18), v3(0, 0.37, STAND.z0 - 0.1)));
     const standGeo = keep(merge(st));
-    const standMat = keep(new MeshPhysicalMaterial({ color: "#2b1238", roughness: 0.55, clearcoat: 0.6, clearcoatRoughness: 0.2 }));
+    // weathered dark steel and concrete, not lacquer
+    const standMat = keep(new MeshPhysicalMaterial({ color: "#1d1c23", roughness: 0.78, metalness: 0.25, clearcoat: 0.12, clearcoatRoughness: 0.6 }));
     const neonGeo = keep(
       merge([
         bake(new CylinderGeometry(0.025, 0.025, L, 8), v3(0, 0.76, STAND.z0 - 0.2), new Euler(0, 0, Math.PI / 2), new Color(1.0, 0.3, 0.72).multiplyScalar(3.4)),
@@ -329,42 +330,51 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     );
     const neonMat = keep(new MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false }));
 
-    /* the crowd: little round Molandak fans with ears, bobbing (instanced, shader-animated) */
-    const fan = keep(merge([new SphereGeometry(0.2, 12, 9).scale(1, 1.1, 0.95), new SphereGeometry(0.06, 8, 6).translate(0.11, 0.19, 0), new SphereGeometry(0.06, 8, 6).translate(-0.11, 0.19, 0)]));
-    const crowdU = { uTime: { value: 0 }, uCheer: { value: 0.3 } };
-    const crowdMat = keep(new MeshStandardMaterial({ roughness: 0.55 }));
-    crowdMat.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, crowdU);
-      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime; uniform float uCheer;").replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
-        #ifdef USE_INSTANCING
-          float id = float(gl_InstanceID);
-          float rate = 5.0 + mod(id * 7.13, 4.0);
-          transformed.y += max(0.0, sin(uTime * rate + id * 1.7)) * 0.16 * uCheer * (0.4 + mod(id * 3.31, 1.0));
-        #endif`,
-      );
-    };
-    crowdMat.customProgramCacheKey = () => "molandak-crowd";
-    const crowd: { m: Matrix4; c: Color }[] = [];
+    /* the crowd: seated in the stand, a rail crowd standing on the lawn in front (one instanced draw) */
+    const seats: Seat[] = [];
     {
       const r = rng(31);
-      const palette = ["#7f5493", "#9b6bd6", "#c084fc", "#f0abfc", "#6d28d9", "#ffd36e", "#93c5fd", "#fda4af", "#86efac", "#e9d5ff"];
-      const cand: { x: number; y: number; z: number }[] = [];
+      const keepP = high ? 1 : tier.constrained ? 0.34 : 0.7;
       for (let k = 0; k < STAND.rows; k++)
-        for (let x = -STAND.halfLen + 0.4; x < STAND.halfLen - 0.4; x += 0.52) cand.push({ x, y: STAND.rise * (k + 1) + 0.2, z: STAND.z0 + (k + 0.55) * STAND.step });
-      for (let i = cand.length - 1; i > 0; i--) {
-        const j = Math.floor(r() * (i + 1));
-        [cand[i], cand[j]] = [cand[j], cand[i]];
+        for (let x = -STAND.halfLen + 0.35; x < STAND.halfLen - 0.35; x += 0.5) {
+          // the best seats (low, near the post) fill first
+          const want = keepP * (1.25 - (0.45 * k) / (STAND.rows - 1) - 0.25 * Math.min(1, Math.abs(x - FINISH_X) / STAND.halfLen));
+          const jx = (r() - 0.5) * 0.12;
+          const sc = 0.92 + r() * 0.16;
+          const turn = (r() - 0.5) * 0.4;
+          if (r() > want) continue;
+          seats.push({ x: x + jx, y: STAND.rise * (k + 1), z: STAND.z0 + (k + 0.6) * STAND.step, yaw: Math.PI + turn, scale: sc });
+        }
+      // the rail crowd: people on their feet along the front of the stand, thickest at the post
+      const railN = high ? 110 : tier.constrained ? 36 : 70;
+      for (let i = 0; i < railN; i++) {
+        const u = r();
+        const x = FINISH_X + (u - 0.5) * 2 * STAND.halfLen * (0.35 + 0.65 * r());
+        const z = STAND.z0 - 1.25 + r() * 0.9;
+        if (Math.abs(x) > STAND.halfLen - 0.5) continue;
+        seats.push({ x, y: 0, z, yaw: Math.PI + (r() - 0.5) * 0.5 + (FINISH_X - x) * 0.02, scale: 0.92 + r() * 0.16, standing: true });
       }
-      for (const p of cand.slice(0, crowdN)) {
-        const s = 0.85 + r() * 0.3;
-        crowd.push({
-          m: new Matrix4().compose(v3(p.x + (r() - 0.5) * 0.14, p.y, p.z), new Quaternion().setFromEuler(new Euler(0, (r() - 0.5) * 0.6 + Math.PI, 0)), v3(s, s, s)),
-          c: new Color(palette[Math.floor(r() * palette.length)]).multiplyScalar(0.7 + r() * 0.4),
-        });
+      // the infield pocket: a knot of people at the inside rail by the post, in the photo-finish and
+      // head-on shots (between the lake and the flower bed, facing the track)
+      const pocketN = high ? 42 : tier.constrained ? 14 : 26;
+      for (let i = 0; i < pocketN; i++) {
+        const x = FINISH_X - 5.5 + r() * 8.5;
+        const z = BEND_R - 2.3 + r() * 0.7;
+        seats.push({ x, y: 0, z, yaw: (r() - 0.5) * 0.5 + (FINISH_X - x) * 0.04, scale: 0.92 + r() * 0.16, standing: true });
       }
     }
+    const crowd = keep(
+      new Crowd({
+        seats,
+        seed: 5521,
+        mix: [0.2, 0.15, 0.65],
+        spill: { pos: [FINISH_X, 9, STAND.z0 - 7], color: "#fff1dc", intensity: 1.9, reach: 11 },
+        ambient: ["#2c3a5c", 0.55],
+        rim: ["#5fd2ff", 0.3],
+        flags: 0.07,
+        phones: 0.12,
+      }),
+    );
 
     /* infield: the lake, flower beds, the tote board */
     const lakeGeo = keep(new SphereGeometry(1, 48, 8, 0, Math.PI * 2, 0, 0.12).scale(3.4 / Math.sin(0.12), 0.02, 1.6 / Math.sin(0.12)));
@@ -483,10 +493,7 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
       standMat,
       neonGeo,
       neonMat,
-      fan,
       crowd,
-      crowdMat,
-      crowdU,
       lakeGeo,
       lakeMat,
       flowers,
@@ -502,7 +509,7 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
       treeGeo,
       treeMat,
     };
-  }, [high, crowdN]);
+  }, [high, tier.constrained]);
 
   useEffect(
     () => () => {
@@ -515,7 +522,6 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
   const postsRef = useRef<InstancedMesh>(null);
   const polesRef = useRef<InstancedMesh>(null);
   const capsRef = useRef<InstancedMesh>(null);
-  const crowdRef = useRef<InstancedMesh>(null);
   const flowersRef = useRef<InstancedMesh>(null);
   const treesRef = useRef<InstancedMesh>(null);
   const doors = useRef<InstancedMesh>(null);
@@ -539,7 +545,6 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     set(postsRef.current, res.posts);
     set(polesRef.current, res.poles);
     set(capsRef.current, res.poles.map((p) => p.m));
-    set(crowdRef.current, res.crowd);
     set(flowersRef.current, res.flowers);
     set(treesRef.current, res.trees);
   }, [res]);
@@ -553,6 +558,7 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     return stop;
   }, []);
 
+  const crowdFocus = useMemo(() => new Vector3(), []);
   const tmp = useMemo(() => ({ m: new Matrix4(), q: new Quaternion(), p: new Vector3(), s: new Vector3(1, 1, 1), y: new Vector3(0, 1, 0) }), []);
 
   useFrame(() => {
@@ -577,13 +583,12 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
       }
       dm.instanceMatrix.needsUpdate = true;
     }
-    // the crowd: a murmur while betting, on their feet for the finish
-    setValue(res.crowdU.uTime, f.t);
+    // the crowd: its mood is a pure function of the race and the pictures' clock (frozen with the
+    // photo finish); everyone watches the leader
     const lead = f.order[0];
     const leadS = f.s[lead] ?? 0;
-    const finalStraight = f.round && f.started && lapOf(leadS) === LAPS && leadS % LAP > LAP * 0.75;
-    const cheer = !f.round ? 0.25 : f.celebrate >= 0 ? 1.0 : finalStraight ? 0.85 : f.started ? 0.5 : 0.35;
-    setValue(res.crowdU.uCheer, reduced ? cheer * 0.4 : cheer);
+    crowdFocus.set(f.px[lead] ?? FINISH_X, 0.4, f.pz[lead] ?? BEND_R);
+    res.crowd.race(f.round ? f.script : null, f.round ? f.vms : -1, f.t, crowdFocus, reduced);
 
     // tote board
     const names = f.names;
@@ -640,7 +645,7 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
       {/* the grandstand and its crowd */}
       <mesh geometry={res.standGeo} material={res.standMat} receiveShadow={high} />
       <mesh geometry={res.neonGeo} material={res.neonMat} />
-      <instancedMesh ref={crowdRef} args={[res.fan, res.crowdMat, res.crowd.length]} />
+      <primitive object={res.crowd.mesh} />
       <mesh position={[0, 6.85, STAND.z0 - 1.44]} rotation={[0, Math.PI, 0]} material={res.plaqueHalo} renderOrder={4}>
         <planeGeometry args={[signW * 1.08, (signW * 1.08) / res.plaque.aspect]} />
       </mesh>

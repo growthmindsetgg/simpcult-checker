@@ -246,6 +246,7 @@ export function createMoncockWorld(opts: WorldOpts) {
   const rim = [0, 0];
   const v = new Vector3();
   const camTarget = new Vector3(0, 0.8, 0);
+  const crowdFocus = new Vector3();
   const bodyAt = new Vector3();
   const camPos = new Vector3();
   const look = new Vector3();
@@ -611,6 +612,8 @@ export function createMoncockWorld(opts: WorldOpts) {
     }
 
     fx.update(ms, camera, reduced);
+    // the crowd: a pure function of the plan and the real show clock (it watches the replay live)
+    pit.crowd.fight(round ? plan : null, round ? raw : -1, now, crowdFocus.set(0.5 * (birds[0].root.position.x + birds[1].root.position.x), 0.8, 0), reduced);
 
     // ── camera: the director's shot, framed for the aspect; a new shot cuts, a held one eases ──
     const cam = camera as PerspectiveCamera;

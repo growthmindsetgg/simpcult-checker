@@ -29,8 +29,10 @@ import {
   BoxGeometry,
   CircleGeometry,
   BufferAttribute,
+  LatheGeometry,
   type Texture,
 } from "three";
+import { Crowd, arcSeats } from "../crowd/crowd";
 import { brass, neonColor } from "./materials";
 import { Bag, merge, place, rng } from "./util";
 
@@ -40,6 +42,13 @@ export const RAIL_H = 0.66;
 const SIDES = 8;
 /** rotate the octagon so a flat side faces the camera */
 const ROT = Math.PI / SIDES;
+
+/**
+ * The crowd stands: a packed standing room right up against the rail on the far side and the
+ * flanks (the camera's side stays open), the back rows on stepped wooden risers. Angles as
+ * atan2(x, z).
+ */
+export const TERRACE = { rows: 6, r0: 2.62, dr: 0.46, rise: 0.26, flat: 2, from: Math.PI * 0.55, to: Math.PI * 1.45, scale: 1.12 } as const;
 
 export type PitTextures = { sandMap: Texture; sandBump: Texture; tuft: Texture; carpet: Texture };
 
@@ -258,6 +267,37 @@ export function buildPit(tx: PitTextures, bag: Bag, opts: { quality: "high" | "m
   group.add(plate, bulbs);
   bag.add({ dispose: () => (plate.dispose(), bulbs.dispose()) });
 
+  // ── the crowd: standing room at the rail, risers behind ───────────────────────────
+  const T = TERRACE;
+  const tr = (k: number) => T.r0 + k * T.dr;
+  const ty = (k: number) => Math.max(0, k - T.flat + 1) * T.rise;
+  const prof: Vector2[] = [new Vector2(tr(T.flat - 1) + 0.25, 0)];
+  for (let k = T.flat - 1; k < T.rows; k++) {
+    const y = ty(k + 1 < T.rows ? k + 1 : k);
+    if (k + 1 < T.rows) prof.push(new Vector2(tr(k) + 0.25, y), new Vector2(tr(k + 1) + 0.25, y));
+  }
+  const topY = ty(T.rows - 1);
+  prof.push(new Vector2(tr(T.rows - 1) + 0.35, topY), new Vector2(tr(T.rows - 1) + 0.35, topY + 0.85), new Vector2(tr(T.rows - 1) + 0.45, topY + 0.85), new Vector2(tr(T.rows - 1) + 0.45, 0));
+  const riserMat = bag.add(new MeshStandardMaterial({ color: "#160c12", roughness: 0.78, metalness: 0.05, side: DoubleSide }));
+  const risers = new Mesh(bag.add(new LatheGeometry(prof, 64, T.from - 0.05, T.to - T.from + 0.1)), riserMat);
+  group.add(risers);
+  const keep = high ? 1 : opts.constrained ? 0.5 : 0.75;
+  const seats = arcSeats({ rows: Array.from({ length: T.rows }, (_, k) => ({ r: tr(k), y: ty(k) })), from: T.from, to: T.to, spacing: 0.4, scale: T.scale, seed: 6113, keep, jitter: 0.6 });
+  const crowd = bag.add(
+    new Crowd({
+      seats,
+      seed: 3301,
+      mix: [0.15, 0.65, 0.2],
+      standing: true,
+      spill: { pos: [0, 2.4, 0], color: "#ffcf9a", intensity: 1.1, reach: 2.8 },
+      ambient: ["#3b2246", 0.24],
+      rim: ["#9b7bff", 0.4],
+      flags: 0.04,
+      phones: 0.25,
+    }),
+  );
+  group.add(crowd.mesh);
+
   // ── the hanging lamp and its light cone ───────────────────────────────────────────
   const LAMP_Y = 3.3;
   const shadeMat = bag.add(brass(0.22, 0.9));
@@ -304,7 +344,7 @@ export function buildPit(tx: PitTextures, bag: Bag, opts: { quality: "high" | "m
   beam.position.y = LAMP_Y / 2;
   group.add(beam);
 
-  return { group, lampY: LAMP_Y };
+  return { group, lampY: LAMP_Y, crowd };
 }
 
 /** the floor ring under each fighter: HP as a lit arc (centred on the front), the pick as a gold band */

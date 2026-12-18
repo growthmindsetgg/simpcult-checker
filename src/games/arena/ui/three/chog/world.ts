@@ -36,7 +36,7 @@ const DEV_CAM = process.env.NODE_ENV !== "production" && typeof window !== "unde
 
 export class ChogWorld {
   group = new Group();
-  private kit = new ChogKit();
+  private kit: ChogKit;
   private set: RingSet;
   private fighters: [ChogFighter, ChogFighter];
   private poses: [Pose, Pose] = [new Pose(), new Pose()];
@@ -78,6 +78,8 @@ export class ChogWorld {
 
   constructor(private tier: Tier) {
     const high = tier.quality === "high";
+    // the shared parts, at the stage's quality (mid skips the glove laces: fewer draw calls on phones)
+    this.kit = new ChogKit(tier.quality);
     this.set = new RingSet(tier.quality, tier.constrained);
     this.fighters = [new ChogFighter(0, this.kit, high), new ChogFighter(1, this.kit, high)];
     this.discs = [new FloorDisc(high ? 0.42 : 0.62), new FloorDisc(high ? 0.42 : 0.62)];
@@ -294,6 +296,9 @@ export class ChogWorld {
       this.canvasDust.show(this.v, -1, 0, 1, 0, true, bufferHeight);
     }
     this.set.key.intensity = this.keyBase * (1 + 0.9 * flash * (rm ? 0.3 : 1));
+    // the crowd: its mood is a pure function of the plan and the real show clock (it watches the replay live)
+    this.v4.set(0.5 * (this.at[0] + this.at[1]), 0.9, 0);
+    this.set.crowd.fight(round ? plan : null, ms, t, this.v4, rm);
     for (const s of [0, 1] as const) {
       const bar = this.bars[s];
       // the bars step aside for the replay and the winner's card
