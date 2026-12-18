@@ -33,6 +33,14 @@ export interface KV {
   /** atomic INCR; the TTL is set when the key is created (fixed window) */
   incr(key: string, ttlSec: number): Promise<number>;
   keys(prefix: string): Promise<string[]>;
+  /** hash field set only if absent (atomic on Redis). True when this call wrote it. */
+  hsetnx(key: string, field: string, value: unknown): Promise<boolean>;
+  hset(key: string, field: string, value: unknown): Promise<void>;
+  hget<T = string>(key: string, field: string): Promise<T | null>;
+  /** every field of a hash (null when the hash doesn't exist) */
+  hgetall<T = unknown>(key: string): Promise<Record<string, T> | null>;
+  hdel(key: string, field: string): Promise<void>;
+  expire(key: string, ttlSec: number): Promise<void>;
 }
 
 class MemoryKV implements KV {
@@ -76,6 +84,38 @@ class MemoryKV implements KV {
   async keys(prefix: string) {
     return [...this.m.keys()].filter((k) => k.startsWith(prefix));
   }
+  private hash(k: string, create: boolean): Map<string, unknown> | null {
+    const e = this.live(k);
+    if (e) return e.v as Map<string, unknown>;
+    if (!create) return null;
+    const h = new Map<string, unknown>();
+    this.m.set(k, { v: h, exp: 0 });
+    return h;
+  }
+  async hsetnx(k: string, f: string, v: unknown) {
+    const h = this.hash(k, true)!;
+    if (h.has(f)) return false;
+    h.set(f, structuredClone(v));
+    return true;
+  }
+  async hset(k: string, f: string, v: unknown) {
+    this.hash(k, true)!.set(f, structuredClone(v));
+  }
+  async hget<T>(k: string, f: string) {
+    const v = this.hash(k, false)?.get(f);
+    return v === undefined ? null : (structuredClone(v) as T);
+  }
+  async hgetall<T>(k: string) {
+    const h = this.hash(k, false);
+    return h && h.size ? (Object.fromEntries([...h].map(([f, v]) => [f, structuredClone(v)])) as Record<string, T>) : null;
+  }
+  async hdel(k: string, f: string) {
+    this.hash(k, false)?.delete(f);
+  }
+  async expire(k: string, ttl: number) {
+    const e = this.live(k);
+    if (e) e.exp = Date.now() + ttl * 1000;
+  }
 }
 
 const INCR_LUA = `
@@ -115,6 +155,24 @@ class UpstashKV implements KV {
       cursor = String(next);
     } while (cursor !== "0");
     return out;
+  }
+  async hsetnx(k: string, f: string, v: unknown) {
+    return Number(await this.r.hsetnx(k, f, v)) === 1;
+  }
+  async hset(k: string, f: string, v: unknown) {
+    await this.r.hset(k, { [f]: v });
+  }
+  async hget<T>(k: string, f: string) {
+    return ((await this.r.hget<T>(k, f)) ?? null) as T | null;
+  }
+  async hgetall<T>(k: string) {
+    return ((await this.r.hgetall<Record<string, T>>(k)) ?? null) as Record<string, T> | null;
+  }
+  async hdel(k: string, f: string) {
+    await this.r.hdel(k, f);
+  }
+  async expire(k: string, ttl: number) {
+    await this.r.expire(k, ttl);
   }
 }
 

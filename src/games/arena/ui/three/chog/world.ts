@@ -13,10 +13,15 @@ import { FIGHT, fightFrame, fightOf, fightPlan, type FightFrame, type FightPlan 
 import { shotAt, traumaAt } from "../fight/director";
 import { FightOverlay } from "../fight/overlay";
 import { Confetti, DizzyStars, Dust, FloorDisc, HpBar, ImpactStar } from "./fx";
+import { ARENA_GAMES } from "../../../config";
+import { lookFor, type Quirk } from "../looks";
 import { DEFAULT_COLORS, STANCE_X } from "./palette";
 import { Pose, powerOf, relax, showPoses, smooth, type ShowSample } from "./pose";
 import { ChogFighter, ChogKit } from "./rig";
 import { RingSet } from "./set";
+
+/** before a lineup arrives: the first two of the house roster (whose colours DEFAULT_COLORS are) */
+const DEFAULT_IDS = ARENA_GAMES["chog-fight"].roster.slice(0, 2).map((c) => c.id);
 
 export type Tier = { quality: "high" | "mid"; constrained: boolean; reducedMotion: boolean };
 
@@ -39,6 +44,8 @@ export class ChogWorld {
   private dust: Dust | null = null;
   private lineup: Lineup | null | undefined = undefined;
   private colors = DEFAULT_COLORS.map((c) => ({ ...c }));
+  /** each fighter's idle / guard quirk, from its look */
+  private quirks: [Quirk, Quirk] = [lookFor(DEFAULT_IDS[0]).quirk, lookFor(DEFAULT_IDS[1]).quirk];
   // damped state (between rounds, and the camera's base)
   private pick = [0, 0];
   private barA = 0;
@@ -69,9 +76,12 @@ export class ChogWorld {
 
   private recolor(l: Lineup | null) {
     for (const s of [0, 1] as const) {
-      const c = l?.entrants[s]?.colors ?? DEFAULT_COLORS[s];
+      const e = l?.entrants[s];
+      const c = e?.colors ?? DEFAULT_COLORS[s];
+      const look = lookFor(e?.id ?? DEFAULT_IDS[s]);
       this.colors[s] = { ...c };
-      this.fighters[s].setColors(c.body, c.accent);
+      this.quirks[s] = look.quirk;
+      this.fighters[s].setColors(c.body, c.accent, look);
       this.bars[s].mesh.material.uniforms.uColor.value.set(c.accent).multiplyScalar(1.25);
     }
   }
@@ -127,11 +137,11 @@ export class ChogWorld {
     /* poses */
     let sample: ShowSample | null = null;
     if (round && plan) {
-      sample = showPoses(this.poses, plan, round.winner, poseMs, t, st.pick, rm);
+      sample = showPoses(this.poses, plan, round.winner, poseMs, t, st.pick, rm, this.quirks);
     } else {
       const k = this.warm ? 1 : 1 - Math.exp(-5 * dt);
       for (const s of [0, 1] as const) {
-        relax(this.idle[s], t, s, st.pick === s);
+        relax(this.idle[s], t, s, st.pick === s, this.quirks[s]);
         this.poses[s].lerp(this.idle[s], k);
         this.poses[s].face = this.idle[s].face;
         this.poses[s].eyes = this.idle[s].eyes;

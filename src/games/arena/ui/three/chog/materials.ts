@@ -5,7 +5,7 @@
  * black with a clear coat that mirrors the room. Direct specular is capped under the bloom
  * threshold (as the room's brass does), so only the neon, the hit flashes and the win sparkle bloom.
  */
-import { Color, DoubleSide, LinearSRGBColorSpace, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, Vector2, type Texture } from "three";
+import { Color, DoubleSide, LinearSRGBColorSpace, SRGBColorSpace, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, Vector2, type Texture } from "three";
 import { CHOG, CHOG_VIOLET } from "./palette";
 
 /**
@@ -70,13 +70,25 @@ export function furMaterial(normalMap: Texture) {
 }
 
 /**
- * The fur colour from a fighter's `colors.body`: always Chog's own violet, nudged toward the
- * fighter's shade (so a pair is told apart by its gear, and both are unmistakably Chog).
+ * The fur colour from a fighter's `colors.body` and its look: always Chog's own violet, nudged
+ * toward the fighter's shade, then shifted by the look's hue / lightness / saturation so two chogs
+ * on stage are told apart at a glance and both are still unmistakably Chog.
  */
-export function tintFur(m: MeshPhysicalMaterial, body: string) {
-  m.color.set(CHOG_VIOLET).lerp(new Color(body), 0.28);
+export function tintFur(m: MeshPhysicalMaterial, body: string, shift?: { hue: number; light: number; sat: number }) {
+  m.color.set(CHOG_VIOLET).lerp(new Color(body), 0.35);
+  if (shift) shiftHsl(m.color, shift);
   // the art's violet runs from a light magenta rim to deep blue-violet: lift the sheen toward magenta
   m.sheenColor.set(body).lerp(new Color("#e07bff"), 0.65);
+  if (shift) shiftHsl(m.sheenColor, { hue: shift.hue, light: shift.light * 0.6, sat: shift.sat });
+}
+
+const HSL = { h: 0, s: 0, l: 0 };
+/** shift a colour in HSL: hue in degrees, a lightness delta, a saturation multiplier */
+export function shiftHsl(c: Color, { hue, light, sat }: { hue: number; light: number; sat: number }) {
+  // in sRGB, so a lightness step looks the same on a dark bird as on a light one
+  c.getHSL(HSL, SRGBColorSpace);
+  c.setHSL((HSL.h + hue / 360 + 1) % 1, Math.min(1, HSL.s * sat), Math.min(0.9, Math.max(0.12, HSL.l + light)), SRGBColorSpace);
+  return c;
 }
 
 export const pinkMaterial = () =>

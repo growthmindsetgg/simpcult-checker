@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import { GAMES, type GameEntry } from "@/games/registry";
 import { TiltCard } from "./TiltCard";
+import { LiveBanner } from "@/games/arena/ui/LiveBanner";
 import styles from "./hub.module.css";
 
 export const metadata: Metadata = {
@@ -70,6 +71,8 @@ export default function GamesHub() {
         </h1>
         <p className={styles.lead}>Your SIMP Points, put to work. Every game is settled on the server, and every result can be checked.</p>
       </header>
+
+      <LiveBanner />
 
       {ROOMS.map((room) => {
         const tables = live.filter((g) => (LOOK[g.id]?.room ?? "floor") === room.id);

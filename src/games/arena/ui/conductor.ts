@@ -18,7 +18,7 @@ type Cue = { at: number; play: () => void };
 
 const LATE_MS = 250;
 
-function fightCues(script: AnyScript, game: ArenaGameId, won: boolean): Cue[] {
+function fightCues(script: AnyScript, game: ArenaGameId, won: boolean | null): Cue[] {
   const p = fightPlan(fightOf(script)!);
   const cues: Cue[] = [{ at: 0, play: () => sfx.fightStart() }];
   p.roundStart.forEach((t, r) => r > 0 && cues.push({ at: t, play: () => sfx.roundBell() }));
@@ -41,11 +41,12 @@ function fightCues(script: AnyScript, game: ArenaGameId, won: boolean): Cue[] {
   cues.push({ at: p.koHit, play: () => sfx.ko() });
   // the ref's count over the loser: 300 ms into the outro, one number per 330 ms
   for (let n = 0; n < 10; n++) cues.push({ at: p.koStart + 300 + n * 330, play: () => sfx.count() });
-  cues.push({ at: p.koStart + FIGHT.countMs - 200, play: () => (won ? sfx.win(true) : sfx.lose()) });
+  // a spectator with no bet (won === null) gets the crowd, not a win or lose sting
+  if (won !== null) cues.push({ at: p.koStart + FIGHT.countMs - 200, play: () => (won ? sfx.win(true) : sfx.lose()) });
   return cues;
 }
 
-function raceCues(script: AnyScript, won: boolean): Cue[] {
+function raceCues(script: AnyScript, won: boolean | null): Cue[] {
   if (script.kind !== "race") return [];
   const winnerLane = script.order[0];
   const winAt = RACE.introMs + script.splits[winnerLane][script.splits[winnerLane].length - 1] * RACE.runMs;
@@ -53,12 +54,12 @@ function raceCues(script: AnyScript, won: boolean): Cue[] {
   // the pack speeds up into the final stretch
   cues.push({ at: RACE.introMs + RACE.runMs * 0.75, play: () => sfx.hooves(1.4) });
   cues.push({ at: winAt, play: () => sfx.finish() });
-  cues.push({ at: winAt + 600, play: () => (won ? sfx.win(true) : sfx.lose()) });
+  if (won !== null) cues.push({ at: winAt + 600, play: () => (won ? sfx.win(true) : sfx.lose()) });
   return cues;
 }
 
 /** start sounding the current round; returns a stop function */
-export function conduct(game: ArenaGameId, script: AnyScript, won: boolean): () => void {
+export function conduct(game: ArenaGameId, script: AnyScript, won: boolean | null): () => void {
   const cues = (script.kind === "race" ? raceCues(script, won) : fightCues(script, game, won)).sort((a, b) => a.at - b.at);
   const end = showDuration(script);
   let next = 0;

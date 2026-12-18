@@ -14,15 +14,16 @@ import { RoundResult } from "../../shared/RoundResult";
 import { useRouletteTier } from "@/games/roulette/ui/tier";
 import { demoSnapshot } from "./demo";
 import { FlatShow } from "./FlatShow";
+import { LiveBanner } from "./LiveBanner";
 import { arenaStage } from "./showStore";
 import { fmt, useArenaGame } from "./useArenaGame";
 import s from "./arena.module.css";
 
 const loadStage = () => import("./three/ArenaStage");
-const ArenaStage = dynamic(loadStage, { ssr: false });
+export const ArenaStage = dynamic(loadStage, { ssr: false });
 
 const reduceQuery = "(prefers-reduced-motion: reduce)";
-function useReducedMotion(): boolean {
+export function useReducedMotion(): boolean {
   return useSyncExternalStore(
     (cb) => {
       const m = window.matchMedia(reduceQuery);
@@ -35,7 +36,7 @@ function useReducedMotion(): boolean {
 }
 
 /** the 3D chunk loads after the page has loaded and gone idle */
-function useIdleGate(enabled: boolean): boolean {
+export function useIdleGate(enabled: boolean): boolean {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!enabled || open) return;
@@ -52,7 +53,7 @@ function useIdleGate(enabled: boolean): boolean {
   return open;
 }
 
-const VERBS: Record<ArenaGameId, { pick: string; won: string; lost: string }> = {
+export const VERBS: Record<ArenaGameId, { pick: string; won: string; lost: string }> = {
   "chog-fight": { pick: "back a fighter", won: "your chog took it", lost: "your chog hit the mat" },
   "moncock-fight": { pick: "back a fighter", won: "your bird took it", lost: "your bird hit the dirt" },
   "molandak-race": { pick: "back a racer", won: "your racer crossed first", lost: "not this race" },
@@ -75,7 +76,7 @@ const styleOf = (id: string, kind: "fight" | "race") => {
  * lineup's weight compares with the rating alone: the same numbers the odds come from) and,
  * from your own recent rounds, how often you've seen it win.
  */
-function details(game: ArenaGameId, lineup: Lineup, recent: ArenaRound[]) {
+export function details(game: ArenaGameId, lineup: Lineup, recent: ArenaRound[]) {
   const roster = ARENA_GAMES[game].roster;
   const rating = (id: string) => roster.find((c) => c.id === id)?.rating ?? 50;
   const sumRating = lineup.entrants.reduce((a, e) => a + rating(e.id), 0) || 1;
@@ -94,7 +95,7 @@ function details(game: ArenaGameId, lineup: Lineup, recent: ArenaRound[]) {
   });
 }
 
-const buzz = () => {
+export const buzz = () => {
   try {
     navigator.vibrate?.(12);
   } catch {}
@@ -125,6 +126,7 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
 
   return (
     <div className={s.wrap}>
+      <LiveBanner />
       <header className={s.head}>
         <div>
           <p className={s.kicker}>simp arena</p>
@@ -323,7 +325,7 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
   );
 }
 
-function SpeakerIcon({ muted }: { muted: boolean }) {
+export function SpeakerIcon({ muted }: { muted: boolean }) {
   return (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" />

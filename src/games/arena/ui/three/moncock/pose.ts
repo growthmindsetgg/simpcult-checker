@@ -8,6 +8,7 @@
  */
 import type { BlowKind } from "../../../engine";
 type Blow = { kind: BlowKind };
+import { NO_QUIRK, type Quirk } from "../looks";
 import { ARM_REST, HIP_Y, type Rooster } from "./rooster";
 import { clamp01, easeIn, easeInOut, easeOut, easeOutBack, easeOutBounce, lerp, pulse, seg, smooth, spring } from "./util";
 
@@ -90,12 +91,20 @@ export function guard(p: Pose, lead: number) {
   p.tailFan = p.tailLift = p.wattle = 0;
 }
 
-/** bouncing on the toes, head bobbing, shoulders rolling, a feather ruffle now and then */
-export function idle(p: Pose, now: number, phase: number, lead: number, calm = 1) {
+/**
+ * Bouncing on the toes, head bobbing, shoulders rolling, a feather ruffle now and then. `q` is
+ * the fighter's stance quirk (bob, tempo, lean, hand height, head cock), eased out with `calm`
+ * so it never fights a knockdown or the KO.
+ */
+export function idle(p: Pose, now: number, phase: number, lead: number, calm = 1, q: Quirk = NO_QUIRK) {
   const t = now + phase;
-  const bounce = Math.abs(Math.sin(t * 4.4));
-  p.crouch -= 0.022 * bounce * calm;
-  p.squash *= 1 - 0.018 * bounce * calm;
+  const bounce = Math.abs(Math.sin(t * 4.4 * q.tempo));
+  p.crouch -= 0.022 * bounce * calm * q.bob;
+  p.squash *= 1 - 0.018 * bounce * calm * q.bob;
+  p.lean += q.lean * calm;
+  p.headRoll += q.tilt * calm;
+  p.arm[0].pitch -= q.guard * calm;
+  p.arm[1].pitch -= q.guard * calm;
   p.headFwd += 0.03 * Math.sin(t * 2.9) * calm;
   p.headYaw += 0.08 * Math.sin(t * 0.9) * calm;
   p.headPitch += 0.04 * Math.sin(t * 2.9 + 0.6) * calm;

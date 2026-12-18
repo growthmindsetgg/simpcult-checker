@@ -30,6 +30,8 @@ import { arenaShow, type ShowState } from "../../showStore";
 import { FIGHT, fightFrame, fightOf, fightPlan } from "../../timeline";
 import { shotAt, stagingAt, traumaAt } from "../fight/director";
 import { FightOverlay } from "../fight/overlay";
+import { lookFor, type Quirk } from "../looks";
+import { shiftHsl } from "./materials";
 import { buildPitEnv } from "./env";
 import { buildFx } from "./fx";
 import { buildPit, hpRingMaterial } from "./pit";
@@ -40,6 +42,7 @@ import { Bag, easeInOut } from "./util";
 
 const ROSTER = ARENA_GAMES["moncock-fight"].roster;
 const DEFAULT_COLORS = [ROSTER[0].colors, ROSTER[6].colors];
+const DEFAULT_IDS = [ROSTER[0].id, ROSTER[6].id];
 /** where each fighter stands (world x) and which way "toward the opponent" is */
 const BASE_X = [-0.82, 0.82];
 const DIR = [1, -1];
@@ -70,7 +73,7 @@ export function createMoncockWorld(opts: WorldOpts) {
   group.add(pit.group);
 
   // fighters
-  const birds: Rooster[] = [0, 1].map(() => buildRooster(tx, bag, high)) as Rooster[];
+  const birds: Rooster[] = ([0, 1] as const).map((i) => buildRooster(tx, bag, high, i)) as Rooster[];
   const poses: Pose[] = [newPose(), newPose()];
   birds.forEach((b) => group.add(b.root));
 
@@ -148,11 +151,16 @@ export function createMoncockWorld(opts: WorldOpts) {
   // ── colours from the lineup ──────────────────────────────────────────────────────────
   let lastLineup: ShowState["lineup"] | undefined;
   const bodyCol = [new Color(), new Color()];
+  const quirks: Quirk[] = DEFAULT_IDS.map((id) => lookFor(id).quirk);
   function retint(st: ShowState) {
     for (let i = 0; i < 2; i++) {
-      const c = st.lineup?.entrants[i]?.colors ?? DEFAULT_COLORS[i];
-      birds[i].setColors(c.body, c.accent);
-      bodyCol[i].set(c.body);
+      const e = st.lineup?.entrants[i];
+      const c = e?.colors ?? DEFAULT_COLORS[i];
+      const look = lookFor(e?.id ?? DEFAULT_IDS[i]);
+      quirks[i] = look.quirk;
+      birds[i].setColors(c.body, c.accent, look);
+      // the feathers knocked loose on a hit match the shifted plumage
+      shiftHsl(bodyCol[i].set(c.body), look);
       (rings[i].mat.uniforms.uColor.value as Color).set(c.accent).lerp(new Color("#ff7ac8"), 0.25);
     }
   }
@@ -218,7 +226,7 @@ export function createMoncockWorld(opts: WorldOpts) {
       // idle life keeps going under everything, calmer once the bird is down or celebrating
       const down = stg ? stg.down[i] : 0;
       const calm = f?.phase === "ko" ? (winner === i ? 0.4 : 0) : 1 - down;
-      idle(poses[i], now, i * 1.37, LEAD[i], calm);
+      idle(poses[i], now, i * 1.37, LEAD[i], calm, quirks[i]);
       flash[i] = 0;
       if (stg) {
         // worn down: the guard sags

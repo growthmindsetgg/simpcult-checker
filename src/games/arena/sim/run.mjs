@@ -5,6 +5,8 @@
 //   node src/games/arena/sim/run.mjs                 # RTP report, 1,000,000 rounds
 //   node src/games/arena/sim/run.mjs 200000          # custom spin count
 //   node src/games/arena/sim/run.mjs --test          # engine / fairness / bet-validation self-test
+//   node src/games/arena/sim/run.mjs --live          # live arena: 5-minute cycle, bots, concurrent bets, settlement
+//   node src/games/arena/sim/run.mjs --live-api      # live arena routes against a dev server (see live-api.ts)
 //   node src/games/arena/sim/run.mjs --api [base]    # API flow against a dev server (see api-flow.ts)
 import { registerHooks } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -25,5 +27,5 @@ registerHooks({
 });
 
 const here = dirname(fileURLToPath(import.meta.url));
-const script = process.argv.includes("--test") ? "selftest.ts" : process.argv.includes("--api") ? "api-flow.ts" : "rtp.ts";
+const script = process.argv.includes("--test") ? "selftest.ts" : process.argv.includes("--live-api") ? "live-api.ts" : process.argv.includes("--live") ? "live.ts" : process.argv.includes("--api") ? "api-flow.ts" : "rtp.ts";
 await import(pathToFileURL(join(here, script)).href);

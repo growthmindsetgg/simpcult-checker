@@ -10,6 +10,7 @@
  * taunts, knockdowns (fall, the count, back up), the corners between rounds and the KO outro
  * are all poses of the same clock.
  */
+import { NO_QUIRK, type Quirk } from "../looks";
 import type { BlowKind } from "../../../engine";
 import { FIGHT, fightFrame, type FightFrame, type FightPlan, type TimedEvent } from "../../timeline";
 import { stagingAt, type Staging } from "../fight/director";
@@ -97,26 +98,26 @@ function blink(t: number, seed: number) {
 }
 
 /** betting: loose on their toes, breathing, glancing between the camera and the other chog */
-export function relax(o: Pose, t: number, side: number, picked: boolean) {
-  const ph = t * Math.PI * 1.55 + side * 1.9;
+export function relax(o: Pose, t: number, side: number, picked: boolean, q: Quirk = NO_QUIRK) {
+  const ph = t * Math.PI * 1.55 * q.tempo + side * 1.9;
   const bounce = Math.abs(Math.sin(ph));
   o.fwd = -0.2;
-  o.lift = 0.02 * bounce;
-  o.sq = 1 + 0.025 * (bounce - 0.6);
+  o.lift = 0.02 * bounce * q.bob;
+  o.sq = 1 + 0.025 * (bounce - 0.6) * q.bob;
   o.turn = 0.78;
-  o.lean = 0.04 * Math.sin(t * 1.6 + side);
+  o.lean = 0.04 * Math.sin(t * 1.6 + side) + q.lean;
   o.tilt = 0.035 * Math.sin(t * 0.9 + side * 2);
   const glance = smooth(-0.35, 0.35, Math.sin(t * 0.37 + side * 2.4));
   o.look = 0.1 + 0.45 * glance;
   o.hp = -0.05 + 0.04 * Math.sin(t * 1.1 + side);
   o.hy = 0.1 * Math.sin(t * 0.5 + side * 3);
-  o.hr = 0.06 * Math.sin(t * 0.7 + side);
+  o.hr = 0.06 * Math.sin(t * 0.7 + side) + q.tilt;
   const up = picked ? 1 : 0;
-  o.aN.pitch = -0.45 - 1.25 * up + 0.07 * Math.sin(ph * 0.5);
+  o.aN.pitch = -0.45 - 1.25 * up + 0.07 * Math.sin(ph * 0.5) - q.guard;
   o.aN.inward = 0.15 + 0.35 * up;
   o.aN.spread = 0.28 - 0.18 * up;
   o.aN.reach = 1;
-  o.aF.pitch = -0.4 - 1.45 * up + 0.07 * Math.sin(ph * 0.5 + 1);
+  o.aF.pitch = -0.4 - 1.45 * up + 0.07 * Math.sin(ph * 0.5 + 1) - q.guard;
   o.aF.inward = 0.15 + 0.45 * up;
   o.aF.spread = 0.3 - 0.2 * up;
   o.aF.reach = 1;
@@ -131,24 +132,24 @@ export function relax(o: Pose, t: number, side: number, picked: boolean) {
 }
 
 /** fight guard: gloves up, chin down, bouncing */
-export function guard(o: Pose, t: number, side: number) {
-  const ph = t * Math.PI * 2.3 + side * 1.1;
+export function guard(o: Pose, t: number, side: number, q: Quirk = NO_QUIRK) {
+  const ph = t * Math.PI * 2.3 * q.tempo + side * 1.1;
   const bounce = Math.abs(Math.sin(ph));
   o.fwd = 0;
-  o.lift = 0.035 * bounce;
-  o.sq = 1 + 0.045 * (bounce - 0.55);
+  o.lift = 0.035 * bounce * q.bob;
+  o.sq = 1 + 0.045 * (bounce - 0.55) * q.bob;
   o.turn = 0.74;
-  o.lean = 0.12 + 0.02 * Math.sin(ph);
+  o.lean = 0.12 + 0.02 * Math.sin(ph) + q.lean;
   o.tilt = 0.03 * Math.sin(t * 2.1 + side);
   o.look = 0.42;
   o.hp = 0.06;
   o.hy = 0;
-  o.hr = 0.03 * Math.sin(t * 1.3 + side);
-  o.aN.pitch = -1.95 + 0.06 * Math.sin(ph + 0.4);
+  o.hr = 0.03 * Math.sin(t * 1.3 + side) + q.tilt;
+  o.aN.pitch = -1.95 + 0.06 * Math.sin(ph + 0.4) - q.guard;
   o.aN.inward = 0.42;
   o.aN.spread = 0.06;
   o.aN.reach = 0.92;
-  o.aF.pitch = -2.15 + 0.06 * Math.sin(ph + 1.2);
+  o.aF.pitch = -2.15 + 0.06 * Math.sin(ph + 1.2) - q.guard;
   o.aF.inward = 0.62;
   o.aF.spread = 0.02;
   o.aF.reach = 0.85;
@@ -465,7 +466,7 @@ const flo = new Pose();
  * where the outro is. Returns the sample so the world drives the camera, flashes and HP from the
  * same numbers.
  */
-export function showPoses(out: [Pose, Pose], plan: FightPlan, winner: number, ms: number, t: number, pick: number, settle = false): ShowSample {
+export function showPoses(out: [Pose, Pose], plan: FightPlan, winner: number, ms: number, t: number, pick: number, settle = false, quirks: readonly [Quirk, Quirk] = [NO_QUIRK, NO_QUIRK]): ShowSample {
   const f = fightFrame(plan.script, Math.max(0, ms));
   const st = stagingAt(plan, f, ms);
   const sample: ShowSample = { frame: f, stage: st, ev: st.ev, w: 0 };
@@ -474,8 +475,8 @@ export function showPoses(out: [Pose, Pose], plan: FightPlan, winner: number, ms
     // out of the corners, gloves up, touch gloves in the middle
     const a = inOut(clamp01((ms - 900) / 1100));
     for (const s of [0, 1] as const) {
-      relax(out[s], t, s, pick === s);
-      guard(tmp, t, s);
+      relax(out[s], t, s, pick === s, quirks[s]);
+      guard(tmp, t, s, quirks[s]);
       out[s].lerp(tmp, a);
       out[s].fwd = -0.2 * (1 - a);
       corner(out[s], st.corner, t, s, 0);
@@ -492,7 +493,7 @@ export function showPoses(out: [Pose, Pose], plan: FightPlan, winner: number, ms
   }
 
   for (const s of [0, 1] as const) {
-    guard(out[s], t, s);
+    guard(out[s], t, s, quirks[s]);
     // tired: a heavier bounce and the guard sagging
     const tr = st.tired[s];
     out[s].aN.pitch += 0.4 * tr;
