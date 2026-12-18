@@ -569,6 +569,12 @@ export class ChogFighter {
   }
 
   /** world position of the head centre (for flashes and the dizzy stars) */
+  /** a glove's world position: the arm nearer the camera (`near`) or the far one */
+  gloveWorld(near: boolean, out: Vector3) {
+    const a = (this.side === 0) === near ? this.armR : this.armL;
+    return a.glove.getWorldPosition(out);
+  }
+
   headWorld(out: Vector3) {
     return this.head.localToWorld(out.set(0, HEAD.cy - NECK_Y, 0));
   }

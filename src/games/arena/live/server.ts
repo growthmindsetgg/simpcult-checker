@@ -3,7 +3,7 @@ import { kv } from "@/lib/server/store";
 import { cached } from "@/lib/points/memo";
 import * as points from "../pointsAdapter";
 import { toHex } from "../fair";
-import { LIVE } from "./schedule";
+import { LIVE, type LiveGame } from "./schedule";
 import { liveArena, type LiveArena } from "./core";
 
 /**
@@ -20,26 +20,33 @@ function secret(): string {
 }
 
 let key: Promise<CryptoKey> | null = null;
-async function seed(slot: number): Promise<string> {
+async function seed(game: LiveGame, slot: number): Promise<string> {
   const enc = new TextEncoder();
   key ??= crypto.subtle.importKey("raw", enc.encode(secret()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const sig = await crypto.subtle.sign("HMAC", await key, enc.encode(`${LIVE.tag}:${slot}`));
+  const sig = await crypto.subtle.sign("HMAC", await key, enc.encode(`${LIVE.tag}:${game}:${slot}`));
   return toHex(new Uint8Array(sig));
 }
 
 declare global {
-  var __simpLive: LiveArena | undefined;
+  var __simpLive: { make: typeof liveArena; arena: LiveArena } | undefined;
 }
 
 export function live(): LiveArena {
-  return (globalThis.__simpLive ??= liveArena({
-    kv: kv(),
-    points,
-    seed,
-    now: () => Date.now(),
-    log: (m, ...r) => console.error(m, ...r),
-  }));
+  // keyed by the module's own factory, so a dev hot reload of the live code never keeps an old instance
+  if (globalThis.__simpLive?.make !== liveArena) {
+    globalThis.__simpLive = {
+      make: liveArena,
+      arena: liveArena({
+        kv: kv(),
+        points,
+        seed,
+        now: () => Date.now(),
+        log: (m, ...r) => console.error(m, ...r),
+      }),
+    };
+  }
+  return globalThis.__simpLive.arena;
 }
 
-/** the public view, shared by everyone on this instance for a few seconds (Redis budget) */
-export const livePublic = (sweep: boolean) => cached(`live:public:${sweep ? 1 : 0}`, 3_000, () => live().publicState({ sweep }));
+/** a game's public view, shared by everyone on this instance for a few seconds (Redis budget) */
+export const livePublic = (game: LiveGame, sweep: boolean) => cached(`live:public:${game}:${sweep ? 1 : 0}`, 3_000, () => live().publicState(game, { sweep }));

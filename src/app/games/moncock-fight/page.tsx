@@ -1,11 +1,6 @@
-import type { Metadata } from "next";
-import { ArenaGame } from "@/games/arena/ui/ArenaGame";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = {
-  title: "moncock fight",
-  description: "gloves on, feathers up. back a fighter with SIMP Points; every fight can be checked.",
-};
-
-export default function MoncockFightPage() {
-  return <ArenaGame game="moncock-fight" />;
+/** the arena games are live-only now: each has its own shared round every 5 minutes on /games/live */
+export default function ArenaGamePage() {
+  redirect("/games/live?game=moncock-fight");
 }

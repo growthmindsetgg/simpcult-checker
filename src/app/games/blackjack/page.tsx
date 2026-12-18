@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BlackjackGame } from "@/games/blackjack/ui/BlackjackGame";
+import { TableBots } from "@/games/bots/TableBots";
 
 // the layout's template adds " · simp machine"
 export const metadata: Metadata = {
@@ -21,6 +22,7 @@ export default function BlackjackPage() {
         <h1 className="t-h1 max-sm:!text-[22px] max-sm:!italic max-sm:!tracking-[-0.02em] sm:[text-shadow:0_2px_18px_rgb(14_9_28/0.85)]">21</h1>
       </header>
       <BlackjackGame />
+      <TableBots game="blackjack" />
     </section>
   );
 }

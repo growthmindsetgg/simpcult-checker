@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 const noStore = { "cache-control": "no-store" };
 const MAX_BODY = 1_024;
 
-/** POST { slot, pick, stake, serverSeedHash } → your bet on the live round. Signed in; JSON; same-origin. */
+/** POST { game, slot, pick, stake, serverSeedHash } → your bet on that game's live round. Signed in; JSON; same-origin. */
 export async function POST(req: NextRequest) {
   if (process.env.VERCEL_ENV === "preview") {
     return NextResponse.json({ code: "server", error: "this is a preview. add ?demo=1 to bet with pretend points." }, { status: 503, headers: noStore });
@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ code: "bad-request", error: "invalid JSON" }, { status: 400, headers: noStore });
   }
   try {
-    const r = await live().placeBet(s.address, { slot: body.slot, pick: body.pick, stake: body.stake, serverSeedHash: body.serverSeedHash });
+    const r = await live().placeBet(s.address, { game: body.game, slot: body.slot, pick: body.pick, stake: body.stake, serverSeedHash: body.serverSeedHash });
     return NextResponse.json(r, { headers: noStore });
   } catch (e) {
     if (e instanceof LiveBetError) return NextResponse.json(e.body, { status: e.status, headers: noStore });

@@ -1,11 +1,6 @@
-import type { Metadata } from "next";
-import { ArenaGame } from "@/games/arena/ui/ArenaGame";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = {
-  title: "molandak derby",
-  description: "six molandaks, one track. back a racer with SIMP Points; every race can be checked.",
-};
-
-export default function MolandakRacePage() {
-  return <ArenaGame game="molandak-race" />;
+/** the arena games are live-only now: each has its own shared round every 5 minutes on /games/live */
+export default function ArenaGamePage() {
+  redirect("/games/live?game=molandak-race");
 }

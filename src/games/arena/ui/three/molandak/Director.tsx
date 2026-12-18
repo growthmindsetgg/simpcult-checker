@@ -6,12 +6,15 @@
  *   gate     three-quarter front of the stalls (betting, the load, the break)
  *   stand    from the apron in front of the grandstand, tracking along the home straight
  *   bend1/2  a high camera outside each bend, panning with the field
- *   back     from outside the back straight, dollying with the leaders, the stand lit beyond
+ *   back     low on the outside rail of the back straight, tracking alongside the leaders
+ *            (a camera car), the stand lit beyond
  *   wide     the whole oval from high over the stand (lap 2, and the whole run of a short race)
  *   headon   low and long-lens down the home straight as the field comes at us on the last lap
- *   photo    side-on at the post: the line crossing the frame, the photo-finish moment
+ *   photo    side-on at the post: the line crossing the frame, the photo-finish moment (a close
+ *            finish freezes on the line, see frame.ts), then panning on with the winner
  *   winner   a slow orbit round the winner as the roses go on
- * Distances are fitted to the stage's aspect (16:8 desktop, about 4:3.4 on a phone).
+ * Distances are fitted to the stage's aspect (16:8 desktop, about 4:3.4 on a phone), and from the
+ * home straight on the lens widens if it must so the winner is never out of frame.
  *
  * Lights keep the same count all show (no recompiles): a floodlight key that follows the field
  * and (high tier) casts the one soft shadow, a cool rim from across the track, a hemisphere fill,
@@ -19,9 +22,9 @@
  */
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
-import { Fog, MathUtils, Object3D, Vector3, type DirectionalLight, type PerspectiveCamera, type SpotLight } from "three";
+import { Fog, MathUtils, Object3D, Vector3, Matrix4, type DirectionalLight, type PerspectiveCamera, type SpotLight } from "three";
 import type { ShowFrame } from "./frame";
-import { BEND_R, assign, FINISH_X, STRAIGHT, S_START, TRACK_W, focusS, lerp, makePoint, pathAt, planOf, smooth } from "./layout";
+import { BEND_R, HOME_RUN, assign, FINISH_X, STRAIGHT, S_END, S_START, TRACK_W, focusS, lerp, makePoint, pathAt, planOf, smooth } from "./layout";
 import { shotAt } from "./story";
 import { STAND } from "./Track";
 
@@ -30,6 +33,23 @@ type Tier = { quality: "high" | "mid"; constrained: boolean };
 const H = STRAIGHT / 2;
 const pA = makePoint();
 const pB = makePoint();
+const basis = new Matrix4();
+const ax = { x: new Vector3(), y: new Vector3(), z: new Vector3(), p: new Vector3() };
+
+/**
+ * the vertical field of view (deg) that keeps the given world point inside the frame (with a
+ * margin) for a camera at `pos` looking at `look`; `fov` back if it already fits
+ */
+function fovToFit(pos: Vector3, look: Vector3, px: number, py: number, pz: number, aspect: number, fov: number, margin = 0.82): number {
+  basis.lookAt(pos, look, ax.y.set(0, 1, 0));
+  basis.extractBasis(ax.x, ax.y, ax.z);
+  ax.p.set(px, py, pz).sub(pos);
+  const depth = -ax.p.dot(ax.z);
+  if (depth < 0.3) return fov;
+  const need = Math.max(Math.abs(ax.p.dot(ax.y)) / depth, Math.abs(ax.p.dot(ax.x)) / (depth * aspect)) / margin;
+  const have = Math.tan(MathUtils.degToRad(fov / 2));
+  return need > have ? Math.min(75, MathUtils.radToDeg(2 * Math.atan(need))) : fov;
+}
 
 export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier: Tier; reduced: boolean }) {
   const high = tier.quality === "high";
@@ -76,10 +96,13 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
     let fov = 30;
 
     // where the field is: a point mid-pack on the focus distance
-    const fs = f.round && f.script && f.started ? focusS(f.script, f.ms) : S_START + 1.2;
+    const fs = f.round && f.script && f.started ? focusS(f.script, f.vms) : S_START + 1.2;
     pathAt(fs, 1.7, pA);
-    const fx = pA.x;
-    const fz = pA.z;
+    // a runaway leader (lengths clear of the rest) pulls the cameras with it, so the picture
+    // isn't empty track between the leader and the pack
+    const runaway = f.round && f.started ? smooth(4, 10, f.s[f.order[0]] - f.s[f.order[1]]) * 0.65 : 0;
+    const fx = lerp(pA.x, f.px[f.order[0]], runaway);
+    const fz = lerp(pA.z, f.pz[f.order[0]], runaway);
     c.focus.set(fx, 0.45, fz);
 
     const gateShot = (drift: number) => {
@@ -134,11 +157,17 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
           break;
         }
         case "back": {
-          look.copy(c.focus);
-          const x = MathUtils.clamp(fx + 2.6, -H - 4, H + 4);
-          pos.set(x, 2.3, -(BEND_R + TRACK_W + 3.2));
+          // the camera car: low on the outside rail, running alongside just ahead of the leader,
+          // the lens opening up as needed to hold the leader and the one chasing it
+          const l0 = f.order[0];
+          const l1 = f.order[1];
+          look.set(lerp(f.px[l0], fx, 0.35), 0.42, lerp(f.pz[l0], fz, 0.35));
+          const x = MathUtils.clamp(look.x - 1.6, -H - 4, H + 4);
+          pos.set(x, 1.35 + 0.04 * Math.sin(ms * 0.0061), -(BEND_R + TRACK_W + 2.1));
           pos.sub(look).multiplyScalar(back(0.7)).add(look);
-          fov = 25;
+          fov = 31;
+          fov = Math.min(56, fovToFit(pos, look, f.px[l0], 0.5, f.pz[l0], aspect, fov, 0.75));
+          fov = Math.min(56, fovToFit(pos, look, f.px[l1], 0.5, f.pz[l1], aspect, fov, 0.75));
           break;
         }
         case "wide": {
@@ -160,8 +189,11 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
         case "photo": {
           // the finish camera: high and square-on to the line from the stand side, looking down
           // over the outside rail; a narrow stage widens the lens rather than backing into the stand
-          look.set(FINISH_X + 0.25, 0.4, BEND_R + 1.9);
-          pos.set(FINISH_X + 0.25, 3.4, BEND_R + TRACK_W + 1.2);
+          // once the winner is past the post it pans on with it (a clear winner coasts metres on)
+          const wx = Math.max(FINISH_X + 0.25, f.vcelebrate >= 0 ? f.px[w] - 0.5 : FINISH_X + 0.25);
+          const lz = MathUtils.clamp(lerp(BEND_R + 1.9, f.pz[w], 0.5), BEND_R + 1.2, BEND_R + TRACK_W - 1.0);
+          look.set(wx, 0.4, lz);
+          pos.set(wx, 3.4, BEND_R + TRACK_W + 1.2);
           fov = 38 + (fit - 1) * 26;
           break;
         }
@@ -191,12 +223,29 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
       }
       // never back into the grandstand's columns
       if (Math.abs(pos.x) < STAND.halfLen + 1 && pos.y < 7.6) pos.z = Math.min(pos.z, STAND.z0 - 1.6);
+      // the race's leader stays in the tracking shots, however strung out the field is
+      if (f.started && (shot.kind === "stand" || shot.kind === "bend1" || shot.kind === "bend2" || shot.kind === "headon")) {
+        const l0 = f.order[0];
+        fov = Math.max(fov, Math.min(60, fovToFit(pos, look, f.px[l0], 0.5, f.pz[l0], aspect, fov, 0.8)));
+      }
+      // from the run-in on, the winner is never out of frame (feet to cap)
+      if (w >= 0 && (shot.kind === "photo" || shot.kind === "winner" || shot.kind === "headon" || f.s[w] > S_END - HOME_RUN)) {
+        fov = fovToFit(pos, look, f.px[w], 0.05, f.pz[w], aspect, fov);
+        fov = fovToFit(pos, look, f.px[w], 0.95, f.pz[w], aspect, fov);
+      }
       c.curPos.copy(pos);
       c.curLook.copy(look);
       c.fov = fov;
       c.init = true;
     }
 
+    if (process.env.NODE_ENV !== "production") {
+      const wd = window as unknown as { __molandak?: { cam?: PerspectiveCamera; shot?: string } };
+      if (wd.__molandak) {
+        wd.__molandak.cam = cam;
+        wd.__molandak.shot = f.round && f.story ? shotAt(f.story, f.ms).kind : "betting";
+      }
+    }
     cam.position.copy(c.curPos);
     cam.lookAt(c.curLook);
     if (Math.abs(cam.fov - c.fov) > 1e-3) {
@@ -240,16 +289,16 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
       <primitive object={targets.rim} />
       <primitive object={targets.fill} />
       <primitive object={targets.spot} />
-      <hemisphereLight args={["#b9a6ff", "#24301e", 0.55]} />
+      <hemisphereLight args={["#c4b4ff", "#2c3a24", 0.85]} />
       {/* the floodlight key: a broad pool of warm white that follows the field */}
       <spotLight
         ref={key}
         color="#fff3e4"
-        intensity={1500}
-        angle={0.62}
-        penumbra={0.9}
+        intensity={2600}
+        angle={0.66}
+        penumbra={0.85}
         decay={2}
-        distance={45}
+        distance={55}
         castShadow={high}
         shadow-mapSize={[2048, 2048]}
         shadow-camera-near={6}
@@ -258,10 +307,10 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
         shadow-normalBias={0.02}
         shadow-radius={4}
       />
-      <directionalLight ref={fill} color="#ffd9c2" intensity={0.8} />
-      <directionalLight ref={rim} color="#8fd6ff" intensity={2.4} />
+      <directionalLight ref={fill} color="#ffd9c2" intensity={1.25} />
+      <directionalLight ref={rim} color="#8fd6ff" intensity={3.2} />
       {/* a broad wash over the whole oval from the floodlight towers, so wide shots aren't a black hole */}
-      <directionalLight position={[-10, 18, 14]} color="#f3e8ff" intensity={0.9} />
+      <directionalLight position={[-10, 18, 14]} color="#f3e8ff" intensity={1.5} />
       {high && <spotLight ref={spot} color="#ffcf7a" intensity={0} angle={0.3} penumbra={0.75} decay={2} distance={10} />}
     </>
   );

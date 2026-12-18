@@ -1,12 +1,12 @@
 "use client";
 /**
- * "Live now" strip for the lobby and the solo arena pages: what the shared live round is running
- * and how long until the next. Pure clock maths (live/schedule.ts): no request, no Redis.
+ * "Live now" strip for the lobby: which live game is on and which is taking bets, closing soonest.
+ * Pure clock maths (live/schedule.ts): no request, no Redis.
  */
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ARENA_GAMES } from "../config";
-import { phaseAt, slotAt, slotInfo } from "../live/schedule";
+import { phaseAt, roundsAt } from "../live/schedule";
 import s from "./arena.module.css";
 
 export const mmss = (ms: number) => {
@@ -23,17 +23,18 @@ export function LiveBanner() {
     return () => window.clearInterval(id);
   }, []);
   if (now === null) return <div className={s.liveBanner} aria-hidden data-empty="1" />;
-  const info = slotInfo(slotAt(now));
-  const phase = phaseAt(info, now);
-  const name = ARENA_GAMES[info.game].name;
-  const next = ARENA_GAMES[slotInfo(info.slot + 1).game].name;
+  const rounds = roundsAt(now);
+  const on = rounds.find((r) => phaseAt(r, now) === "showing");
+  const open = rounds.filter((r) => phaseAt(r, now) === "betting").sort((a, b) => a.lockAt - b.lockAt);
+  const parts: string[] = [];
+  if (on) parts.push(`${ARENA_GAMES[on.game].name} is live now`);
+  if (open[0]) parts.push(`${ARENA_GAMES[open[0].game].name}: bets close in ${mmss(open[0].lockAt - now)}`);
+  if (open[1] && !on) parts.push(`${ARENA_GAMES[open[1].game].name} in ${mmss(open[1].lockAt - now)}`);
   return (
     <Link href="/games/live" className={s.liveBanner}>
       <span className={s.liveDot} aria-hidden />
       <strong>Live arena</strong>
-      <span>
-        {phase === "betting" ? `${name}: bets close in ${mmss(info.lockAt - now)}` : `${name} is on now · next: ${next} in ${mmss(info.closeAt - now)}`}
-      </span>
+      <span>{parts.join(" · ")}</span>
       <span className={s.liveGo}>Watch &amp; bet →</span>
     </Link>
   );

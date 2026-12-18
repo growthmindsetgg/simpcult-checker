@@ -52,6 +52,9 @@ export type Rooster = {
   head: Group;
   beakLower: Group;
   wattle: Group;
+  /** pivots at the eyes' and brows' centres (a squint scales the eyes; a glare lowers the brows) */
+  eyes: Group;
+  brows: Group;
   /** index 0 is the +x side (s = +1), index 1 the −x side */
   arms: [Arm, Arm];
   wings: [Group, Group];
@@ -478,8 +481,15 @@ export function buildRooster(tx: RoosterTextures, bag: Bag, shadows: boolean, si
   head.add(combG);
   mesh(geo.comb, fleshMat, combG).position.set(0, -0.22, -0.02);
   mesh(geo.beakU, beakMat, head);
-  mesh(geo.eyes, eyeMat, head);
-  mesh(geo.brows, browMat, head);
+  // the eyes and brows hang on pivots at their own centres, so a glare can narrow them in place
+  const eyes = new Group();
+  eyes.position.set(0, 0.07, 0.232);
+  head.add(eyes);
+  mesh(geo.eyes, eyeMat, eyes).position.set(0, -0.07, -0.232);
+  const brows = new Group();
+  brows.position.set(0, 0.205, 0.196);
+  head.add(brows);
+  mesh(geo.brows, browMat, brows).position.set(0, -0.205, -0.196);
   const beakLower = new Group();
   beakLower.position.set(0, -0.055, 0.25);
   head.add(beakLower);
@@ -623,5 +633,5 @@ export function buildRooster(tx: RoosterTextures, bag: Bag, shadows: boolean, si
     root.scale.setScalar(SCALE * (look?.scale ?? 1));
   };
 
-  return { root, fall, hips, torso, bulk, head, beakLower, wattle, arms, wings, legs, tail, fx, setColors };
+  return { root, fall, hips, torso, bulk, head, beakLower, wattle, eyes, brows, arms, wings, legs, tail, fx, setColors };
 }

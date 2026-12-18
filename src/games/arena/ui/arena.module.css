@@ -707,3 +707,105 @@
   text-transform: uppercase;
   color: var(--gold);
 }
+
+/* ── the live games strip ── */
+.liveTabs {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.followBtn {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.04);
+  color: var(--dim);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.followBtn[aria-pressed="true"] {
+  border-color: rgb(255 59 92 / 0.5);
+  color: #ffd4dc;
+  background: rgb(255 59 92 / 0.1);
+}
+.followBtn[aria-pressed="false"] .liveDot {
+  animation: none;
+  background: var(--dim);
+}
+.tabRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.tab {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid rgb(217 168 69 / 0.22);
+  border-radius: 12px;
+  background: rgb(26 12 40 / 0.7);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 160ms var(--ease),
+    background 160ms var(--ease);
+}
+.tab:hover {
+  border-color: rgb(217 168 69 / 0.5);
+}
+.tab[aria-selected="true"] {
+  border-color: var(--gold);
+  background: rgb(217 168 69 / 0.12);
+  box-shadow: 0 0 0 1px var(--gold) inset;
+}
+.tab[data-phase="showing"] {
+  border-color: rgb(255 59 92 / 0.55);
+}
+.tabName {
+  font-family: var(--f-display, inherit);
+  font-size: 1.05rem;
+}
+.tabState {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.tab[data-phase="showing"] .tabState {
+  color: #ffd4dc;
+}
+.tab[data-phase="betting"] .tabState {
+  color: #7ff0b8;
+}
+@media (max-width: 560px) {
+  .tabRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tab {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+}
+.jump {
+  margin-top: 6px;
+  padding: 6px 12px;
+  border: 1px solid rgb(127 240 184 / 0.45);
+  border-radius: 999px;
+  background: rgb(127 240 184 / 0.08);
+  color: #7ff0b8;
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.jump:hover {
+  background: rgb(127 240 184 / 0.16);
+}

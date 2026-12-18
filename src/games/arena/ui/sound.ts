@@ -11,7 +11,8 @@ type Ctx = { ac: AudioContext; out: GainNode; noise: AudioBuffer };
 
 let ctx: Ctx | null = null;
 let muted = false;
-let crowd: { src: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode } | null = null;
+type Crowd = { srcs: AudioBufferSourceNode[]; layers: GainNode[]; master: GainNode; tone: BiquadFilterNode; level: number; timer: number };
+let crowd: Crowd | null = null;
 let hooves: { id: number } | null = null;
 
 const MUTE_KEY = "simp-arena-muted";
@@ -109,37 +110,125 @@ function bell(at: number, rings = 1) {
   }
 }
 
-/** the crowd bed: low-passed noise whose level follows the action */
+/**
+ * The crowd: a room full of people, built from noise. Three murmur layers sit in the bands where
+ * voices live (chest, vowels, sibilance), each drifting in level on its own so the bed never
+ * sounds like a steady hiss; on top of it, scattered handclaps and the odd whistle whose density
+ * follows the action. `level` 0 (a quiet room between rounds) .. 1.4 (a KO).
+ */
+const MURMUR = [
+  { f: 320, q: 0.9, g: 1.0 },
+  { f: 850, q: 1.3, g: 0.75 },
+  { f: 2300, q: 1.6, g: 0.32 },
+];
+
 function crowdLevel(level: number) {
   const c = live();
   if (!c) return;
   if (!crowd) {
-    const src = c.ac.createBufferSource();
-    src.buffer = c.noise;
-    src.loop = true;
-    const filter = c.ac.createBiquadFilter();
-    filter.type = "bandpass";
-    filter.frequency.value = 700;
-    filter.Q.value = 0.5;
-    const gain = c.ac.createGain();
-    gain.gain.value = 0.0001;
-    src.connect(filter).connect(gain).connect(c.out);
-    src.start();
-    crowd = { src, gain, filter };
+    const master = c.ac.createGain();
+    master.gain.value = 0.0001;
+    const tone = c.ac.createBiquadFilter();
+    tone.type = "lowpass";
+    tone.frequency.value = 1800;
+    tone.connect(master).connect(c.out);
+    const srcs: AudioBufferSourceNode[] = [];
+    const layers: GainNode[] = [];
+    for (const m of MURMUR) {
+      const src = c.ac.createBufferSource();
+      src.buffer = c.noise;
+      src.loop = true;
+      const f = c.ac.createBiquadFilter();
+      f.type = "bandpass";
+      f.frequency.value = m.f;
+      f.Q.value = m.q;
+      const g = c.ac.createGain();
+      g.gain.value = m.g;
+      src.connect(f).connect(g).connect(tone);
+      src.start(0, Math.random() * 1.8);
+      srcs.push(src);
+      layers.push(g);
+    }
+    const cr: Crowd = { srcs, layers, master, tone, level: 0, timer: 0 };
+    // the room breathes: every beat each layer drifts, claps and whistles pop up with the excitement
+    cr.timer = window.setInterval(() => {
+      const cc = live();
+      if (!cc || crowd !== cr) return;
+      const t = cc.ac.currentTime;
+      cr.layers.forEach((g, i) => g.gain.setTargetAtTime(MURMUR[i].g * (0.55 + 0.6 * Math.random()), t, 0.35));
+      const L = cr.level;
+      if (Math.random() < 0.12 + 0.35 * L) claps(0.05 + Math.random() * 0.2, 2 + Math.floor(Math.random() * (3 + 8 * L)), 0.05 + 0.07 * Math.min(1, L));
+      if (L > 0.75 && Math.random() < 0.12 * L) whistle(Math.random() * 0.3);
+    }, 260);
+    crowd = cr;
   }
   const t = c.ac.currentTime;
-  crowd.gain.gain.setTargetAtTime(Math.max(0.0001, 0.05 * level), t, 0.25);
-  crowd.filter.frequency.setTargetAtTime(500 + 700 * level, t, 0.25);
+  crowd.level = level;
+  crowd.master.gain.setTargetAtTime(Math.max(0.0001, 0.09 * Math.min(1.6, level) + 0.012), t, 0.3);
+  // an excited crowd is brighter (more voices shouting, fewer talking)
+  crowd.tone.frequency.setTargetAtTime(1300 + 1700 * Math.min(1.4, level), t, 0.3);
+}
+
+/** a handful of people clapping: short bright noise ticks, loosely in time */
+function claps(at: number, n: number, peak: number) {
+  for (let i = 0; i < n; i++) noise(at + i * (0.11 + Math.random() * 0.05) + Math.random() * 0.03, 0.018, 1500 + Math.random() * 900, 1.1, peak * (0.6 + 0.4 * Math.random()));
+}
+
+/** someone in the crowd whistling: a two-finger rise and fall */
+function whistle(at: number) {
+  const f = 1900 + Math.random() * 700;
+  tone(f, at, 0.22, "sine", 0.03, f * 1.18);
+  tone(f * 1.18, at + 0.22, 0.32, "sine", 0.028, f * 0.92);
+}
+
+/** the whole room reacts: a roar that swells and fades (`size` 0.5 .. 1.5) */
+function roar(size: number) {
+  const c = live();
+  if (!c) return;
+  noise(0, 1.1 + 0.8 * size, 700, 0.7, 0.12 + 0.12 * size, 1400);
+  noise(0.05, 1.0 + 0.9 * size, 1700, 1.0, 0.06 + 0.07 * size, 2400);
+  claps(0.35, 6 + Math.floor(10 * size), 0.09);
+  if (size > 0.9) {
+    whistle(0.5);
+    whistle(0.9 + Math.random() * 0.3);
+  }
+}
+
+/** "ooooh": the crowd sucks in a breath at a near miss */
+function ooh() {
+  const c = live();
+  if (!c) return;
+  const t = c.ac.currentTime;
+  for (const [f, pk] of [
+    [380, 0.12],
+    [720, 0.07],
+  ] as const) {
+    const src = c.ac.createBufferSource();
+    src.buffer = c.noise;
+    const bp = c.ac.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.Q.value = 5;
+    bp.frequency.setValueAtTime(f, t);
+    bp.frequency.linearRampToValueAtTime(f * 0.82, t + 0.9);
+    const g = c.ac.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(pk, t + 0.25);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.0);
+    src.connect(bp).connect(g).connect(c.out);
+    src.start(t, Math.random() * 1.5);
+    src.stop(t + 1.05);
+  }
 }
 
 function stopCrowd() {
   if (!crowd || !ctx) return;
-  const { src, gain } = crowd;
+  const { srcs, master, timer } = crowd;
   crowd = null;
+  clearInterval(timer);
   const t = ctx.ac.currentTime;
-  gain.gain.cancelScheduledValues(t);
-  gain.gain.setTargetAtTime(0.0001, t, 0.3);
-  src.stop(t + 1.5);
+  master.gain.cancelScheduledValues(t);
+  master.gain.setTargetAtTime(0.0001, t, 0.4);
+  for (const s of srcs) s.stop(t + 2);
 }
 
 function stopHooves() {
@@ -176,6 +265,7 @@ export const sfx = {
     if (p > 0.6) {
       noise(0, 0.03, 4200, 3, 0.18);
       crowdLevel(1);
+      roar(0.5);
       setTimeout(() => crowdLevel(0.6), 900);
     }
   },
@@ -185,14 +275,20 @@ export const sfx = {
     tone(180, 0, 0.07, "sine", 0.12, 120);
   },
   /** a swing at air */
-  whiff() {
+  whiff(big = false) {
     noise(0, 0.16, 900, 1.2, 0.1, 2600, "bandpass");
+    if (big) ooh();
+  },
+  /** keep the crowd going in the background (a viewer who turned the sound on mid-show) */
+  crowd(level = 0.55) {
+    if (!crowd) crowdLevel(level);
   },
   /** down on the canvas: a heavy thud and the crowd roars */
   knockdown() {
     tone(70, 0, 0.45, "sine", 0.7, 32);
     noise(0, 0.25, 500, 0.8, 0.35, 120, "lowpass");
     crowdLevel(1.2);
+    roar(1);
     setTimeout(() => crowdLevel(0.7), 2200);
   },
   /** one number of the referee's count */
@@ -211,6 +307,8 @@ export const sfx = {
     noise(0, 0.35, 400, 0.8, 0.4, 100, "lowpass");
     bell(0.35, 3);
     crowdLevel(1.4);
+    roar(1.5);
+    setTimeout(() => roar(0.8), 1400);
     setTimeout(() => crowdLevel(0.8), 3000);
   },
   /** a rooster's crow (Moncock): a rising then falling nasal sweep */
@@ -245,6 +343,7 @@ export const sfx = {
     noise(0, 0.03, 6000, 2, 0.12);
     tone(1568, 0.05, 0.4, "triangle", 0.1);
     crowdLevel(1.3);
+    roar(1.2);
     setTimeout(() => crowdLevel(0.6), 2500);
   },
 

@@ -7,7 +7,7 @@ import styles from "./hub.module.css";
 
 export const metadata: Metadata = {
   title: "games",
-  description: "pick your table: the simp machine, roulette, 21, chog fight, moncock fight and the molandak derby. SIMP Points only.",
+  description: "solo games (the simp machine, roulette, 21) any time, and live games (chog fight, the molandak derby, moncock fight) with everyone watching, each with a round every 5 minutes. SIMP Points only.",
 };
 
 const fmt = (n: number) => n.toLocaleString("en-US");
@@ -19,21 +19,21 @@ const LOOK: Record<string, { room: "floor" | "arena"; neon: string; kind: string
   slot: { room: "floor", neon: "#ff3fae", kind: "slot" },
   roulette: { room: "floor", neon: "#ffb547", kind: "wheel" },
   blackjack: { room: "floor", neon: "#85e6ff", kind: "cards" },
-  "chog-fight": { room: "arena", neon: "#b892ff", kind: "3 rounds" },
-  "moncock-fight": { room: "arena", neon: "#ff8a4c", kind: "3 rounds" },
-  "molandak-race": { room: "arena", neon: "#7ff0b8", kind: "3 laps" },
+  "chog-fight": { room: "arena", neon: "#b892ff", kind: "live" },
+  "moncock-fight": { room: "arena", neon: "#ff8a4c", kind: "live" },
+  "molandak-race": { room: "arena", neon: "#7ff0b8", kind: "live" },
 };
 
 const ROOMS = [
-  { id: "floor", sign: "The Floor", line: "The house classics: one lever, one wheel, one shoe." },
-  { id: "arena", sign: "The Arena", line: "Back a fighter or a racer. Odds are fixed before you bet." },
+  { id: "floor", sign: "Solo games", line: "Just you and the house, any time: one lever, one wheel, one shoe." },
+  { id: "arena", sign: "Live games", line: "Each runs a round every 5 minutes, staggered: one is on while the other two take bets. Watch together, bet before the bell." },
 ] as const;
 
 function Cabinet({ g }: { g: GameEntry }) {
   const look = LOOK[g.id] ?? { room: "floor", neon: "#ff3fae", kind: "game" };
   const no = String(GAMES.indexOf(g) + 1).padStart(2, "0");
   return (
-    <TiltCard href={g.route} className={styles.cabinet} style={{ "--neon": look.neon } as CSSProperties} label={`Play ${g.name}`}>
+    <TiltCard href={g.route} className={styles.cabinet} style={{ "--neon": look.neon } as CSSProperties} label={look.room === "arena" ? `Watch and bet on ${g.name}, live` : `Play ${g.name}`}>
       <span className={styles.bulbs} aria-hidden />
       <span className={styles.art} aria-hidden>
         {/* eslint-disable-next-line @next/next/no-img-element -- a still of the game's own 3D room, pre-encoded */}
@@ -51,7 +51,7 @@ function Cabinet({ g }: { g: GameEntry }) {
         <span className={styles.foot}>
           <span className={styles.stakes}>{`${fmt(g.minBet)}–${fmt(g.maxBet)} pts a ${g.playUnit ?? "play"}`}</span>
           <span className={styles.play}>
-            Play <span aria-hidden>→</span>
+            {look.room === "arena" ? "Watch & bet" : "Play"} <span aria-hidden>→</span>
           </span>
         </span>
       </span>

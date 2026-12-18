@@ -13,7 +13,7 @@
 import { createHmac, randomBytes, webcrypto } from "node:crypto";
 import { settle } from "../engine";
 import { verifyRound } from "../fair";
-import { LIVE } from "../live/schedule";
+import { LIVE, LIVE_GAMES, roundsAt, type LiveGame } from "../live/schedule";
 import type { LiveBetResponse, LiveMine, LivePublic } from "../live/types";
 
 if (!globalThis.crypto) (globalThis as unknown as { crypto: Crypto }).crypto = webcrypto as unknown as Crypto;
@@ -63,15 +63,22 @@ async function grant(address: string, amount: number) {
   const r = await call<{ balance: number }>(session(ADMIN), "/api/admin/points/grant", { address, amount, bucket: "active", note: "live api test", mode: "grant", refId: `livetest-${randomBytes(6).toString("hex")}` });
   if (r.status !== 200) throw new Error(`grant failed ${r.status} ${JSON.stringify(r.body)}`);
 }
-const pub = async () => (await call<LivePublic>(null, `/api/games/arena/live?k=${Date.now()}`)).body;
+// the game whose betting has the most time left (one of the three always has a minute or more)
+const pickGame = (): LiveGame => roundsAt(Date.now()).sort((a, b) => b.lockAt - a.lockAt)[0].game;
+let G: LiveGame = pickGame();
+const pub = async (game: LiveGame = G) => (await call<LivePublic>(null, `/api/games/arena/live?game=${game}&k=${Date.now()}`)).body;
 
-// wait for a round with at least 60 s of betting left
 let p = await pub();
 while (p.now > p.slot.lockAt - 60_000) {
-  const wait = p.slot.closeAt - p.now + 500;
-  console.log(`  …waiting ${Math.round(wait / 1000)} s for the next round to open`);
-  await sleep(wait);
+  console.log(`  …${p.slot.game} closes too soon; waiting 20 s`);
+  await sleep(20_000);
+  G = pickGame();
   p = await pub();
+}
+// every game answers with its own round
+for (const g of LIVE_GAMES) {
+  const x = await pub(g);
+  ok(x.slot.game === g && x.lineup && /^[0-9a-f]{64}$/.test(x.serverSeedHash), `GET ?game=${g}: its own round #${x.slot.slot}`);
 }
 ok(p.lineup.entrants.length > 1 && /^[0-9a-f]{64}$/.test(p.serverSeedHash) && p.reveal === null, `public round: ${p.slot.game} #${p.slot.slot}, lineup + hash, no reveal while betting`);
 ok(p.bots.length >= 3 && p.bots.length <= 5, `${p.bots.length} bots on the round`);
@@ -84,7 +91,7 @@ await grant(player, 1_000);
 await grant(twin, 1_000);
 await grant(poor, 20);
 const me = session(player);
-const bet = { slot: p.slot.slot, pick: 0, stake: 50, serverSeedHash: p.serverSeedHash };
+const bet = { game: G, slot: p.slot.slot, pick: 0, stake: 50, serverSeedHash: p.serverSeedHash };
 
 ok((await call(null, "/api/games/arena/live/bet", bet)).status === 401, "signed out: 401");
 ok((await call(me, "/api/games/arena/live/bet", bet, { origin: "https://evil.example" })).status === 403, "cross-site: 403");
@@ -93,6 +100,7 @@ ok((await call(me, "/api/games/arena/live/bet", { ...bet, pick: 9 })).status ===
 const stale = await call(me, "/api/games/arena/live/bet", { ...bet, serverSeedHash: "0".repeat(64) });
 ok(stale.status === 409 && stale.body.code === "stale", "stale commitment: 409 stale");
 ok((await call(me, "/api/games/arena/live/bet", { ...bet, slot: bet.slot - 1 })).status === 409, "another round: 409");
+ok((await call(me, "/api/games/arena/live/bet", { ...bet, game: "slot" })).status === 400, "not a live game: 400");
 
 const first = await call<LiveBetResponse>(me, "/api/games/arena/live/bet", bet);
 ok(first.status === 200 && first.body.bet.status === "placed" && first.body.balance === 950, `bet placed, balance 950 (got ${first.status} ${first.body.balance})`);
@@ -131,7 +139,7 @@ ok(v.hashOk && v.outcomeOk, "the revealed round re-verifies");
 // the show ends: the bet settles on the bettor's next look
 await sleep(Math.max(0, p.slot.lockAt + rv.showMs - Date.now() + 1_000));
 const mine = (await call<LiveMine>(me, "/api/games/arena/live/me")).body;
-const b = mine.bets.find((x) => x.slot === p.slot.slot);
+const b = mine.bets.find((x) => x.slot === p.slot.slot && x.game === p.slot.game);
 ok(b?.status === "settled" && b.win === want, `settled: win ${b?.win} (expected ${want})`);
 ok(mine.balance === 1_000 - 50 + want, `balance moved by exactly win − stake (${mine.balance})`);
 const mine2 = (await call<LiveMine>(me, "/api/games/arena/live/me")).body;
@@ -140,5 +148,5 @@ await sleep(3_500);
 const done = await pub();
 ok(Array.isArray(done.results), "results published for the round");
 
-console.log(`\n${passed} passed, ${failed} failed (round ${p.slot.slot}, ${LIVE.rotation.length}-game cycle)`);
+console.log(`\n${passed} passed, ${failed} failed (${p.slot.game} round ${p.slot.slot}; ${LIVE_GAMES.length} games, each every ${LIVE.cycleMs / 60000} min)`);
 if (failed) process.exit(1);

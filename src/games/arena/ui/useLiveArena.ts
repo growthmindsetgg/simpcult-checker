@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_BET } from "../config";
 import { settle } from "../engine";
 import { verifyRound } from "../fair";
-import { LIVE, phaseAt, type LivePhase } from "../live/schedule";
+import { LIVE, phaseAt, type LiveGame, type LivePhase } from "../live/schedule";
 import type { LiveBetRecord, LiveBetResponse, LiveError, LiveMine, LivePublic } from "../live/types";
 import { arenaShow } from "./showStore";
 import { conduct } from "./conductor";
@@ -12,7 +12,7 @@ import { demoOn } from "./demo";
 import { loadMuted, setMuted as persistMuted, sfx, unlock } from "./sound";
 
 /**
- * The live arena's client: one shared round for everyone. The server's clock decides everything
+ * One live game's client: its shared round, the same for everyone. The server's clock decides everything
  * (the slot, the lock, the reveal); this hook keeps a clock offset, fetches the public round on a
  * schedule (a few seconds apart while betting, once at the lock for the reveal, once after the
  * show for results, once when the next round opens), and starts the show at the shared moment, so
@@ -26,7 +26,7 @@ export type Verification = "none" | "checking" | "ok" | "fail";
 type Res<T> = { ok: true; data: T; age: number } | { ok: false; status: number; err: LiveError };
 
 /** the bettors list refreshes this often while betting (the bots arrive on the client's own clock) */
-const POLL_BETTING_MS = 20_000;
+const POLL_BETTING_MS = 30_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 async function get<T>(url: string, init?: RequestInit): Promise<Res<T>> {
@@ -40,7 +40,10 @@ async function get<T>(url: string, init?: RequestInit): Promise<Res<T>> {
   }
 }
 
-export function useLiveArena() {
+/** demo mode's pretend wallet, shared by the three games' rooms (switching games keeps it) */
+const demoStore: { current: { balance: number; bets: LiveBetRecord[] } | null } = { current: null };
+
+export function useLiveArena(game: LiveGame) {
   const [pub, setPub] = useState<LivePublic | null>(null);
   const [mine, setMine] = useState<LiveMine | null>(null);
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
@@ -55,13 +58,20 @@ export function useLiveArena() {
   const lastSlot = useRef<number | null>(null);
   const shown = useRef<number | null>(null);
   const stopSound = useRef<(() => void) | null>(null);
-  const demo = useRef<{ balance: number; bets: LiveBetRecord[] } | null>(null);
 
   const serverNow = useCallback(() => Date.now() + offset.current, []);
 
   useEffect(() => {
     void Promise.resolve().then(() => setMutedState(loadMuted()));
-    return () => stopSound.current?.();
+    // the first tap anywhere on the page wakes the sound up (browsers only allow audio after one),
+    // so a viewer who only watches still hears the crowd
+    const wake = () => unlock();
+    window.addEventListener("pointerdown", wake, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", wake);
+      stopSound.current?.();
+      sfx.end();
+    };
   }, []);
   const toggleMute = useCallback(() => {
     setMutedState((m) => {
@@ -74,7 +84,7 @@ export function useLiveArena() {
   /* ── the public round ── */
   const loadPublic = useCallback(async (key: string) => {
     const t0 = Date.now();
-    const r = await get<LivePublic>(`/api/games/arena/live?k=${encodeURIComponent(key)}`);
+    const r = await get<LivePublic>(`/api/games/arena/live?game=${game}&k=${encodeURIComponent(key)}`);
     if (!r.ok) return null;
     // the CDN may hand back a copy a few seconds old: its Age corrects the server's `now`
     offset.current = r.data.now + r.age * 1000 + (Date.now() - t0) / 2 - Date.now();
@@ -87,14 +97,14 @@ export function useLiveArena() {
     lastSlot.current = r.data.slot.slot;
     setPub(r.data);
     return r.data;
-  }, []);
+  }, [game]);
 
   /* ── your balance and bets ── */
   const loadMine = useCallback(async () => {
     if (demoOn()) {
-      demo.current ??= { balance: 10_000, bets: [] };
+      demoStore.current ??= { balance: 10_000, bets: [] };
       setSignedIn(true);
-      setMine({ now: serverNow(), balance: demo.current.balance, bets: [...demo.current.bets] });
+      setMine({ now: serverNow(), balance: demoStore.current.balance, bets: [...demoStore.current.bets] });
       return;
     }
     const r = await get<LiveMine>("/api/games/arena/live/me", { cache: "no-store" });
@@ -168,7 +178,12 @@ export function useLiveArena() {
   const reveal = pub?.reveal ?? null;
   const t = now || pub?.now || 0;
   const phase: LivePhase = slot ? phaseAt(slot, t, reveal?.showMs) : "betting";
-  const myBet = useMemo(() => (slot && mine ? (mine.bets.find((b) => b.slot === slot.slot && b.status !== "void") ?? null) : null), [mine, slot]);
+  // the room while bets are open: a low murmur of people finding their seats
+  useEffect(() => {
+    if (phase !== "betting" || muted) return;
+    sfx.crowd(0.22);
+  }, [phase, muted, t]);
+  const myBet = useMemo(() => (slot && mine ? (mine.bets.find((b) => b.game === slot.game && b.slot === slot.slot && b.status !== "void") ?? null) : null), [mine, slot]);
   const shownPick = myBet ? myBet.pick : pick;
 
   /* the stage: the lineup while betting; the show from the shared start once revealed */
@@ -232,18 +247,19 @@ export function useLiveArena() {
     sfx.bet();
     setPlacing(true);
     setMessage(null);
-    const body = { slot: pub.slot.slot, pick, stake, serverSeedHash: pub.serverSeedHash };
+    const body = { game: pub.slot.game, slot: pub.slot.slot, pick, stake, serverSeedHash: pub.serverSeedHash };
     // optimistic: the card shows your bet now; the server's answer confirms or undoes it
     const optimistic: LiveBetRecord = { slot: pub.slot.slot, game: pub.slot.game, hash: pub.serverSeedHash, pick, stake, at: t, status: "placing" };
-    setMine((m) => (m ? { ...m, bets: [optimistic, ...m.bets.filter((b) => b.slot !== optimistic.slot)] } : m));
+    const other = (b: LiveBetRecord, o: LiveBetRecord) => b.slot !== o.slot || b.game !== o.game;
+    setMine((m) => (m ? { ...m, bets: [optimistic, ...m.bets.filter((b) => other(b, optimistic))] } : m));
     if (demoOn()) {
-      demo.current ??= { balance: 10_000, bets: [] };
-      if (demo.current.balance < stake) {
+      demoStore.current ??= { balance: 10_000, bets: [] };
+      if (demoStore.current.balance < stake) {
         setMessage("not enough pretend points for that stake");
         await loadMine();
       } else {
-        demo.current.balance -= stake;
-        demo.current.bets.unshift({ ...optimistic, status: "placed" });
+        demoStore.current.balance -= stake;
+        demoStore.current.bets.unshift({ ...optimistic, status: "placed" });
         await loadMine();
       }
       setPlacing(false);
@@ -259,7 +275,7 @@ export function useLiveArena() {
     }
     setPlacing(false);
     if (res && res.ok) {
-      setMine((m) => (m ? { ...m, balance: res.data.balance ?? m.balance, bets: [res.data.bet, ...m.bets.filter((b) => b.slot !== res.data.bet.slot)] } : m));
+      setMine((m) => (m ? { ...m, balance: res.data.balance ?? m.balance, bets: [res.data.bet, ...m.bets.filter((b) => other(b, res.data.bet))] } : m));
       void loadPublic(`mybet-${Date.now()}`);
       return;
     }
@@ -274,18 +290,19 @@ export function useLiveArena() {
 
   /* demo: settle your pretend bet when the show ends */
   useEffect(() => {
-    if (!demoOn() || !demo.current || !pub?.reveal || phase !== "result") return;
-    const d = demo.current;
+    if (!demoOn() || !demoStore.current || !pub?.reveal || phase !== "result") return;
+    const d = demoStore.current;
     const { slot: si, lineup, reveal: rv } = pub;
-    if (!d.bets.some((b) => b.slot === si.slot && b.status === "placed")) return;
+    const ours = (b: LiveBetRecord) => b.slot === si.slot && b.game === si.game && b.status === "placed";
+    if (!d.bets.some(ours)) return;
     let gain = 0;
     const bets = d.bets.map((b): LiveBetRecord => {
-      if (b.slot !== si.slot || b.status !== "placed") return b;
+      if (!ours(b)) return b;
       const w = settle(lineup, b.pick, b.stake, rv.winner).win;
       gain += w;
       return { ...b, status: "settled", win: w };
     });
-    demo.current = { balance: d.balance + gain, bets };
+    demoStore.current = { balance: d.balance + gain, bets };
     void Promise.resolve().then(loadMine);
   }, [pub, phase, loadMine]);
 

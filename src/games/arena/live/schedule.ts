@@ -1,62 +1,123 @@
 /**
  * The live arena's clock and its bots. Pure and isomorphic (server, browser, the sim), no I/O.
  *
- * Everyone watches the SAME round. Time is cut into 5-minute slots from a fixed epoch; slot n runs
- * `rotation[n % 3]`, so the cycle is Chog Fight → Molandak Derby → Moncock Fight → … with no
- * scheduler to fail: any server or browser derives the current slot from the clock alone.
+ * Three live games, each with its own round every 5 minutes, staggered so their shows follow one
+ * another: Chog Fight's bell at 0:00 of the cycle (a 110 s show), the Molandak Derby's gates at
+ * 2:03 (≤ 40 s), Moncock Fight's bell at 2:56 (110 s), about 13 s between shows. Each game's
+ * betting opens ~15 s after its own show ends (the result stays up that long), so at most one show
+ * is on at a time and, while it runs, the other two games are both taking bets (bar a couple of
+ * seconds at each handover). No scheduler to fail: any server or browser derives every round from
+ * the clock.
  *
- *   openAt ─── betting (175 s) ─── lockAt ─── the show (a fight is 110.2 s, a race ≤ 40 s) ─── result ─── next slot
+ *   openAt ─── betting (betMs) ─── lockAt ─── the show ─── result (~15 s) ─── closeAt = the game's next openAt
  *
- * Fairness: the slot's server seed is HMAC(secret, "<tag>:<slot>") (server only). Its sha256 is
- * public from the moment the slot opens and fixes the lineup and odds (engine.lineupFor). The
+ * Fairness: a round's server seed is HMAC(secret, "<tag>:<game>:<slot>") (server only). Its sha256
+ * is public from the moment the round opens and fixes the lineup and odds (engine.lineupFor). The
  * winner and the show use the same commit–reveal as solo rounds (fair.winnerFor / scriptFor) with
- * a public client seed "live-<slot>" and nonce = slot; the seed is revealed at lock, when betting
- * has closed, so anyone can re-check the round with fair.verifyRound.
+ * a public client seed "live-<game>-<slot>" and nonce = slot; the seed is revealed at the lock,
+ * when betting has closed, so anyone can re-check the round with fair.verifyRound.
  */
 import { BET_STEPS, type ArenaGameId } from "../config";
 import type { Lineup } from "../engine";
 
+export const LIVE_GAMES = ["chog-fight", "molandak-race", "moncock-fight"] as const satisfies readonly ArenaGameId[];
+export type LiveGame = (typeof LIVE_GAMES)[number];
+
 export const LIVE = {
-  slotMs: 300_000,
-  /** betting is open for this long from the slot's start */
-  betMs: 175_000,
+  /** each game runs a round this often */
+  cycleMs: 300_000,
+  /** each game's betting is open this long before its lock: the cycle less its longest show and ~15 s of result */
+  betMs: { "chog-fight": 175_000, "molandak-race": 245_000, "moncock-fight": 175_000 } satisfies Record<LiveGame, number>,
   /** the server refuses a bet this close to the lock (network time); the UI closes earlier */
   serverGraceMs: 1_000,
   clientGraceMs: 3_000,
-  /** slot 0 starts here (UTC) */
+  /** cycle 0 starts here (UTC) */
   epoch: Date.UTC(2026, 11, 18, 0, 0, 0),
-  rotation: ["chog-fight", "molandak-race", "moncock-fight"] as const satisfies readonly ArenaGameId[],
-  /** domain separation for the slot seed; bump if the derivation ever changes */
-  tag: "simp-arena-live:v1",
+  /** where in the cycle each game's betting closes and its show starts */
+  lockOffsetMs: { "chog-fight": 0, "molandak-race": 123_000, "moncock-fight": 176_000 } satisfies Record<LiveGame, number>,
+  /** the longest each game's show can run (fights are always 110.2 s; a race is ≤ 39.8 s); the sim checks it */
+  showMaxMs: { "chog-fight": 110_200, "molandak-race": 40_000, "moncock-fight": 110_200 } satisfies Record<LiveGame, number>,
+  /** domain separation for the round seed; bump if the derivation ever changes */
+  tag: "simp-arena-live:v2",
 } as const;
 
+export const isLiveGame = (g: unknown): g is LiveGame => typeof g === "string" && (LIVE_GAMES as readonly string[]).includes(g);
+
 export type SlotInfo = {
+  game: LiveGame;
+  /** the game's round number (each game counts its own) */
   slot: number;
-  game: ArenaGameId;
   openAt: number;
   lockAt: number;
-  /** the next slot opens (this slot's result shows until then) */
+  /** the game's next round opens (this round's result shows until then) */
   closeAt: number;
 };
 
-export const slotAt = (now: number): number => Math.floor((now - LIVE.epoch) / LIVE.slotMs);
+/** the game's round that is open (betting, showing or showing its result) at `now` */
+export const slotAt = (game: LiveGame, now: number): number => Math.floor((now - LIVE.epoch - LIVE.lockOffsetMs[game] + LIVE.betMs[game]) / LIVE.cycleMs);
 
-export function slotInfo(slot: number): SlotInfo {
-  const openAt = LIVE.epoch + slot * LIVE.slotMs;
-  const game = LIVE.rotation[((slot % 3) + 3) % 3];
-  return { slot, game, openAt, lockAt: openAt + LIVE.betMs, closeAt: openAt + LIVE.slotMs };
+export function slotInfo(game: LiveGame, slot: number): SlotInfo {
+  const lockAt = LIVE.epoch + slot * LIVE.cycleMs + LIVE.lockOffsetMs[game];
+  const openAt = lockAt - LIVE.betMs[game];
+  return { game, slot, openAt, lockAt, closeAt: openAt + LIVE.cycleMs };
 }
 
-export const liveClientSeed = (slot: number) => `live-${slot}`;
-export const liveRoundId = (slot: number, game: ArenaGameId) => `live-${game}-${slot}`;
+export const liveClientSeed = (game: LiveGame, slot: number) => `live-${game}-${slot}`;
+export const liveRoundId = (game: LiveGame, slot: number) => `live-${game}-${slot}`;
+/** a round's name in storage and in-memory maps */
+export const roundKey = (game: LiveGame, slot: number) => `${game}:${slot}`;
 
 export type LivePhase = "betting" | "showing" | "result";
-/** the phase at `now` for a slot whose show lasts `showMs` (unknown before the reveal: then betting/showing only) */
+/** the phase at `now` for a round whose show lasts `showMs` (unknown before the reveal: the game's longest is assumed) */
 export function phaseAt(info: SlotInfo, now: number, showMs?: number): LivePhase {
   if (now < info.lockAt) return "betting";
-  if (showMs === undefined || now < info.lockAt + showMs) return "showing";
+  if (now < info.lockAt + (showMs ?? LIVE.showMaxMs[info.game])) return "showing";
   return "result";
 }
+
+/** every game's current round at `now` */
+export const roundsAt = (now: number): SlotInfo[] => LIVE_GAMES.map((g) => slotInfo(g, slotAt(g, now)));
+
+/** the next `n` show starts (locks) after `now`, across the three games */
+export function upcomingLocks(now: number, n: number): SlotInfo[] {
+  const out: SlotInfo[] = [];
+  for (const g of LIVE_GAMES) {
+    let k = slotAt(g, now);
+    for (let i = 0; i < n + 1; i++, k++) {
+      const info = slotInfo(g, k);
+      if (info.lockAt > now) out.push(info);
+    }
+  }
+  return out.sort((a, b) => a.lockAt - b.lockAt).slice(0, n);
+}
+
+/**
+ * The game on stage for someone following the action: the latest show to start (its result stays
+ * up until the next show's bell).
+ */
+export function onStage(now: number): LiveGame {
+  let best: SlotInfo | null = null;
+  for (const g of LIVE_GAMES) {
+    let info = slotInfo(g, slotAt(g, now));
+    if (info.lockAt > now) info = slotInfo(g, info.slot - 1);
+    if (!best || info.lockAt > best.lockAt) best = info;
+  }
+  return best!.game;
+}
+
+/**
+ * What to put on screen first: the show that's on; between shows, the one that starts next (it's
+ * taking bets now).
+ */
+export function featuredGame(now: number): LiveGame {
+  const rs = roundsAt(now);
+  const on = rs.find((r) => phaseAt(r, now) === "showing");
+  if (on) return on.game;
+  return upcomingLocks(now, 1)[0]?.game ?? LIVE_GAMES[0];
+}
+
+/** how long a game's betting runs, for its bots (any other game id: the shortest window) */
+const botWindow = (g: string) => (isLiveGame(g) ? LIVE.betMs[g] : Math.min(...Object.values(LIVE.betMs)));
 
 /* ── bots ────────────────────────────────────────────────────────────────────────────────────
  * A handful of computer bettors so a quiet room still feels alive. They are marked as bots
@@ -121,7 +182,7 @@ export function botBets(hash: string, lineup: Lineup): BotBet[] {
     const choices = STAKES[b.style];
     const stake = choices[Math.floor(r() * choices.length)];
     if (!(BET_STEPS as readonly number[]).includes(stake)) throw new Error(`bot stake ${stake} is not a bet step`);
-    out.push({ bot: b.id, name: b.name, style: b.style, pick, stake, at: Math.round(4_000 + r() * (LIVE.betMs - 12_000)) });
+    out.push({ bot: b.id, name: b.name, style: b.style, pick, stake, at: Math.round(4_000 + r() * (botWindow(lineup.game) - 12_000)) });
   });
   return out.sort((a, b) => a.at - b.at);
 }

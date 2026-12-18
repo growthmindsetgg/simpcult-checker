@@ -30,7 +30,7 @@ function fightCues(script: AnyScript, game: ArenaGameId, won: boolean | null): C
         cues.push({ at: e.hit, play: () => sfx.hit(e.down ? 1 : e.dmg / 15) });
         if (e.down) cues.push({ at: e.hit + 380, play: () => sfx.knockdown() });
       } else if (e.out === "block") cues.push({ at: e.hit, play: () => sfx.block() });
-      else cues.push({ at: e.hit - 60, play: () => sfx.whiff() });
+      else cues.push({ at: e.hit - 60, play: () => sfx.whiff(e.kind === "hook" || e.kind === "slam" || e.dmg >= 10) });
     } else if (e.k === "down") {
       for (let n = 0; n < e.count; n++) cues.push({ at: e.start + DOWN_COUNT.firstMs + n * DOWN_COUNT.stepMs, play: () => sfx.count() });
       cues.push({ at: e.end - DOWN_COUNT.riseMs, play: () => sfx.rise() });
@@ -86,6 +86,8 @@ export function conduct(game: ArenaGameId, script: AnyScript, won: boolean | nul
     }
     last = now;
     if (now >= end) return stop();
+    // the crowd stays on through the whole show (also for a viewer who turned the sound on late)
+    if (now > 0) sfx.crowd();
     raf = requestAnimationFrame(tick);
   };
   const stop = () => {

@@ -43,7 +43,7 @@ export interface KV {
   expire(key: string, ttlSec: number): Promise<void>;
 }
 
-class MemoryKV implements KV {
+export class MemoryKV implements KV {
   private m = new Map<string, { v: unknown; exp: number }>();
   private live(k: string) {
     const e = this.m.get(k);
@@ -124,8 +124,11 @@ if n == 1 then redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1])) end
 return n
 `;
 
-class UpstashKV implements KV {
-  constructor(private r: Redis) {}
+export class UpstashKV implements KV {
+  private r: Redis;
+  constructor(r: Redis) {
+    this.r = r;
+  }
   async get<T>(k: string) {
     return (await this.r.get<T>(k)) ?? null;
   }
