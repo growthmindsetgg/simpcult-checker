@@ -20,7 +20,8 @@ import { BET_STEPS, MAX_BET, MIN_BET } from "../config";
 import { lineupFor, settle, type Lineup, type Script } from "../engine";
 import { scriptFor, sha256Hex, winnerFor } from "../fair";
 import { showDuration } from "../ui/timeline";
-import { LIVE, LIVE_GAMES, botBets, isLiveGame, liveClientSeed, liveRoundId, roundKey, shortAddr, slotAt, slotInfo, upcomingLocks, type LiveGame, type SlotInfo } from "./schedule";
+import { FORM_WINDOW, formGuide, summarize, type FormGuide, type PastRound } from "./form";
+import { LIVE, LIVE_GAMES, botBets, isLiveGame, liveClientSeed, liveRoundId, liveScriptVersion, roundKey, shortAddr, slotAt, slotInfo, upcomingLocks, type LiveGame, type SlotInfo } from "./schedule";
 import type { LiveBetRecord, LiveBetResponse, LiveError, LiveMine, LivePayout, LivePublic } from "./types";
 
 export type LiveKV = {
@@ -103,7 +104,7 @@ export function liveArena(d: LiveDeps) {
         const lineup = lineupFor(game, hash);
         const clientSeed = liveClientSeed(game, slot);
         const winner = await winnerFor(game, lineup, seed, clientSeed, slot);
-        const script = await scriptFor(game, lineup, winner, seed, clientSeed, slot);
+        const script = (await scriptFor(game, lineup, winner, seed, clientSeed, slot, liveScriptVersion(game, slot))) as Script;
         return { info, seed, hash, lineup, winner, script, showMs: Math.ceil(showDuration(script)) };
       })();
       r.catch(() => rounds.delete(key));
@@ -152,10 +153,19 @@ export function liveArena(d: LiveDeps) {
         try {
           if (!FINAL.has(b.status)) {
             if (b.status === "placing") {
-              // the bet's debit never answered: retry it (idempotent). Taken → the bet stands.
+              // the bet's debit never answered. This retry runs after the reveal, so the outcome
+              // must not depend on what the bettor did since (spending the stake elsewhere to void a
+              // loser): the bet stands only if its debit went through before the lock (a duplicate
+              // receipt carries the ledger's original entry, and its time); a debit taken now is
+              // handed back and the bet is void. Idempotent: a failed refund is retried next time.
               try {
-                await d.points.debit(addr, b.stake, `game:${game}:bet`, roundId);
-                b = { ...b, status: "placed" };
+                const rcpt = (await d.points.debit(addr, b.stake, `game:${game}:bet`, roundId)) as { entry?: { ts?: unknown } } | null | undefined;
+                const ts = rcpt?.entry?.ts;
+                if (typeof ts === "number" && ts < r.info.lockAt) b = { ...b, status: "placed" };
+                else {
+                  await d.points.credit(addr, b.stake, `game:${game}:win`, `${roundId}:void`);
+                  b = { ...b, status: "void" };
+                }
               } catch (e) {
                 if (!d.points.isInsufficient(e)) throw e;
                 b = { ...b, status: "void" };
@@ -263,6 +273,10 @@ export function liveArena(d: LiveDeps) {
     // the cron's to-do list, written before the bet so a bet can never exist off the list (a listed
     // round with no bet left, say a refused one, is cleared by the cron)
     await d.kv.hset(K.open, roundKey(game, slot), now);
+    // checked again right before the bet is written: a request that stalled must not write a bet
+    // after the lock (the seed is public from then on, and a bet written after settlement would
+    // never settle). A stray to-do entry is harmless: the cron clears a listed round with no bets.
+    if (d.now() >= r.info.lockAt) throw new LiveBetError(409, { code: "closed", error: "bets are closed for this round." });
     if (!(await d.kv.hsetnx(K.bets(game, slot), addr, rec))) {
       const had = await d.kv.hget<LiveBetRecord>(K.bets(game, slot), addr);
       // the same bet sent twice (a retry): finish it rather than refuse it
@@ -274,7 +288,15 @@ export function liveArena(d: LiveDeps) {
       await d.kv.expire(K.bets(game, slot), BETS_TTL).catch(() => {});
     }
     try {
-      await d.points.debit(addr, stake, `game:${game}:bet`, roundId);
+      try {
+        await d.points.debit(addr, stake, `game:${game}:bet`, roundId);
+      } catch (e) {
+        if (d.points.isInsufficient(e)) throw e;
+        // one immediate retry (idempotent per round id): a bet left "placing" is only decided at
+        // settlement, after the result is public, when the bettor's balance (theirs to spend
+        // meanwhile) decides whether the debit is taken or the bet is voided
+        await d.points.debit(addr, stake, `game:${game}:bet`, roundId);
+      }
     } catch (e) {
       if (d.points.isInsufficient(e)) {
         await d.kv.hdel(K.bets(game, slot), addr);
@@ -347,7 +369,54 @@ export function liveArena(d: LiveDeps) {
     return { checked: todo.size, listed: Object.keys(listed).length, cleared };
   }
 
-  return { publicState, placeBet, mine, settleSlot, sweepRecent, round };
+  /* ── the form guide: computed from the seeds alone (no storage), cached per instance ── */
+  const past = new Map<string, Promise<PastRound>>();
+  function pastRound(game: LiveGame, slot: number): Promise<PastRound> {
+    const key = roundKey(game, slot);
+    let p = past.get(key);
+    if (!p) {
+      p = (async () => {
+        const info = slotInfo(game, slot);
+        const seed = await d.seed(game, slot);
+        const hash = await sha256Hex(seed);
+        const lineup = lineupFor(game, hash);
+        const clientSeed = liveClientSeed(game, slot);
+        const winner = await winnerFor(game, lineup, seed, clientSeed, slot);
+        const script = (await scriptFor(game, lineup, winner, seed, clientSeed, slot, liveScriptVersion(game, slot))) as Script;
+        return summarize(game, slot, info.lockAt, lineup, winner, script);
+      })();
+      p.catch(() => past.delete(key));
+      past.set(key, p);
+      // ~ a guide's window for each game, plus room for the next few rounds
+      if (past.size > LIVE_GAMES.length * (FORM_WINDOW + 8)) past.delete(past.keys().next().value!);
+    }
+    return p;
+  }
+  const guides = new Map<string, Promise<FormGuide>>();
+  /**
+   * The form guide for one of the game's rounds. Only rounds whose results are public (locked
+   * before `slot`'s round opened) are read, so the round open now (or an earlier one) is the
+   * latest anyone can ask about.
+   */
+  function form(game: LiveGame, slot: number): Promise<FormGuide> {
+    if (slot > slotAt(game, d.now())) throw new LiveBetError(400, { code: "bad-request", error: "that round hasn't opened yet" });
+    const key = roundKey(game, slot);
+    let g = guides.get(key);
+    if (!g) {
+      g = (async () => {
+        const r = await round(game, slot);
+        const rows: PastRound[] = [];
+        for (let k = slot - FORM_WINDOW; k < slot; k++) if (k >= 0) rows.push(await pastRound(game, k));
+        return formGuide(game, slot, r.info.lockAt, r.lineup, rows);
+      })();
+      g.catch(() => guides.delete(key));
+      guides.set(key, g);
+      if (guides.size > 12) guides.delete(guides.keys().next().value!);
+    }
+    return g;
+  }
+
+  return { publicState, placeBet, mine, settleSlot, sweepRecent, round, form };
 }
 
 export type LiveArena = ReturnType<typeof liveArena>;

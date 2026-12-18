@@ -33,7 +33,7 @@ import { FIGHT, eventIndexAt, fightFrame, fightOf, fightPlan, type FightPlan, ty
 import type { BlowKind } from "../../../engine";
 import { staminaAt } from "../fight/stamina";
 import { shotAt, stagingAt, traumaAt } from "../fight/director";
-import { FightOverlay } from "../fight/overlay";
+import { FightOverlay, screenBox, type ScreenBox } from "../fight/overlay";
 import { lookFor, type Quirk } from "../looks";
 import { shiftHsl } from "./materials";
 import { buildPitEnv } from "./env";
@@ -246,6 +246,7 @@ export function createMoncockWorld(opts: WorldOpts) {
   const rim = [0, 0];
   const v = new Vector3();
   const camTarget = new Vector3(0, 0.8, 0);
+  const crowdFocus = new Vector3();
   const bodyAt = new Vector3();
   const camPos = new Vector3();
   const look = new Vector3();
@@ -611,6 +612,8 @@ export function createMoncockWorld(opts: WorldOpts) {
     }
 
     fx.update(ms, camera, reduced);
+    // the crowd: a pure function of the plan and the real show clock (it watches the replay live)
+    pit.crowd.fight(round ? plan : null, round ? raw : -1, now, crowdFocus.set(0.5 * (birds[0].root.position.x + birds[1].root.position.x), 0.8, 0), reduced);
 
     // ── camera: the director's shot, framed for the aspect; a new shot cuts, a held one eases ──
     const cam = camera as PerspectiveCamera;
@@ -774,16 +777,25 @@ export function createMoncockWorld(opts: WorldOpts) {
     }
     cam.rotateZ(0.012 * sh * Math.sin(now * 37 + 0.7));
 
-    // the broadcast graphics
+    // the broadcast graphics (the knockdown and KO plates keep clear of the birds: their body volumes and feet)
     const L = st.lineup;
+    const boxes =
+      round && real && (real.phase === "ko" || real.down)
+        ? (birds.map((b, i) =>
+            screenBox(cam, [...vols[i].at.map((p, k) => ({ p, r: vols[i].r[k] })), { p: b.root.getWorldPosition(boxFeet[i]), r: 0.14 * b.root.scale.x }]),
+          ) as [ScreenBox | null, ScreenBox | null])
+        : undefined;
     overlay.update(
       cam,
       round ? real : null,
       raw,
       { names: [L?.entrants[0]?.name ?? "Moncock", L?.entrants[1]?.name ?? "Moncock"], colors: [L?.entrants[0]?.colors.accent ?? "#ef4444", L?.entrants[1]?.colors.accent ?? "#f97316"], winner },
       reduced,
+      boxes,
     );
   }
+
+  const boxFeet = [new Vector3(), new Vector3()];
 
   /** dev probe: where the birds are against the camera, and how close their bodies are */
   const dbg = { shot: "none" as string, focus: -1, reach: [] as [number, string, number][] };

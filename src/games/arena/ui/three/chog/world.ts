@@ -11,7 +11,7 @@ import type { Lineup } from "../../../engine";
 import { arenaShow } from "../../showStore";
 import { FIGHT, fightFrame, fightOf, fightPlan, type FightFrame, type FightPlan } from "../../timeline";
 import { shotAt, traumaAt } from "../fight/director";
-import { FightOverlay } from "../fight/overlay";
+import { FightOverlay, screenBox, type ScreenBox } from "../fight/overlay";
 import { Confetti, DizzyStars, Dust, FloorDisc, HpBar, ImpactStar, Spray } from "./fx";
 import { ARENA_GAMES } from "../../../config";
 import { lookFor, type Quirk } from "../looks";
@@ -36,7 +36,7 @@ const DEV_CAM = process.env.NODE_ENV !== "production" && typeof window !== "unde
 
 export class ChogWorld {
   group = new Group();
-  private kit = new ChogKit();
+  private kit: ChogKit;
   private set: RingSet;
   private fighters: [ChogFighter, ChogFighter];
   private poses: [Pose, Pose] = [new Pose(), new Pose()];
@@ -78,6 +78,8 @@ export class ChogWorld {
 
   constructor(private tier: Tier) {
     const high = tier.quality === "high";
+    // the shared parts, at the stage's quality (mid skips the glove laces: fewer draw calls on phones)
+    this.kit = new ChogKit(tier.quality);
     this.set = new RingSet(tier.quality, tier.constrained);
     this.fighters = [new ChogFighter(0, this.kit, high), new ChogFighter(1, this.kit, high)];
     this.discs = [new FloorDisc(high ? 0.42 : 0.62), new FloorDisc(high ? 0.42 : 0.62)];
@@ -294,6 +296,9 @@ export class ChogWorld {
       this.canvasDust.show(this.v, -1, 0, 1, 0, true, bufferHeight);
     }
     this.set.key.intensity = this.keyBase * (1 + 0.9 * flash * (rm ? 0.3 : 1));
+    // the crowd: its mood is a pure function of the plan and the real show clock (it watches the replay live)
+    this.v4.set(0.5 * (this.at[0] + this.at[1]), 0.9, 0);
+    this.set.crowd.fight(round ? plan : null, ms, t, this.v4, rm);
     for (const s of [0, 1] as const) {
       const bar = this.bars[s];
       // the bars step aside for the replay and the winner's card
@@ -369,15 +374,34 @@ export class ChogWorld {
     }
     this.devCamera(camera);
 
-    /* the broadcast graphics */
+    /* the broadcast graphics (the knockdown and KO plates keep clear of the fighters) */
     const L = st.lineup;
+    const boxes = round && real && (real.phase === "ko" || real.down) ? ([this.bodyBox(camera, 0), this.bodyBox(camera, 1)] as [ScreenBox | null, ScreenBox | null]) : undefined;
     this.overlay.update(
       camera,
       round ? real : null,
       ms,
       { names: [L?.entrants[0]?.name ?? "Chog", L?.entrants[1]?.name ?? "Chog"], colors: [this.colors[0].accent, this.colors[1].accent], winner: round?.winner ?? 0 },
       rm,
+      boxes,
     );
+  }
+
+  private boxPts = [new Vector3(), new Vector3(), new Vector3()];
+  /** a fighter's extent on screen: head (with its spikes), body and feet */
+  private bodyBox(camera: PerspectiveCamera, s: number): ScreenBox | null {
+    const f = this.fighters[s];
+    f.root.updateMatrixWorld(true);
+    const k = f.root.scale.x;
+    const [h, t, r] = this.boxPts;
+    f.headWorld(h);
+    f.torso.getWorldPosition(t);
+    f.root.getWorldPosition(r);
+    return screenBox(camera, [
+      { p: h, r: 0.4 * k },
+      { p: t, r: 0.36 * k },
+      { p: r, r: 0.16 * k },
+    ]);
   }
 
   private shotKey = -1;

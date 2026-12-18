@@ -127,9 +127,11 @@ export function settle(lineup: Lineup, pick: number, stake: number, winner: numb
  * The show generator's version. Version 1 (rounds settled before 2026-12-17) was one short burst
  * of blows or an 8-split dash; version 2 is three 30-second rounds or a three-lap race. A stored
  * script keeps its own shape: `scriptFor(..., version)` re-derives either from the same seed, and
- * the client plays both (ui/timeline.ts upgrades a v1 fight). Who wins never depends on this.
+ * the client plays both (ui/timeline.ts upgrades a v1 fight). Version 3 changes races only (the
+ * winner no longer always comes from behind: see raceScriptV3); a v3 fight is the v2 fight. Who
+ * wins never depends on this.
  */
-export const SCRIPT_VERSION = 2;
+export const SCRIPT_VERSION = 3;
 
 /** the fight format (v2): three rounds, each at least `roundMs` of action, decided by a KO in the last */
 export const FIGHT_FORMAT = { rounds: 3, roundMs: 30_000 } as const;
@@ -174,7 +176,9 @@ export type FightScript = {
  * A race: finishing order (winner first) and, per lane, the cumulative times (in units of the
  * show's run length) at which it covers each equal slice of the distance. v2: 3 laps × 8 splits.
  */
-export type RaceScript = { kind: "race"; v?: 2; laps?: number; order: number[]; splits: number[][] };
+/** how a v3 race is run (see raceScriptV3) */
+export type RaceShape = "wire" | "stalk" | "closer" | "duel";
+export type RaceScript = { kind: "race"; v?: 2 | 3; laps?: number; shape?: RaceShape; order: number[]; splits: number[][] };
 export type Script = FightScript | RaceScript;
 /** what a stored round may hold: a current script or a v1 fight */
 export type AnyScript = Script | FightScriptV1;
@@ -532,6 +536,109 @@ export function raceScript(bytes: Uint8Array, winner: number, field: number): Ra
     splits[lane][N - 1] = Math.round(F * 10000) / 10000;
   });
   return { kind: "race", v: 2, laps, order, splits };
+}
+
+/**
+ * How often each v3 race shape is drawn (out of 100). The draw comes from the round's own script
+ * bytes, after the order and finish times, so it never depends on the lineup, the odds or who wins.
+ */
+export const RACE_SHAPE_ODDS: Readonly<Record<RaceShape, number>> = { wire: 20, stalk: 28, closer: 34, duel: 18 };
+
+/**
+ * v3 races (Derby rounds from LIVE.raceV3At on): the same order and finish times as v2 (so the
+ * same places, margins and show length), run one of four ways:
+ *  - wire    the winner goes to the front early and holds on; a closer from places 2–4 runs on late
+ *            but never gets there
+ *  - stalk   a pacesetter from places 2–4 leads early; the winner sits handy and takes over in lap 2–3
+ *  - closer  the v2 race: a front-runner leads mid-race and fades, the winner comes from behind
+ *  - duel    the winner and a rival race together clear of the rest, the lead swapping, until the
+ *            winner pulls away in the last furlong
+ * So the leader after lap 1 wins about three races in ten, and nobody can tell which race it is
+ * before the off: the shape is in the secret script bytes, revealed with the seed after betting.
+ */
+export function raceScriptV3(bytes: Uint8Array, winner: number, field: number): RaceScript {
+  const r = rand(bytes);
+  const { laps, splitsPerLap } = RACE_FORMAT;
+  const N = laps * splitsPerLap;
+  // the order and finish times: exactly v2's draws
+  const rest = Array.from({ length: field }, (_, i) => i).filter((i) => i !== winner);
+  for (let i = rest.length - 1; i > 0; i--) {
+    const j = r.int(0, i);
+    [rest[i], rest[j]] = [rest[j], rest[i]];
+  }
+  const order = [winner, ...rest];
+  const finish: number[] = [1];
+  finish.push(1 + 0.011 + r.u() * 0.009);
+  for (let p = 2; p < field; p++) finish.push(finish[p - 1] + 0.006 + r.u() * 0.016);
+  // how the race is run
+  let roll = r.u() * 100;
+  let shape: RaceShape = "closer";
+  for (const k of Object.keys(RACE_SHAPE_ODDS) as RaceShape[]) {
+    if (roll < RACE_SHAPE_ODDS[k]) {
+      shape = k;
+      break;
+    }
+    roll -= RACE_SHAPE_ODDS[k];
+  }
+  // the rival from places 2–4: the closer that falls short (wire), the pacesetter (stalk), the
+  // front-runner that fades (closer), the other half of the duel (duel)
+  const rivalPlace = Math.min(field - 1, r.int(1, 3));
+  // 9 control points (every lap/3), negative = ahead of the lane's own average pace
+  const noise = (): number[] => {
+    const c = Array.from({ length: 9 }, () => (r.u() - 0.5) * 0.016);
+    c[1] *= 0.5; // the pack in lap 1
+    c[2] *= 0.6;
+    return c;
+  };
+  const shaped = (c: number[], m: number, w: number[]) => w.forEach((f, i) => (c[i + 1] = m * f));
+  let winnerCtrl: number[] = [];
+  const ctrlFor = (place: number): number[] => {
+    const c = noise();
+    if (place === 0) {
+      if (shape === "wire") shaped(c, -(0.014 + r.u() * 0.008), [0.55, 0.85, 1, 1, 0.9, 0.7, 0.35]);
+      else if (shape === "stalk") shaped(c, -(0.012 + r.u() * 0.008), [0.15, 0.3, 0.45, 0.8, 1, 0.85, 0.45]);
+      else if (shape === "closer") {
+        const back = 0.022 + r.u() * 0.014;
+        const k = 0.85 + r.u() * 0.15;
+        [0.55, 0.85, 1, k, 0.45].forEach((f, i) => (c[i + 3] = back * f)); // lap 1 stays in the pack
+      } else shaped(c, -(0.016 + r.u() * 0.008), [0.4, 0.75, 1, 1, 1, 1, 0.55]);
+      winnerCtrl = c;
+    } else if (place === rivalPlace) {
+      if (shape === "wire") shaped(c, 0.012 + r.u() * 0.01, [0, 0.5, 0.8, 1, 1, 0.8, 0.35]);
+      else if (shape === "stalk") shaped(c, -(0.026 + r.u() * 0.014), [0.4, 0.8, 1, 0.95, 0.7, 0.4, 0.15]);
+      else if (shape === "closer") {
+        const go = -(0.03 + r.u() * 0.015);
+        [0.4, 0.85, 1, 0.95, 0.7, 0.3].forEach((f, i) => (c[i + 2] = go * f)); // lap 1 stays in the pack
+      }
+      else {
+        // level with the winner's line, the lead swapping, the winner a nose up or down into the last furlong
+        // d > 0: the rival is ahead at that point; it swaps over two or three times
+        const behind = finish[place] - 1;
+        const first = r.chance(0.5) ? 1 : -1;
+        const swing = [0, first, first, -first, -first, first, first, r.chance(0.5) ? 1 : -1];
+        for (let i = 1; i <= 7; i++) c[i] = winnerCtrl[i] - behind * (i / 8) - swing[i] * (0.0015 + r.u() * 0.0025) * (i === 1 ? 0.4 : 1);
+      }
+    }
+    c[0] = 0;
+    c[8] = 0;
+    return c;
+  };
+  const splits: number[][] = Array.from({ length: field }, () => []);
+  order.forEach((lane, place) => {
+    const F = finish[place];
+    const c = ctrlFor(place);
+    let prev = 0;
+    const min = (F / N) * 0.55;
+    for (let k = 1; k <= N; k++) {
+      let t = (F * k) / N + curve(c, k, N);
+      if (k === N) t = F;
+      t = Math.max(t, prev + min);
+      prev = t;
+      splits[lane].push(Math.round(t * 10000) / 10000);
+    }
+    splits[lane][N - 1] = Math.round(F * 10000) / 10000;
+  });
+  return { kind: "race", v: 3, laps, shape, order, splits };
 }
 
 /** v1 race generator (8 splits, one dash), kept so a round settled before v2 can be re-derived */

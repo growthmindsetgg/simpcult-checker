@@ -154,41 +154,68 @@ function paintFace(expr: Expression): HTMLCanvasElement {
   for (const s of [-1, 1]) {
     const bx = fx(s * BLUSH.phi);
     const by = fy(BLUSH.theta);
-    const rx = 0.05 * kx(BLUSH.theta);
-    const ry = 0.04 * ky;
+    const rx = 0.058 * kx(BLUSH.theta);
+    const ry = 0.03 * ky;
     g.save();
     g.filter = "blur(1.5px)";
     g.fillStyle = CHOG.blush;
     g.beginPath();
-    g.ellipse(bx, by, rx, ry, s * 0.25, 0, Math.PI * 2);
+    g.ellipse(bx, by, rx, ry, s * 0.12, 0, Math.PI * 2);
     g.fill();
+    // the bag's lower crease, so it reads as a puffy pouch under the eye, not a cheek blush
+    g.strokeStyle = "rgba(120,30,70,0.45)";
+    g.lineWidth = 4;
+    g.beginPath();
+    g.ellipse(bx, by + ry * 0.2, rx * 0.92, ry * 0.85, s * 0.12, 0.15 * Math.PI, 0.85 * Math.PI);
+    g.stroke();
     g.filter = "none";
     g.restore();
-    softEllipse(g, bx - s * rx * 0.25, by - ry * 0.3, rx * 0.5, ry * 0.4, "#f17aac", 0.6);
+    softEllipse(g, bx, by - ry * 0.35, rx * 0.55, ry * 0.35, "#f17aac", 0.6);
   }
 
   const mx = cx;
   const my = fy(MOUTH.theta);
+  // the muzzle: a soft shade under the nose and two creases out to the mouth corners, so the
+  // lower face reads as a snout with some bone in it rather than a flat round baby face
+  softEllipse(g, mx, my - 46, 86, 30, "rgba(255,252,236,1)", 0.5);
+  g.save();
+  g.filter = "blur(2.5px)";
+  g.strokeStyle = "rgba(150,110,80,0.38)";
+  g.lineWidth = 6;
+  g.lineCap = "round";
+  for (const s of [-1, 1]) {
+    g.beginPath();
+    g.moveTo(mx + s * 22, my - 74);
+    g.quadraticCurveTo(mx + s * 70, my - 52, mx + s * 66, my - 8);
+    g.stroke();
+  }
+  // the chin: a shade under the mouth
+  softEllipse(g, mx, my + 38, 54, 16, "rgba(170,130,95,1)", 0.22);
+  g.filter = "none";
+  g.restore();
   if (expr === EXPR.focus) {
-    // intent: brows knitted down toward the nose, lips pressed into a hard flat line
-    g.strokeStyle = CHOG.eye;
+    // intent: lips pressed into a hard flat line (the 3D brows carry the glare)
     g.lineCap = "round";
-    g.lineWidth = 13;
-    for (const s of [-1, 1]) {
-      const ex = fx(s * EYE.phi);
-      const ey = fy(EYE.theta) - 64;
-      g.beginPath();
-      g.moveTo(ex + s * 40, ey - 16);
-      g.lineTo(ex - s * 34, ey + 12);
-      g.stroke();
-    }
     g.strokeStyle = CHOG.mouthLine;
     g.lineWidth = 9;
     g.beginPath();
     g.moveTo(mx - 34, my - 4);
     g.quadraticCurveTo(mx, my - 12, mx + 34, my - 4);
     g.stroke();
-  } else if (expr === EXPR.happy) mouthD(g, mx, my - 18, 44, 46);
+  } else if (expr === EXPR.happy) {
+    // the resting face: the community Chog's small, wavering deadpan mouth (unimpressed, a little
+    // weary), the corners turned down
+    g.strokeStyle = CHOG.mouthLine;
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    g.lineWidth = 8;
+    g.beginPath();
+    g.moveTo(mx - 38, my + 4);
+    g.quadraticCurveTo(mx - 26, my - 8, mx - 12, my - 4);
+    g.quadraticCurveTo(mx, my - 1, mx + 12, my - 5);
+    g.quadraticCurveTo(mx + 26, my - 9, mx + 38, my + 4);
+    g.stroke();
+  }
   else if (expr === EXPR.grin) mouthD(g, mx, my - 24, 64, 66);
   else if (expr === EXPR.hurt) {
     // the grimace: clenched teeth

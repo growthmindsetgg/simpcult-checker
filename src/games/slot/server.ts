@@ -57,11 +57,12 @@ const norm = (a: string) => a.toLowerCase();
 const spinIdFor = (commit: Commit) => `slot-${commit.hash.slice(0, 32)}`;
 
 export class SpinError extends Error {
-  constructor(
-    public status: number,
-    public body: SlotError,
-  ) {
+  status: number;
+  body: SlotError;
+  constructor(status: number, body: SlotError) {
     super(body.error);
+    this.status = status;
+    this.body = body;
   }
 }
 
@@ -93,7 +94,7 @@ async function currentCommitHash(address: string, addr: string): Promise<string 
   if (run) {
     if (Date.now() - run.at < RUN_ORPHAN_MS) return null;
     try {
-      await settle(address, addr, run);
+      if ((await settle(address, addr, run)).creditPending) throw new Error("win credit still pending");
     } catch (e) {
       // still unfinished (points unavailable): no new spin until it settles
       if (await kv().get(K.run(addr))) {
@@ -176,6 +177,7 @@ async function settle(address: string, addr: string, run: Run): Promise<Settled>
   const outcome = resolveFromBytes(await outcomeBytes(commit.serverSeed, clientSeed), bet);
 
   let creditPending = false;
+  let creditFinal = false;
   if (outcome.totalWin > 0) {
     try {
       await points.credit(address, outcome.totalWin, "game:slot:win", spinId);
@@ -184,6 +186,8 @@ async function settle(address: string, addr: string, run: Run): Promise<Settled>
         await points.credit(address, outcome.totalWin, "game:slot:win", spinId); // idempotent per refId
       } catch (e) {
         creditPending = true;
+        // a refusal by the ledger itself won't change on a retry: don't hold the player's table for it
+        if (e instanceof points.PointsError) creditFinal = true;
         console.error("[slot] credit failed", spinId, e);
         await kv()
           .set(K.pending(spinId), { address, amount: outcome.totalWin, at: Date.now() })
@@ -206,6 +210,11 @@ async function settle(address: string, addr: string, run: Run): Promise<Settled>
     clientSeed,
     ...(creditPending ? { creditPending } : {}),
   };
+
+  // the win isn't paid yet: keep the run (no done record), so the next request or state load
+  // settles this same spin again and retries the credit (idempotent per refId). Marking it done
+  // here would leave the win unpaid for good: nothing reads the pending record.
+  if (creditPending && !creditFinal) return settled;
 
   // points have moved: bookkeeping below must never fail the spin
   try {
@@ -279,7 +288,7 @@ export async function spin(address: string, req: SpinRequest): Promise<SpinRespo
     if (Date.now() - unfinished.at < RUN_ORPHAN_MS)
       throw new SpinError(409, { code: "busy", error: "a spin is already running", serverSeedHash: null });
     try {
-      await settle(address, addr, unfinished);
+      if ((await settle(address, addr, unfinished)).creditPending) throw new Error("win credit still pending");
     } catch (e) {
       if (await kv().get(K.run(addr))) {
         console.error("[slot] previous spin still unsettled", e);

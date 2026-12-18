@@ -1,0 +1,245 @@
+/* the live room's form guide */
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid rgb(217 168 69 / 0.5);
+  border-radius: 999px;
+  background: rgb(217 168 69 / 0.1);
+  color: var(--gold, #d9a845);
+  font: inherit;
+  font-size: var(--fs-xs);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.toggle:hover {
+  background: rgb(217 168 69 / 0.18);
+}
+.toggle[aria-expanded="true"] {
+  background: var(--gold, #d9a845);
+  color: #1c0a24;
+}
+
+.panel {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid rgb(217 168 69 / 0.25);
+  border-radius: 14px;
+  background: rgb(18 6 28 / 0.65);
+  font-size: var(--fs-sm);
+}
+.dim {
+  color: var(--dim);
+}
+.retry {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--gold, #d9a845);
+  text-decoration: underline;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* fights: tale of the tape */
+.tape {
+  display: grid;
+  gap: 2px;
+}
+.tapeHead {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+  font-family: var(--display);
+  font-size: 1.15rem;
+}
+.tapeHead > span:first-child {
+  text-align: right;
+}
+.tapeHead > span:not(.vs) {
+  color: color-mix(in oklab, var(--c, #fff) 70%, white);
+}
+.vs {
+  color: var(--mute, #9a8aa8);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.group {
+  margin: 10px 0 4px;
+  color: var(--gold, #d9a845);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-align: center;
+}
+.row {
+  display: grid;
+  grid-template-columns: 1fr minmax(96px, auto) 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  border-top: 1px solid rgb(255 255 255 / 0.06);
+}
+.label {
+  color: var(--mute, #9a8aa8);
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+.val {
+  font-variant-numeric: tabular-nums;
+}
+.row > .val:first-child {
+  text-align: right;
+}
+.row > .val:first-child .chips {
+  justify-content: flex-end;
+}
+.val[data-best="1"] {
+  color: #7ff0b8;
+  font-weight: 700;
+}
+.h2h {
+  margin-top: 12px;
+}
+
+.chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.chip {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.08);
+  color: var(--dim);
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.chip[data-won="1"] {
+  background: rgb(127 240 184 / 0.2);
+  color: #7ff0b8;
+}
+.chip[data-place="2"],
+.chip[data-place="3"] {
+  background: rgb(217 168 69 / 0.16);
+  color: #f3d38c;
+}
+
+/* the Derby: form table */
+.scroll {
+  overflow-x: auto;
+  margin: 0 -14px;
+  /* no left padding: the sticky runner column sits flush, so nothing scrolls past its left edge */
+  padding: 0 14px 0 0;
+}
+.table {
+  width: 100%;
+  min-width: 780px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.table th,
+.table td {
+  padding: 7px 8px;
+  border-top: 1px solid rgb(255 255 255 / 0.07);
+  text-align: left;
+  white-space: nowrap;
+}
+.table thead th {
+  border-top: 0;
+  color: var(--mute, #9a8aa8);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.table tbody th,
+.table thead th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  padding-left: 14px;
+  background: rgb(24 8 36);
+}
+.table tbody th {
+  font-weight: 700;
+}
+.table td[data-cond="up"] {
+  color: #7ff0b8;
+}
+.table td[data-cond="down"] {
+  color: #ff9db5;
+}
+.lane {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--c, #888);
+  color: #1c0a24;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+.rest {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.08);
+  font-size: 0.75rem;
+}
+.rest[data-rest="fresh"] {
+  background: rgb(127 240 184 / 0.18);
+  color: #7ff0b8;
+}
+.rest[data-rest="back-to-back"] {
+  background: rgb(255 157 181 / 0.16);
+  color: #ffb8c9;
+}
+.legend {
+  margin-top: 8px;
+  color: var(--mute, #9a8aa8);
+  font-size: var(--fs-xs);
+}
+.note {
+  margin-top: 12px;
+  color: var(--mute, #9a8aa8);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
+/* the one-liner on each contestant card */
+.cardRest {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.08);
+}
+.cardRest[data-rest="fresh"] {
+  background: rgb(127 240 184 / 0.16);
+  color: #7ff0b8;
+}
+.cardRest[data-rest="back-to-back"] {
+  background: rgb(255 157 181 / 0.14);
+  color: #ffb8c9;
+}
+
+@media (max-width: 560px) {
+  .row {
+    grid-template-columns: 1fr 84px 1fr;
+    gap: 6px;
+  }
+  .tapeHead {
+    font-size: 1rem;
+  }
+}
+.table .chips {
+  flex-wrap: nowrap;
+}

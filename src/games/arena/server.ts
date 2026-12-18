@@ -51,11 +51,12 @@ const norm = (a: string) => a.toLowerCase();
 const roundIdFor = (game: ArenaGameId, commit: Commit) => `${game}-${commit.hash.slice(0, 32)}`;
 
 export class ArenaPlayError extends Error {
-  constructor(
-    public status: number,
-    public body: ArenaError,
-  ) {
+  status: number;
+  body: ArenaError;
+  constructor(status: number, body: ArenaError) {
     super(body.error);
+    this.status = status;
+    this.body = body;
   }
 }
 
@@ -83,7 +84,7 @@ function arena(game: ArenaGameId) {
     if (run) {
       if (Date.now() - run.at < RUN_ORPHAN_MS) return null;
       try {
-        await settleRun(address, addr, run);
+        if ((await settleRun(address, addr, run)).creditPending) throw new Error("win credit still pending");
       } catch (e) {
         if (await kv().get(K.run(addr))) {
           console.error(`[arena:${game}] could not finish interrupted round`, e);
@@ -160,6 +161,7 @@ function arena(game: ArenaGameId) {
     const outcome = settle(commit.lineup, pick, stake, winner);
     const script = await scriptFor(game, commit.lineup, winner, commit.serverSeed, clientSeed, commit.nonce);
     let creditPending = false;
+    let creditFinal = false;
     if (outcome.win > 0) {
       try {
         await points.credit(address, outcome.win, `game:${game}:win`, roundId);
@@ -168,6 +170,8 @@ function arena(game: ArenaGameId) {
           await points.credit(address, outcome.win, `game:${game}:win`, roundId);
         } catch (e) {
           creditPending = true;
+          // a refusal by the ledger itself won't change on a retry: don't hold the player's table for it
+          if (e instanceof points.PointsError) creditFinal = true;
           console.error(`[arena:${game}] credit failed`, roundId, e);
           await kv()
             .set(K.pending(roundId), { address, amount: outcome.win, at: Date.now() })
@@ -191,6 +195,10 @@ function arena(game: ArenaGameId) {
       serverSeedHash: commit.hash,
     };
     const settled: Settled = { ...record, script, ...(creditPending ? { creditPending } : {}) };
+    // the win isn't paid yet: keep the run (no done record), so the next request or state load
+    // settles this same round again and retries the credit (idempotent per refId). Marking it done
+    // here would leave the win unpaid for good: nothing reads the pending record.
+    if (creditPending && !creditFinal) return settled;
     try {
       await kv().set(K.done(addr, commit.hash), settled, DONE_TTL);
       const recent = ((await kv().get<ArenaRound[]>(K.recent(addr))) ?? []).filter((r) => r.roundId !== roundId);
@@ -251,7 +259,7 @@ function arena(game: ArenaGameId) {
     if (unfinished && unfinished.commit.hash !== hash) {
       if (Date.now() - unfinished.at < RUN_ORPHAN_MS) throw new ArenaPlayError(409, { code: "busy", error: "a round is already running", serverSeedHash: null });
       try {
-        await settleRun(address, addr, unfinished);
+        if ((await settleRun(address, addr, unfinished)).creditPending) throw new Error("win credit still pending");
       } catch (e) {
         if (await kv().get(K.run(addr))) {
           console.error(`[arena:${game}] previous round still unsettled`, e);

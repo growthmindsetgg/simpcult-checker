@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_BET } from "../config";
 import { settle } from "../engine";
-import { verifyRound } from "../fair";
-import { LIVE, phaseAt, type LiveGame, type LivePhase } from "../live/schedule";
+import { scriptFor, verifyRound } from "../fair";
+import { LIVE, liveScriptVersion, phaseAt, type LiveGame, type LivePhase } from "../live/schedule";
 import type { LiveBetRecord, LiveBetResponse, LiveError, LiveMine, LivePublic } from "../live/types";
 import { arenaShow } from "./showStore";
 import { conduct } from "./conductor";
@@ -229,10 +229,13 @@ export function useLiveArena(game: LiveGame) {
         win: settle(pub.lineup, v.pick, v.stake, rv.winner).win,
       },
       pub.lineup,
-    ).then(
-      (x) => setVerification(x.hashOk && x.outcomeOk ? "ok" : "fail"),
-      () => setVerification("fail"),
-    );
+    )
+      .then(async (x) => {
+        // and the show itself: the fight or race you watch re-derives from the same seed
+        const sc = await scriptFor(si.game, pub.lineup, rv.winner, rv.serverSeed, rv.clientSeed, rv.nonce, liveScriptVersion(si.game, si.slot));
+        setVerification(x.hashOk && x.outcomeOk && JSON.stringify(sc) === JSON.stringify(rv.script) ? "ok" : "fail");
+      })
+      .catch(() => setVerification("fail"));
   }, [pub, shownPick, myBet, serverNow]);
 
   /* ── betting ── */
@@ -311,10 +314,13 @@ export function useLiveArena(game: LiveGame) {
     if (!pub) return { list: [], real: 0, bots: 0 };
     const since = (now || pub.now) - pub.slot.openAt;
     const real = pub.bettors.map((b) => ({ ...b, bot: false }));
+    // demo: your pretend bet never reaches the server, so count it here
+    if (demoOn() && myBet && myBet.slot === pub.slot.slot && myBet.game === pub.slot.game)
+      real.push({ name: "you", pick: myBet.pick, stake: myBet.stake, at: myBet.at - pub.slot.openAt, bot: false });
     const bots = pub.bots.filter((b) => b.at <= since).map((b) => ({ name: b.name, pick: b.pick, stake: b.stake, at: b.at, bot: true }));
     const list = [...real, ...bots].sort((a, b) => b.at - a.at);
     return { list, real: real.length, bots: bots.length };
-  }, [pub, now]);
+  }, [pub, now, myBet]);
 
   return {
     pub,

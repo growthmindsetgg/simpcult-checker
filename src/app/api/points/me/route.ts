@@ -14,7 +14,8 @@ import { myRank, projection } from "@/lib/points/season";
 import { syncPublicName, telegramStanding } from "@/lib/points/telegram";
 import { welcomeStatus } from "@/lib/points/welcome";
 import { getHandle, verifiedHandle } from "@/lib/points/xhandle";
-import { background, handle, isAdminSession, ok, requireSession } from "@/lib/points/http";
+import { background, handle, HttpError, isAdminSession, ok, requireSession } from "@/lib/points/http";
+import { localLimit, rateLimit } from "@/lib/server/ratelimit";
 
 export const dynamic = "force-dynamic";
 // room for the after-response work (snapshot, closing yesterday's daily split)
@@ -29,6 +30,11 @@ export const maxDuration = 60;
 export const GET = handle(async () => {
   const s = await requireSession();
   const a = s.address;
+  // dozens of Redis commands per call: one wallet looping on it would drain the monthly budget.
+  // The memory check is free; the shared one costs two commands and holds across instances.
+  if (!localLimit("points-me", a.toLowerCase(), 30, 60) || !(await rateLimit("points-me", a.toLowerCase(), 60, 60))) {
+    throw new HttpError(429, "too many refreshes. wait a minute and try again.", "rate_limited");
+  }
   background(() => maybeSnapshot());
   background(() => throttled("closeDueDays", 60_000, () => closeDueDays()));
   const season = Math.max(1, seasonAt());

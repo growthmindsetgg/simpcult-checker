@@ -18,6 +18,7 @@ import {
   DoubleSide,
   Group,
   HemisphereLight,
+  LatheGeometry,
   Mesh,
   MeshBasicMaterial,
   MeshPhysicalMaterial,
@@ -28,17 +29,25 @@ import {
   SphereGeometry,
   SpotLight,
   TubeGeometry,
+  Vector2,
   Vector3,
   type Material,
   type Texture,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { Crowd, arcSeats } from "../crowd/crowd";
 import { brassMaterial, capSpec, envLevel, hdr, velvetMaterial } from "./materials";
 import { ROOM } from "./palette";
 import { matTexture, neonSignTexture, rampTexture } from "./textures";
 
 export const RING = { half: 1.5, apron: 0.5, post: 1.12, ropes: [0.36, 0.66, 0.96] } as const;
+
+/**
+ * The seats: five tiers of black steel risers on the far side and the flanks of the ring (the
+ * camera's side stays open), ringside on the floor, each tier a step up. Angles as atan2(x, z).
+ */
+export const STANDS = { rows: 5, r0: 2.65, dr: 0.62, rise: 0.3, from: Math.PI * 0.56, to: Math.PI * 1.44, scale: 1.18 } as const;
 
 const merge = (parts: BufferGeometry[]) => {
   const m = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)), false);
@@ -82,6 +91,8 @@ export class RingSet {
   rimB: SpotLight | null = null;
   pick: SpotLight;
   pickTarget = new Object3D();
+  /** the spectators (one instanced draw) */
+  crowd: Crowd;
   private geos: BufferGeometry[] = [];
   private mats: Material[] = [];
   private texs: Texture[] = [];
@@ -204,6 +215,40 @@ export class RingSet {
     }), 0.06);
     add(curtain, curtainMat);
 
+    /* the stands: black risers, a warm LED strip on each step's nose, and the crowd */
+    {
+      const S = STANDS;
+      const floor = -RING.apron;
+      const rr = (k: number) => S.r0 + k * S.dr;
+      const ty = (k: number) => floor + k * S.rise;
+      const prof: Vector2[] = [new Vector2(rr(1) - 0.31, floor)];
+      for (let k = 1; k < S.rows; k++) prof.push(new Vector2(rr(k) - 0.31, ty(k)), new Vector2(k + 1 < S.rows ? rr(k + 1) - 0.31 : rr(k) + 0.45, ty(k)));
+      const top = ty(S.rows - 1);
+      prof.push(new Vector2(rr(S.rows - 1) + 0.45, top + 0.95), new Vector2(rr(S.rows - 1) + 0.55, top + 0.95), new Vector2(rr(S.rows - 1) + 0.55, floor));
+      const risers = new LatheGeometry(prof, 72, S.from - 0.05, S.to - S.from + 0.1);
+      const riserMat = new MeshStandardMaterial({ color: "#0d0b10", roughness: 0.82, metalness: 0.3, side: DoubleSide });
+      add(risers, riserMat);
+      const strips: BufferGeometry[] = [];
+      for (let k = 1; k < S.rows; k++) strips.push(new LatheGeometry([new Vector2(rr(k) - 0.3, ty(k) + 0.006), new Vector2(rr(k) - 0.27, ty(k) + 0.006)], 72, S.from - 0.04, S.to - S.from + 0.08));
+      // a strip along the ringside floor too
+      strips.push(new LatheGeometry([new Vector2(rr(0) - 0.42, floor + 0.004), new Vector2(rr(0) - 0.39, floor + 0.004)], 72, S.from - 0.04, S.to - S.from + 0.08));
+      add(merge(strips), new MeshBasicMaterial({ color: hdr(1.25, 0.55, 0.2), side: DoubleSide, fog: false }));
+
+      const keep = high ? 1 : constrained ? 0.45 : 0.72;
+      const seats = arcSeats({ rows: Array.from({ length: S.rows }, (_, k) => ({ r: rr(k), y: ty(k) })), from: S.from, to: S.to, spacing: 0.4, scale: S.scale, seed: 4207, keep });
+      this.crowd = new Crowd({
+        seats,
+        seed: 977,
+        mix: [0.62, 0.18, 0.2],
+        spill: { pos: [0, 2.2, 0.3], color: "#ffd2a8", intensity: 1.5, reach: 3.0 },
+        ambient: ["#3a2a55", 0.22],
+        rim: ["#ff5fc8", 0.35],
+        flags: 0.05,
+        phones: 0.28,
+      });
+      this.group.add(this.crowd.mesh);
+    }
+
     /* neon: the apron's edge line, two tall bars on the curtain, the sign */
     const neonPink = new MeshBasicMaterial({ color: hdr(...ROOM.neonPink), fog: false });
     const neonLav = new MeshBasicMaterial({ color: hdr(...ROOM.neonLav), fog: false });
@@ -270,6 +315,7 @@ export class RingSet {
   }
 
   dispose() {
+    this.crowd.dispose();
     this.geos.forEach((g) => g.dispose());
     this.mats.forEach((m) => m.dispose());
     this.texs.forEach((t) => t.dispose());

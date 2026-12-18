@@ -145,9 +145,9 @@ export function bodyDetail(): Texture {
 }
 
 /**
- * The eye on a sphere's equirect UVs (+z, u = 0.25, looks forward): white sclera, a bold amber
- * iris (real roosters have orange eyes), a round black pupil and a crisp catchlight. Fully round
- * and open: no lid.
+ * The eye on a sphere's equirect UVs (+z, u = 0.25, looks forward): the community Moncock's eye,
+ * a big white with a small black pupil (the flat, unimpressed stare under a heavy lid), ringed by
+ * a thin amber iris as a real rooster's is, and a crisp catchlight.
  */
 export function eyeTexture(): Texture {
   const W = 256;
@@ -163,7 +163,7 @@ export function eyeTexture(): Texture {
   sh.addColorStop(1, "rgba(200,170,200,0.6)");
   ctx.fillStyle = sh;
   ctx.fillRect(0, 0, W, H);
-  const ir = 22;
+  const ir = 15;
   const ig = ctx.createRadialGradient(cx, cy, 4, cx, cy, ir);
   ig.addColorStop(0, "#ffd76a");
   ig.addColorStop(0.55, "#f39a1e");
@@ -179,20 +179,20 @@ export function eyeTexture(): Texture {
   for (let i = 0; i < 28; i++) {
     const a = (i / 28) * Math.PI * 2;
     ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(a) * 11, cy + Math.sin(a) * 11);
+    ctx.moveTo(cx + Math.cos(a) * 9, cy + Math.sin(a) * 9);
     ctx.lineTo(cx + Math.cos(a) * (ir - 2), cy + Math.sin(a) * (ir - 2));
     ctx.stroke();
   }
   ctx.fillStyle = "#0b0610";
   ctx.beginPath();
-  ctx.arc(cx, cy, 11.5, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 10.5, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = "#ffffff";
   ctx.beginPath();
-  ctx.arc(cx - 6, cy - 7, 4.2, 0, Math.PI * 2);
+  ctx.arc(cx - 4, cy - 4, 3, 0, Math.PI * 2);
   ctx.fill();
   ctx.beginPath();
-  ctx.arc(cx + 6, cy + 6, 1.8, 0, Math.PI * 2);
+  ctx.arc(cx + 4, cy + 4, 1.3, 0, Math.PI * 2);
   ctx.fill();
   const t = tex(c, true, false);
   return t;

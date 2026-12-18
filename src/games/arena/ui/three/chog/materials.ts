@@ -48,23 +48,23 @@ export function gearColor(hex: string, out = new Color()): Color {
 }
 
 /**
- * Chog's skin: the official violet under a glossy clear coat (the "shiny Chog" of the vinyl-toy
- * renders), over a faint fibre normal and a magenta velvet sheen at grazing angles, so it reads
- * soft in the key light and lacquered in the rim.
+ * Chog's coat: the official violet as short dense fur, not vinyl. A strong fibre normal and a
+ * magenta velvet sheen at grazing angles carry it; only a thin, rough clear coat is left, so the
+ * rim still catches the light without the toy gloss.
  */
 export function furMaterial(normalMap: Texture) {
   const m = new MeshPhysicalMaterial({
     color: CHOG_VIOLET,
     vertexColors: true,
-    roughness: 0.5,
+    roughness: 0.62,
     metalness: 0,
-    sheen: 0.8,
-    sheenRoughness: 0.38,
+    sheen: 1,
+    sheenRoughness: 0.42,
     sheenColor: new Color("#c46bff"),
-    clearcoat: 0.75,
-    clearcoatRoughness: 0.2,
+    clearcoat: 0.22,
+    clearcoatRoughness: 0.38,
     normalMap,
-    normalScale: new Vector2(0.16, 0.16),
+    normalScale: new Vector2(0.42, 0.42),
   });
   return envLevel(capSpec(m, 1.2), 0.42);
 }
@@ -96,6 +96,16 @@ export const pinkMaterial = () =>
     new MeshPhysicalMaterial({ color: CHOG.pink, roughness: 0.48, sheen: 0.8, sheenRoughness: 0.35, sheenColor: new Color("#ffd0ec"), clearcoat: 0.25, clearcoatRoughness: 0.4 }),
     0.9,
   ), 0.4);
+
+/** the cream of the face mask, for the 3D lids over the eyes (matches the painted mask) */
+export const creamMaterial = () =>
+  envLevel(new MeshPhysicalMaterial({ color: CHOG.cream, roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.3, sheen: 0.5, sheenRoughness: 0.5, sheenColor: new Color("#fff4dc") }), 0.3);
+
+/** the white of the eye: glossy, a touch warm, clear-coated so it mirrors the room like the pupil */
+export const scleraMaterial = () => envLevel(capSpec(new MeshPhysicalMaterial({ color: "#f3efe6", roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05 }), 1.2), 0.6);
+
+/** waxed cotton laces on the gloves */
+export const laceMaterial = () => envLevel(new MeshPhysicalMaterial({ color: "#f4efe6", roughness: 0.7, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new Color("#ffffff") }), 0.3);
 
 export const glossPinkMaterial = () => envLevel(capSpec(new MeshPhysicalMaterial({ color: CHOG.pink, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.08 }), 1.4), 0.7);
 

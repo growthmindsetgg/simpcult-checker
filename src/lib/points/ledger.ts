@@ -63,12 +63,12 @@ export type PointsErrorCode =
   | "forfeited";
 
 export class PointsError extends Error {
-  constructor(
-    public code: PointsErrorCode,
-    message: string,
-    public balance?: number,
-  ) {
+  code: PointsErrorCode;
+  balance?: number;
+  constructor(code: PointsErrorCode, message: string, balance?: number) {
     super(message);
+    this.code = code;
+    this.balance = balance;
     this.name = "PointsError";
   }
 }

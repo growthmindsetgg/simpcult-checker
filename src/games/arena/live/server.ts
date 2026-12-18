@@ -22,8 +22,19 @@ function secret(): string {
 let key: Promise<CryptoKey> | null = null;
 async function seed(game: LiveGame, slot: number): Promise<string> {
   const enc = new TextEncoder();
-  key ??= crypto.subtle.importKey("raw", enc.encode(secret()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const sig = await crypto.subtle.sign("HMAC", await key, enc.encode(`${LIVE.tag}:${game}:${slot}`));
+  if (!key) {
+    const k = crypto.subtle.importKey("raw", enc.encode(secret()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    // a failed import must not stay cached: the next round would fail the same way for good
+    k.catch(() => {
+      if (key === k) key = null;
+    });
+    key = k;
+  }
+  // a preview deployment never derives production's seeds, even if it shares the secret and runs a
+  // different schedule (which would otherwise publish production's future rounds early)
+  const env = process.env.VERCEL_ENV;
+  const tag = env && env !== "production" ? `${LIVE.tag}:${env}` : LIVE.tag;
+  const sig = await crypto.subtle.sign("HMAC", await key, enc.encode(`${tag}:${game}:${slot}`));
   return toHex(new Uint8Array(sig));
 }
 

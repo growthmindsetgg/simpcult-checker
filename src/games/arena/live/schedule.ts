@@ -39,7 +39,16 @@ export const LIVE = {
   showMaxMs: { "chog-fight": 110_200, "molandak-race": 40_000, "moncock-fight": 110_200 } satisfies Record<LiveGame, number>,
   /** domain separation for the round seed; bump if the derivation ever changes */
   tag: "simp-arena-live:v2",
+  /**
+   * Derby rounds locking from here on run the v3 race (varied shapes: the early leader can win);
+   * earlier rounds re-derive the v2 race they were shown with. Fights are the same either way.
+   */
+  raceV3At: Date.UTC(2026, 11, 18, 18, 0, 0),
 } as const;
+
+/** the show generator version for a round (fair.scriptFor's `version`) */
+export const liveScriptVersion = (game: LiveGame, slot: number): 2 | 3 =>
+  game === "molandak-race" && slotInfo(game, slot).lockAt < LIVE.raceV3At ? 2 : 3;
 
 export const isLiveGame = (g: unknown): g is LiveGame => typeof g === "string" && (LIVE_GAMES as readonly string[]).includes(g);
 
