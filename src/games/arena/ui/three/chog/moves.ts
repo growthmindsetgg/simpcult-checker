@@ -18,6 +18,9 @@
  *   flying    back to the ropes 0–0.14, up them 0.12–0.26, playing to the crowd, the dive to the
  *             contact at HIT_AT; on top (elbow, crossbody) or on the feet (knee) after; a dodge or a
  *             miss is a crash on the canvas, a block a bounce off
+ *             `top` (v6): to its own corner, up onto the top rope, round to face the ring, a pose,
+ *             the leap (TOP_ROPE, as fractions of the time to the contact); the same contact and
+ *             everything after it. Without `top` a dive is exactly as before (chog-top-rope.test.ts)
  * A beat after a move blends in from where the move left both (CHAIN_MS into the next move, RISE_MS
  * back up off the canvas). The world adds `place` (moving a body along the fight line, putting one on
  * top of the other, letting them overlap) after the rig has the poses.
@@ -28,7 +31,10 @@
  * reads the winner (v3.shown).
  */
 import { NO_QUIRK, type Quirk } from "../looks";
-import { FIGHT_V3, type FightFrame, type FightPlan, type TimedEvent } from "../../timeline";
+import { lerpAngle } from "./entrance";
+import { STANCE_X } from "./palette";
+import { ROPE } from "./ropes";
+import { FIGHT_V3, TOP_ROPE as ROPE_CLOCK, type FightFrame, type FightPlan, type TimedEvent } from "../../timeline";
 import { Pose, clamp01, floored, inOut, koFall, react, showPoses, smooth, type ShowSample } from "./pose";
 import { EXPR } from "./textures";
 import { DECISION, PIN_END, decisionStage, groundPunches } from "./v3";
@@ -45,11 +51,21 @@ export type Place = {
   mount: { by: number; k: number; dx: number; y: number } | null;
   /** they may overlap (wrestling, a dive, a cover): no push-apart */
   overlap: boolean;
+  /** per fighter, a spot in the ring the body is taken to (the top-rope climb), or null */
+  spot: [Spot | null, Spot | null];
 };
+
+/**
+ * A fighter's root taken to a spot in the ring (v0.6: the top-rope climb), by `k`: world (x, z) plus
+ * `fwd` (pose units: × the fighter's scale) along its fight line, turned to `yaw` (atan2(x, z)). The
+ * move zeroes the pose's own fwd / back / turn as k goes to 1 (they are the spot's then), so at k = 1
+ * the body stands exactly on the spot whatever the fighter's size. Lift stays `Place.lift`.
+ */
+export type Spot = { x: number; z: number; yaw: number; fwd: number; k: number };
 
 export type ShowSampleV3 = ShowSample & { place: Place };
 
-const newPlace = (): Place => ({ shift: [0, 0], lift: [0, 0], mount: null, overlap: false });
+const newPlace = (): Place => ({ shift: [0, 0], lift: [0, 0], mount: null, overlap: false, spot: [null, null] });
 const isMove = (e: TimedEvent | undefined): e is TimedEvent => !!e && (e.k === "takedown" || e.k === "ground" || e.k === "pin" || e.k === "flying");
 
 const to = (o: Pose, key: "fwd" | "back" | "lift" | "turn" | "lean" | "tilt" | "sq" | "hp" | "hy" | "hr" | "look" | "lN" | "lF" | "lNs" | "lFs" | "legSpread" | "fall" | "fallYaw" | "fallLift" | "eyes" | "hit", v: number, k: number) => {
@@ -95,6 +111,13 @@ function cover(o: Pose, k: number, t: number) {
   to(o, "legSpread", 0.42, k);
   arm(o.aN, -0.45, 0.2, 0.95, 1, k);
   arm(o.aF, -0.3, 0.2, 1.05, 1, k);
+  // v0.6: a proper cover: the near arm hooks a leg (down its body), the far one across its head,
+  // the legs wide behind for base, the chest down on it
+  arm(o.aN, 0.25, 0.9, 0.3, 1.15, k);
+  arm(o.aF, -1.35, 0.8, 0.35, 1.05, k);
+  to(o, "legSpread", 0.7, k);
+  to(o, "lF", 0.85, k);
+  to(o, "hp", -0.1, k);
 }
 
 /** standing up from the canvas to celebrate: both gloves up, a bounce */
@@ -174,20 +197,33 @@ function takedown(out: [Pose, Pose], place: Place, e: TimedEvent & { k: "takedow
   const onTop = smooth(at + 0.05, at + 0.32, u);
   switch (e.kind) {
     case "double-leg": {
+      // v0.6: the level change (a deep crouch on a wide base), the penetration step (the near knee
+      // drives in and down, the far leg pushes off), the head on its hip and both arms round its
+      // thighs; up through the hips lifting it off its feet, folded over the shoulder, then the
+      // drive across and the dump onto its back
       const drop = smooth(0.05, 0.25, u);
       const shoot = smooth(0.2, at, u);
+      const hoist = bump(0.3, at, u);
+      const drive = smooth(0.34, at, u);
       to(A, "lean", 0.35, drop * (1 - shoot));
-      to(A, "sq", 0.9, drop);
-      to(A, "lift", -0.1, drop);
-      to(A, "lean", 0.95, shoot);
-      to(A, "fwd", 0.55, shoot);
+      to(A, "sq", 0.86, drop * (1 - 0.6 * hoist));
+      to(A, "lift", -0.14, drop * (1 - 0.7 * hoist));
+      to(A, "legSpread", 0.34, drop);
+      A.lN += 0.75 * bump(0.14, 0.42, u);
+      A.lF -= 0.55 * bump(0.18, at + 0.04, u);
+      to(A, "lean", 0.95 - 0.3 * hoist, shoot);
+      to(A, "fwd", 0.55 + 0.2 * drive, shoot);
       to(A, "hp", -0.25, shoot);
-      arm(A.aN, -1.05, 0.75, 0.1, 1.05, shoot);
-      arm(A.aF, -1.0, 0.8, 0.05, 1.05, shoot);
-      // the legs taken: up and out from under
-      to(D, "lN", -0.5, shoot);
-      to(D, "lF", -0.4, shoot);
+      arm(A.aN, -0.75, 0.95, 0.05, 1.0, shoot);
+      arm(A.aF, -0.7, 1.0, 0.0, 1.0, shoot);
+      // the legs taken: up and out from under, the body folded over the shoulder, the arms flung
+      to(D, "lN", -0.7, shoot);
+      to(D, "lF", -0.55, shoot);
+      to(D, "lean", 0.55, hoist * (1 - drive));
+      arm(D.aN, -1.7, 0.2, 0.9, 1, hoist);
+      arm(D.aF, -1.6, 0.2, 1.0, 1, hoist);
       slammed(D, Math.pow(smooth(0.36, at, u), 1.4), since, t);
+      D.fallLift += 0.2 * hoist;
       break;
     }
     case "suplex": {
@@ -196,13 +232,22 @@ function takedown(out: [Pose, Pose], place: Place, e: TimedEvent & { k: "takedow
       to(D, "fwd", 0.2, grab);
       arm(A.aN, -1.55, 0.95, 0.05, 0.8, grab);
       arm(A.aF, -1.5, 0.95, 0.05, 0.8, grab);
-      // the throw: up, over backwards a full turn, onto the back where it stood
+      // v0.6: the weight drops under it (a dip on a wide base), then the hips drive up through it
+      const dip = bump(0.08, 0.3, u);
+      to(A, "sq", 0.86, dip);
+      to(A, "lift", -0.12, dip);
+      to(A, "legSpread", 0.3, smooth(0.05, 0.2, u) * (1 - smooth(at, at + 0.2, u)));
+      // the throw: up, over backwards a full turn (up over its head and back), onto the back where it stood
       const fl = clamp01((u - 0.22) / (at - 0.22));
       const sp = inOut(fl);
       if (u >= 0.22 && u < at) {
         D.fall = sp * (1.38 + 2 * Math.PI);
         D.fallYaw = 0.75 * sp;
-        D.fallLift = 0.55 * Math.sin(Math.PI * fl);
+        D.fallLift = 0.62 * Math.sin(Math.PI * fl);
+        place.shift[1 - by] = 0.3 * Math.sin(Math.PI * fl);
+        // the arms go up with it, the grip held over the head
+        arm(A.aN, -2.5, 0.7, 0.1, 0.9, bump(0, 1, fl));
+        arm(A.aF, -2.45, 0.7, 0.1, 0.9, bump(0, 1, fl));
       } else if (u >= at) slammed(D, 1, since, t);
       // over the top the arms and legs fly up, and come down with it onto the canvas
       const flail = smooth(0.22, 0.34, u) * (1 - smooth(at, at + 0.07, u));
@@ -232,10 +277,20 @@ function takedown(out: [Pose, Pose], place: Place, e: TimedEvent & { k: "takedow
       arm(A.aN, -2.65, 0.5, 0.2, 1, air);
       arm(A.aF, -2.6, 0.5, 0.2, 1, air);
       to(A, "lean", 0.6, down * (1 - onTop));
+      // v0.6: the weight under it on the pick-up (a crouch, a wide base), up through the legs, a step
+      // in and down to a knee as it drives it into the canvas
+      const load = bump(0.02, 0.3, u);
+      to(A, "sq", 0.86, load);
+      to(A, "lift", -0.12, load);
+      to(A, "legSpread", 0.3, smooth(0, 0.2, u) * (1 - onTop));
+      const kneel = smooth(0.5, at, u) * (1 - onTop);
+      to(A, "lift", -0.13, kneel);
+      A.lN += 1.0 * kneel;
+      A.lF -= 0.35 * kneel;
       if (u < at) {
         D.fall = 1.38 * up;
         D.fallYaw = 0.75 * up;
-        D.fallLift = 0.62 * air;
+        D.fallLift = 0.7 * air;
         D.lN = -0.3 * up;
         D.lF = -0.2 * up;
         arm(D.aN, -1.8, 0, 1.0, 1, up);
@@ -260,9 +315,14 @@ function takedown(out: [Pose, Pose], place: Place, e: TimedEvent & { k: "takedow
       // inside out: the legs fly up and over
       const flip = smooth(0.45, at + 0.03, u);
       slammed(D, flip, since, t);
-      D.fallLift += 0.22 * bump(0.45, at + 0.06, u);
-      to(D, "lN", -1.1, bump(0.44, at + 0.12, u));
-      to(D, "lF", -0.9, bump(0.44, at + 0.12, u));
+      D.fallLift += 0.3 * bump(0.45, at + 0.06, u);
+      to(D, "lN", -1.4, bump(0.44, at + 0.12, u));
+      to(D, "lF", -1.2, bump(0.44, at + 0.12, u));
+      // v0.6: the head snapped back by the arm, the arms flung; the runner's weight through it
+      to(D, "hp", -0.6, bump(0.42, at + 0.1, u));
+      arm(D.aN, -2.2, 0, 1.1, 1, bump(0.44, at + 0.1, u));
+      arm(D.aF, -2.1, 0, 1.2, 1, bump(0.44, at + 0.1, u));
+      to(A, "lean", 0.3, bump(0.38, at + 0.12, u));
       place.shift[1 - by] = -0.1 * flip;
       // the follow-through, then to the crowd
       const pose = smooth(at + 0.1, 0.9, u);
@@ -291,7 +351,15 @@ function takedown(out: [Pose, Pose], place: Place, e: TimedEvent & { k: "takedow
       to(D, "lean", 0.7, fold);
       to(D, "hp", 0.4, fold);
       if (u >= 0.44) slammed(D, smooth(0.44, at, u), since, t);
-      place.shift[1 - by] = -0.15 * smooth(0.42, at, u);
+      // v0.6: lifted off its feet by the shoulder in its middle, the legs and arms thrown forward,
+      // carried back and driven down
+      const lifted = bump(0.42, at, u);
+      D.fallLift += 0.2 * lifted;
+      to(D, "lN", -1.0, lifted);
+      to(D, "lF", -0.85, lifted);
+      arm(D.aN, -1.4, 0.1, 1.1, 1, lifted);
+      arm(D.aF, -1.3, 0.1, 1.2, 1, lifted);
+      place.shift[1 - by] = -0.22 * smooth(0.42, at, u);
       // down with it
       to(A, "fall", -0.85, bump(0.45, at + 0.3, u));
       break;
@@ -315,19 +383,34 @@ function ground(out: [Pose, Pose], place: Place, e: TimedEvent & { k: "ground" }
   // covering up
   arm(D.aN, -2.45, 0.6, 0.2, 0.85, 1);
   arm(D.aF, -2.5, 0.65, 0.15, 0.85, 1);
+  // v0.6: underneath, the hips working to get out (a shrimp side to side, the knees up)
+  const work = smooth(e.start, e.start + 300, ms);
+  D.fallYaw += 0.1 * Math.sin(t * 3.1) * work;
+  D.lN += (0.45 + 0.2 * Math.sin(t * 2.3)) * work;
+  D.lF += (0.35 + 0.2 * Math.sin(t * 2.3 + 1.7)) * work;
   const hits = groundPunches(e);
   hits.forEach((at, k) => {
     const a = k % 2 ? A.aF : A.aN;
+    const post = k % 2 ? A.aN : A.aF;
+    // v0.6: postured up for each: tall on the knees to load it, then the hips and the weight
+    // driving down behind the fist, the other hand posted on its chest
+    const tall = smooth(at - 300, at - 110, ms) * (1 - smooth(at - 110, at - 20, ms));
+    to(A, "lean", 0.02, tall);
+    to(A, "lift", -0.06, tall);
+    to(A, "hp", 0.12, tall);
     // cock it up, drive it down, back
     const cock = smooth(at - 260, at - 90, ms) * (1 - smooth(at - 90, at, ms));
     const drive = smooth(at - 90, at, ms) * (1 - smooth(at + 80, at + 260, ms));
     arm(a, -2.5, 0.25, 0.2, 1, cock);
     arm(a, -0.8, 0.45, 0.05, 1.12, drive);
-    A.lean += 0.12 * drive;
+    to(A, "lean", 0.68, drive);
+    to(A, "lift", -0.2, drive);
+    arm(post, -0.75, 0.55, 0.15, 1.05, Math.max(tall, drive));
     const age = ms - at;
     if (age >= 0 && age < 260) {
       const f = Math.exp(-age / 90);
       D.hr += (k % 2 ? 0.16 : -0.16) * f;
+      D.hp -= 0.14 * f;
       D.hit = Math.max(D.hit, f);
       D.eyes = Math.min(D.eyes, 0.2);
     }
@@ -387,67 +470,21 @@ function pinWin(W: Pose, L: Pose, place: Place, by: number, since: number, t: nu
   L.eyes = Math.min(L.eyes, 0.45);
 }
 
-/** a dive off the ropes: the run back, the climb, the leap to the contact at `at`, the landing */
+/** a dive off the ropes: the run to its corner, the climb, the leap to the contact at `at`, the landing */
 function flying(out: [Pose, Pose], place: Place, e: TimedEvent & { k: "flying" }, u: number, at: number, ms: number, t: number) {
   const A = out[e.by];
   const D = out[1 - e.by];
   const by = e.by;
   place.overlap = true;
+  // up to the contact: to its own corner and up the ropes there, then the leap (v6 `top`: up on the
+  // top rope; a plain dive: the second rope), the same contact and landing for both after it
+  if (u < at) return ropeDive(out, place, e, u, at, ms, e.top ? TOP_ROPE : SECOND_ROPE);
   const since = ms - e.hit;
-  // back to the ropes and up them (near its own corner)
-  const run = smooth(0, 0.14, u);
-  const climb = smooth(0.12, 0.26, u);
-  const leap = clamp01((u - 0.3) / (at - 0.3));
-  const lp = inOut(leap);
-  // up on the top rope: the arms go up for the crowd, and out of it into the dive's shape
-  const perch = smooth(0.2, 0.29, u) * (1 - lp);
-  // the other one, a little dazed, turns to see it coming, and back to it for the contact
-  to(D, "look", 1, climb * (1 - smooth(0.3, at, u)));
-  const air = u >= 0.3 && u < at ? 1 : 0;
-  // where the body goes: from the ropes (fwd, back) to the target on the other's chest
-  const ropeF = -0.72;
-  const ropeB = 0.55;
   const target = e.kind === "knee" ? 0.62 : 0.32;
   const contactY = e.kind === "knee" ? 0.32 : 0.5;
   // the body in the air: upright with a knee up, or flat out (the crossbody turned to the camera)
   const diveFall = e.kind === "knee" ? -0.25 : e.kind === "elbow" ? -1.2 : -1.42;
   const diveYaw = e.kind === "crossbody" ? 0.5 : 0;
-  const before = u < 0.3;
-  if (before) {
-    A.fwd = ropeF * run;
-    A.back = ropeB * run;
-    A.turn = A.turn + (0.5 - A.turn) * run;
-    // stepping up the ropes, the gloves on the top rope behind
-    const step = Math.sin(clamp01((u - 0.12) / 0.14) * Math.PI * 3);
-    A.lN += 0.8 * step * climb * (1 - climb);
-    A.lF -= 0.8 * step * climb * (1 - climb);
-    place.lift[by] = 0.6 * climb;
-    arm(A.aN, 0.5, 0, 0.5, 1, climb * (1 - perch));
-    arm(A.aF, 0.45, 0, 0.5, 1, climb * (1 - perch));
-    arm(A.aN, -2.8, 0, 0.5, 1, perch);
-    arm(A.aF, -2.75, 0, 0.55, 1, perch);
-    if (perch > 0.3) A.face = EXPR.grin;
-  } else if (air) {
-    A.fwd = ropeF + (target - ropeF) * lp;
-    A.back = ropeB * (1 - lp);
-    A.turn = A.turn + (0.5 - A.turn) * (1 - lp);
-    arm(A.aN, -2.8, 0, 0.5, 1, perch);
-    arm(A.aF, -2.75, 0, 0.55, 1, perch);
-    place.lift[by] = 0.6 + (contactY - 0.6) * lp + 0.32 * Math.sin(Math.PI * leap);
-    to(A, "fall", diveFall, lp);
-    to(A, "fallYaw", diveYaw, lp);
-    diveLimbs(A, e.kind, lp);
-    A.face = EXPR.grin;
-  }
-  if (u < at) {
-    // the dodge starts before the contact
-    if (e.out === "dodge") {
-      const slip = smooth(0.3, at, u);
-      to(D, "back", -0.48, slip);
-      to(D, "lean", -0.2, slip);
-    } else if (e.out === "block") brace(D, smooth(0.32, at, u));
-    return;
-  }
   // the landing: out of the dive's shape over `settle`, into what the contact made of it
   const settle = smooth(at, at + 0.1, u);
   place.lift[by] = contactY * (1 - settle);
@@ -503,6 +540,220 @@ function flying(out: [Pose, Pose], place: Place, e: TimedEvent & { k: "flying" }
   }
 }
 
+/**
+ * v6 top-rope dives (`top`): the beats, as fractions of the time to the contact (the event's d ×
+ * timeline hitAt: 1.5–1.9 s for a 3.4–4.2 s beat): the run to its own corner, the set (the gloves on
+ * the top rope), the spring up onto it (facing the post), the turn round on it to face the ring, the
+ * pose for the crowd (and the crouch to load), the leap to the same contact as any dive. The spring
+ * starts on timeline.TOP_ROPE's `corner` and the leap on its `perch`, the moments the sound
+ * (ui/conductor.ts: rope-climb, top-leap) and the flat show use, so all three agree.
+ */
+export type RopeDive = {
+  run: readonly [number, number];
+  set: readonly [number, number];
+  spring: readonly [number, number];
+  turn: readonly [number, number];
+  pose: readonly [number, number];
+  leap: readonly [number, number];
+  approach: number;
+  perch: number;
+  perchY: number;
+  springY: number;
+  arc: number;
+  straddle: number;
+  /** turn round to face the ring in the air during the spring (the second rope) rather than on the perch (the top rope) */
+  springTurn: boolean;
+  /** how deep the crouch and the arms' swing back load the leap (1 the top rope; the second rope's pose is short) */
+  load: number;
+  /**
+   * v0.6: the foothold on the way up (m, the root's height with a foot on the second rope), 0: none.
+   * With one, the spring is a climb in two steps (a foot onto the second rope, then up onto the top);
+   * without, a single step up. Either way no faster than about 6.5 m/s at the shortest beat.
+   */
+  step: number;
+};
+
+export const TOP_ROPE: RopeDive = {
+  run: [0, ROPE_CLOCK.corner - 0.07],
+  set: [ROPE_CLOCK.corner - 0.07, ROPE_CLOCK.corner],
+  // v0.6: the climb takes until 0.50 (it was a 1.1 m hop in 0.13 of the time to the contact, up to
+  // 15 m/s at the shortest beat), on the top rope and round to face the ring by timeline.TOP_ROPE.climb
+  spring: [ROPE_CLOCK.corner, 0.5],
+  turn: [0.5, ROPE_CLOCK.climb],
+  pose: [ROPE_CLOCK.climb, ROPE_CLOCK.perch],
+  leap: [ROPE_CLOCK.perch, 1],
+  /** the run ends this far in from each rope line at the corner (m), facing the post: the body clear of the ropes */
+  approach: 0.44,
+  /** perched: the root this far in from each rope line (m), the feet out to the sides on the two top ropes, the post behind */
+  perch: 0.225,
+  /** the root's height perched (the feet on the top rope: chog/ropes.ts RING.ropes[2] + its radius, less the straddle's rise) */
+  perchY: 0.92,
+  /** the spring's top (the feet over the rope tops before the body moves out over them) */
+  springY: 1.1,
+  /** the leap's rise over the straight line from the perch to the contact (m) */
+  arc: 0.42,
+  /** the straddle on the ropes (legSpread) */
+  straddle: 1.76,
+  springTurn: false,
+  load: 1,
+  step: 0.57,
+};
+
+/**
+ * v0.6: a plain dive (no `top`) climbs its corner too, onto the second rope: the run to its corner
+ * (facing the post), a quick set, a spring up onto the two middle ropes turning round in the air to
+ * face the ring, the pose, the leap from the same moment as the top rope's (timeline.TOP_ROPE.perch,
+ * 0.3 of a plain dive's beat, where v5 always leapt). It stands on the ropes inside the top ones,
+ * `perch` in from each rope line, the top ropes at its hips clear of it (until v0.6 it climbed the
+ * side ropes and its body went through the top one).
+ */
+export const SECOND_ROPE: RopeDive = {
+  run: [0, 0.24],
+  set: [0.24, 0.27],
+  spring: [0.27, 0.5],
+  turn: [0.5, 0.5],
+  pose: [0.5, ROPE_CLOCK.perch],
+  leap: [ROPE_CLOCK.perch, 1],
+  /** the run ends this far in from each rope line (m) */
+  approach: 0.46,
+  /** perched: the root this far in from each rope line (m): the torso clear of the top ropes beside its hips */
+  perch: 0.27,
+  /** the root's height perched (the feet on the middle ropes: RING.ropes[1], wider apart than on the top rope) */
+  perchY: 0.57,
+  springY: 0.64,
+  arc: 0.32,
+  straddle: 2.2,
+  springTurn: true,
+  load: 0.45,
+  step: 0,
+};
+
+/** the corner climb (the top rope or the second: `T`) and the leap, up to the contact (u < at) */
+function ropeDive(out: [Pose, Pose], place: Place, e: TimedEvent & { k: "flying" }, u: number, at: number, ms: number, T: RopeDive) {
+  const by = e.by;
+  const A = out[by];
+  const D = out[1 - by];
+  const sg = by === 0 ? 1 : -1;
+  const v = clamp01(u / Math.max(1e-6, at));
+  const ph = (r: readonly [number, number]) => (r[1] <= r[0] ? (v >= r[1] ? 1 : 0) : clamp01((v - r[0]) / (r[1] - r[0])));
+  // its corner (the back one on its side) and the spots by it
+  const cx = -sg * ROPE.line;
+  const cz = -ROPE.line;
+  const s0x = cx + sg * T.approach;
+  const s0z = cz + T.approach;
+  const px = cx + sg * T.perch;
+  const pz = cz + T.perch;
+  const facePost = Math.atan2(-sg, -1);
+  const faceRing = Math.atan2(sg, 1);
+  const yaw0 = sg * (Math.PI / 2);
+  const home = -sg * STANCE_X;
+  const target = e.kind === "knee" ? 0.62 : 0.32;
+  const contactY = e.kind === "knee" ? 0.32 : 0.5;
+  const diveFall = e.kind === "knee" ? -0.25 : e.kind === "elbow" ? -1.2 : -1.42;
+  const diveYaw = e.kind === "crossbody" ? 0.5 : 0;
+
+  const run = ph(T.run);
+  const set = ph(T.set);
+  const spring = ph(T.spring);
+  const turn = ph(T.turn);
+  const pose = ph(T.pose);
+  const leap = ph(T.leap);
+  // the spot takes over from the stance over the run, and hands back at the very end of the leap
+  const k = smooth(0, 0.75, run) * (1 - smooth(0.86, 1, leap));
+  A.fwd *= 1 - k;
+  A.back *= 1 - k;
+  A.turn *= 1 - k;
+  A.look *= 1 - k;
+  let x = s0x;
+  let z = s0z;
+  let yaw = facePost;
+  let fwd = 0;
+  let lift = 0;
+  if (v < T.set[0]) {
+    // the run: legs and arms pumping, a lean into it
+    const g = Math.sin(Math.PI * run);
+    const sw = Math.sin((ms - e.start) * 0.024);
+    A.lN = 0.75 * g * sw;
+    A.lF = -0.75 * g * sw;
+    A.lean += 0.12 * g;
+    arm(A.aN, -0.9 - 0.6 * sw, 0.2, 0.25, 0.8, g);
+    arm(A.aF, -0.9 + 0.6 * sw, 0.2, 0.25, 0.8, g);
+    lift = 0.04 * g * Math.abs(sw);
+  } else if (v < T.spring[1]) {
+    // the set (a crouch, the gloves up on the top rope by the post) and the spring up onto the ropes
+    const crouch = bump(0, 1.4, set) * (1 - spring);
+    A.sq -= 0.14 * crouch;
+    A.lean += -0.1 * crouch - 0.1 * spring;
+    arm(A.aN, -2.15, -0.15, 0.35, 1, set * (1 - smooth(0.4, 1, spring)));
+    arm(A.aF, -2.15, -0.15, 0.35, 1, set * (1 - smooth(0.4, 1, spring)));
+    // up first, out over the rope tops once the feet are above them, down onto them: with a foothold
+    // (the top rope) a foot onto the second rope, then up off it; without, one step up
+    const two = T.step > 0;
+    const down = smooth(two ? 0.82 : 0.75, 1, spring);
+    lift = two
+      ? T.step * smooth(0, 0.4, spring) + (T.springY - T.step) * smooth(0.42, 0.8, spring) + (T.perchY - T.springY) * down
+      : T.springY * smooth(0, 0.7, spring) + (T.perchY - T.springY) * down;
+    const over = two ? smooth(0.6, 0.92, spring) : smooth(0.45, 0.85, spring);
+    x = s0x + (px - s0x) * over;
+    z = s0z + (pz - s0z) * over;
+    to(A, "legSpread", T.straddle, smooth(two ? 0.55 : 0.25, two ? 0.9 : 0.8, spring));
+    if (two) {
+      // the near foot up onto the second rope, then the far one past it onto the top
+      A.lN = -0.85 * bump(0, 0.42, spring) - 0.35 * bump(0.45, 0.95, spring);
+      A.lF = -0.3 * bump(0, 0.42, spring) - 0.85 * bump(0.4, 0.88, spring);
+    } else A.lN = A.lF = -0.5 * bump(0.1, 0.8, spring);
+    // the second rope: round in the air to land facing the ring
+    if (T.springTurn) yaw = facePost + sg * Math.PI * inOut(smooth(0.15, 0.85, spring));
+    arm(A.aN, -1.6, 0, 0.9, 1, smooth(0.4, 1, spring));
+    arm(A.aF, -1.6, 0, 0.9, 1, smooth(0.4, 1, spring));
+  } else {
+    // perched on the top rope by the post: round to face the ring, the pose, the crouch, the leap
+    x = px;
+    z = pz;
+    yaw = facePost + sg * Math.PI * inOut(turn);
+    const lv = inOut(leap);
+    const load = T.load * smooth(0.55, 1, pose) * (1 - smooth(0, 0.25, leap));
+    lift = T.perchY - 0.08 * load + 0.025 * Math.sin(Math.PI * turn);
+    to(A, "legSpread", T.straddle, 1 - smooth(0, 0.35, leap));
+    A.sq -= 0.12 * load;
+    A.lean += 0.25 * load;
+    // balance arms through the turn, both up for the crowd, swept back to load
+    arm(A.aN, -1.6, 0, 0.9, 1, 1 - pose);
+    arm(A.aF, -1.6, 0, 0.9, 1, 1 - pose);
+    const show = smooth(0, 0.35, pose) * (1 - load);
+    arm(A.aN, -2.8, 0, 0.5, 1, show);
+    arm(A.aF, -2.75, 0, 0.55, 1, show);
+    arm(A.aN, 0.6, 0, 0.4, 1, load);
+    arm(A.aF, 0.55, 0, 0.4, 1, load);
+    if (show > 0.3) A.face = EXPR.grin;
+    if (leap > 0) {
+      // the leap: an arc from the perch to the contact, into the dive's shape, the stance's spot at the end
+      x = px + (home - px) * lv;
+      z = pz * (1 - lv);
+      fwd = target * lv;
+      yaw = lerpAngle(faceRing, yaw0, smooth(0, 0.6, leap));
+      lift = (T.perchY - 0.08 * load) * (1 - lv) + contactY * lv + T.arc * Math.sin(Math.PI * leap);
+      to(A, "fall", diveFall, lv);
+      to(A, "fallYaw", diveYaw, lv);
+      // into the contact's own lift off the canvas (flying: a hit that ends up on top of it)
+      const onTop = e.out === "hit" && e.kind !== "knee" && !e.down && !e.ko;
+      to(A, "fallLift", onTop ? 0.2 * Math.sin(-diveFall) : 0, lv);
+      diveLimbs(A, e.kind, lv);
+      A.fwd = target * (1 - k);
+      A.face = EXPR.grin;
+    }
+  }
+  place.spot[by] = { x, z, yaw, fwd, k };
+  place.lift[by] = lift;
+  // the other one: turns to see it up there, and back to it for the contact; a dodge, a brace
+  to(D, "look", 1, smooth(T.spring[0], T.turn[1], v) * (1 - smooth(T.leap[0], 1, v)));
+  if (e.out === "dodge") {
+    const slip = smooth(T.leap[0], 1, v);
+    to(D, "back", -0.48, slip);
+    to(D, "lean", -0.2, slip);
+  } else if (e.out === "block") brace(D, smooth(T.leap[0] + 0.05, 1, v));
+}
+
 /** the dive's shape (`w` its weight): a knee up and the gloves high, or flat out (the crossbody's arms wide, the elbow's tucked) */
 function diveLimbs(A: Pose, kind: "elbow" | "crossbody" | "knee", w: number) {
   if (w <= 0) return;
@@ -552,7 +803,14 @@ const lerpPlace = (a: Place, b: Place, k: number): Place => ({
         }
       : null,
   overlap: a.overlap || b.overlap,
+  spot: [lerpSpot(a.spot[0], b.spot[0], k), lerpSpot(a.spot[1], b.spot[1], k)],
 });
+function lerpSpot(a: Spot | null, b: Spot | null, k: number): Spot | null {
+  if (!a && !b) return null;
+  if (!a) return { ...b!, k: b!.k * k };
+  if (!b) return { ...a, k: a.k * (1 - k) };
+  return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k, yaw: lerpAngle(a.yaw, b.yaw, k), fwd: a.fwd + (b.fwd - a.fwd) * k, k: a.k + (b.k - a.k) * k };
+}
 
 /** a round of a v3 fight: the moves, and the blends out of them */
 function roundPoses(out: [Pose, Pose], plan: FightPlan, f: FightFrame, ms: number, t: number): Place {

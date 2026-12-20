@@ -320,7 +320,7 @@ export class Venue {
     for (const sx of [-1, 1]) {
       const d = (STEPS.z1 - STEPS.z0) / STEPS.n;
       for (let k = 1; k <= STEPS.n; k++) {
-        const top = F + (k * -F) / STEPS.n;
+        const top = F + (k * (STEPS.top - F)) / STEPS.n;
         const za = STEPS.z0 + (k - 1) * d;
         parts.push(new BoxGeometry(2 * STEPS.halfWidth, top - F, STEPS.z1 - za).translate(sx * STEPS.x, (top + F) / 2, (za + STEPS.z1) / 2));
       }
@@ -339,7 +339,7 @@ export class Venue {
     for (const sx of [-1, 1]) leds.push(rod(2 * sh).translate(sx * sw, A.screen.y, A.screen.z - 0.01));
     for (const sx of [-1, 1]) {
       const d = (STEPS.z1 - STEPS.z0) / STEPS.n;
-      for (let k = 1; k <= STEPS.n; k++) leds.push(new BoxGeometry(2 * STEPS.halfWidth, 0.012, 0.012).translate(sx * STEPS.x, F + (k * -F) / STEPS.n + 0.004, STEPS.z0 + (k - 1) * d + 0.004));
+      for (let k = 1; k <= STEPS.n; k++) leds.push(new BoxGeometry(2 * STEPS.halfWidth, 0.012, 0.012).translate(sx * STEPS.x, F + (k * (STEPS.top - F)) / STEPS.n + 0.004, STEPS.z0 + (k - 1) * d + 0.004));
     }
     add(merge(leds), this.led);
 

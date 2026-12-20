@@ -10,7 +10,8 @@ bank.txt format:
   -- <pool>                 a pool (in _new: "-- pool | needs: a,b,x | fires: ...")
   <tier> <text>             a line (tier 0..3)
   (in _shots) "-- jab" then one phrase per line; "-- kind" then "jab=jab" lines;
-             "-- move:<kind>" a v3 takedown / throw / flying move ({move}, MOVES in fightLines.ts)
+             "-- move:<kind>" a v3 takedown / throw / flying move ({move}, MOVES in fightLines.ts);
+             "-- top:<kind>" a v6 move off the top rope (TOP_MOVES: {move} in the flying.top pools)
   # comment                 ignored
 """
 import json
@@ -66,6 +67,8 @@ with open(SRC, encoding="utf-8") as f:
                 shots[g]["KIND_WORD"][k.strip()] = v.strip()
             elif pool.startswith("move:"):
                 shots[g].setdefault("MOVES", {}).setdefault(pool[5:], []).append(line.strip())
+            elif pool.startswith("top:"):
+                shots[g].setdefault("TOP", {}).setdefault(pool[4:], []).append(line.strip())
             else:
                 shots[g]["SHOTS"].setdefault(pool, []).append(line.strip())
             continue
@@ -107,7 +110,8 @@ VARS = {
 AB = {"a", "b"}
 FIGHT = {
     "intro": {"red", "blue"}, "intro.fav": {"fav", "dog"},
-    "round.first": {"round"}, "round.mid": {"round"}, "round.last": {"round"},
+    # (the play-by-play's opening bell may turn to the analyst by name: {col})
+    "round.first": {"round", "col"}, "round.mid": {"round"}, "round.last": {"round"},
     "feel": AB, "big": AB | {"shot"}, "combo": AB | {"n"}, "land": AB | {"shot", "kind"},
     "slip": AB | {"kind"}, "whiff": AB | {"kind"}, "block": AB | {"kind"},
     "clinch": AB, "clinch.long": set(), "taunt": AB, "control": AB, "hurt": AB,
@@ -125,6 +129,8 @@ VARS["chog-fight"] = FIGHT
 VARS["moncock-fight"] = FIGHT
 WV = {"a", "b", "red", "blue", "fav", "dog"}
 VARS["chog-walkout"] = {k: WV for k in ["open", "red", "blue", "fav", "dog", "even", "tape", "tapeEven", "pick"]}
+# (the play-by-play opens the night with the analyst by name: {col})
+VARS["chog-walkout"]["open"] = WV | {"col"}
 
 # the tier each pool is written for (lo, hi): lines outside are flagged
 TIERS = {
@@ -169,6 +175,8 @@ LONG = {
     "pp": "seventh", "kind": "hammer fist", "count": "nine", "round": "three", "la": "99", "lb": "99",
     "pl": "99", "ol": "99", "score": "two rounds to none", "downs": "second", "nj": "seven", "pa": "sixty percent",
     "cards": "on all three cards", "from": "seventh", "streak": "four straight wins", "price": "twenty to one",
+    # the two-person booth: the longest of the booth's short names (COMMENTARY.booth.crew), a long specialty
+    "pbp": "Graham", "col": "Fiona", "spec": "counter-puncher",
 }
 NAME_KEYS = {"a", "b", "c", "z", "p", "red", "blue", "fav", "dog", "x", "y"}
 
@@ -225,12 +233,23 @@ TM = re.compile(r"ready to rumble|it's time!|it’s time!|let's get it on|showti
 MATCH_BAD = re.compile(r"\bthird\b|first four|\bthe rear\b|back marker|through the field|all three", re.I)
 MATCH_SOFT = re.compile(r"\bthe field\b|\bthe pack\b|\bthe rest\b|\bthem all\b|\bthey all\b|\beveryone\b|\bthe others\b|\bchasing pack\b", re.I)
 LENGTHY = re.compile(r"length|nose|\bhead\b|neck|long way", re.I)
+# one general call for everyone (commentary-general.test): nobody talks to the viewer outside the pick pools
+VIEWER = re.compile(r"\b(you|your|you're|yours)\b|great call|\bbets?\b|\bcash it\b", re.I)
+# the Derby analyst's lull fires at any margin and on any lap: nothing about how close it is, or how far to go
+ANY_MARGIN = {"colour.lull"}
+CLOSENESS = re.compile(r"\b(close|tight|level|together|neck|anyone'?s|open|still to play|turning into|plenty|early|start|yet|last lap|final lap)\b", re.I)
+# a top-rope move (Chog v6): said only in the pools for a move off the top (flying.climb, flying.top*, colour.top)
+TOPROPE = re.compile(r"top rope|up top|off the top|climbs? the corner", re.I)
+TOP_POOLS = {"flying.climb", "flying.top", "flying.top.cover", "flying.top.miss", "colour.top"}
 
 RACE_MATCH_POOLS = {"off2", "early", "early.level", "order2", "order2.wide", "order2.level", "lead", "lead.late", "duel",
                     "gap", "closing", "lap", "lap.level", "bell", "bell.level", "turn", "turn.wide", "turn.level",
                     "straight", "straight.wide", "straight.level", "surge", "fade", "nearLine", "nearLine.closing",
                     "nearLine.level", "photo", "result", "photoQuick", "line", "line.wide", "placings.two",
-                    "pick.lead", "pick.near", "pick.mid", "pick.back", "pick.won", "pick.placed", "pick.lost"}
+                    "pick.lead", "pick.near", "pick.mid", "pick.back", "pick.won", "pick.placed", "pick.lost",
+                    # the two-person booth (every one may be woven into a match race but colour.move)
+                    "throw", "colour.read", "colour.read.level", "colour.lull", "colour.early", "colour.lead",
+                    "colour.lead.fav", "colour.lead.outsider", "colour.gap", "colour.surge", "colour.fade"}
 RACE_AFTER = {"line", "line.wide", "result", "photoQuick", "placings", "placings.two", "pick.won", "pick.placed", "pick.lost"}
 FIGHT_AFTER = {"winner", "replay", "verdict.comeback", "verdict.dominant", "verdict.war", "verdict", "pick.won", "pick.lost",
                # Chog Fight v3: the pin's three and its winner, the decision's hand raise, the closing pick lines
@@ -244,6 +263,9 @@ LEADER_RE = re.compile(r"\{([A-Za-z]+)\} (leads|in front|is in front|still leads
 
 BUDGET = {("chog-walkout", "fav"): 2800, ("chog-walkout", "dog"): 2800, ("chog-walkout", "even"): 2800,
           ("chog-walkout", "open"): 2700}
+# the walk-out's analyst lines take the billing slot (BILLING_MAX_MS in walkout.ts)
+for p in ("colour.walk", "colour.spec", "colour.spec.striker", "colour.spec.wrestler", "colour.spec.flyer", "colour.spec.brawler", "colour.spec.technician"):
+    BUDGET[("chog-walkout", p)] = 2800
 for g in ("chog-fight", "moncock-fight"):
     for p in ("roundEnd.kd", "roundEnd.big", "roundEnd.edge", "roundEnd.even"):
         BUDGET[(g, p)] = 3200
@@ -292,6 +314,9 @@ def check_line(game, pool, entry, allowed, is_new=False):
     tier = entry["tier"]
     shot = shot_for(game)
     filled = fill(t, game, shot, pool)
+    # a specialty line says whose it is (the ticker shows it on its own)
+    if pool.startswith("colour.spec") and "{a}" not in t:
+        err(where, "a specialty line names {a}")
     # placeholders the pool gets
     for k in needs(t):
         if k not in allowed:
@@ -327,6 +352,15 @@ def check_line(game, pool, entry, allowed, is_new=False):
         err(where, "banned word (bot/AI/CPU/computer)")
     if TM.search(t):
         err(where, "catchphrase / trademark")
+    if not pool.startswith("pick") and VIEWER.search(t):
+        err(where, "talks to the viewer (you / your / bet)")
+    if game == "molandak-race" and pool in ANY_MARGIN and CLOSENESS.search(t):
+        err(where, "a line said at any margin and lap that claims how close it is or how far to go")
+    if game == "chog-fight":
+        if pool in TOP_POOLS and not TOPROPE.search(t):
+            err(where, "a top-rope pool line that doesn't say the top rope")
+        if pool not in TOP_POOLS and TOPROPE.search(t):
+            err(where, "top-rope words outside the top-rope pools")
     if re.search(r"\bblood|\bkill|\bmurder|\bdie\b|\bdead\b|\bdeath", plain) and "dead level" not in plain and "dead even" not in plain and "dead last" not in plain:
         warn(where, "family-friendly?")
     words = len(filled.split())
@@ -433,7 +467,7 @@ for game, pools in newpools.items():
 
 # shots
 for g, s in shots.items():
-    for kind, lst in [*s["SHOTS"].items(), *(("move:" + k, v) for k, v in s.get("MOVES", {}).items())]:
+    for kind, lst in [*s["SHOTS"].items(), *(("move:" + k, v) for k, v in s.get("MOVES", {}).items()), *(("top:" + k, v) for k, v in s.get("TOP", {}).items())]:
         for ph in lst:
             plain = ph.lower()
             for w in WORDS:
@@ -444,6 +478,9 @@ for g, s in shots.items():
                 err(f"_shots/{g}/{kind}", f"'{ph}' needs its article")
             if ph.startswith("a ") and re.match(r"a [aeiou]", ph):
                 err(f"_shots/{g}/{kind}", f"'{ph}' article")
+            # (a plain move never says the top rope; a top move's {shot} adds "off the top" in fight.ts)
+            if TOPROPE.search(ph):
+                err(f"_shots/{g}/{kind}", f"'{ph}' says the top rope")
 
 # ---------------------------------------------------------------- report
 def count(game):
@@ -483,7 +520,8 @@ ABOUT = {
     "tiers": {"0": "steady: informative, normal run of play", "1": "lifted: something is building", "2": "surge: a takeover, a big move or shot", "3": "peak: finish, photo, knockdown, KO, result"},
     "pools": "The keys of molandak-race / chog-fight / chog-walkout / moncock-fight are EXACTLY the engine's pool keys (raceLines.ts, fightLines.ts, walkout.ts; Moncock mirrors fightLines.ts) with the engine's placeholders, so each list can replace the pool's templates as-is (map to .text).",
     "newPools": "_newPools holds NEW pools (and their lines) the engine does not request yet: each lists the facts it needs and when it should fire. Never dealt until wired.",
-    "shots": "_shots: blow vocabulary (SHOTS / KIND_WORD, as in fightLines.ts) for Moncock's boxing booth, plus optional extra Chog phrases, and Chog Fight v3's MOVES ({move}: takedowns, throws and flying moves by kind).",
+    "shots": "_shots: blow vocabulary (SHOTS / KIND_WORD, as in fightLines.ts) for Moncock's boxing booth, plus optional extra Chog phrases, Chog Fight v3's MOVES ({move}: takedowns, throws and flying moves by kind) and Chog v6's TOP ({move} for a move off the top rope).",
+    "booth": "The two-person booth (v0.6): every call is said by the play-by-play ('pbp') or the analyst ('colour'), COMMENTARY.booth in commentary/config.ts. The colour.* pools and throw are woven into the silences by commentary/booth.ts. {pbp} / {col} are the booth's own names, {spec} a fighter's specialty.",
     "docs": ".claude/skills/live-commentary/SKILL.md and references/intensity-map.md",
 }
 out = {"_about": ABOUT}

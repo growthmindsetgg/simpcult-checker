@@ -76,6 +76,30 @@ export type LivePublic = {
   /** the round before, once it has settled */
   previous: { slot: SlotInfo; lineup: Lineup; winner: number; payouts: LivePayout[] } | null;
   upcoming: SlotInfo[];
+  /**
+   * v0.6: the power boosts bought during this round's fight (oldest first). Visual only: a boost
+   * never changes the fight, its winner or any payout (live/boost.ts). Absent from older servers;
+   * [] outside a fight's show.
+   */
+  boosts?: LiveBoost[];
+};
+
+/** one power boost as everyone sees it: who (shortened wallet), which fighter (0 red, 1 blue), when (server ms) */
+export type LiveBoost = { name: string; pick: number; at: number };
+/** a boost as stored in the round's boosts hash (field `<address>#<k>`): the public part, its cost and the request that bought it */
+export type LiveBoostRecord = LiveBoost & {
+  cost: number;
+  req: string;
+  /** "pending": written, its debit not yet confirmed (a retry with the same request id finishes it); "on": paid */
+  status: "pending" | "on";
+};
+export type LiveBoostResponse = {
+  /** your boost (its cost included) */
+  boost: LiveBoost & { cost: number };
+  /** your balance after it, when the ledger said (null: take the cost off what you had) */
+  balance: number | null;
+  /** every boost on the round so far, yours included */
+  boosts: LiveBoost[];
 };
 
 export type LiveMine = {
@@ -85,8 +109,23 @@ export type LiveMine = {
   bets: LiveBetRecord[];
 };
 
-export type LiveErrorCode = "unauthorized" | "bad-request" | "closed" | "stale" | "already" | "insufficient" | "server" | "pending" | "busy" | "limit" | "too-late";
-export type LiveError = { code: LiveErrorCode; error: string; serverSeedHash?: string };
+export type LiveErrorCode =
+  | "unauthorized"
+  | "bad-request"
+  | "closed"
+  | "stale"
+  | "already"
+  | "insufficient"
+  | "server"
+  | "pending"
+  | "busy"
+  | "limit"
+  | "too-late"
+  /** v0.6 boost: no confirmed stake on that fighter this round */
+  | "no-stake"
+  /** v0.6 boost: it costs more now than the price you confirmed (`cost` is the new price) */
+  | "price";
+export type LiveError = { code: LiveErrorCode; error: string; serverSeedHash?: string; /** a boost's current price ("price", "insufficient") */ cost?: number };
 
 export type LiveBetResponse = { bet: LiveBetRecord; balance: number | null };
 export type LiveCancelResponse = { bet: LiveBetRecord; balance: number | null };

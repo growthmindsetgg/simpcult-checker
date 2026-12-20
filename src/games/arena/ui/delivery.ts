@@ -27,6 +27,14 @@
  *   boxing     – Moncock Fight's boxing booth: crisp, measured and ring-wise: calm and low
  *                between the shots, the widest climb of the three to its peaks (hurt, knockdowns, the KO)
  *
+ * Two people per booth (v0.6, commentary/booth.ts): the play-by-play ("pbp") and the analyst
+ * ("colour"), each with their own voice where the device has one of the right gender (pickCrewVoices:
+ * the crew's genders are in COMMENTARY.booth.crew). The analyst is set apart by voice and pitch, never
+ * by pace (`seats`): the time budget below and speech.ts's late-drop both hang on the rate. A device
+ * with one usable voice gives the analyst that voice at a pitch offset (`sharedPitch`). A call's
+ * `energy` (calm / build / peak) only colours the voicing (`energies`); the tier, the cut-ins and the
+ * crowd still follow its intensity.
+ *
  * TUNING (all in DELIVERY below; nothing else needs to change):
  *  - `rate`/`pitch`/`volume` per tier are the Web Speech values (rate 1 = the voice's normal pace,
  *    pitch 1 = its normal pitch, volume 0..1). Volume can't go above 1, so "louder" means the
@@ -55,7 +63,7 @@
  */
 import type { ArenaGameId } from "../config";
 import { COMMENTARY } from "../commentary/config";
-import type { Call, Intensity } from "../commentary/core";
+import type { Call, Energy, Intensity, Voice as Seat } from "../commentary/core";
 import { intensityOf, speakMs } from "../commentary/core";
 
 export type BoothId = "race" | "fightNight" | "boxing";
@@ -111,6 +119,29 @@ export const DELIVERY = {
   utteranceGapMs: 120,
   /** a voice another booth already has counts this much less (so booths differ where the device allows) */
   takenPenalty: 3,
+  /**
+   * A voice whose name says it is the other gender from the seat's commentator counts this much less
+   * (SpeechSynthesisVoice has no gender field: genderOf reads the name). Less than a quality class
+   * gap of 15+ (a natural voice of the wrong gender still beats a robotic right one: humanness first),
+   * more than the accent and "taken" bonuses.
+   */
+  wrongGender: 12,
+  /** the analyst's voice the same as the play-by-play's on air counts this much less (two people should sound like two) */
+  sameAsPartner: 8,
+  /** the analyst's pitch when the device makes them share the play-by-play's voice (by the analyst's gender) */
+  sharedPitch: { male: 0.86, female: 1.2 } as Readonly<Record<"male" | "female", number>>,
+  /** each seat's voicing (multipliers; rate stays 1: the budget hangs on it) */
+  seats: {
+    pbp: { rate: 1, pitch: 1, volume: 1 },
+    // the analyst: a touch lower and softer, never shouting over the call
+    colour: { rate: 1, pitch: 0.97, volume: 0.94 },
+  } as Readonly<Record<Seat, Voicing>>,
+  /** a call's energy over its tier's voicing (multipliers; rate stays 1): a play-by-play takeover at tier 2 is called at peak */
+  energies: {
+    calm: { rate: 1, pitch: 1, volume: 1 },
+    build: { rate: 1, pitch: 1, volume: 1 },
+    peak: { rate: 1, pitch: 1.05, volume: 1 },
+  } as Readonly<Record<Energy, Voicing>>,
   /** how each beat's role shifts the tier's voicing (multipliers; volume is capped at 1) */
   roles: {
     plain: { rate: 1, pitch: 1, volume: 1 },
@@ -219,6 +250,8 @@ export function rolesOf(beats: readonly string[]): BeatRole[] {
 export type BeatPlan = Voicing & { text: string; role: BeatRole; /** about how long it takes to say (ms) */ estMs: number };
 export type LinePlan = {
   booth: BoothId;
+  /** who says it: the play-by-play or the analyst */
+  seat: Seat;
   intensity: Intensity;
   beats: BeatPlan[];
   /** pause between beats (ms) */
@@ -235,20 +268,29 @@ const r3 = (x: number) => Math.round(x * 1000) / 1000;
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 
 /** the beats of `texts` in `tier`'s voicing, and how long they take with their pauses */
-function beatsOf(booth: Booth, intensity: Intensity, texts: string[]): LinePlan {
+function beatsOf(booth: Booth, intensity: Intensity, texts: string[], seat: Seat = "pbp", energy?: Energy): LinePlan {
   const tier = booth.tiers[intensity];
   const roles = rolesOf(texts);
+  const s = DELIVERY.seats[seat];
+  const e = energy ? DELIVERY.energies[energy] : DELIVERY.energies.calm;
   const beats: BeatPlan[] = texts.map((text, i) => {
     const r = DELIVERY.roles[roles[i]];
-    const rate = r3(clamp(tier.rate * r.rate, 0.5, 2));
+    const rate = r3(clamp(tier.rate * r.rate * s.rate * e.rate, 0.5, 2));
     // a beat that ends on an ellipsis or a dash: the pause is the gap to the next beat, not inside this one
     const said = i < texts.length - 1 ? text.replace(/\s*(…|\.{3}|[—–])$/, "") : text;
-    return { text, role: roles[i], rate, pitch: r3(clamp(tier.pitch * r.pitch, 0, 2)), volume: r3(clamp(tier.volume * r.volume, 0, 1)), estMs: Math.round((speakMs(said) * DELIVERY.refRate) / rate) };
+    return {
+      text,
+      role: roles[i],
+      rate,
+      pitch: r3(clamp(tier.pitch * r.pitch * s.pitch * e.pitch, 0, 2)),
+      volume: r3(clamp(tier.volume * r.volume * s.volume * e.volume, 0, 1)),
+      estMs: Math.round((speakMs(said) * DELIVERY.refRate) / rate),
+    };
   });
   const gapMs = beats.length > 1 ? tier.beatGapMs : 0;
   const emphasis = Math.max(0, roles.indexOf("punch"));
   const estMs = tier.preBeatMs + beats.reduce((s, b) => s + b.estMs, 0) + (gapMs + DELIVERY.utteranceGapMs) * (beats.length - 1);
-  return { booth: booth.id, intensity, beats, gapMs, preBeatMs: tier.preBeatMs, emphasis, estMs };
+  return { booth: booth.id, seat, intensity, beats, gapMs, preBeatMs: tier.preBeatMs, emphasis, estMs };
 }
 
 /**
@@ -256,18 +298,22 @@ function beatsOf(booth: Booth, intensity: Intensity, texts: string[]): LinePlan 
  * all takes. A surge or a peak is said in beats only when they fit the line's `hold` (the room the
  * scheduler gave it, plus half the breath before the next line); otherwise in one breath.
  */
-export function planLine(game: ArenaGameId, call: Pick<Call, "text" | "priority"> & { intensity?: Intensity; hold?: number }): LinePlan {
+export function planLine(game: ArenaGameId, call: PlanCall): LinePlan {
   const booth = boothFor(game);
   const intensity = intensityOfCall(call);
+  // a call with no seat (an older script, a hand-made one) is the play-by-play's
+  const seat: Seat = call.voice === "colour" ? "colour" : "pbp";
   const whole = [call.text.trim()];
-  if (!booth.tiers[intensity].split) return beatsOf(booth, intensity, whole);
-  const split = beatsOf(booth, intensity, splitBeats(call.text));
+  if (!booth.tiers[intensity].split) return beatsOf(booth, intensity, whole, seat, call.energy);
+  const split = beatsOf(booth, intensity, splitBeats(call.text), seat, call.energy);
   const room = (call.hold ?? speakMs(call.text)) + COMMENTARY.gapMs / 2;
-  return split.beats.length < 2 || split.estMs <= room ? split : beatsOf(booth, intensity, whole);
+  return split.beats.length < 2 || split.estMs <= room ? split : beatsOf(booth, intensity, whole, seat, call.energy);
 }
+/** what planLine reads of a call */
+export type PlanCall = Pick<Call, "text" | "priority"> & { intensity?: Intensity; hold?: number; voice?: Seat; energy?: Energy };
 
 /** about how long (ms) `game`'s booth takes to say `call`, pauses included: must stay within its hold */
-export const plannedMs = (game: ArenaGameId, call: Pick<Call, "text" | "priority"> & { intensity?: Intensity; hold?: number }) => planLine(game, call).estMs;
+export const plannedMs = (game: ArenaGameId, call: PlanCall) => planLine(game, call).estMs;
 
 /* ── cut-ins ──────────────────────────────────────────────────────────────────────────── */
 
@@ -346,7 +392,7 @@ const quality = (name: string) => (/natural|neural|online/i.test(name) ? 3 : /pr
  * comes first by a distance (×10: no accent, name or "taken" penalty ever puts a robotic voice
  * above a natural one); within a quality class, the booth's accent, then a name that suits it.
  */
-export function voiceScore(v: VoiceLike, booth: Booth): number {
+export function voiceScore(v: VoiceLike, booth: Booth, want?: Gender): number {
   const lang = v.lang.replace("_", "-").toLowerCase();
   if (!lang.startsWith("en") || NOVELTY.test(v.name)) return -Infinity;
   const k = booth.voice.langs.indexOf(lang.slice(0, 5));
@@ -354,7 +400,26 @@ export function voiceScore(v: VoiceLike, booth: Booth): number {
   let s = 10 * quality(v.name) + (k >= 0 ? 3 - 0.4 * k : 0.5);
   if (booth.voice.names.test(v.name)) s += 1.5;
   if (v.default) s += 0.5;
+  if (want) {
+    const g = genderOf(v.name);
+    if (g && g !== want) s -= DELIVERY.wrongGender;
+  }
   return s;
+}
+
+export type Gender = "male" | "female";
+// the voices' names say their gender (SpeechSynthesisVoice has no field for it): Windows / Edge,
+// Chrome's Google voices, macOS and iOS, Android. Unknown names are neither (no bonus, no penalty).
+const FEMALE_NAMES =
+  /\b(female|woman|aria|jenny|michelle|ana|ava|emma|sonia|libby|maisie|mia|natasha|clara|emily|molly|zira|hazel|susan|linda|heather|catherine|samantha|karen|moira|tessa|fiona|serena|victoria|allison|kate|veena|nicky|joanna|kendra|kimberly|salli|ivy|amy|olivia|isla|abbi|bella|hollie|elsie|freya|annette|carly|kim|tina|neerja|leah|luna|nancy|sara|jane|ashley|amber|cora|elizabeth|monica|aditi|raveena|sonya|yan|imogen|niamh|rosa|zoe|joelle|nora|ruth|siobhan)\b/i;
+const MALE_NAMES =
+  /\b(male|man|guy|christopher|eric|roger|steffan|andrew|brian|davis|tony|jason|ryan|thomas|george|william|liam|connor|mitchell|david|mark|james|daniel|alex|tom|aaron|oliver|arthur|rishi|alfie|elliot|ethan|noah|harry|ken|duncan|darren|neil|tim|lee|matthew|joey|justin|kevin|russell|brandon|gordon|evan|nathan|jacob|kai|prabhat|ravi|wayne|sean|abeo|chilemba|luke|ollie|aiden|lewis|rory|graham|leon)\b/i;
+/** a voice's gender from its name (null: the name doesn't say). "Google US English" is Chrome's female US voice. */
+export function genderOf(name: string): Gender | null {
+  if (/^google us english$/i.test(name.trim())) return "female";
+  if (FEMALE_NAMES.test(name)) return "female";
+  if (MALE_NAMES.test(name)) return "male";
+  return null;
 }
 
 /**
@@ -367,10 +432,11 @@ export function pickVoices<V extends VoiceLike>(all: readonly V[]): Record<Booth
   const taken = new Set<V>();
   for (const id of BOOTH_ORDER) {
     const booth = DELIVERY.booths[id];
+    const want = COMMENTARY.booth.crew[id].pbp.gender;
     let best: V | null = null;
     let bestScore = -Infinity;
     for (const v of all) {
-      let s = voiceScore(v, booth);
+      let s = voiceScore(v, booth, want);
       if (s === -Infinity) continue;
       if (taken.has(v)) s -= DELIVERY.takenPenalty;
       if (s > bestScore) {
@@ -380,6 +446,43 @@ export function pickVoices<V extends VoiceLike>(all: readonly V[]): Record<Booth
     }
     out[id] = best;
     if (best) taken.add(best);
+  }
+  return out;
+}
+
+/** a booth's two voices: the play-by-play's, the analyst's, and the analyst's pitch on top of their tier */
+export type CrewVoices<V> = { pbp: V | null; colour: V | null; colourPitch: number };
+
+/**
+ * Both voices of every booth: the play-by-play's as pickVoices gives it (the crew's gender wanted),
+ * then the analyst's: the best English voice of the analyst's gender, a different one from the
+ * partner's where there's a good one (DELIVERY.sameAsPartner). When the analyst ends up with the
+ * partner's voice (a device with one usable voice, or none of the right gender), they say it at
+ * DELIVERY.sharedPitch, so the booth still sounds like two people (and so does an analyst left with a
+ * voice of the other gender, pitched towards their own). Null voices: no English voice.
+ */
+export function pickCrewVoices<V extends VoiceLike>(all: readonly V[]): Record<BoothId, CrewVoices<V>> {
+  const pbp = pickVoices(all);
+  const out = {} as Record<BoothId, CrewVoices<V>>;
+  for (const id of BOOTH_ORDER) {
+    const booth = DELIVERY.booths[id];
+    const want = COMMENTARY.booth.crew[id].colour.gender;
+    const partner = pbp[id];
+    let best: V | null = null;
+    let bestScore = -Infinity;
+    for (const v of all) {
+      let s = voiceScore(v, booth, want);
+      if (s === -Infinity) continue;
+      if (v === partner) s -= DELIVERY.sameAsPartner;
+      if (s > bestScore) {
+        best = v;
+        bestScore = s;
+      }
+    }
+    // sharing the partner's voice, or left with a voice of the other gender: pitched towards the analyst's
+    const g = best ? genderOf(best.name) : null;
+    const offset = best !== null && (best === partner || (g !== null && g !== want));
+    out[id] = { pbp: partner, colour: best, colourPitch: offset ? DELIVERY.sharedPitch[want] : 1 };
   }
   return out;
 }

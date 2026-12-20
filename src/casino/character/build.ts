@@ -61,7 +61,7 @@ function fabric(color: string, sheen: string, extra: Partial<ConstructorParamete
  * overlapping strokes running down the strands, turned into a normal map so
  * the sheen breaks into hair instead of a smooth helmet highlight.
  */
-function hairStrandMap() {
+export function hairStrandMap() {
   if (typeof document === "undefined") return null;
   const N = 256;
   const c = document.createElement("canvas");
@@ -197,7 +197,7 @@ const HAIRLINE = 0.118;
 /** face part heights (head-mesh local), shared with the controller */
 export const FACE = { browY: 0.056, eyeY: 0.0 } as const;
 
-function profileRadius(y: number) {
+export function profileRadius(y: number) {
   const p = HEAD_PROFILE;
   for (let i = 0; i < p.length - 1; i++) {
     const [r0, y0] = p[i];
@@ -442,6 +442,20 @@ function heartGeometry(s: number, curveSegs: number) {
   return g;
 }
 
+/** the tee's chest + shoulders profile (radius, y) on the chest group; outfit.ts lays its prints on it */
+export const CHEST_PROFILE: [number, number][] = [
+  [0, -0.09],
+  [0.168, -0.088],
+  [0.178, -0.02],
+  [0.183, 0.06],
+  [0.177, 0.12],
+  [0.142, 0.162],
+  [0.078, 0.18],
+  [0, 0.18],
+];
+/** the torso's front-back squash (chest and hem meshes) */
+export const TORSO_DEPTH = 0.84;
+
 function makeGeometry(q: Quality) {
   const hi = q === "high";
   const cap = hi ? 8 : 4;
@@ -495,20 +509,7 @@ function makeGeometry(q: Quality) {
       lrad,
     ),
     // pullover chest + shoulders (on the chest)
-    chest: lathe(
-      [
-        [0, -0.09],
-        [0.168, -0.088],
-        [0.178, -0.02],
-        [0.183, 0.06],
-        [0.177, 0.12],
-        [0.142, 0.162],
-        [0.078, 0.18],
-        [0, 0.18],
-      ],
-      lseg,
-      lrad,
-    ),
+    chest: lathe(CHEST_PROFILE, lseg, lrad),
     crew: new TorusGeometry(0.074, 0.013, hi ? 10 : 6, lrad),
     heart: heartGeometry(0.022, hi ? 10 : 5),
     smile: new TorusGeometry(0.036, 0.0046, hi ? 8 : 5, hi ? 24 : 12, Math.PI * 0.42),

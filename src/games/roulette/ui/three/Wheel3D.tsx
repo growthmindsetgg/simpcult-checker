@@ -14,6 +14,7 @@ import { NORMAL, Rotor, SHORT, W, ballY, planBall, pocketUnder, type BallPlan, t
 import { sfx } from "../sound";
 import type { WheelDriver } from "../wheelBridge";
 import { devCount } from "../devCount";
+import { CROUPIER, type BallAt, type Flight } from "./croupierMoves";
 import { BRASS_F0, CHROME_F0, V_A, V_B, annulus, assets, capDirectSpecular, deflectorGeometry, fretsGeometry, lathe, spokesGeometry } from "./assets";
 
 export type WheelHandle = WheelDriver & {
@@ -21,6 +22,10 @@ export type WheelHandle = WheelDriver & {
   pocketUnderBall(): number | null;
   /** is anything moving that needs every frame (a spin, the highlight pulse)? */
   busy(): boolean;
+  /** the last ball flight, read-only, for the croupier's choreography (null before the first spin) */
+  flight(): Flight | null;
+  /** is a ball on the wheel (resting in a pocket or flying)? */
+  hasBall(): boolean;
 };
 
 const now = () => performance.now() / 1000;
@@ -236,11 +241,19 @@ export function Wheel3D({
   parts,
   shadows,
   reducedMotion,
+  handStart = null,
 }: {
   ref?: Ref<WheelHandle>;
   parts: readonly Part[];
   shadows: boolean;
   reducedMotion: boolean;
+  /**
+   * Where the ball sits before the first spin of a visit (no ball on the wheel yet): the croupier's
+   * palm, so the pickup arc starts in her hand. Only the start point of that first pickup moves;
+   * the plan still solves the landing for the server's pocket, and every duration is unchanged.
+   * null: the wheel's own default (the front of the track).
+   */
+  handStart?: BallAt | null;
 }) {
   devCount("Wheel3D");
   const m = useMaterials();
@@ -263,6 +276,7 @@ export function Wheel3D({
     hiAmt: 0,
     hiPulseAt: -10,
     landTimer: 0,
+    flight: null as Flight | null,
   });
 
   // deflectors: eight, alternating along and across the track
@@ -301,11 +315,29 @@ export function Wheel3D({
         const s = st.current;
         const t = now();
         let from: BallSample;
+        const fromHand = !s.plan && s.rest === null;
         if (s.plan) from = s.plan.sample(t, { ...s.sample });
         else if (s.rest !== null) from = restPosition(rotor, s.rest, t, { ...s.sample });
+        else if (handStart) from = { ...handStart, phase: "pickup" }; // from the croupier's palm
         else from = { phi: 0.15, r: W.trackBallR, y: 0.16, phase: "pickup" }; // from the croupier's hand, front of the wheel
-        s.plan = planBall({ start: t, phi: from.phi, r: from.r, y: from.y, rotor, pocket, timing: short ? SHORT : NORMAL });
+        const timing = short ? SHORT : NORMAL;
+        const plan = planBall({ start: t, phi: from.phi, r: from.r, y: from.y, rotor, pocket, timing });
+        s.plan = plan;
         s.rest = pocket;
+        const scratch: BallSample = { phi: 0, r: 0, y: 0, phase: "pickup" };
+        s.flight = {
+          start: t,
+          tOrbit: t + timing.pickup,
+          end: plan.end,
+          fromHand: fromHand && !!handStart,
+          ball(at: number, out: BallAt) {
+            plan.sample(at, scratch);
+            out.phi = scratch.phi;
+            out.r = scratch.r;
+            out.y = scratch.y;
+            return out;
+          },
+        };
         const ms = (s.plan.end - t) * 1000 + 60;
         clearTimeout(s.landTimer);
         // resolves on wall time, not frames: a hidden tab or a stalled frame can't hold the game up
@@ -331,8 +363,14 @@ export function Wheel3D({
         const t = now();
         return (!!s.plan && t < s.plan.end + 0.3) || t - s.hiPulseAt < 2.2 || Math.abs(s.hiAmt - s.hiTarget) > 0.01 || rotor.speed(t) > 0.5;
       },
+      flight() {
+        return st.current.flight;
+      },
+      hasBall() {
+        return !!st.current.plan || st.current.rest !== null;
+      },
     }),
-    [rotor, reducedMotion],
+    [rotor, reducedMotion, handStart],
   );
 
   useEffect(() => () => clearTimeout(st.current.landTimer), []);
@@ -419,20 +457,74 @@ export function Wheel3D({
   );
 }
 
-/** the table under the wheel and the neon behind it */
-export function Table({ shadows }: { shadows: boolean }) {
+/**
+ * The felt's outline when the croupier works the wheel: the round felt, cut along a straight table
+ * edge between her and the wheel (polygon clip, then triangulated). UVs match CircleGeometry(4)'s.
+ */
+function feltWithEdge(R: number, phi: number, c: number) {
+  // shape space: (x, y) with y = −z (CircleGeometry lies in xy and is turned onto the floor by −90° about x)
+  const nx = Math.sin(phi);
+  const ny = -Math.cos(phi);
+  const pts: THREE.Vector2[] = [];
+  const N = 96;
+  const ring = Array.from({ length: N }, (_, i) => new THREE.Vector2(R * Math.cos((i / N) * Math.PI * 2), R * Math.sin((i / N) * Math.PI * 2)));
+  const inside = (p: THREE.Vector2) => p.x * nx + p.y * ny <= c;
+  for (let i = 0; i < N; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % N];
+    const ia = inside(a);
+    const ib = inside(b);
+    if (ia) pts.push(a);
+    if (ia !== ib) {
+      const da = a.x * nx + a.y * ny - c;
+      const db = b.x * nx + b.y * ny - c;
+      pts.push(a.clone().lerp(b, da / (da - db)));
+    }
+  }
+  const g = new THREE.ShapeGeometry(new THREE.Shape(pts), 1);
+  const uv = g.getAttribute("uv") as THREE.BufferAttribute;
+  const pos = g.getAttribute("position") as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / (2 * R) + 0.5, pos.getY(i) / (2 * R) + 0.5);
+  g.rotateX(-Math.PI / 2);
+  return g;
+}
+
+/**
+ * The table under the wheel and the neon behind it. With `croupier`, the felt ends at a padded
+ * mahogany rail behind the wheel (her side), with a dark apron below it, so she stands behind a
+ * real table edge instead of sinking into an endless felt; the neon moves left, clear of her.
+ */
+export function Table({ shadows, croupier = false }: { shadows: boolean; croupier?: boolean }) {
   const m = useMaterials();
   const geo = useMemo(() => {
-    const felt = new THREE.CircleGeometry(4, 64);
-    felt.rotateX(-Math.PI / 2);
+    const { phi, railC } = CROUPIER;
+    let felt: THREE.BufferGeometry;
+    if (croupier) felt = feltWithEdge(4, phi, railC);
+    else {
+      felt = new THREE.CircleGeometry(4, 64);
+      felt.rotateX(-Math.PI / 2);
+    }
     const sign = new THREE.PlaneGeometry(0.86, 0.27);
-    return { felt, sign };
-  }, []);
+    const rail = new THREE.CapsuleGeometry(0.03, 4.4, 4, 14);
+    rail.rotateZ(Math.PI / 2);
+    rail.scale(1, 0.8, 1);
+    const apron = new THREE.PlaneGeometry(4.6, 0.82);
+    apron.rotateY(Math.PI);
+    const apronMat = new THREE.MeshStandardMaterial({ color: "#1e0c18", roughness: 0.7, metalness: 0 });
+    return { felt, sign, rail, apron, apronMat };
+  }, [croupier]);
+  const { phi, railC, railY } = CROUPIER;
   return (
     <>
       <mesh geometry={geo.felt} material={m.felt} receiveShadow={shadows} position={[0, -0.001, 0]} />
+      {croupier && (
+        <group position={[railC * Math.sin(phi), 0, railC * Math.cos(phi)]} rotation={[0, phi, 0]}>
+          <mesh geometry={geo.rail} material={m.wood} position={[0, railY - 0.01, 0.012]} receiveShadow={shadows} />
+          <mesh geometry={geo.apron} material={geo.apronMat} position={[0, -0.41, 0.03]} />
+        </group>
+      )}
       {/* the neon stands at the back of the table, just behind the wheel: the top of the frame on desktop */}
-      <mesh geometry={geo.sign} material={m.sign} position={[0, 0.19, -0.7]} rotation={[-0.62, 0, 0]} renderOrder={3} />
+      <mesh geometry={geo.sign} material={m.sign} position={croupier ? [-0.3, 0.19, -0.74] : [0, 0.19, -0.7]} rotation={[-0.62, croupier ? 0.22 : 0, 0]} renderOrder={3} />
     </>
   );
 }

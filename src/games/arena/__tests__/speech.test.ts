@@ -155,6 +155,25 @@ describe("the commentator's voice", () => {
     assert.match(engine.said[0].voice!.name, /William/);
   });
 
+  it("says the analyst's lines in the analyst's voice, the play-by-play's in theirs", () => {
+    // the test device has four male voices: Graham and Leon (Moncock's booth, two men) get two of them
+    fresh();
+    sp.say({ ...call("Graham on the call.", 0), voice: "pbp", speaker: "Graham Ashby" }, 0, "moncock-fight");
+    const pbp = engine.said[0];
+    fresh();
+    sp.say({ ...call("Leon on the analysis.", 0), voice: "colour", speaker: "Leon Okafor" }, 0, "moncock-fight");
+    const col = engine.said[0];
+    assert.match(pbp.voice!.name, /William/);
+    assert.ok(col.voice, "the analyst has a voice");
+    assert.notEqual(col.voice!.name, pbp.voice!.name, "two people, two voices");
+    // Kat (a woman) with only male voices on the device: a voice of her own, pitched up towards hers
+    fresh();
+    const kat = { ...call("Kat on the analysis.", 0), voice: "colour" as const, speaker: "Kat Reyes" };
+    sp.say(kat, 0, "chog-fight");
+    assert.ok(engine.said[0].pitch > planLine("chog-fight", kat).beats[0].pitch, "pitched towards her own voice");
+    assert.notEqual(engine.said[0].voice!.name, "Microsoft Guy Online (Natural) - English (United States)", "not Dutch's voice");
+  });
+
   it("says a peak after its held breath, in two beats, the payoff faster, higher and louder", () => {
     fresh();
     const c = call("And here comes… Comet!", 3, 9);

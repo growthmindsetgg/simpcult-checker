@@ -47,6 +47,7 @@ import { brassMaterial, capSpec, envLevel, hdr, velvetMaterial } from "./materia
 import { ROOM } from "./palette";
 import { matTexture, neonSignTexture, rampTexture } from "./textures";
 import { AISLE, STEPS } from "./entrance";
+import { ringBrand } from "./ringbrand";
 
 export const RING = { half: 1.5, apron: 0.5, post: 1.12, ropes: [0.36, 0.66, 0.96] } as const;
 
@@ -196,6 +197,13 @@ export class RingSet {
         }
       }
     add(merge(pparts), pad, { cast: true });
+
+    /* v0.6: "MONAD × SIMPCULT" rope sleeves (chog/ringbrand.ts: 1 draw call) */
+    const brand = ringBrand(constrained);
+    this.group.add(brand.group);
+    this.geos.push(...brand.geos);
+    this.mats.push(...brand.mats);
+    this.texs.push(...brand.texs);
 
     /* the curtain: deep velvet in folds, an uplight glow at its foot */
     const ramp = rampTexture();

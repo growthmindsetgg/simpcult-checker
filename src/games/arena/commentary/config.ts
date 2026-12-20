@@ -31,6 +31,17 @@
  */
 import type { HeatTable } from "./core";
 
+/** one member of a booth: the voice build picks a voice from `gender` and `voice` (the delivery it wants) */
+export type Commentator = {
+  /** who they are on screen and when the partner talks to them ("Kat, look at this!") */
+  name: string;
+  short: string;
+  gender: "male" | "female";
+  /** what the voice should sound like (for the voice build: accent, age, delivery) */
+  voice: string;
+};
+export type Crew = { readonly pbp: Commentator; readonly colour: Commentator };
+
 export const COMMENTARY = {
   /** speaking-time estimate (ms) for a line: base + per word + pauses; tuned against the browser's English voices at the rates in speech.ts */
   speech: { baseMs: 260, wordMs: 300, commaMs: 110, stopMs: 220, ellipsisMs: 300 },
@@ -70,6 +81,98 @@ export const COMMENTARY = {
   kindGroup: { slip: "defence", whiff: "defence", block: "defence" } as Readonly<Record<string, string>>,
   /** the viewer's pick: at most this many mid-show mentions, this far apart (ms), plus one after the result */
   pick: { max: 3, spacingMs: 9000 },
+  /**
+   * The two-person booth (booth.ts): a play-by-play voice calls the action, a colour voice (the
+   * analyst) adds the why, the momentum, the technique and the crowd between the action, and never
+   * talks over a big moment. Every call carries `voice` ("pbp" | "colour"), `speaker` (the name)
+   * and `energy` ("calm" | "build" | "peak", see `energy`). Invented people, not real commentators.
+   */
+  booth: {
+    crew: {
+      /** Chog Fight: UFC and WWE big-event energy */
+      fightNight: {
+        pbp: { name: "Dutch Malone", short: "Dutch", gender: "male", voice: "American male, 35-45, big-event fight-night play-by-play: punchy, rising fast, roars on the big moments" },
+        colour: { name: "Kat Reyes", short: "Kat", gender: "female", voice: "American female, 30-40, former fighter turned analyst: warm, quick, confident, laughs easily, never shouts over the call" },
+      },
+      /** Moncock Fight: a professional boxing broadcast, two different men */
+      boxing: {
+        pbp: { name: "Graham Ashby", short: "Graham", gender: "male", voice: "British male, 50-60, measured boxing play-by-play: low, even, precise; lifts only for knockdowns and the finish" },
+        colour: { name: "Leon Okafor", short: "Leon", gender: "male", voice: "British male, 35-45, former boxer turned analyst: deeper and slower than the play-by-play, technical, dry humour" },
+      },
+      /** the Molandak Derby: a race caller, with an analyst now and then */
+      race: {
+        pbp: { name: "Rory Quinlan", short: "Rory", gender: "male", voice: "Irish or British male, 40-55, racecourse caller: crisp, clipped, climbs in pitch and pace to the line" },
+        colour: { name: "Fiona Hart", short: "Fiona", gender: "female", voice: "British female, 35-50, form analyst: bright, conversational, knowing" },
+      },
+    } satisfies Record<string, Crew>,
+    /**
+     * The pools the analyst says ("colour"), and those either voice may say ("swing": said by the
+     * voice listed first, given to the other when one voice has run too long: see maxRun). Swing
+     * pools are observations, never the action itself (the feel-out, the stats, a clinch, a round's
+     * summary, a taunt): the analyst never calls a blow, a takedown or the clock. Every other pool is
+     * play-by-play. The colour.* pools and `throw` (the play-by-play handing over)
+     * are only woven in by booth.ts.
+     */
+    voices: {
+      race: { colour: [] as string[], swing: [] as string[] },
+      fightNight: {
+        colour: ["intro.fav", "replay", "verdict", "verdict.comeback", "verdict.dominant", "verdict.war", "judges"],
+        swing: ["feel", "feel.early", "feel.late", "stats", "clinch.long", "clinch", "roundEnd.kd", "roundEnd.edge", "roundEnd.even", "roundEnd.big", "taunt"],
+      },
+      boxing: {
+        colour: ["intro.fav", "accuracy", "jab", "card", "card.level", "replay", "verdict", "verdict.comeback", "verdict.dominant", "verdict.war"],
+        swing: ["feel", "feel.early", "feel.late", "stats", "clinch.long", "clinch", "roundEnd.kd", "roundEnd.edge", "roundEnd.even", "roundEnd.big", "taunt"],
+      },
+      walkout: { colour: ["fav", "dog", "even"], swing: [] as string[] },
+    },
+    /** of the swing pools, those the analyst says first (the rest: the play-by-play first) */
+    colourFirst: ["feel", "feel.early", "feel.late", "stats", "clinch.long"],
+    /**
+     * The longest run of lines from one voice, not counting peaks and climbs (booth.momentOf: the
+     * play-by-play's big moments): held by giving a swing line to the other voice wherever one can
+     * go (booth.ts alternate). The analyst is due well before it (dueRun), so most runs are two to
+     * four lines; a dense stretch with nothing to give and no silence to speak in may run over
+     * (under 1 run in 100, measured over 200 shows a booth). The Derby's caller has the race (no
+     * swing pools: the analyst comes in now and then, never twice running).
+     */
+    maxRun: {
+      race: { pbp: 16, colour: 1 },
+      fightNight: { pbp: 6, colour: 2 },
+      boxing: { pbp: 6, colour: 2 },
+      walkout: { pbp: 3, colour: 2 },
+    },
+    /**
+     * after this many play-by-play lines in a row (peaks not counted) the analyst takes the next
+     * silence there's room in, whatever the shares and gaps below: keeps the two talking to each
+     * other (the race's caller has the race, and the finish to itself: a longer run)
+     */
+    dueRun: { race: 5, fightNight: 3, boxing: 3, walkout: 99 },
+    /** silence (ms, real time) a colour line leaves before a surge or a peak: the analyst never runs into the big call */
+    clearMs: 800,
+    /** a colour reaction no sooner than this after the last colour line (ms, show clock) */
+    reactGapMs: 4500,
+    /** a colour line in a lull (or the play-by-play handing over) no sooner than this after the last colour line */
+    lullGapMs: 9000,
+    /** a lull needs this much silence (ms, real time) before a lull line is worth it */
+    lullRoomMs: 2600,
+    /** a lull line waits this long (ms, real time) after the line before it, room allowing: the moment breathes first */
+    lullDelayMs: 500,
+    /** the share of reactions taken (the rest left as silence: the analyst doesn't talk after every shot) */
+    reactShare: 0.7,
+    /** the share of lulls given to a hand-over (the play-by-play asks, the analyst answers) when there's room for both */
+    throwShare: 0.4,
+    /** the share of the analyst's own answering lines (the card, the stats) the play-by-play hands over to, room allowing */
+    handOverShare: 0.6,
+    /**
+     * Energy: how the voice delivers a call (the voice build's main dial; `intensity` stays the fine
+     * one). calm: the normal run of play (tiers 0 and 1); build: something big is happening (tier 2);
+     * peak: the big moments only: every tier 3 (knockdowns, the KO and the count, the pin, a
+     * kick-out at two, the hand raise, a top-rope landing, the photo, the finish, a lead change in
+     * the straight) and a takeover: a play-by-play `control` call at tier 2. The analyst is never
+     * peak: a colour line at tier 2 is build.
+     */
+    takeoverPools: ["control"] as string[],
+  },
   race: {
     /**
      * The whole race (all laps) in lengths, for gaps and margins: the Molandak oval is 3 laps of
@@ -210,6 +313,20 @@ export const COMMENTARY = {
       "pick.won": 2,
       "pick.placed": 1,
       "pick.lost": 0,
+      // the two-person booth (booth.ts): the analyst is steady, lifted by a lead change or a late run;
+      // never after the final turn (the caller has the finish to itself)
+      throw: 0,
+      "colour.read": 0,
+      "colour.read.level": 0,
+      "colour.lull": 0,
+      "colour.early": 0,
+      "colour.lead": 1,
+      "colour.lead.fav": 1,
+      "colour.lead.outsider": 1,
+      "colour.move": 1,
+      "colour.gap": 0,
+      "colour.surge": 1,
+      "colour.fade": 0,
     } as HeatTable,
     /**
      * Chog Fight (fight night). Phases: [round one, the middle round, the last round]: late
@@ -292,6 +409,45 @@ export const COMMENTARY = {
       "suspense.split": 2,
       raise: 3,
       "raise.split": 3,
+      // Chog Fight v6: the climb to the top rope builds, the move off it is a peak (a miss surges)
+      "flying.climb": 2,
+      "flying.top": 3,
+      "flying.top.cover": 3,
+      "flying.top.miss": 2,
+      // the two-person booth (booth.ts): the analyst reads the fight steady, reacts lifted, and is
+      // urgent (2, never a peak) only for a fighter in trouble, a rising and a kick-out at two
+      throw: 0,
+      "colour.read": 0,
+      "colour.read.level": 0,
+      "colour.lull": 0,
+      "colour.spec": 0,
+      "colour.spec.striker": 0,
+      "colour.spec.wrestler": 0,
+      "colour.spec.flyer": 0,
+      "colour.spec.brawler": 0,
+      "colour.spec.technician": 0,
+      "colour.big": 1,
+      "colour.combo": 1,
+      "colour.control": 1,
+      "colour.hurt": 2,
+      "colour.up": 2,
+      "colour.takedown": 1,
+      "colour.stuffed": 0,
+      "colour.flying": 1,
+      "colour.top": 2,
+      "colour.wipeout": 1,
+      "colour.nearFall": 2,
+      "colour.nearFall.one": 1,
+      "colour.round.kd": 0,
+      "colour.round.edge": 0,
+      "colour.round.even": 0,
+      "colour.taunt": 1,
+      // a backer's power boost (boost.ts): the analyst lifts with the crowd
+      boost: 2,
+      // fillers (only when the play-by-play has run long): a landed blow, a defence, the clock
+      "colour.land": 0,
+      "colour.defence": 0,
+      "colour.clock": 1,
     } as HeatTable,
     /**
      * Moncock Fight (the boxing booth): calmer at 0 and 1 so the peaks land harder. As Chog's
@@ -354,6 +510,28 @@ export const COMMENTARY = {
       "pick.level": 1,
       "pick.won": 2,
       "pick.lost": 0,
+      // the two-person booth (booth.ts): the analyst in the pit is calm, lifted only for a fighter
+      // in trouble and the rising
+      throw: 0,
+      "colour.read": 0,
+      "colour.read.level": 0,
+      "colour.lull": 0,
+      "colour.spec": 0,
+      "colour.big": 0,
+      "colour.combo": 0,
+      "colour.control": 0,
+      "colour.hurt": 1,
+      "colour.up": 1,
+      "colour.round.kd": 0,
+      "colour.round.edge": 0,
+      "colour.round.even": 0,
+      "colour.taunt": 0,
+      // a backer's power boost (boost.ts): the analyst, measured
+      boost: 1,
+      // fillers (only when the play-by-play has run long): a landed blow, a defence, the clock
+      "colour.land": 0,
+      "colour.defence": 0,
+      "colour.clock": 0,
     } as HeatTable,
     /** Chog Fight's ring walks: hype, not climax (3 is saved for the fight) */
     walkout: {
@@ -366,6 +544,14 @@ export const COMMENTARY = {
       tape: 2,
       tapeEven: 2,
       pick: 1,
+      // the two-person booth (booth.ts): the analyst's word on a fighter, in place of its billing
+      "colour.walk": 1,
+      "colour.spec": 1,
+      "colour.spec.striker": 1,
+      "colour.spec.wrestler": 1,
+      "colour.spec.flyer": 1,
+      "colour.spec.brawler": 1,
+      "colour.spec.technician": 1,
     } as HeatTable,
   },
 } as const;

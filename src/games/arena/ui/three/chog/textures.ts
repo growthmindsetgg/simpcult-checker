@@ -5,6 +5,7 @@
  */
 import { CanvasTexture, ClampToEdgeWrapping, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping, SRGBColorSpace, type Texture } from "three";
 import { BLUSH, CHOG, EYE, FACE, HEAD, MOUTH } from "./palette";
+import { brandLockup, lockupWidth } from "./ringbrand";
 
 /** small deterministic PRNG (mulberry32), so every paint is the same on every load */
 export function rng(seed: number) {
@@ -336,6 +337,9 @@ export function furNormal(): CanvasTexture {
 
 /* ── the ring canvas ──────────────────────────────────────────────────────────────────────── */
 
+/** v0.6: the canvas's "MONAD × SIMPCULT" lockups (matTexture): centres (v down the canvas, 0 the back), height px, widest fraction */
+export const MAT_BRAND = { at: [0.155, 0.845], h: 64, maxW: 0.45 } as const;
+
 export function matTexture(): CanvasTexture {
   const N = 1024;
   const { c, g } = canvas(N, N);
@@ -393,6 +397,14 @@ export function matTexture(): CanvasTexture {
   g.fillText("Simp", N / 2, N / 2 - 30);
   g.font = '600 38px "Bodoni 72", "Didot", "Bodoni MT", Georgia, serif';
   g.fillText("A  R  E  N  A", N / 2, N / 2 + 52);
+  // v0.6: "MONAD × SIMPCULT" painted on the canvas behind the fighters and in front of them (upright
+  // for the main camera: the canvas's top is the ring's back). MAT_BRAND: centres as a fraction of
+  // the canvas, the height in px (1024 px ≈ 3.1 m, so 64 px ≈ 0.19 m)
+  g.globalAlpha = 0.82;
+  for (const y of MAT_BRAND.at) {
+    const h = Math.min(MAT_BRAND.h, (N * MAT_BRAND.maxW) / lockupWidth(1));
+    brandLockup(g, N / 2, y * N, h, "#f6eefc");
+  }
   g.globalAlpha = 1;
   return tex(c, true, 8);
 }

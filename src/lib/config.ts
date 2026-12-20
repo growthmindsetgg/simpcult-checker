@@ -32,6 +32,8 @@ export const SITE = {
 
 export const LINKS = {
   x: "https://x.com/monadsimpcult",
+  /** Monad's official X account (the home page's Monad mark links here) */
+  monadX: "https://x.com/Monad",
   opensea: "https://opensea.io/collection/monad-simp-cult",
   github: "https://github.com/growthmindsetgg/simpcult-checker",
   telegramBot: process.env.NEXT_PUBLIC_TELEGRAM_BOT

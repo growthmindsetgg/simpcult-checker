@@ -7,8 +7,9 @@ description: Use when writing, changing, reviewing or wiring commentary or the c
 
 The arena's three live games are seeded shows that everyone watches at once. Each show gets a
 timeline of lines (`src/games/arena/commentary/`). The DOM ticker shows it and the browser voice
-speaks it (`ui/Commentary.tsx`, `ui/speech.ts`). This skill covers what the lines say, how hot
-each line is, and how to keep the commentary human.
+speaks it (`ui/Commentary.tsx`, `ui/speech.ts`). Since v0.6 every show is called by two people, a
+play-by-play voice and an analyst (see "The two-person booth" below). This skill covers what the
+lines say, who says them, how hot each line is, and how to keep the commentary human.
 
 The goal: a viewer should hear the difference between ordinary play and a takeover with their
 eyes shut. Normal play sounds steady and informative. A takeover lifts the voice. The finish,
@@ -38,20 +39,75 @@ the photo, the knockdown and the knockout sound like the biggest moments of the 
 - `references/race-calling.md`: the Derby booth (horse-race calling).
 - `references/fight-night.md`: the Chog booth (UFC and WWE big-event energy) and the ring walks.
 - `references/boxing.md`: the Moncock booth (a professional boxing broadcast).
+- `src/games/arena/commentary/booth.ts`: the two-person booth (who says each line, the analyst
+  woven into the silences, the energy). `boost.ts`: the analyst's line for a backer's power boost.
+  The crews, the voice tables and the timings: `config.ts` `COMMENTARY.booth`.
 
 ## The three booths at a glance
 
 | | Molandak Derby | Chog Fight | Moncock Fight |
 |---|---|---|---|
-| Booth | One race caller, racecourse English | Fight-night hype voice, larger than life | Boxing play-by-play and analyst in one voice |
+| Booth | Rory Quinlan calls the race (racecourse English); Fiona Hart, the form analyst, now and then | Dutch Malone, fight-night play-by-play, larger than life; Kat Reyes, former fighter turned analyst | Graham Ashby, measured boxing play-by-play; Leon Okafor, former boxer turned analyst, deeper and drier |
 | Says | who leads, by how much, who's coming, who's fading | the spectacle, momentum, the crowd, the knockout | the jab, range, who controls the pit, clean work, the cards, the count |
-| Rhythm | Full sentences early, then shorter and shorter. Names repeated in the straight | Bursts and exclamations, rhetorical questions ("Are you kidding me?") | Complete, calm sentences, mostly full stops. Rises only on big shots and knockdowns |
+| Rhythm | Full sentences early, then shorter and shorter. Names repeated in the straight | Bursts and exclamations, rhetorical questions ("Who saw that coming?") | Complete, calm sentences, mostly full stops. Rises only on big shots and knockdowns |
 | Peak | the last strides, the photo, the result | knockdowns, the KO, the ten count | knockdowns, the KO, the ten count (rarer, so it lands harder) |
 | Flavour | tiny feet and little legs (once a race at most) | arena, fireworks, pure theatre, the storm | the pit, the sand, the back room, crowing (the scene plays a crow on a taunt) |
 
 Moncock must never sound like Chog. If a Moncock line would work at fight night, it's in the
 wrong booth. Moncock says "That's ring generalship from {a}." Chog says "{a} owns this ring right
 now!"
+
+## The two-person booth (v0.6)
+
+Every call carries `voice` (`"pbp"`, the play-by-play, or `"colour"`, the analyst), `speaker`
+(the full name) and `energy` (`"calm" | "build" | "peak"`), besides its `intensity`. The people
+are invented (no real commentators), in `config.ts` `COMMENTARY.booth.crew`, each with a gender
+and a description of the voice wanted for the voice build:
+
+| Booth | Play-by-play | Analyst |
+|---|---|---|
+| Chog Fight (and the ring walks) | Dutch Malone, male | Kat Reyes, female |
+| Moncock Fight | Graham Ashby, male | Leon Okafor, male (a different, deeper voice) |
+| Molandak Derby | Rory Quinlan, male | Fiona Hart, female (now and then) |
+
+**Who says what.** The play-by-play calls the action: every blow, takedown, knockdown, count, the
+clock, the finish, the result. The analyst gives the why: the read, the momentum, the technique,
+a fighter's specialty, the crowd, the stats, the cards, the verdict. `COMMENTARY.booth.voices`
+lists each booth's analyst pools (`colour`) and the observation pools either may say (`swing`:
+the feel-out, the stats, a clinch, a round's summary, a taunt). The analyst never calls a blow, a
+takedown or the clock (a test checks it).
+
+**How the analyst gets in (booth.ts `twoHanded`).** The play-by-play lines are scheduled exactly
+as before; then the analyst is woven into the silences, never moving a line:
+- a reaction to the call just made (`fight.ts` / `race.ts` `REACT`: after a big shot, a
+  combination, a takeover, a fighter hurt or rising, a takedown, a flying move, a kick-out, each
+  round's bell; in the Derby after the early pace, a lead change, a run, the leader going clear, a
+  late run, a fade), at `reactShare`, no sooner than `reactGapMs` after the analyst last spoke;
+- a word in a lull (`colour.lull`, a fighter's specialty `colour.spec*`, or the read);
+- a hand-over: the play-by-play asks (`throw`: "Kat, who's got the edge so far?") and the analyst
+  answers (`colour.read` / `colour.read.level`, or the analyst's own card or stats line);
+- a round's bell is always the analyst's when there's room;
+- fillers (`colour.land`, `colour.defence`, `colour.clock`: "Nice shot.", "Good defence.",
+  "Finish strong!") only when the play-by-play has run `dueRun` lines without the analyst.
+
+The analyst never speaks inside a quiet window (a knockdown and its count, a cover and its count,
+the climb to the top rope, the finish; the Derby from the final turn), always leaves `clearMs` of
+silence before a surge or a peak, and is never at peak. Runs of one voice are held to a target
+(`maxRun`, peaks and climbs not counted) by giving a swing line to the other voice; a dense
+stretch can run a little over (the booth test bounds it).
+
+**Energy** (booth.ts `energyOf`): peak only for the big moments (every tier 3: knockdowns, the KO
+and the count, the pin, a kick-out at two, the hand raise, a top-rope landing, the photo and the
+finish, a lead change in the straight; and a takeover: a play-by-play `control` call at tier 2),
+build for tier 2, calm for 0 and 1. The analyst at tier 2 or 3 is build.
+
+**Writing analyst lines.** Shorter and conversational: contractions, half-sentences ("Dead
+even.", "Not today.", "Textbook!"), the partner by name now and then ({pbp} in the analyst's
+lines, {col} in the hand-overs and on the opening bell). Short lines matter: the silences between
+calls are often only a second or two, and a short reaction is what fits. Never echo the
+play-by-play's line or open the same way as the line it answers (a test checks it). Placeholders:
+`{pbp}` / `{col}` the booth's first names, `{spec}` a fighter's specialty word ("striker",
+"high-flyer"); a `colour.spec*` line always names `{a}`.
 
 ## The intensity model (0 to 3)
 
@@ -208,6 +264,13 @@ per show, and keeps the same kind of call apart (`COMMENTARY.kindGapMs`). The wr
   - Avoid singular "their": prefer "{a} is all alone in front" to "out on their own".
   - There are no jockeys, riders or whips. Molandaks run themselves.
 - **Never** the words bot, AI, CPU, computer or robot.
+- **The booth.** No line outside the `pick*` pools talks to the viewer (the validator checks the
+  VIEWER words in every other pool). "Top rope", "up top", "off the top" and "climbs the corner" only in
+  the top-rope pools (`flying.climb`, `flying.top*`, `colour.top`), and every line there says one
+  of them (a move with `top`, Chog v6). Nobody says their own name: `{pbp}` only in the analyst's
+  lines, `{col}` only in the play-by-play's. A `colour.spec*` line names `{a}`. The Derby's
+  `colour.lull` fires at any margin and on any lap, so it says nothing about how close the race is
+  or how far there is to go (no "still to play for", "plenty", "close", "early").
 - **Family friendly.** No blood, killing or injury talk ("smells blood" becomes "senses it").
 - **No trademarked or signature catchphrases, and no real commentator names in lines.** That
   rules out ring-announcer and octagon-announcer signature lines, "Let's get it on", "Showtime",
@@ -272,6 +335,15 @@ In PowerShell, set the variables first:
 
     $env:BANK_JSON = '.claude/skills/live-commentary/references/phrasebank.json'; $env:BANK_FIGHT = 'chog-fight'
     node --import ./scripts/test-hooks.mjs --test .claude/skills/live-commentary/scripts/swap.test.mjs
+
+### Adding an analyst pool
+
+Write it in the `TWO-PERSON BOOTH` block of `bank.txt` under `== _new/<game>` as
+`-- colour.<name> | needs: a, b, pbp | fires: ...` (gen-pools adds every `throw`, `colour.*` and
+`boost` pool to the game's line file), give it a heat in `config.ts` (most analyst lines are 0 or
+1), and say when it's woven: a `REACT` (or `FILLER`) entry in `fight.ts` / `race.ts` mapping the
+call it answers to it, or a branch of the `lull`. The booth test (`commentary-booth.test.ts`)
+covers the rest.
 
 ## How Moncock is wired
 

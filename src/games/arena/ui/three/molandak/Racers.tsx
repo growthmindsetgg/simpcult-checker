@@ -12,8 +12,8 @@
  *
  * All MAX_FIELD racers are mounted up front and the ones past the field are hidden, so a new
  * lineup never compiles anything. Per racer: body and quills (2 draw calls). Shared across racers:
- * legs, saddle cloths, number tags, contact shadows, the place medallions and the garland (1 each);
- * the pick rings and chevrons (2 per pick).
+ * legs, saddle cloths, the SIMPCULT cap bands (v0.6), number tags, contact shadows, the place
+ * medallions and the garland (1 each); the pick rings and chevrons (2 per pick).
  */
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type RefObject } from "react";
@@ -40,10 +40,10 @@ import {
 } from "three";
 import type { Contestant } from "../../../config";
 import { arenaShow } from "../../showStore";
-import { LEG_LEN, bodyGeometry, clothGeometry, legGeometry, quillGeometry, quillLayout, quillMaterial, bodyMaterial, racerLook, type BodyUniforms, type QuillUniforms } from "./character";
+import { LEG_LEN, bodyGeometry, capBandGeometry, clothGeometry, legGeometry, quillGeometry, quillLayout, quillMaterial, bodyMaterial, racerLook, type BodyUniforms, type QuillUniforms } from "./character";
 import type { ShowFrame } from "./frame";
 import { MAX_FIELD, RACER_SCALE, S_START, capOnScreen, clamp01, easeOutBack, markDirty, rng, setValue, smooth } from "./layout";
-import { clothAtlas, pickLabel, placeAtlas, softDot, tagAtlas } from "./textures";
+import { capBandTexture, clothAtlas, pickLabel, placeAtlas, softDot, tagAtlas } from "./textures";
 
 /** the body centre's height above the track, standing */
 const BODY_Y = 0.1 + LEG_LEN + 0.012;
@@ -134,6 +134,7 @@ export function Racers({ frame, entrants: fallback, tier, reduced }: { frame: Re
       badge,
       tag,
       cloth,
+      capBand: capBandGeometry(),
       body: bodyGeometry(tier.quality),
       quill: quillGeometry(quillRadius),
       layout,
@@ -189,6 +190,20 @@ export function Racers({ frame, entrants: fallback, tier, reduced }: { frame: Re
       });
     },
     [chevrons],
+  );
+
+  // the SIMPCULT cap band: one texture and one material for the whole field (the silks don't touch it)
+  const band = useMemo(() => {
+    const map = capBandTexture();
+    const mat = new MeshPhysicalMaterial({ map, roughness: 0.62, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new Color("#ffffff"), clearcoat: 0.15, clearcoatRoughness: 0.4 });
+    return { map, mat };
+  }, []);
+  useEffect(
+    () => () => {
+      band.map.dispose();
+      band.mat.dispose();
+    },
+    [band],
   );
 
   const places = useMemo(() => placeAtlas(MAX_FIELD), []);
@@ -261,7 +276,7 @@ export function Racers({ frame, entrants: fallback, tier, reduced }: { frame: Re
 
   useEffect(
     () => () => {
-      [shared.body, shared.quill, shared.leg, shared.legMat, shared.dot, shared.plane, shared.badge, shared.tag, shared.cloth, shared.ring, shared.outerRing, shared.rose].forEach((v) => v.dispose());
+      [shared.body, shared.quill, shared.leg, shared.legMat, shared.dot, shared.plane, shared.badge, shared.tag, shared.cloth, shared.capBand, shared.ring, shared.outerRing, shared.rose].forEach((v) => v.dispose());
       racers.forEach((r) => {
         r.body.material.dispose();
         r.quill.material.dispose();
@@ -278,6 +293,7 @@ export function Racers({ frame, entrants: fallback, tier, reduced }: { frame: Re
   const bodies = useRef<(Group | null)[]>([]);
   const legs = useRef<InstancedMesh>(null);
   const cloths = useRef<InstancedMesh>(null);
+  const bands = useRef<InstancedMesh>(null);
   const blobs = useRef<InstancedMesh>(null);
   const rings = useRef<(Group | null)[]>([]);
   const labels = useRef<(Mesh | null)[]>([]);
@@ -506,6 +522,7 @@ export function Racers({ frame, entrants: fallback, tier, reduced }: { frame: Re
         }
       }
       if (cloths.current) cloths.current.setMatrixAt(i, body.matrixWorld);
+      if (bands.current) bands.current.setMatrixAt(i, body.matrixWorld);
       // the garland
       if (roses.current && i === f.winner) {
         const m = roses.current;
@@ -574,6 +591,10 @@ export function Racers({ frame, entrants: fallback, tier, reduced }: { frame: Re
     if (cloths.current) {
       cloths.current.count = n;
       cloths.current.instanceMatrix.needsUpdate = true;
+    }
+    if (bands.current) {
+      bands.current.count = n;
+      bands.current.instanceMatrix.needsUpdate = true;
     }
     if (blobs.current) {
       blobs.current.count = n;
@@ -660,6 +681,7 @@ export function Racers({ frame, entrants: fallback, tier, reduced }: { frame: Re
       ))}
       <instancedMesh ref={legs} args={[shared.leg, shared.legMat, MAX_FIELD * 4]} frustumCulled={false} castShadow={castShadow} />
       <instancedMesh ref={cloths} args={[shared.cloth, silks.clothMat, MAX_FIELD]} frustumCulled={false} />
+      <instancedMesh ref={bands} args={[shared.capBand, band.mat, MAX_FIELD]} frustumCulled={false} />
       <instancedMesh ref={roses} args={[shared.rose, mats.rose, ROSES]} frustumCulled={false} />
       <instancedMesh ref={blobs} args={[shared.plane, mats.blob, MAX_FIELD]} frustumCulled={false} renderOrder={1} />
       <instancedMesh ref={tags} args={[shared.tag, silks.tagMat, MAX_FIELD]} frustumCulled={false} renderOrder={3} />

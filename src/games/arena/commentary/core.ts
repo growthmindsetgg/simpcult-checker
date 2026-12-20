@@ -85,8 +85,27 @@ export type CallKind =
   | "scorecard"
   | "suspense"
   | "raise"
+  // Chog Fight v6: climbing the corner for a move off the top rope
+  | "climb"
+  // the two-person booth (booth.ts): the analyst's own lines, and the play-by-play handing over
+  | "colour"
+  | "throw"
+  // a power boost from the crowd (boost.ts), said whenever the live show wires it in
+  | "boost"
   // either
   | "pick";
+
+/**
+ * Who says a line (the two-person booth, booth.ts): the play-by-play calls the action, the colour
+ * commentator (the analyst) adds the why, the momentum and the crowd between the action.
+ */
+export type Voice = "pbp" | "colour";
+/**
+ * How the voice delivers a line, the voice build's main dial (COMMENTARY.booth.takeoverPools,
+ * booth.ts energyOf): calm, the normal run of play (tiers 0 and 1); build, something big is happening
+ * (tier 2); peak, the big moments only (tier 3, and a takeover). The analyst is never at peak.
+ */
+export type Energy = "calm" | "build" | "peak";
 
 /**
  * How hot a line is delivered (the voice's pace, pitch and loudness, the crowd under it and the
@@ -146,6 +165,14 @@ export type Call = {
   place?: number;
   /** the line is about the viewer's pick */
   pick?: true;
+  /**
+   * The two-person booth (booth.ts): who says it, their name, and the delivery. Every call the
+   * engine makes has all three (raceCalls, fightCalls, walkoutCalls); optional on the type only
+   * so a hand-made call (a test, the voice's own preview) still type-checks.
+   */
+  voice?: Voice;
+  speaker?: string;
+  energy?: Energy;
 };
 
 export type CommentaryOpts = {
@@ -164,7 +191,7 @@ export type CommentaryOpts = {
 
 export type Vars = Record<string, string | undefined>;
 /** what a slot says, before a template is chosen (`kind` overrides the slot's: a lead change that turns out level is a "duel") */
-export type Draft = { pool: string; vars: Vars; kind?: CallKind; lane?: number; other?: number; lengths?: number; place?: number; intensity?: Intensity };
+export type Draft = { pool: string; vars: Vars; kind?: CallKind; lane?: number; other?: number; lengths?: number; place?: number; intensity?: Intensity; voice?: Voice };
 export type Slot = {
   at: number;
   kind: CallKind;
@@ -351,9 +378,10 @@ type Placed = { at: number; slot: Slot; draft: Draft; book: number };
 /**
  * Place the slots (most important first) and write the lines (in time order). `end` is the show's
  * length: no line starts before 0 or runs past end + COMMENTARY.tailMs. `tiers`: each template's
- * tier, so a moment is dealt a line written for its heat (dealer).
+ * tier, so a moment is dealt a line written for its heat (dealer). `common`: facts every line may
+ * use (the booth's own names, {pbp} and {col}: booth.ts crewVars), under each draft's own.
  */
-export function schedule(slots: Slot[], pools: Pools, seed: number, end: number, pace = 1, tiers?: Tiers): Call[] {
+export function schedule(slots: Slot[], pools: Pools, seed: number, end: number, pace = 1, tiers?: Tiers, common: Vars = {}): Call[] {
   const gap = COMMENTARY.gapMs * pace;
   const kindGap = COMMENTARY.kindGapMs;
   const limit = end + COMMENTARY.tailMs * pace;
@@ -380,8 +408,9 @@ export function schedule(slots: Slot[], pools: Pools, seed: number, end: number,
     const step = 125 * pace;
     const last = s.at + (s.defer ?? 0) * pace;
     search: for (let t = s.at; t <= last + 1e-6; t += step) {
-      const d = s.write(t);
-      if (!d) continue;
+      const w = s.write(t);
+      if (!w) continue;
+      const d = { ...w, vars: { ...common, ...w.vars } };
       // the longest line that fits here: a tight moment gets one of the pool's shorter lines
       for (const len of lengthsOf(pools, d.pool, d.vars)) {
         if (len > (s.maxMs ?? Infinity)) continue;

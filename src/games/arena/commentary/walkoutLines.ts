@@ -17,10 +17,13 @@ import { tiered, type Bank } from "./core";
 export const WALKOUT_BANK: Bank = {
   open: {
     1: [
+      "Here we go, {col}. Lights down.",
       "House lights down. Here we go!",
       "Lights out. The arena holds its breath.",
     ],
     2: [
+      "Lights down, {col}! Here we go!",
+      "{Col}, hear this crowd? Fight night!",
       "Ladies and gentlemen, it's fight night!",
       "The lights go down… it's fight night!",
       "Fight night! Listen to this crowd!",
@@ -118,6 +121,72 @@ export const WALKOUT_BANK: Bank = {
       "Your pick {a} soaks up the cheers!",
       "Your pick {a} is in the house!",
       "Up the steps goes your pick, {a}!",
+    ],
+  },
+  "colour.walk": {
+    1: [
+      "{a} looks loose and ready, {pbp}.",
+      "Total focus from {a}.",
+      "{a} has trained for this moment.",
+      "What swagger! {a} wants this.",
+      "{a} walks out like it's home.",
+      "Calm eyes. {a} is ready.",
+      "The crowd loves {a}, {pbp}.",
+      "{a} is soaking all of this up.",
+    ],
+  },
+  "colour.spec": {
+    1: [
+      "{a} brings the {spec} style tonight.",
+      "A true {spec}, {pbp}. That's {a}.",
+      "The {spec} label fits {a} perfectly.",
+      "Classic {spec}, that's {a}.",
+      "{a} the {spec}. That's the danger.",
+    ],
+  },
+  "colour.spec.striker": {
+    1: [
+      "{a} is a striker. Heavy hands.",
+      "Pure striker, {a}. Fireworks!",
+      "{a} wants this on the feet.",
+      "{a} hits hard, and hits often.",
+      "Everything {a} does starts with the hands.",
+    ],
+  },
+  "colour.spec.wrestler": {
+    1: [
+      "{a} is a wrestler. Expect takedowns.",
+      "Wrestler, {pbp}. {a} wants the mat.",
+      "Get close to {a}, and it's trouble.",
+      "Takedowns and slams. That's {a}.",
+      "{a} lives on the mat, {pbp}.",
+    ],
+  },
+  "colour.spec.flyer": {
+    1: [
+      "{a} flies, {pbp}. Expect big leaps!",
+      "High-flyer. {a} takes the big risks.",
+      "Gravity is optional for {a}.",
+      "{a} lives for the big leap.",
+      "The air show is {a}, {pbp}.",
+    ],
+  },
+  "colour.spec.brawler": {
+    1: [
+      "{a} brawls, {pbp}. Wants a firefight.",
+      "Toe to toe is where {a} lives.",
+      "Brawler. {a} likes it ugly.",
+      "Heavy shots, no science. That's {a}.",
+      "{a} wants a war tonight, {pbp}.",
+    ],
+  },
+  "colour.spec.technician": {
+    1: [
+      "{a} is a technician. Pure precision.",
+      "Clean, precise, patient. That's {a}.",
+      "{a} out-thinks people for a living.",
+      "Technician, {pbp}. {a} wastes nothing.",
+      "{a} fights like a chess player.",
     ],
   },
 };

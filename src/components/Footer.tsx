@@ -5,7 +5,8 @@ import { FooterCall } from "./FooterCall";
 import s from "./chrome.module.css";
 
 const HOUSE = [
-  { href: "/games/slot", label: "The machine" },
+  // v0.6: "the machine" is the games floor (every table), as in the nav and the hero
+  { href: "/games", label: "The machine" },
   { href: "/portal", label: "Earn points" },
   { href: "/dao", label: "Simp DAO" },
   { href: "/join", label: "Holders’ chat" },

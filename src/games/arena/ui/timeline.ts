@@ -18,8 +18,15 @@
  *              suspense hold (the referee holding a wrist of each), the hand raise, the celebration;
  *              phase "outro"
  * Every v3 show fits LIVE.showMaxMs["chog-fight"] (110.2 s): at most 3.2 + 3 × 24 + 2 × 8 + 18 = 109.2 s.
+ *
+ * Chog Fight v6 (script v6, from LIVE.chogV6.at) plays through exactly the same clock (plan.v3 is
+ * true for it too; plan.v6 marks it, plan.spec has the two specialties): the same rounds, breaks and
+ * outros, so the same longest show. What is new is in the beats: a flying move with `top` comes off
+ * the top rope, a longer beat (config.CHOG_V6.topMs) staged in parts (TOP_ROPE, the move frame's
+ * `rope`): to the corner, up the ropes, a moment on the top rope, the leap; the contact is HIT_AT
+ * through the beat, as every flying move.
  */
-import { CHOG_V3, DERBY_V4 } from "../config";
+import { CHOG_V3, DERBY_V4, type ChogSpecialty } from "../config";
 import {
   FIGHT_FORMAT,
   GROUND_AT,
@@ -84,6 +91,20 @@ export const FIGHT_V3 = {
   pin: { outroMs: 9000, bellMs: 3600, replayMs: 2800, replayFrom: -1100, replayTo: 600 },
   decision: { outroMs: 18_000, cardsAt: 2400, cardAt: [4800, 6700, 8600] as const, suspenseAt: 10_800, raiseAt: 13_400, celebrateAt: 14_600 },
 } as const;
+/**
+ * Chog Fight v6: the parts of a top-rope move (a flying event with `top`), as shares of the time
+ * from the beat's start to its contact (HIT_AT through the beat): the walk to the corner [0, corner),
+ * up the ropes [corner, climb), on the top rope [climb, perch), the leap [perch, 1); the landing after
+ * the contact. The sound (conductor.ts: the climb, the leap), the flat view and the move frame's
+ * `rope` read these. They match the 3D dive's staging (three/chog/moves.ts flying(): up the ropes
+ * from 0.12 of the beat, on the top rope by 0.26, the leap from 0.3, the contact at HIT_AT 0.45,
+ * i.e. 0.27 / 0.58 / 0.67 of the way to the contact), so the climb and the leap sound as they show.
+ */
+export const TOP_ROPE = { corner: 0.27, climb: 0.58, perch: 0.67, hitAt: HIT_AT } as const;
+export type RopePart = "corner" | "climb" | "perch" | "leap";
+/** where a top-rope move is at `u` (0..1) of the way from its start to its contact; null at or after the contact */
+export const ropePartAt = (u: number): RopePart | null => (u >= 1 ? null : u < TOP_ROPE.corner ? "corner" : u < TOP_ROPE.climb ? "climb" : u < TOP_ROPE.perch ? "perch" : "leap");
+
 export const RACE = { introMs: 1000, runMs: 33_000, outroMs: 2400, laps: RACE_FORMAT.laps } as const;
 /** a race's run length: v4 races (the bigger Derby track) run 1.5× longer at the same pace */
 export const raceRunMs = (s: Pick<RaceScript, "v">): number => (s.v === 4 ? DERBY_V4.runMs : RACE.runMs);
@@ -150,8 +171,11 @@ export type FightPlan = {
   hpAfter: [number, number][];
   statsAfter: [FighterStats, FighterStats][];
   /* ── v3 (filled for v2 too: a KO in round 3, 4 s breaks) ── */
-  /** a Chog Fight v3 script (v5) */
+  /** a Chog Fight v3 script (v5, and v6: the same format) */
   v3: boolean;
+  /** a Chog Fight v6 script (v6): the specialties shaping it, top-rope moves; and the two specialties (lineup order), null before v6 */
+  v6: boolean;
+  spec: [ChogSpecialty, ChogSpecialty] | null;
   /** how it ends: KO / pin in `round` (1-based), or a decision with the cards (the deciding card last) */
   end: FightEndV3;
   /** the corner rests (ms) after rounds 1, 2… */
@@ -183,12 +207,13 @@ function upgrade(s: FightScriptV1): FightScript {
 }
 
 const upgraded = new WeakMap<FightScriptV1, FightScript>();
-/** the playable view of any fight script: v2 and v3 as they are, v1 upgraded to v2 (null for a race) */
+/** the playable view of any fight script: v2, v3 (v5) and v6 as they are, v1 upgraded to v2 (null for a race) */
 export function fightOf(s: AnyScript | null | undefined): AnyFight | null {
   if (!s || s.kind !== "fight") return null;
-  if (s.v === 2 || s.v === 5) return s;
-  let u = upgraded.get(s);
-  if (!u) upgraded.set(s, (u = upgrade(s)));
+  if (s.v === 2 || s.v === 5 || s.v === 6) return s;
+  const v1 = s as FightScriptV1;
+  let u = upgraded.get(v1);
+  if (!u) upgraded.set(v1, (u = upgrade(v1)));
   return u;
 }
 
@@ -217,7 +242,8 @@ export function fightPlan(src: AnyFight | FightScriptV1): FightPlan {
   const s = fightOf(src)!;
   const cached = plans.get(s);
   if (cached) return cached;
-  const v3 = s.v === 5;
+  const v3 = s.v === 5 || s.v === 6;
+  const v6 = s.v === 6;
   const breakMs = v3 ? s.breaks : s.rounds.slice(1).map(() => FIGHT.breakMs);
   const end: FightEndV3 = v3 ? s.end : { how: "ko", round: s.rounds.length };
   const events: TimedEvent[] = [];
@@ -321,6 +347,8 @@ export function fightPlan(src: AnyFight | FightScriptV1): FightPlan {
     hpAfter,
     statsAfter,
     v3,
+    v6,
+    spec: v6 && s.spec ? s.spec : null,
     end,
     breakMs,
     roundMs: v3 ? FIGHT_V3.roundMs : FIGHT.roundMs,
@@ -441,6 +469,9 @@ export type MoveFrame = {
   t: number;
   at: number;
   past: boolean;
+  /** v6: a flying move off the top rope, and which part of it is on now (null once it has landed; TOP_ROPE) */
+  top: boolean;
+  rope: RopePart | null;
 };
 
 /** v3: a cover, the referee counting */
@@ -561,7 +592,7 @@ function calloutOf(p: FightPlan, e: TimedEvent): Callout | null {
   if (e.k === "pin") return e.count === 3 ? { text: "1-2-3!", by: e.by, at: e.hit, level: 2 } : { text: "KICK-OUT!", by: 1 - e.by, at: e.hit, level: e.count === 2 ? 2 : 1 };
   if (e.k === "flying") {
     if (e.ko) return { text: "K.O.!", by: e.by, at: e.hit, level: 2 };
-    if (e.out === "hit") return e.down ? { text: "DOWN!", by: 1 - e.by, at: e.hit, level: 2 } : { text: FLYING_NAME[e.kind], by: e.by, at: e.hit, level: 2 };
+    if (e.out === "hit") return e.down ? { text: "DOWN!", by: 1 - e.by, at: e.hit, level: 2 } : { text: (e.top ? TOP_NAME : FLYING_NAME)[e.kind], by: e.by, at: e.hit, level: 2 };
     if (e.out === "dodge") return { text: "OUT OF THE WAY!", by: 1 - e.by, at: e.hit, level: 1 };
     if (e.out === "miss") return { text: "WIPEOUT!", by: e.by, at: e.hit, level: 1 };
     return { text: "CAUGHT!", by: 1 - e.by, at: e.hit, level: 0 };
@@ -570,6 +601,8 @@ function calloutOf(p: FightPlan, e: TimedEvent): Callout | null {
 }
 const TAKEDOWN_NAME: Record<TakedownKind, string> = { "double-leg": "DOUBLE-LEG!", suplex: "SUPLEX!", slam: "BODY SLAM!", clothesline: "CLOTHESLINE!", spear: "SPEAR!" };
 const FLYING_NAME: Record<FlyingKind, string> = { elbow: "FLYING ELBOW!", crossbody: "CROSSBODY!", knee: "FLYING KNEE!" };
+/** v6: the same moves off the top rope */
+const TOP_NAME: Record<FlyingKind, string> = { elbow: "TOP-ROPE ELBOW!", crossbody: "CROSSBODY OFF THE TOP!", knee: "KNEE OFF THE TOP!" };
 
 /** v3: who is on the canvas from a wrestling or flying move at show ms, with event i running */
 function matAt(p: FightPlan, i: number, ms: number): { who: number; since: number } | null {
@@ -685,6 +718,8 @@ export function fightFrame(src: AnyFight | FightScriptV1, ms: number): FightFram
         t: f.eventT,
         at: (e.hit - e.start) / Math.max(1, e.d),
         past: ms >= e.hit,
+        top: e.k === "flying" && !!e.top,
+        rope: e.k === "flying" && e.top ? ropePartAt((ms - e.start) / Math.max(1, e.hit - e.start)) : null,
       };
       if (e.k === "pin") {
         const into = ms - e.start;

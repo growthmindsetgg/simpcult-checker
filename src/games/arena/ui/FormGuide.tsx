@@ -6,6 +6,8 @@
  * history in the game's recent rounds. Data: /api/games/arena/live/form (computed from revealed
  * rounds only).
  *  - Chog Fight: a fight-week card: profiles, what decides it, key rates, recent fights, the matchup.
+ *    From Chog v6 each fighter's specialty is on the bill and in its own block before the rest
+ *    (what it means, and how its wins come), and on the contestant card line (cardLine's `spec`).
  *  - the Derby: a race preview (field, pace, draw, the favourite's grip) over a form table whose
  *    rows open into a runner card.
  *  - Moncock Fight: the original tale of the tape, unchanged.
@@ -14,7 +16,7 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { DERBY_V4 } from "../config";
 import type { Lineup } from "../engine";
-import type { FormEntry, FormGuide, FormResult, RacePreview, RestState } from "../live/form";
+import type { FormEntry, FormGuide, FormResult, RacePreview, RestState, SpecialtyNote } from "../live/form";
 import type { LiveGame } from "../live/schedule";
 import { RUN_STYLE_LABEL, fighterProfile, runnerProfile, type FighterProfile } from "../profiles";
 import f from "./form.module.css";
@@ -109,11 +111,49 @@ function streakText(e: FormEntry, race: boolean) {
 
 const ord = (n: number) => `${n}${n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th"}`;
 
-/** one line for a contestant card: record and rest */
+/**
+ * one line for a contestant card: record and rest; a Chog v6 fighter's specialty too (`spec`, e.g.
+ * "Wrestler · takedowns and pins", and `specLine`, what it means: show it with the record)
+ */
 export function cardLine(e: FormEntry | undefined, race: boolean) {
   if (!e) return null;
   const rec = !e.starts ? "new" : race ? `${e.wins}/${e.starts} wins` : `${e.wins}–${e.starts - e.wins}`;
-  return { rec, rest: REST[e.rest.state] as string, state: e.rest.state };
+  const spec = e.specialty ? { spec: `${e.specialty.label} · ${e.specialty.short}`, specLine: e.specialty.line } : {};
+  return { rec, rest: REST[e.rest.state] as string, state: e.rest.state, ...spec };
+}
+
+/** the profile's style says the same as the specialty ("brawler" and "Brawler"): show it once */
+const sameWord = (a: string, b: string | undefined) => !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Chog v6: a fighter's specialty in full: the label, what it means, and how its wins come (a bar of KO · pin · decision) */
+function Specialty({ e, s, c }: { e: FormEntry; s: SpecialtyNote; c?: string }) {
+  const parts = [
+    { k: "ko", label: "KO", v: s.wins.ko },
+    { k: "pin", label: "pin", v: s.wins.pin },
+    { k: "decision", label: "decision", v: s.wins.decision },
+  ] as const;
+  return (
+    <div className={f.specCard} style={{ ["--c" as string]: c }}>
+      <div className={f.specHead}>
+        <span className={f.specName}>{e.name}</span>
+        <strong className={f.specLabel}>{s.label}</strong>
+      </div>
+      <p className={f.specLine}>{s.line}</p>
+      <div className={f.specBar} role="img" aria-label={`when ${e.name} wins: KO ${s.wins.ko}%, pin ${s.wins.pin}%, decision ${s.wins.decision}%`}>
+        {parts.map((p) => (
+          <i key={p.k} data-k={p.k} style={{ width: `${p.v}%` }} />
+        ))}
+      </div>
+      <div className={f.specWins}>
+        <span>when it wins:</span>
+        {parts.map((p) => (
+          <span key={p.k} data-k={p.k}>
+            <b>{p.v}%</b> {p.label}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 function Chips({ e, race }: { e: FormEntry; race: boolean }) {
@@ -375,7 +415,8 @@ function FightCard({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
             {a.name}
           </span>
           {pa ? <span className={f.nick}>&ldquo;{pa.nickname}&rdquo;</span> : null}
-          {pa ? <span className={f.sub}>{pa.style}</span> : null}
+          {pa && !sameWord(pa.style, a.specialty?.label) ? <span className={f.sub}>{pa.style}</span> : null}
+          {a.specialty ? <span className={f.spec}>{a.specialty.label}</span> : null}
         </div>
         <span className={f.vsBig}>vs</span>
         <div className={f.corner}>
@@ -383,7 +424,8 @@ function FightCard({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
             {b.name}
           </span>
           {pb ? <span className={f.nick}>&ldquo;{pb.nickname}&rdquo;</span> : null}
-          {pb ? <span className={f.sub}>{pb.style}</span> : null}
+          {pb && !sameWord(pb.style, b.specialty?.label) ? <span className={f.sub}>{pb.style}</span> : null}
+          {b.specialty ? <span className={f.spec}>{b.specialty.label}</span> : null}
         </div>
       </div>
 
@@ -421,6 +463,17 @@ function FightCard({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
       <p className={f.decides}>
         <strong>What decides it</strong> {decides}
       </p>
+
+      {a.specialty && b.specialty ? (
+        <>
+          <div className={f.group}>specialties · how each one fights</div>
+          <div className={f.pair}>
+            <Specialty e={a} s={a.specialty} c={ca} />
+            <Specialty e={b} s={b.specialty} c={cb} />
+          </div>
+          <p className={f.specNote}>A specialty shapes how the fight goes and how a win comes, never who wins: that is the odds above.</p>
+        </>
+      ) : null}
 
       <div className={f.group}>the fighters</div>
       <div className={f.pair}>
@@ -475,8 +528,8 @@ function FightCard({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
           : `${h.wins[0] === h.wins[1] ? `level at ${h.wins[0]}–${h.wins[1]}` : `${h.wins[0] > h.wins[1] ? a.name : b.name} leads ${Math.max(...h.wins)}–${Math.min(...h.wins)}`} in ${h.meetings} meeting${h.meetings === 1 ? "" : "s"}. Last time: ${[a.name, b.name][h.last[0].winner]} won${h.last[0].how ? ` by ${h.last[0].how}` : ""}, ${ago(h.last[0].ago)}.`}
       </p>
       <OddsLine>
-        Chances come from rating × today&apos;s condition, nothing else. Every fight here goes to the third and ends by stoppage; styles, profiles and history tell you how it
-        might go, not who wins it.
+        Chances come from rating × today&apos;s condition, nothing else. A fight ends by KO, by pin or on the judges&apos; cards; specialties, styles, profiles and
+        history tell you how it might go, not who wins it.
       </OddsLine>
       <FootNote guide={guide} unit="fight" />
     </div>

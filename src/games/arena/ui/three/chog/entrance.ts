@@ -5,7 +5,7 @@
  * betting stage a pay-per-view entrance: the house lights go down (the fighters slip backstage in
  * the dark), the big screen and the beams come up, then each fighter in turn (red corner first)
  * appears in the tunnel under the screen, poses, walks the aisle, climbs the steps at its corner,
- * ducks through the ropes, plays to the crowd in the ring and goes to its corner, where its corner
+ * hops over the top rope, plays to the crowd in the ring and goes to its corner, where its corner
  * team takes the robe (or the towel, or the title belt it carried). Lights up, the face-off, the
  * bell. Every position, light level, camera shot and crowd reaction is computed from the clock, so
  * a viewer who arrives mid-walk sees exactly where everyone is.
@@ -19,6 +19,7 @@
  */
 import { newMood, type CrowdMood } from "../crowd/mood";
 import { STANCE_X } from "./palette";
+import { CHOG_HOP, ROPE, ropeHop, type Hop } from "./ropes";
 
 /* ── the venue's layout (shared with the set that builds it) ──────────────────────────────────── */
 
@@ -40,8 +41,12 @@ export const AISLE = {
   screen: { y: 2.05, z: -4.62, w: 2.5, h: 1.25 },
 } as const;
 
-/** the ring steps at each back corner: centre line x (× corner side), bottom and top z, treads */
-export const STEPS = { x: 1.08, z0: -2.12, z1: -1.58, n: 3, halfWidth: 0.26 } as const;
+/**
+ * The ring steps at each back corner: centre line x (× corner side), bottom and top z, treads, and the
+ * top tread's height (v0.6: a step under the canvas, deep enough to stand on behind the top rope: the
+ * fighter springs from it over the rope, chog/ropes.ts CHOG_HOP).
+ */
+export const STEPS = { x: 1.08, z0: -2.24, z1: -1.58, n: 3, halfWidth: 0.26, top: -0.06 } as const;
 
 /** where each fighter stands in its corner at the bell (the intro's first frame: chog/pose.ts corner()) */
 export const CORNER_SPOT = { x: STANCE_X + 0.8, z: -0.78 } as const;
@@ -77,8 +82,9 @@ export const ENTRANCE = {
 
 /**
  * One fighter's walk, as timed beats from its walk start (ms): out of the tunnel, a pose under the
- * screen, down the aisle, along to its corner's steps, up them, through the ropes, a pose in the
- * ring, over to its corner.
+ * screen, down the aisle, along to its corner's steps, up them, over the top rope (v0.6: a hop from
+ * the top step, chog/ropes.ts ropeHop; it was a duck through the ropes, 700 ms), a pose in the ring,
+ * over to its corner. commentary/walkout.ts cues on posTop, aisle and climb's starts: keep them.
  */
 export const WALK = {
   out: [0, 700],
@@ -86,9 +92,9 @@ export const WALK = {
   aisle: [1700, 5000],
   along: [5000, 5900],
   climb: [5900, 6600],
-  ropes: [6600, 7300],
-  toPose: [7300, 8000],
-  posRing: [8000, 9000],
+  ropes: [6600, 7750],
+  toPose: [7750, 8400],
+  posRing: [8400, 9000],
   toCorner: [9000, 9800],
 } as const;
 
@@ -103,8 +109,9 @@ export function route(s: 0 | 1) {
     top: { x: 0, y: F, z: AISLE.mouthZ + 0.1 },
     end: { x: 0, y: F, z: AISLE.endZ },
     foot: { x: sx * STEPS.x, y: F, z: STEPS.z0 - 0.08 },
-    apron: { x: sx * STEPS.x, y: 0, z: STEPS.z1 - 0.06 },
-    inside: { x: sx * STEPS.x, y: 0, z: -1.12 },
+    /** on the top step, set behind the back rope for the hop; landed inside */
+    apron: { x: sx * STEPS.x, y: STEPS.top, z: -ROPE.line - CHOG_HOP.from },
+    inside: { x: sx * STEPS.x, y: 0, z: -ROPE.line + CHOG_HOP.to },
     pose: { x: sx * 0.52, y: 0, z: -0.32 },
     corner: { x: sx * CORNER_SPOT.x, y: 0, z: CORNER_SPOT.z },
   };
@@ -141,17 +148,21 @@ export type Walker = {
   /** 0..1 how much it is walking (legs and arms swing), and the distance walked (the stride's phase) */
   gait: number;
   stride: number;
-  /** 0..1: climbing the steps (high knees), ducking through the ropes, arms up for the crowd */
+  /** 0..1: climbing the steps (high knees), arms up for the crowd */
   climb: number;
-  duck: number;
   pose: number;
+  /**
+   * over the top rope (WALK.ropes; else null): `at` is then the ground under the body (the top step
+   * to the canvas) and the feet are `vault.h` above it; the rest drives the body (ropes.ts vaultPose)
+   */
+  vault: Hop | null;
   /** 0..1 handing off to the in-ring corner pose (1: exactly the bell's first frame) */
   ring: number;
   /** 0..1 still wearing / carrying the walk-out item */
   robe: number;
 };
 
-const NOT_YET: Walker = { shown: false, at: { x: 0, y: FLOOR_Y, z: -5.5 }, yaw: 0, gait: 0, stride: 0, climb: 0, duck: 0, pose: 0, ring: 0, robe: 1 };
+const NOT_YET: Walker = { shown: false, at: { x: 0, y: FLOOR_Y, z: -5.5 }, yaw: 0, gait: 0, stride: 0, climb: 0, pose: 0, vault: null, ring: 0, robe: 1 };
 
 /** the body yaw a fighter ends its walk with: its corner pose's (turned toward the camera) */
 export const cornerYaw = (s: 0 | 1) => (s === 0 ? Math.PI / 2 - CORNER_TURN : -Math.PI / 2 + CORNER_TURN);
@@ -163,7 +174,7 @@ export const cornerYaw = (s: 0 | 1) => (s === 0 ? Math.PI / 2 - CORNER_TURN : -M
 export function walkerAt(s: 0 | 1, t: number): Walker {
   if (t < 0) return { ...NOT_YET, at: { ...NOT_YET.at } };
   const R = route(s);
-  const w: Walker = { shown: true, at: { ...R.hidden }, yaw: 0, gait: 0, stride: 0, climb: 0, duck: 0, pose: 0, ring: 0, robe: 1 };
+  const w: Walker = { shown: true, at: { ...R.hidden }, yaw: 0, gait: 0, stride: 0, climb: 0, pose: 0, vault: null, ring: 0, robe: 1 };
   const legs: [readonly [number, number], Vec3, Vec3][] = [
     [WALK.out, R.hidden, R.top],
     [WALK.aisle, R.top, R.end],
@@ -190,11 +201,17 @@ export function walkerAt(s: 0 | 1, t: number): Walker {
     w.yaw = yawTo(a, b);
     if (span === WALK.climb) {
       // up the steps: the height follows the horizontal progress, high knees on the way
-      w.at.y = Math.min(0, FLOOR_Y - FLOOR_Y * smooth(0.05, 0.95, e));
+      w.at.y = lerp(FLOOR_Y, STEPS.top, smooth(0.05, 0.95, e));
       w.climb = Math.sin(u * Math.PI);
     }
-    // through the ropes: duck under the top rope as the body passes the rope line
-    if (span === WALK.ropes) w.duck = Math.sin(clamp01((w.at.z - R.apron.z) / (R.inside.z - R.apron.z)) * Math.PI);
+    if (span === WALK.ropes) {
+      // over the top rope: set, spring, over, land (ropes.ts); the ground under it goes from the top step to the canvas
+      const h = ropeHop(u, CHOG_HOP);
+      w.at = { x: a.x, y: lerp(a.y, b.y, h.k), z: -ROPE.line + h.d };
+      w.stride = walked + len * h.k;
+      w.gait = 0;
+      w.vault = h;
+    }
     return finishWalk(s, t, w);
   }
   // the standing beats: the poses and the end
@@ -207,7 +224,6 @@ export function walkerAt(s: 0 | 1, t: number): Walker {
   } else if (t >= WALK.posRing[0] && t < WALK.posRing[1]) {
     w.at = { ...R.pose };
     w.yaw = 0;
-    w.pose = smooth(WALK.posRing[0] + 150, WALK.posRing[0] + 450, t) * (1 - smooth(WALK.posRing[1] - 300, WALK.posRing[1], t));
   } else {
     w.at = { ...R.corner };
     w.yaw = cornerYaw(s);
@@ -230,6 +246,8 @@ function finishWalk(s: 0 | 1, t: number, w: Walker): Walker {
   } else if (t >= WALK.climb[0] && t < WALK.climb[0] + 300) {
     w.yaw = lerpAngle(yawTo(R.end, R.foot), 0, smooth(0, 300, t - WALK.climb[0]));
   }
+  // in the ring, arms up to the crowd: up over the last steps to the spot, down before the walk to the corner
+  if (t >= WALK.posRing[0] - 150 && t < WALK.posRing[1]) w.pose = smooth(WALK.posRing[0] - 150, WALK.posRing[0] + 150, t) * (1 - smooth(WALK.posRing[1] - 280, WALK.posRing[1], t));
   const done = t - WALK.toCorner[1];
   w.ring = smooth(0, ENTRANCE.settleMs, done);
   w.robe = 1 - smooth(ENTRANCE.robeOffMs[0], ENTRANCE.robeOffMs[1], done);

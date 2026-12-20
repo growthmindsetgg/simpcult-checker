@@ -272,6 +272,9 @@ export function reasonLabel(e: LedgerEntry): string {
   if (r === "admin:grant") return `Bonus${e.meta?.note ? ` · ${String(e.meta.note)}` : ""}`;
   if (r === "admin:revoke") return `Correction${e.meta?.note ? ` · ${String(e.meta.note)}` : ""}`;
   if (r.startsWith("game:")) {
+    // v0.6 fight power boost: `game:arena-live:<game>:boost` → "Chog Fight · power boost"
+    const boost = /^game:arena-live:([a-z-]+):boost$/.exec(r);
+    if (boost) return `${boost[1].split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ")} · power boost`;
     const [, game, what] = r.split(":");
     const g = game.replace(/[-_]/g, " ");
     return `${g.charAt(0).toUpperCase()}${g.slice(1)}${what ? ` · ${what}` : ""}`;

@@ -41,7 +41,7 @@ import { buildFx } from "./fx";
 import { PIT_R, buildPit, hpRingMaterial } from "./pit";
 import { HIT_T, HOLD_END, applyPose, attack, block, circle, clinch, corner, crow, dodge, flinch, floored, guard, hitStop, idle, koLose, koWin, newPose, react, read, telegraph, whiff, type Pose } from "./pose";
 import { buildRooster, type Rooster } from "./rooster";
-import { bodyDetail, carpetTexture, eyeTexture, featherNormal, sandTextures, stripeTexture, tuftNormal } from "./textures";
+import { bodyDetail, carpetTexture, eyeTexture, featherNormal, headbandTexture, lockupTexture, padTexture, sandTextures, stripeTexture, tuftNormal } from "./textures";
 import { Bag, clamp01, easeIn, easeInOut, lerp, seg, smooth } from "./util";
 import { measure, minGap, newVolumes, pushNeeded } from "./body";
 
@@ -113,9 +113,9 @@ export function createMoncockWorld(opts: WorldOpts) {
   const sand = sandTextures(opts.constrained ? 256 : 512);
   bag.add(sand.map);
   bag.add(sand.bump);
-  const tx = { feather, body: bag.add(bodyDetail()), eye: bag.add(eyeTexture()), stripes: bag.add(stripeTexture()) };
+  const tx = { feather, body: bag.add(bodyDetail()), eye: bag.add(eyeTexture()), stripes: bag.add(stripeTexture()), band: bag.add(headbandTexture()) };
   tx.stripes.repeat.set(1, 3);
-  const pit = buildPit({ sandMap: sand.map, sandBump: sand.bump, tuft: bag.add(tuftNormal(256)), carpet: bag.add(carpetTexture()) }, bag, opts);
+  const pit = buildPit({ sandMap: sand.map, sandBump: sand.bump, tuft: bag.add(tuftNormal(256)), carpet: bag.add(carpetTexture()), lockup: bag.add(lockupTexture()), pads: bag.add(padTexture()) }, bag, opts);
   group.add(pit.group);
 
   // fighters
@@ -835,5 +835,8 @@ export function createMoncockWorld(opts: WorldOpts) {
     key.shadow.map?.dispose();
   }
 
-  return { group, update, bindEnv, dispose, metrics };
+  // v0.6 power boost (ui/three/boost/BoostFx): fighter i's torso centre in world space, for the aura
+  // (the root sits at the feet; the pit's sand is y = 0)
+  const fighterWorld = (i: 0 | 1, out: Vector3) => birds[i].torso.getWorldPosition(out);
+  return { group, update, bindEnv, dispose, metrics, fighterWorld };
 }

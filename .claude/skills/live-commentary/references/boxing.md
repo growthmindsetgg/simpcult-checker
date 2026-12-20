@@ -8,12 +8,15 @@ late drama and knockdowns.
 
 ## How the booth works
 
-- **Play-by-play and analysis in one voice.**
-  - Play-by-play says what landed: "{a} lands {shot}."
-  - Analysis says what it means: "That will catch the judges' eye." "{b} is following, not
-    leading."
-  - A boxing broadcast can't go long without an opinion. Roughly every third line should carry
-    one.
+- **Play-by-play and analysis, two voices since v0.6.**
+  - Graham Ashby (male, measured, older) says what landed: "{a} lands {shot}."
+  - Leon Okafor (male, a former boxer, deeper and drier, a clearly different voice) says what it
+    means: "That will catch the judges' eye." "Lovely hands." "Danger for {a} now." He gives the
+    unofficial card and the stats, and answers when Graham hands over ("Leon, where's the
+    edge?").
+  - A boxing broadcast can't go long without an opinion. Leon speaks about one line in four;
+    Graham's observation lines (the feel-out, the stats) still carry opinion of their own.
+  - Leon never raises his voice above build: the knockdowns and the knockout are Graham's.
 - **Call it, then get out of the way.** Short, clean sentences with full stops. Exclamation marks
   are rarer than in the Chog booth. When one comes, it means something.
 - **Talk like a judge.** The ten-point must system scores each round 10-9 to the better fighter,

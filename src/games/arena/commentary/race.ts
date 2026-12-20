@@ -10,6 +10,11 @@
  * context (locked together, a runaway, the straight). The public facts the call also uses: the
  * favourite and the outsiders (the lineup's odds). At the line: whether the winner led all the way
  * and where it was at the bell (the race so far), and the official placings (the script's order).
+ *
+ * The two-person booth (booth.ts): the caller has the race, the analyst comes in now and then in
+ * the running (after the early pace, a lead change, a run from the back, the leader going clear, a
+ * late run, a fade; a word in a lull; an answer when the caller hands over), each line true when
+ * said, and never from the final turn on: the caller has the finish to itself.
  */
 import type { Lineup, RaceScript } from "../engine";
 import { RACE, raceFrame, showDuration, type RaceFrame } from "../ui/timeline";
@@ -18,8 +23,28 @@ import { COMMENTARY } from "./config";
 import { fnv, heatOf, lengthsOf, numWord, ordWord, rng, schedule, seedOf, weavePick, type Call, type CallKind, type CommentaryOpts, type Draft, type Intensity, type Slot } from "./core";
 import { lengthsWords, photoLengthsWords } from "./lengths";
 import { RACE_LINES, RACE_TIERS } from "./raceLines";
+import { crewVars, stamp, twoHanded, type Woven } from "./booth";
 
 const STEP = 250;
+
+/** the analyst's reaction to a call, by the call's pool (booth.ts weaves it into the silence after it) */
+const REACT: Readonly<Record<string, string>> = {
+  early: "colour.early",
+  "early.level": "colour.early",
+  lead: "colour.lead",
+  "lead.fav": "colour.lead.fav",
+  "lead.outsider": "colour.lead.outsider",
+  move: "colour.move",
+  "move.last": "colour.move",
+  gap: "colour.gap",
+  surge: "colour.surge",
+  "surge.field": "colour.surge",
+  fade: "colour.fade",
+};
+/** the analyst's read of the race (an answer to the caller) holds for this long after it's asked (ms, show clock) */
+const READ_HOLD_MS = 3500;
+/** a leader this far clear (lengths) is "the one to catch" in the analyst's read */
+const READ_CLEAR = 1.5;
 
 /** after these lines, the viewer's pick may get a mention */
 const PICK_AFTER: ReadonlySet<CallKind> = new Set(["off", "early", "order", "lead", "duel", "lap", "bell", "gap", "closing", "move", "pass", "fade", "turn", "bunch"]);
@@ -403,7 +428,43 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
     });
   } else add(crossAt(2), "placings", 7, 2000, (t) => (fr(t).finished.length < 2 ? null : { pool: "placings.two", vars: { b: name(second) }, lane: second, place: 1, intensity: heat("placings.two", fr(t)) }));
 
-  const calls = schedule(slots, RACE_LINES, seed, end, pace, RACE_TIERS);
+  /* ── the two-person booth: the analyst now and then in the running, never from the final turn ── */
+  const turnAt = first((f) => lead(f) >= C.turnAt);
+  const before = (f: RaceFrame) => !f.finished.length && lead(f) < C.turnAt;
+  const react = (c: Call, at: number): Woven | null => {
+    const pool = REACT[c.pool ?? ""];
+    if (!pool || c.lane === undefined) return null;
+    const f = fr(at);
+    if (!before(f)) return null;
+    // a line about the leader only while it still leads
+    if ((pool === "colour.gap" || pool === "colour.early") && f.positions[0] !== c.lane) return null;
+    const b = c.other ?? f.positions[c.lane === f.positions[0] ? 1 : 0];
+    return { line: { pool, vars: { a: name(c.lane), b: name(b) }, lane: c.lane, intensity: heat(pool, f) } };
+  };
+  const lull = (at: number): Woven | null => {
+    const f = fr(at);
+    if (!before(f) || at < t0 + 5000) return null;
+    const a = f.positions[0];
+    const b = f.positions[1];
+    const vars = { a: name(a), b: name(b) };
+    // the read must still be true when it's said, a couple of seconds on
+    const g = fr(Math.min(at + READ_HOLD_MS * pace, wc));
+    const clear = gapL(f, a, b) >= READ_CLEAR && g.positions[0] === a && gapL(g, a, g.positions[1]) >= READ_CLEAR && before(g);
+    const level = gapL(f, a, b) < READ_CLEAR && gapL(g, g.positions[0], g.positions[1]) < READ_CLEAR && before(g);
+    const read: Draft | null = clear ? { pool: "colour.read", vars, lane: a, intensity: heat("colour.read", f) } : level ? { pool: "colour.read.level", vars, intensity: heat("colour.read.level", f) } : null;
+    return { pair: read ? [{ pool: "throw", vars: {}, intensity: heat("throw", f) }, read] : undefined, line: { pool: "colour.lull", vars, intensity: heat("colour.lull", f) } };
+  };
+  const calls = twoHanded(schedule(slots, RACE_LINES, seed, end, pace, RACE_TIERS, crewVars("race")), {
+    booth: "race",
+    pools: RACE_LINES,
+    tiers: RACE_TIERS,
+    seed,
+    end,
+    pace,
+    quiet: Number.isFinite(turnAt) ? [[turnAt - COMMENTARY.booth.clearMs * pace, Infinity]] : [],
+    react,
+    lull,
+  });
 
   /* ── the viewer's pick: a few mentions in the quiet moments, and how it finished ── */
   const pick = opts.pick ?? -1;
@@ -413,7 +474,7 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
   // read here, but only said once that runner has crossed, after the result)
   const backed = [...new Set([pick, ...(opts.picks ?? [])])].filter((x) => Number.isInteger(x) && x >= 0 && x < n);
   const best = backed.reduce((a, b) => (script.order.indexOf(b) < script.order.indexOf(a) ? b : a), pick);
-  return weavePick(
+  const picked = weavePick(
     calls,
     RACE_LINES,
     seed,
@@ -444,4 +505,5 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
     },
     RACE_TIERS,
   );
+  return stamp(picked, "race");
 }

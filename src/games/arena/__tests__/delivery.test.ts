@@ -14,7 +14,7 @@ import { fightCalls } from "../commentary/fight";
 import { raceCalls } from "../commentary/race";
 import { walkoutCalls } from "../commentary/walkout";
 import { fightScript, lineupFor, raceScriptV3 } from "../engine";
-import { BOOTH_ORDER, DELIVERY, boothFor, crowdCue, cutsIn, intensityOfCall, pickVoices, planLine, plannedMs, rolesOf, splitBeats, tierFor, voiceScore, type VoiceLike } from "../ui/delivery";
+import { BOOTH_ORDER, DELIVERY, boothFor, crowdCue, cutsIn, genderOf, intensityOfCall, pickCrewVoices, pickVoices, planLine, plannedMs, rolesOf, splitBeats, tierFor, voiceScore, type VoiceLike } from "../ui/delivery";
 
 const TIERS: Intensity[] = [0, 1, 2, 3];
 const norm = (s: string) => s.trim().replace(/\s+/g, " ");
@@ -272,13 +272,15 @@ describe("the voices", () => {
     assert.match(e.race!.name, /Ryan/);
     assert.match(e.fightNight!.name, /Guy|Christopher/);
     assert.match(e.boxing!.name, /William/);
+    // every play-by-play commentator is a man (COMMENTARY.booth.crew): Chrome's one good male voice
+    // serves all three booths rather than a woman's voice under a man's name (only one booth is on air at once)
     const c = pickVoices(CHROME);
     assert.equal(c.race!.name, "Google UK English Male");
-    assert.equal(new Set(Object.values(c)).size, 3, "three different voices");
+    for (const id of BOOTH_ORDER) assert.equal(genderOf(c[id]!.name), "male", id);
     const m = pickVoices(MAC);
     assert.equal(m.race!.name, "Daniel");
     assert.equal(m.fightNight!.name, "Alex");
-    assert.equal(m.boxing!.name, "Karen");
+    assert.equal(m.boxing!.name, "Daniel", "Karen is a woman's voice: not for Graham");
   });
 
   it("never picks a novelty voice or another language; shares the only voice there is", () => {
@@ -298,3 +300,84 @@ describe("the voices", () => {
     assert.match(p.fightNight!.name, /Ryan/);
   });
 });
+
+describe("the two-person booth", () => {
+  const v = (name: string, lang: string, isDefault = false): VoiceLike => ({ name, lang, default: isDefault });
+  const EDGE = [
+    v("Microsoft David - English (United States)", "en-US", true),
+    v("Microsoft Zira - English (United States)", "en-US"),
+    v("Microsoft Libby Online (Natural) - English (United Kingdom)", "en-GB"),
+    v("Microsoft Ryan Online (Natural) - English (United Kingdom)", "en-GB"),
+    v("Microsoft Aria Online (Natural) - English (United States)", "en-US"),
+    v("Microsoft Guy Online (Natural) - English (United States)", "en-US"),
+    v("Microsoft William Online (Natural) - English (Australia)", "en-AU"),
+  ];
+  const CHROME = [v("Microsoft David - English (United States)", "en-US", true), v("Microsoft Zira - English (United States)", "en-US"), v("Google US English", "en-US"), v("Google UK English Female", "en-GB"), v("Google UK English Male", "en-GB")];
+  const MAC = [v("Samantha", "en-US", true), v("Daniel", "en-GB"), v("Karen", "en-AU"), v("Alex", "en-US")];
+
+  it("reads a voice's gender from its name, and not at all when the name doesn't say", () => {
+    assert.equal(genderOf("Google UK English Female"), "female");
+    assert.equal(genderOf("Google UK English Male"), "male");
+    assert.equal(genderOf("Google US English"), "female");
+    assert.equal(genderOf("Microsoft Aria Online (Natural) - English (United States)"), "female");
+    assert.equal(genderOf("Microsoft Guy Online (Natural) - English (United States)"), "male");
+    assert.equal(genderOf("Samantha"), "female");
+    assert.equal(genderOf("Daniel"), "male");
+    assert.equal(genderOf("Microsoft Server Speech Text to Speech Voice (en-US)"), null);
+  });
+
+  it("gives each analyst their own voice of their gender where the device has one", () => {
+    const e = pickCrewVoices(EDGE);
+    for (const id of BOOTH_ORDER) {
+      const crew = COMMENTARY.booth.crew[id];
+      assert.equal(genderOf(e[id].pbp!.name), crew.pbp.gender, `${id} play-by-play`);
+      assert.equal(genderOf(e[id].colour!.name), crew.colour.gender, `${id} analyst`);
+      assert.notEqual(e[id].colour, e[id].pbp, `${id}: two voices`);
+      assert.equal(e[id].colourPitch, 1, "their own voice needs no pitch offset");
+    }
+    assert.match(e.fightNight.colour!.name, /Aria/, "Kat: the US natural female voice");
+    // Moncock's booth is two men: two different male voices, natural ones first
+    assert.match(e.boxing.pbp!.name, /William/);
+    assert.match(e.boxing.colour!.name, /Ryan/);
+    const m = pickCrewVoices(MAC);
+    assert.equal(m.boxing.pbp!.name, "Daniel");
+    assert.equal(m.boxing.colour!.name, "Alex");
+    assert.equal(m.fightNight.colour!.name, "Samantha");
+  });
+
+  it("shares the partner's voice at a pitch offset when there's no better one", () => {
+    // Chrome: one good male voice, so Leon says it lower than Graham
+    const c = pickCrewVoices(CHROME);
+    assert.equal(c.boxing.colour, c.boxing.pbp);
+    assert.equal(c.boxing.colourPitch, DELIVERY.sharedPitch.male);
+    assert.equal(c.race.colour!.name, "Google UK English Female");
+    // one English voice on the device: everyone shares it, the analysts pitched by their gender
+    const one = pickCrewVoices([v("Microsoft Zira - English (United States)", "en-US")]);
+    for (const id of BOOTH_ORDER) {
+      assert.equal(one[id].pbp!.name, one[id].colour!.name);
+      assert.equal(one[id].colourPitch, DELIVERY.sharedPitch[COMMENTARY.booth.crew[id].colour.gender]);
+    }
+    const none = pickCrewVoices([v("Google Deutsch", "de-DE")]);
+    for (const id of BOOTH_ORDER) assert.deepEqual(none[id], { pbp: null, colour: null, colourPitch: 1 });
+  });
+
+  it("sets the analyst apart by pitch and loudness, never pace, and lifts a takeover's pitch only", () => {
+    for (const game of ["molandak-race", "chog-fight", "moncock-fight"] as const)
+      for (const intensity of [0, 1, 2, 3] as const) {
+        const base = { text: "Big right hand… and he's hurt!", priority: intensity * 3 + 1, intensity, hold: 4000 };
+        const pbp = planLine(game, base);
+        const col = planLine(game, { ...base, voice: "colour", energy: intensity >= 2 ? "build" : "calm" });
+        const peak = planLine(game, { ...base, energy: "peak" });
+        assert.equal(pbp.seat, "pbp");
+        assert.equal(col.seat, "colour");
+        assert.equal(col.estMs, pbp.estMs, "same time budget");
+        assert.equal(peak.estMs, pbp.estMs, "same time budget");
+        col.beats.forEach((b, i) => {
+          assert.equal(b.rate, pbp.beats[i].rate);
+          assert.ok(b.pitch < pbp.beats[i].pitch && b.volume <= pbp.beats[i].volume);
+        });
+        peak.beats.forEach((b, i) => assert.ok(b.pitch > pbp.beats[i].pitch && b.rate === pbp.beats[i].rate));
+      }
+  });
+});
+

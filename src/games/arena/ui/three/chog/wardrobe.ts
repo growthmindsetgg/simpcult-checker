@@ -22,6 +22,7 @@
 import { BufferAttribute, BufferGeometry, CanvasTexture, CapsuleGeometry, CatmullRomCurve3, CylinderGeometry, LatheGeometry, SRGBColorSpace, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { BRAND, drawMonadMark, drawSimpMark, drawTextPrint } from "../../../../../lib/brand/marks";
 import { plainText } from "../fight/overlay";
 import { TEX, type Bottoms, type ChogOutfit } from "./outfit";
 import { BODY_PROFILE } from "./palette";
@@ -290,7 +291,8 @@ export function kitCanvas(): { canvas: HTMLCanvasElement; tex: CanvasTexture } {
 /**
  * Paint a fighter's shorts / singlet (TEX's layout: x = u × width, y = (1 − v) × height). The
  * texels are about 1.3× wider on the body than they are tall, so lettering is drawn squeezed by
- * that much to read square.
+ * that much to read square. v0.6 branding: SIMP CULT on the front of the waistband (the singlet's
+ * chest), the name on the back, MONAD down each side stripe (src/lib/brand/marks.ts).
  */
 export function paintKit(canvas: HTMLCanvasElement, o: ChogOutfit) {
   const c = canvas.getContext("2d")!;
@@ -382,15 +384,26 @@ export function paintKit(canvas: HTMLCanvasElement, o: ChogOutfit) {
       c.fillRect(x + 41, 0, 5, H);
     }
   }
-  // the number on each hip: in the panel, else beside the stripe toward the front
+  // v0.6: MONAD down each leg, on the side stripe (it faces the camera: the fighters square up along
+  // the fight line), the hip's number beside it toward the front
+  const legTop = singlet ? 0.9 : TEX.bandV - 0.03;
+  const legBot = singlet ? 0.2 : o.bottoms === "trunks" ? TEX.hemV + 0.04 : TEX.sleeveV + 0.02;
+  for (const su of TEX.sides) {
+    const len = Y(legBot) - Y(legTop);
+    c.save();
+    c.translate(X(su), (Y(legTop) + Y(legBot)) / 2);
+    c.rotate(Math.PI / 2);
+    // rotated, the canvas's x runs down the leg: the mark's height is the texture's u (the squeeze applies to it)
+    drawMonadMark(c, -len / 2, -X(0.034), len, X(0.068));
+    c.restore();
+  }
   const numV = singlet ? 0.5 : (TEX.bandV + TEX.sleeveV) / 2 + 0.04;
   for (const su of TEX.sides) {
-    const inPanel = o.stripe === "panel";
-    const x = X(inPanel ? su : su + (su < 0.5 ? 0.06 : -0.06));
+    const x = X(su + (su < 0.5 ? 0.075 : -0.075));
     c.save();
     c.translate(x, Y(numV));
     c.scale(0.78, 1);
-    plainText(c, String(o.number), 0, 0, H * 0.2, inPanel ? o.main : o.trim, 900, 0.12);
+    plainText(c, String(o.number), 0, 0, H * 0.17, o.trim, 900, 0.12);
     c.restore();
   }
 
@@ -398,30 +411,41 @@ export function paintKit(canvas: HTMLCanvasElement, o: ChogOutfit) {
   c.fillStyle = o.trim;
   c.fillRect(0, Y(TEX.hemV), W, H - Y(TEX.hemV));
   if (singlet) {
+    // v0.6: SIMP CULT across the chest (the name goes on the back, over the seam)
     c.fillRect(0, 0, W, Y(0.965));
     c.save();
     c.translate(X(0.5), Y(TEX.chestV));
     c.scale(0.78, 1);
-    fitText(c, o.band, X(0.26) / 0.78, H * 0.13, o.trim);
+    drawSimpMark(c, -X(0.15) / 0.78, -H * 0.075, (2 * X(0.15)) / 0.78, H * 0.15, { color: o.trim, heartColor: BRAND.simpPink });
     c.restore();
+    for (const x0 of [0, W]) {
+      c.save();
+      c.translate(x0, Y(TEX.chestV));
+      c.scale(0.78, 1);
+      fitText(c, o.band, X(0.2) / 0.78, H * 0.11, o.trim);
+      c.restore();
+    }
   } else {
     c.fillRect(0, 0, W, Y(TEX.bandV));
-    // a pinstripe in the shade under the band, and the lettering in the shade
+    // a pinstripe in the shade under the band
     c.fillStyle = o.main;
     c.fillRect(0, Y(TEX.bandV) - 4, W, 3);
+    // v0.6: SIMP CULT on the front of the waistband, in the shade with the pink heart
+    const bandMid = Y((TEX.bandV + 1) / 2);
+    const bandH = H * (1 - TEX.bandV);
     c.save();
-    c.translate(X(0.5), Y((TEX.bandV + 1) / 2));
+    c.translate(X(0.5), bandMid);
     c.scale(0.78, 1);
-    fitText(c, o.band, X(0.24) / 0.78, H * (1 - TEX.bandV) * 0.72, o.main);
+    drawSimpMark(c, -X(0.15) / 0.78, -bandH * 0.42, (2 * X(0.15)) / 0.78, bandH * 0.84, { color: o.main, heartColor: BRAND.simpPink });
     c.restore();
-    // a star either side of the name, and the number at the back
-    c.fillStyle = o.main;
-    for (const du of [-0.155, 0.155]) star(c, X(0.5 + du), Y((TEX.bandV + 1) / 2), H * 0.045);
-    c.save();
-    c.translate(X(0.0 + 0.04), Y((TEX.bandV + 1) / 2));
-    c.scale(0.78, 1);
-    plainText(c, String(o.number), 0, 0, H * 0.12, o.main, 900, 0);
-    c.restore();
+    // the fighter's name on the back of the band (drawn at both edges: it wraps over the seam)
+    for (const x0 of [0, W]) {
+      c.save();
+      c.translate(x0, bandMid);
+      c.scale(0.78, 1);
+      drawTextPrint(c, o.band, -X(0.11) / 0.78, -bandH * 0.36, (2 * X(0.11)) / 0.78, bandH * 0.72, o.main, 900);
+      c.restore();
+    }
   }
   // the straps' plain swatch at the back seam
   c.fillStyle = o.main;

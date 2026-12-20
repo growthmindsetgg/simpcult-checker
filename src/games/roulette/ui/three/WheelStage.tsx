@@ -22,7 +22,11 @@ import { HalfFloatType, Object3D, WebGLRenderTarget, type FogExp2, type Camera, 
 import type { EffectComposer as Composer } from "postprocessing";
 import { wheel, type WheelDriver } from "../wheelBridge";
 import { devCount } from "../devCount";
-import { prepareJobs } from "./assets";
+import { Croupier } from "@/casino/character/croupier/Croupier";
+import { ROULETTE_LOOK, croupierGeometry, croupierMaterials } from "@/casino/character/croupier/build";
+import type { CroupierController } from "@/casino/character/croupier/controller";
+import { assets, prepareJobs } from "./assets";
+import { CROUPIER, HAND_START, croupierAt, makeCues, makeMoveOut, type Cues } from "./croupierMoves";
 import { Post } from "./Post";
 import { Table, Wheel3D, wheelPrepJobs, type WheelHandle } from "./Wheel3D";
 
@@ -79,13 +83,13 @@ function mark(label: string) {
   ((w.__roulette ??= {}).marks ??= []).push([label, Math.round(performance.now())]);
 }
 
-function PhaseStep({ phase, advance }: { phase: number; advance(from: number): void }) {
+function PhaseStep({ phase, advance, quality }: { phase: number; advance(from: number): void; quality: "high" | "mid" }) {
   const gl = useThree((s) => s.gl);
   useEffect(() => {
     if (phase >= PHASE.compile) return;
     if (phase !== PHASE.prepare) return nextSlot(() => advance(phase));
     // the env and the painted textures: one job per task
-    const jobs = [...prepareJobs(gl), ...wheelPrepJobs()];
+    const jobs = [...prepareJobs(gl), ...wheelPrepJobs(), ...croupierPrepJobs(quality)];
     let live = true;
     (async () => {
       for (const [i, job] of jobs.entries()) {
@@ -100,9 +104,12 @@ function PhaseStep({ phase, advance }: { phase: number; advance(from: number): v
     return () => {
       live = false;
     };
-  }, [phase, advance, gl]);
+  }, [phase, advance, gl, quality]);
   return null;
 }
+
+/** the croupier's geometry and her painted textures, a task each (after the env exists) */
+const croupierPrepJobs = (q: "high" | "mid"): (() => void)[] => [() => void croupierGeometry(q), () => void croupierMaterials(ROULETTE_LOOK, assets().env)];
 
 function holdsLight(o: Object3D): boolean {
   let found = false;
@@ -246,9 +253,67 @@ function useViewFacts() {
   }, []);
 }
 
-function CameraRig({ focusRef }: { focusRef: RefObject<"bet" | "spin"> }) {
+/**
+ * The croupier's silhouette for the framing (world points): crown, head sides, shoulders, elbows.
+ * She is framed with the wheel when that costs the wheel little: it never gets bigger than without
+ * her, and if including her would shrink it under HER_MIN of its own size, the frame is the
+ * wheel's alone and she stands partly out of shot. On phones while betting (the short strip) it's
+ * the wheel alone too. The switch between the two framings eases over a quarter second.
+ */
+const HER_MIN = 0.6;
+const herPoints: [number, number, number][] = (() => {
+  const { phi, R, floorY, scale: k } = CROUPIER;
+  const px = R * Math.sin(phi);
+  const pz = R * Math.cos(phi);
+  const tx = Math.cos(phi);
+  const tz = -Math.sin(phi);
+  const at = (lat: number, y: number, back = 0): [number, number, number] => [px + (tx * lat + Math.sin(phi) * back) * k, floorY + y * k, pz + (tz * lat + Math.cos(phi) * back) * k];
+  // crown, the hair's widest (with room for a turn of the head), shoulders, the ponytail, elbows
+  return [at(0, 1.47), at(0.27, 1.25), at(-0.27, 1.25), at(0.26, 0.92), at(-0.26, 0.92), at(0, 1.2, 0.24), at(0.22, 0.74), at(-0.22, 0.74)];
+})();
+const wheelPoints: [number, number, number][] = (() => {
+  const out: [number, number, number][] = [];
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    out.push([0.53 * Math.sin(a), 0.11, 0.53 * Math.cos(a)], [0.53 * Math.sin(a), 0, 0.53 * Math.cos(a)]);
+  }
+  out.push([0, 0.2, 0]);
+  return out;
+})();
+const allPoints = [...wheelPoints, ...herPoints];
+const SIN_E = Math.sin(ELEV);
+const COS_E = Math.cos(ELEV);
+/** the tangent extents [up0, up1, right0, right1] of a point set seen from distance d at the fixed elevation */
+function extents(d: number, pts: [number, number, number][], out: number[]) {
+  const cy = 0.05 + d * SIN_E;
+  const cz = d * COS_E;
+  let u0 = Infinity;
+  let u1 = -Infinity;
+  let r0 = Infinity;
+  let r1 = -Infinity;
+  for (const [x, y, z] of pts) {
+    const vy = y - cy;
+    const vz = z - cz;
+    const fz = -vy * SIN_E - vz * COS_E;
+    const tu = (vy * COS_E - vz * SIN_E) / fz;
+    const tr = x / fz;
+    if (tu < u0) u0 = tu;
+    if (tu > u1) u1 = tu;
+    if (tr < r0) r0 = tr;
+    if (tr > r1) r1 = tr;
+  }
+  out[0] = u0;
+  out[1] = u1;
+  out[2] = r0;
+  out[3] = r1;
+  return out;
+}
+const ext = [0, 0, 0, 0];
+
+function CameraRig({ focusRef, withCroupier }: { focusRef: RefObject<"bet" | "spin">; withCroupier: boolean }) {
   const band = useRef<{ top: number; bottom: number } | null>(null);
   const last = useRef(0);
+  const herW = useRef<number | null>(null);
   useViewFacts();
   useFrame((state) => {
     const camera = state.camera as PerspectiveCamera;
@@ -280,21 +345,63 @@ function CameraRig({ focusRef }: { focusRef: RefObject<"bet" | "spin"> }) {
     band.current.bottom += (bottom - band.current.bottom) * e;
     const c = (band.current.top + band.current.bottom) / 2;
     const bh = band.current.bottom - band.current.top;
-    // lens shift: a virtual image fullH tall whose centre (the camera axis, on the wheel) lands at c
-    // in the H-tall window we draw; the fov widens to that virtual height and the aspect follows, so
-    // pixels stay square and one pixel covers the same angle as without the shift
-    const fullH = 2 * Math.max(c, H - c);
-    const y0 = fullH / 2 - c;
     const tanH = Math.tan((FOV * Math.PI) / 360);
     const vExt = 2 * 0.53 * Math.sin(ELEV) + 0.2 * Math.cos(ELEV);
     const hExt = 1.1;
-    const d = Math.max((vExt * H) / (1.8 * bh * tanH), (hExt * H) / (1.86 * W * tanH));
+    // the wheel's own framing: its axis at the band's centre, centred across
+    const dWheel = Math.max((vExt * H) / (1.8 * bh * tanH), (hExt * H) / (1.86 * W * tanH));
+    let d = dWheel;
+    let ay = c;
+    let ax = W / 2;
+    if (withCroupier) {
+      // the wheel and her together: the nearest distance at which both fit the band (never nearer
+      // than the wheel's own framing), then a lens shift both ways that centres the pair
+      const kpx = H / (2 * tanH);
+      const fits = (dd: number) => {
+        extents(dd, allPoints, ext);
+        return (ext[1] - ext[0]) * kpx <= bh * 0.97 && (ext[3] - ext[2]) * kpx <= W * 0.95;
+      };
+      let dBoth = dWheel;
+      let ok = true;
+      if (!fits(dWheel)) {
+        let lo = dWheel;
+        let hi = dWheel / HER_MIN;
+        ok = fits(hi);
+        if (ok) {
+          for (let i = 0; i < 22; i++) {
+            const m = (lo + hi) / 2;
+            if (fits(m)) hi = m;
+            else lo = m;
+          }
+          dBoth = hi;
+        }
+      }
+      const want = ok && !(phone && !spin) ? 1 : 0;
+      if (herW.current === null) herW.current = want;
+      herW.current += (want - herW.current) * (1 - Math.exp(-dt / 0.25));
+      const w = herW.current;
+      if (w > 1e-3 && ok) {
+        extents(dBoth, allPoints, ext);
+        const ayBoth = c + ((ext[0] + ext[1]) / 2) * kpx;
+        const axBoth = W / 2 - ((ext[2] + ext[3]) / 2) * kpx;
+        d = dWheel + (dBoth - dWheel) * w;
+        ay = c + (ayBoth - c) * w;
+        ax = W / 2 + (axBoth - W / 2) * w;
+      }
+    }
+    // lens shift: a virtual image (fullW × fullH) whose centre (the camera axis, on the wheel) lands
+    // at (ax, ay) in the W × H window we draw; the fov widens to that virtual height and the aspect
+    // follows, so pixels stay square and one pixel covers the same angle as without the shift
+    const fullH = 2 * Math.max(ay, H - ay);
+    const y0 = fullH / 2 - ay;
+    const fullW = 2 * Math.max(ax, W - ax);
+    const x0 = fullW / 2 - ax;
     camera.fov = (Math.atan((tanH * fullH) / H) * 360) / Math.PI;
-    camera.aspect = W / fullH;
+    camera.aspect = fullW / fullH;
     camera.position.set(0, 0.05 + d * Math.sin(ELEV), d * Math.cos(ELEV));
     camera.lookAt(0, 0.05, 0);
-    camera.setViewOffset(W, fullH, 0, y0, W, H);
-    camera.near = Math.max(0.05, d - 1.5);
+    camera.setViewOffset(fullW, fullH, x0, y0, W, H);
+    camera.near = Math.max(0.05, d - 1.9);
     camera.far = d + 8;
     // the haze is the room's, not the lens's: a far camera mustn't fog the wheel
     const fog = state.scene.fog as FogExp2 | null;
@@ -302,6 +409,63 @@ function CameraRig({ focusRef }: { focusRef: RefObject<"bet" | "spin"> }) {
     camera.updateProjectionMatrix();
   });
   return null;
+}
+
+/**
+ * The croupier behind the wheel. Her moves come from croupierMoves.ts, read each frame off the
+ * wheel's own events (cues: push, the planned flight, the result); she never drives the wheel.
+ */
+function RouletteCroupier({
+  quality,
+  shadows,
+  reducedMotion,
+  cues,
+}: {
+  quality: "high" | "mid";
+  shadows: boolean;
+  reducedMotion: boolean;
+  /** the wheel's events (push, flight, result), written by the stage's driver; read here only */
+  cues: RefObject<Cues>;
+}) {
+  const [env] = useState(() => assets().env);
+  const out = useRef(makeMoveOut());
+  // each frame, before her controller: her goal from the wheel's cues (a plain function: the cues
+  // ref is read at call time, never captured)
+  const drive = (ctl: CroupierController) => {
+    const o = croupierAt(cues.current, performance.now() / 1000, out.current);
+    const { phi } = CROUPIER;
+    // her hands rest palm-down on the felt just inside the rail, either side of her
+    const rr = 0.545;
+    ctl.rest.l.set(rr * Math.sin(phi - 0.24), 0.026, rr * Math.cos(phi - 0.24));
+    ctl.rest.r.set(rr * Math.sin(phi + 0.24), 0.026, rr * Math.cos(phi + 0.24));
+    const g = ctl.goal;
+    for (const side of ["l", "r"] as const) {
+      const h = o[side];
+      g.hands[side].pos.set(h.x, h.y, h.z);
+      g.hands[side].w = h.w;
+      g.hands[side].grip = h.grip;
+      g.hands[side].palm = h.palm;
+    }
+    g.look.set(o.look.x, o.look.y, o.look.z);
+    g.lookW = o.lookW;
+    g.glance = o.glance;
+    g.lean = o.lean;
+    g.mouth = o.mouth;
+    g.happy = o.happy;
+    g.browUp = o.browUp;
+  };
+  // dev: the lab checks read her palm against the ball (window.__roulette.croupier)
+  const onController = useCallback((c: CroupierController | null) => {
+    if (process.env.NODE_ENV === "production") return;
+    const w = window as unknown as { __roulette?: Record<string, unknown> };
+    (w.__roulette ??= {}).croupier = c;
+  }, []);
+  const { phi, R, floorY, scale } = CROUPIER;
+  return (
+    <group position={[R * Math.sin(phi), floorY, R * Math.cos(phi)]} rotation={[0, phi + Math.PI, 0]} scale={scale}>
+      <Croupier quality={quality} look={ROULETTE_LOOK} env={env} reducedMotion={reducedMotion} castShadow={shadows} drive={drive} onController={onController} />
+    </group>
+  );
 }
 
 // ── frames ──────────────────────────────────────────────────────────────────
@@ -371,7 +535,7 @@ function Exposure({ value }: { value: number }) {
   return null;
 }
 
-function DevHooks({ handle }: { handle: RefObject<WheelHandle | null> }) {
+function DevHooks({ handle, driver }: { handle: RefObject<WheelHandle | null>; driver: RefObject<WheelDriver | null> }) {
   const gl = useThree((s) => s.gl);
   const getDpr = useThree((s) => s.viewport.dpr);
   useEffect(() => {
@@ -380,11 +544,25 @@ function DevHooks({ handle }: { handle: RefObject<WheelHandle | null> }) {
     w.__roulette = {
       ...(w.__roulette ?? {}),
       pocketUnderBall: () => handle.current?.pocketUnderBall() ?? null,
+      flight: () => handle.current?.flight() ?? null,
       /** dev: fly the ball into pocket n with no bet (the in-browser landing check) */
       land: (n: number, short = false) => handle.current?.land(n, { short }),
+      /** dev: the game's own driver sequence with no bet (push, a reply after `replyMs`, land, highlight, back to betting) */
+      spin: (n: number, { replyMs = 500, short = false, won = true } = {}) => {
+        const d = driver.current;
+        if (!d) return;
+        d.highlight(null, false);
+        d.focus("spin");
+        d.push();
+        window.setTimeout(async () => {
+          await d.land(n, { short });
+          d.highlight(n, won);
+          window.setTimeout(() => d.focus("bet"), short ? 300 : 1400);
+        }, replyMs);
+      },
       info: () => ({ calls: gl.info.render.calls, triangles: gl.info.render.triangles, programs: gl.info.programs?.length, textures: gl.info.memory.textures, dpr: gl.getPixelRatio() }),
     };
-  }, [gl, handle, getDpr]);
+  }, [gl, handle, getDpr, driver]);
   return null;
 }
 
@@ -397,6 +575,11 @@ export default function WheelStage({ quality, constrained, software, reducedMoti
   const composerRef = useRef<Composer>(null);
   const focusRef = useRef<"bet" | "spin">("bet");
   const focusAt = useRef(0);
+  const cues = useRef<Cues>(makeCues());
+  const driverRef = useRef<WheelDriver | null>(null);
+  useEffect(() => {
+    cues.current.reducedMotion = reducedMotion;
+  }, [reducedMotion]);
   const [phase, setPhase] = useState<number>(PHASE.canvas);
   const [compiled, setCompiled] = useState(false);
   const [ready, setReady] = useState(false);
@@ -438,15 +621,33 @@ export default function WheelStage({ quality, constrained, software, reducedMoti
   // the bridge: a stable driver that delegates to the live wheel; it only counts once the stage has drawn
   useEffect(() => {
     const d: WheelDriver = {
-      push: () => handle.current?.push(),
-      land: (pocket, opts) => handle.current?.land(pocket, opts) ?? Promise.resolve(),
+      push: () => {
+        // a ball already on the wheel (so her ready hand waits open, not holding one)
+        cues.current.ballOnWheel = handle.current?.hasBall() ?? false;
+        handle.current?.push();
+        cues.current.pushAt = performance.now() / 1000;
+      },
+      land: (pocket, opts) => {
+        const p = handle.current?.land(pocket, opts) ?? Promise.resolve();
+        // the flight the wheel just planned, read-only, for her launch
+        cues.current.flight = handle.current?.flight() ?? null;
+        return p;
+      },
       rest: (pocket) => handle.current?.rest(pocket),
-      highlight: (pocket, won) => handle.current?.highlight(pocket, won),
+      highlight: (pocket, won) => {
+        handle.current?.highlight(pocket, won);
+        if (pocket !== null) {
+          cues.current.highlightAt = performance.now() / 1000;
+          cues.current.won = won;
+        }
+      },
       focus: (mode) => {
         focusRef.current = mode;
         focusAt.current = performance.now();
+        if (mode === "bet") cues.current.betAt = performance.now() / 1000;
       },
     };
+    driverRef.current = d;
     wheel.register(d);
     return () => wheel.register(null);
   }, []);
@@ -495,18 +696,20 @@ export default function WheelStage({ quality, constrained, software, reducedMoti
       >
         <color attach="background" args={[PLUM]} />
         <fogExp2 attach="fog" args={[FOG, 0.07]} />
-        <CameraRig focusRef={focusRef} />
+        <CameraRig focusRef={focusRef} withCroupier />
         {running && <FrameDriver busy={busy} maxDpr={maxDpr} floorFps={floorFps} />}
         <Exposure value={EXPOSURE[quality]} />
         <Suspense fallback={null}>
-          <PhaseStep phase={phase} advance={advance} />
+          <PhaseStep phase={phase} advance={advance} quality={sceneQuality} />
           {phase >= PHASE.table && <Lights shadows={shadows} />}
-          {phase >= PHASE.table && <Table shadows={shadows} />}
-          {phase >= PHASE.stator && <Wheel3D ref={handle} parts={parts} shadows={shadows} reducedMotion={reducedMotion} />}
+          {phase >= PHASE.table && <Table shadows={shadows} croupier />}
+          {/* the croupier: mounted with the table, before the precompile (her lights count from the first program) */}
+          {phase >= PHASE.table && <RouletteCroupier quality={sceneQuality} shadows={shadows} reducedMotion={reducedMotion} cues={cues} />}
+          {phase >= PHASE.stator && <Wheel3D ref={handle} parts={parts} shadows={shadows} reducedMotion={reducedMotion} handStart={HAND_START} />}
           {compiled ? <Ready onReady={onReady} /> : phase >= PHASE.compile && <Precompile onDone={onCompiled} composerRef={composerRef} />}
         </Suspense>
         {phase >= PHASE.post && <Post quality={quality} constrained={constrained} composerRef={composerRef} />}
-        {process.env.NODE_ENV !== "production" && <DevHooks handle={handle} />}
+        {process.env.NODE_ENV !== "production" && <DevHooks handle={handle} driver={driverRef} />}
       </Canvas>
     </div>
   );

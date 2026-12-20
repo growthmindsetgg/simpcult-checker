@@ -9,7 +9,8 @@
   },
   "pools": "The keys of molandak-race / chog-fight / chog-walkout / moncock-fight are EXACTLY the engine's pool keys (raceLines.ts, fightLines.ts, walkout.ts; Moncock mirrors fightLines.ts) with the engine's placeholders, so each list can replace the pool's templates as-is (map to .text).",
   "newPools": "_newPools holds NEW pools (and their lines) the engine does not request yet: each lists the facts it needs and when it should fire. Never dealt until wired.",
-  "shots": "_shots: blow vocabulary (SHOTS / KIND_WORD, as in fightLines.ts) for Moncock's boxing booth, plus optional extra Chog phrases, and Chog Fight v3's MOVES ({move}: takedowns, throws and flying moves by kind).",
+  "shots": "_shots: blow vocabulary (SHOTS / KIND_WORD, as in fightLines.ts) for Moncock's boxing booth, plus optional extra Chog phrases, Chog Fight v3's MOVES ({move}: takedowns, throws and flying moves by kind) and Chog v6's TOP ({move} for a move off the top rope).",
+  "booth": "The two-person booth (v0.6): every call is said by the play-by-play ('pbp') or the analyst ('colour'), COMMENTARY.booth in commentary/config.ts. The colour.* pools and throw are woven into the silences by commentary/booth.ts. {pbp} / {col} are the booth's own names, {spec} a fighter's specialty.",
   "docs": ".claude/skills/live-commentary/SKILL.md and references/intensity-map.md"
  },
  "molandak-race": {
@@ -2045,6 +2046,14 @@
   ],
   "round.first": [
    {
+    "text": "{Col}, here we go! Round one!",
+    "tier": 2
+   },
+   {
+    "text": "Round one, {col}! Strap in!",
+    "tier": 2
+   },
+   {
     "text": "Round one! Here we go!",
     "tier": 2
    },
@@ -3421,6 +3430,18 @@
  "chog-walkout": {
   "open": [
    {
+    "text": "Lights down, {col}! Here we go!",
+    "tier": 2
+   },
+   {
+    "text": "{Col}, hear this crowd? Fight night!",
+    "tier": 2
+   },
+   {
+    "text": "Here we go, {col}. Lights down.",
+    "tier": 1
+   },
+   {
     "text": "Ladies and gentlemen, it's fight night!",
     "tier": 2
    },
@@ -3768,6 +3789,14 @@
    }
   ],
   "round.first": [
+   {
+    "text": "Round one, {col}. Here we go.",
+    "tier": 1
+   },
+   {
+    "text": "And we're under way, {col}.",
+    "tier": 1
+   },
    {
     "text": "Round one. Here we go.",
     "tier": 1
@@ -5409,6 +5438,442 @@
       "tier": 2
      }
     ]
+   },
+   "throw": {
+    "needs": [
+     "col"
+    ],
+    "fires": "booth: a lull before the final turn, the caller hands over (a colour.read answer follows)",
+    "lines": [
+     {
+      "text": "{Col}, how's this one shaping?",
+      "tier": 0
+     },
+     {
+      "text": "What do we make of the pace, {col}?",
+      "tier": 0
+     },
+     {
+      "text": "{Col}, who's travelling best?",
+      "tier": 0
+     },
+     {
+      "text": "{Col}, any early clues?",
+      "tier": 0
+     },
+     {
+      "text": "{Col}, who catches the eye?",
+      "tier": 0
+     },
+     {
+      "text": "{Col}, who looks good so far?",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.read": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: the answer to a throw: {a} leads by a length and a half or more (still true when said)",
+    "lines": [
+     {
+      "text": "{a}, {pbp}. Travelling well.",
+      "tier": 0
+     },
+     {
+      "text": "{a}, for me.",
+      "tier": 0
+     },
+     {
+      "text": "{a} looks the one to catch, {pbp}. Travelling beautifully.",
+      "tier": 0
+     },
+     {
+      "text": "Hard to fault {a} so far. Very smooth.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is in control of the pace, and that's dangerous.",
+      "tier": 0
+     },
+     {
+      "text": "{a} has everything going right at the moment.",
+      "tier": 0
+     },
+     {
+      "text": "I like the way {a} is going. Very relaxed.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is setting it up nicely, but it's a long way home.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.read.level": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: the answer to a throw: the top two close",
+    "lines": [
+     {
+      "text": "Wide open, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "Anybody's race.",
+      "tier": 0
+     },
+     {
+      "text": "Too close to call yet, {pbp}. Plenty to unfold.",
+      "tier": 0
+     },
+     {
+      "text": "It's wide open. Nobody has a real advantage.",
+      "tier": 0
+     },
+     {
+      "text": "Tight. Anybody's race from here.",
+      "tier": 0
+     },
+     {
+      "text": "Honestly, {pbp}? I wouldn't split them yet.",
+      "tier": 0
+     },
+     {
+      "text": "Nobody has shaken anybody off yet.",
+      "tier": 0
+     },
+     {
+      "text": "Close, and nobody wants to blink first.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.lull": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: a lull before the final turn, at any margin and on any lap (so nothing about how close it is or how far there is to go)",
+    "lines": [
+     {
+      "text": "Lovely rhythm in this race, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "The pace looks honest to me.",
+      "tier": 0
+     },
+     {
+      "text": "Somebody will have to make a move soon.",
+      "tier": 0
+     },
+     {
+      "text": "{a} sets the standard here, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "The ground is riding well today, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "Lovely to watch. Nobody is wasting a stride.",
+      "tier": 0
+     },
+     {
+      "text": "Who has the most left? That's the question now.",
+      "tier": 0
+     },
+     {
+      "text": "All eyes on {a}, {pbp}. The one to catch.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.early": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after the early pace call ({a} quickest away)",
+    "lines": [
+     {
+      "text": "Good start from {a}, {pbp}. Nicely away.",
+      "tier": 0
+     },
+     {
+      "text": "{a} jumped well. That's half the battle here.",
+      "tier": 0
+     },
+     {
+      "text": "Lovely early speed from {a}.",
+      "tier": 0
+     },
+     {
+      "text": "{a} wants to be handy. Sensible.",
+      "tier": 0
+     },
+     {
+      "text": "Plenty of time yet. Long way to go, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "Clean start. Nobody lost ground there.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.lead": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a lead change before the final turn ({a} the new leader, {b} the old)",
+    "lines": [
+     {
+      "text": "Bold move from {a}, {pbp}. Going early.",
+      "tier": 1
+     },
+     {
+      "text": "{a} wasn't waiting around for anybody.",
+      "tier": 1
+     },
+     {
+      "text": "Interesting. {a} has decided to make this a test.",
+      "tier": 0
+     },
+     {
+      "text": "That'll sting for {b}.",
+      "tier": 1
+     },
+     {
+      "text": "Tactically, that's a brave decision from {a}.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is in the mood today.",
+      "tier": 1
+     },
+     {
+      "text": "There's a long way to go, but {a} looks keen.",
+      "tier": 0
+     },
+     {
+      "text": "Now we've got a race, {pbp}!",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.lead.fav": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after the favourite's first lead before the final turn",
+    "lines": [
+     {
+      "text": "That's the favourite doing what favourites do.",
+      "tier": 1
+     },
+     {
+      "text": "{a} came in as the favourite for a reason, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "The money looks right so far. {a} is travelling well.",
+      "tier": 1
+     },
+     {
+      "text": "{a} is the one to catch now.",
+      "tier": 0
+     },
+     {
+      "text": "The favourite hits the front, and it looks easy.",
+      "tier": 1
+     },
+     {
+      "text": "Class is showing, {pbp}.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.lead.outsider": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after an outsider's first lead before the final turn",
+    "lines": [
+     {
+      "text": "What a run from {a}, {pbp}! Look now!",
+      "tier": 1
+     },
+     {
+      "text": "What a story this could be for {a}!",
+      "tier": 1
+     },
+     {
+      "text": "Big price, big heart. {a} is having a go.",
+      "tier": 0
+     },
+     {
+      "text": "Nobody fancied {a}, and here we are.",
+      "tier": 1
+     },
+     {
+      "text": "{a} has nothing to lose. Why not go for it?",
+      "tier": 0
+     },
+     {
+      "text": "The outsider is having a real go, {pbp}!",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.move": {
+    "needs": [
+     "a",
+     "pbp"
+    ],
+    "fires": "booth: after a run from the back before the final turn",
+    "lines": [
+     {
+      "text": "{a} is getting into this now, {pbp}.",
+      "tier": 1
+     },
+     {
+      "text": "Nicely timed. {a} was biding time back there.",
+      "tier": 0
+     },
+     {
+      "text": "That's a dangerous run from {a}.",
+      "tier": 1
+     },
+     {
+      "text": "{a} has been saving something.",
+      "tier": 0
+     },
+     {
+      "text": "No surprise to me, {pbp}. {a} was waiting.",
+      "tier": 1
+     },
+     {
+      "text": "{a} has picked off a few there. Smooth.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.gap": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after the leader goes clear (still leading when said)",
+    "lines": [
+     {
+      "text": "{a} is stretching this out, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "That's a proper tempo {a} is setting.",
+      "tier": 0
+     },
+     {
+      "text": "The question is whether {a} can keep this up.",
+      "tier": 0
+     },
+     {
+      "text": "{a} has turned this into a test of stamina.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is pulling clear and loving it.",
+      "tier": 1
+     },
+     {
+      "text": "Brave tactics. {a} is daring anybody to follow.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.surge": {
+    "needs": [
+     "a",
+     "pbp"
+    ],
+    "fires": "booth: after a late surge before the final turn",
+    "lines": [
+     {
+      "text": "{a} has been saving that, {pbp}!",
+      "tier": 1
+     },
+     {
+      "text": "Oh, {a} is finishing strongly here.",
+      "tier": 1
+     },
+     {
+      "text": "That's a big turn of foot from {a}.",
+      "tier": 1
+     },
+     {
+      "text": "{a} still has plenty in the tank.",
+      "tier": 1
+     },
+     {
+      "text": "Here comes the late charge from {a}!",
+      "tier": 1
+     },
+     {
+      "text": "{a} timed that run nicely.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.fade": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a contender fades before the final turn ({a} fading)",
+    "lines": [
+     {
+      "text": "{a} has run out of petrol, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "That's the early effort catching up with {a}.",
+      "tier": 0
+     },
+     {
+      "text": "No more gears for {a}, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "Tough luck for {a}. The legs have gone.",
+      "tier": 0
+     },
+     {
+      "text": "{a} gave it everything, but that's empty now.",
+      "tier": 0
+     },
+     {
+      "text": "The tank is empty on {a}, I'm afraid.",
+      "tier": 0
+     }
+    ]
    }
   },
   "chog-fight": {
@@ -6328,6 +6793,1670 @@
       "tier": 3
      }
     ]
+   },
+   "colour.land": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: filler, only when the play-by-play has run long: after an ordinary landed blow ({a} landed it)",
+    "lines": [
+     {
+      "text": "Nice shot.",
+      "tier": 0
+     },
+     {
+      "text": "Lovely work from {a}.",
+      "tier": 0
+     },
+     {
+      "text": "That'll score.",
+      "tier": 0
+     },
+     {
+      "text": "Clean.",
+      "tier": 0
+     },
+     {
+      "text": "Sharp from {a}.",
+      "tier": 0
+     },
+     {
+      "text": "Smart shot, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "{a} found a home for that.",
+      "tier": 0
+     },
+     {
+      "text": "Nicely timed.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.defence": {
+    "needs": [
+     "pbp"
+    ],
+    "fires": "booth: filler, only when the play-by-play has run long: after a slip, a block or a whiff (no name: whose defence it was varies)",
+    "lines": [
+     {
+      "text": "Good defence.",
+      "tier": 0
+     },
+     {
+      "text": "Nice head movement.",
+      "tier": 0
+     },
+     {
+      "text": "Read that well.",
+      "tier": 0
+     },
+     {
+      "text": "Slick.",
+      "tier": 0
+     },
+     {
+      "text": "Nothing there.",
+      "tier": 0
+     },
+     {
+      "text": "Well wide.",
+      "tier": 0
+     },
+     {
+      "text": "Good reactions, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "Saw it coming.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.clock": {
+    "needs": [
+     "pbp"
+    ],
+    "fires": "booth: filler, only when the play-by-play has run long: after the ten-second call",
+    "lines": [
+     {
+      "text": "Finish strong!",
+      "tier": 1
+     },
+     {
+      "text": "Big last ten!",
+      "tier": 1
+     },
+     {
+      "text": "Steal the round now!",
+      "tier": 1
+     },
+     {
+      "text": "Empty the tank!",
+      "tier": 1
+     },
+     {
+      "text": "Last chance in this one!",
+      "tier": 1
+     },
+     {
+      "text": "Make it count, {pbp}!",
+      "tier": 1
+     }
+    ]
+   },
+   "boost": {
+    "needs": [
+     "a",
+     "pbp"
+    ],
+    "fires": "boost (commentary/boost.ts): a backer powers {a} up on screen (the aura, the sparks, the crowd); the analyst says it; it powers up the show, never the fight, so never a word about the result or the fighter getting stronger",
+    "lines": [
+     {
+      "text": "Whoa, look at {a} light up, {pbp}!",
+      "tier": 2
+     },
+     {
+      "text": "The crowd just powered up {a}! Listen to them!",
+      "tier": 2
+     },
+     {
+      "text": "{a} is glowing! The fans are all in!",
+      "tier": 2
+     },
+     {
+      "text": "Power boost for {a}! This place is shaking!",
+      "tier": 2
+     },
+     {
+      "text": "Look at the aura on {a}!",
+      "tier": 2
+     },
+     {
+      "text": "Boost for {a}! The arena is electric, {pbp}!",
+      "tier": 2
+     },
+     {
+      "text": "Listen to that! The crowd is behind {a}!",
+      "tier": 2
+     },
+     {
+      "text": "{a} just got the full light show!",
+      "tier": 2
+     },
+     {
+      "text": "Sparks everywhere! The crowd loves {a}!",
+      "tier": 2
+     },
+     {
+      "text": "The fans just turned it up for {a}!",
+      "tier": 2
+     },
+     {
+      "text": "Here comes the boost! {a} is lit up!",
+      "tier": 2
+     },
+     {
+      "text": "What a roar for {a}, {pbp}!",
+      "tier": 2
+     },
+     {
+      "text": "The {a} fans are making themselves heard!",
+      "tier": 2
+     },
+     {
+      "text": "Lights, sparks, noise! That's for {a}!",
+      "tier": 2
+     }
+    ]
+   },
+   "throw": {
+    "needs": [
+     "col"
+    ],
+    "fires": "booth: a lull, the play-by-play hands over (a colour.read answer follows)",
+    "lines": [
+     {
+      "text": "{Col}, who's got the edge so far?",
+      "tier": 0
+     },
+     {
+      "text": "What are we seeing out there, {col}?",
+      "tier": 0
+     },
+     {
+      "text": "{Col}, give us the read.",
+      "tier": 0
+     },
+     {
+      "text": "Break it down for us, {col}. Who's doing the better work?",
+      "tier": 0
+     },
+     {
+      "text": "{Col}, how's this one shaping up?",
+      "tier": 0
+     },
+     {
+      "text": "{Col}, who's getting the better of it?",
+      "tier": 0
+     },
+     {
+      "text": "Talk me through it, {col}.",
+      "tier": 0
+     },
+     {
+      "text": "{Col}, what's the story so far?",
+      "tier": 0
+     },
+     {
+      "text": "Expert view, {col}. Who's ahead?",
+      "tier": 0
+     },
+     {
+      "text": "Where are we at, {col}?",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.read": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: the answer to a throw: {a} has done more (landed or HP)",
+    "lines": [
+     {
+      "text": "It's {a}, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "{a}, for me.",
+      "tier": 0
+     },
+     {
+      "text": "{a}. No question.",
+      "tier": 0
+     },
+     {
+      "text": "{a}, clearly. Cleaner work.",
+      "tier": 0
+     },
+     {
+      "text": "It's {a}, {pbp}. Sharper, busier, cleaner.",
+      "tier": 0
+     },
+     {
+      "text": "{a} has the edge. The work is just crisper.",
+      "tier": 0
+     },
+     {
+      "text": "I like what {a} is doing. Patient, then explosive.",
+      "tier": 0
+     },
+     {
+      "text": "{a}, no question. {b} needs to get busier.",
+      "tier": 0
+     },
+     {
+      "text": "{a} so far. {b} is still searching for the range.",
+      "tier": 0
+     },
+     {
+      "text": "The better work is coming from {a}, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is landing the cleaner shots, and the crowd sees it.",
+      "tier": 0
+     },
+     {
+      "text": "Right now? {a}. But one shot changes everything in here.",
+      "tier": 0
+     },
+     {
+      "text": "{a}. {b} is being far too predictable.",
+      "tier": 0
+     },
+     {
+      "text": "It's {a}'s fight at the moment. {b} has to open up.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.read.level": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: the answer to a throw: level",
+    "lines": [
+     {
+      "text": "Dead even.",
+      "tier": 0
+     },
+     {
+      "text": "Nothing in it, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "Level, for me.",
+      "tier": 0
+     },
+     {
+      "text": "Too close to call.",
+      "tier": 0
+     },
+     {
+      "text": "Honestly, {pbp}? Too close to call.",
+      "tier": 0
+     },
+     {
+      "text": "Nothing between them. Genuinely nothing.",
+      "tier": 0
+     },
+     {
+      "text": "Dead even. Whoever lands next takes the momentum.",
+      "tier": 0
+     },
+     {
+      "text": "I can't split them yet, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "Even so far. This is anybody's fight.",
+      "tier": 0
+     },
+     {
+      "text": "Razor thin. One exchange could tip it.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.lull": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: a lull in the action (the analyst fills it)",
+    "lines": [
+     {
+      "text": "Both of them are being so patient right now.",
+      "tier": 0
+     },
+     {
+      "text": "This is the chess part of the fight, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "One mistake could decide this, and they both know it.",
+      "tier": 0
+     },
+     {
+      "text": "The crowd is getting restless. Somebody let go!",
+      "tier": 0
+     },
+     {
+      "text": "Feints, footwork, and a whole lot of thinking.",
+      "tier": 0
+     },
+     {
+      "text": "Look at the breathing, {pbp}. Both are pacing themselves.",
+      "tier": 0
+     },
+     {
+      "text": "Big respect between these two. Nobody is forcing it.",
+      "tier": 0
+     },
+     {
+      "text": "Reading each other now. A staring contest with gloves on.",
+      "tier": 0
+     },
+     {
+      "text": "The first clean shot here could swing everything.",
+      "tier": 0
+     },
+     {
+      "text": "Lots of looks, not much landing. That changes fast in here.",
+      "tier": 0
+     },
+     {
+      "text": "Both corners are begging for more output.",
+      "tier": 0
+     },
+     {
+      "text": "This is where conditioning starts to tell, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "I love this. Pure tension.",
+      "tier": 0
+     },
+     {
+      "text": "Somebody is going to blink first.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.spec": {
+    "needs": [
+     "a",
+     "b",
+     "pbp",
+     "spec"
+    ],
+    "fires": "booth: a lull: {a}'s specialty (any the lines below don't cover)",
+    "lines": [
+     {
+      "text": "{a} brings the {spec} game tonight, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "That's the {spec} in {a} showing through.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is fighting like a true {spec}.",
+      "tier": 0
+     },
+     {
+      "text": "Classic {spec} stuff from {a}.",
+      "tier": 0
+     },
+     {
+      "text": "{b} has to solve the {spec} style of {a}.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is fighting exactly to type, {pbp}. Pure {spec}.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.spec.striker": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: a lull: {a} is a striker",
+    "lines": [
+     {
+      "text": "{a} is a striker through and through, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "Light feet, heavy hands. That's the striker in {a}.",
+      "tier": 0
+     },
+     {
+      "text": "{a} wants this standing up. That's home.",
+      "tier": 0
+     },
+     {
+      "text": "Range and timing. Classic striker's game from {a}.",
+      "tier": 0
+     },
+     {
+      "text": "{a} would stand and trade all night if allowed.",
+      "tier": 0
+     },
+     {
+      "text": "Nothing fancy. {a} just wants to land clean.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.spec.wrestler": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: a lull: {a} is a wrestler",
+    "lines": [
+     {
+      "text": "{a} wants this on the mat, {pbp}. That's the wrestler's game.",
+      "tier": 0
+     },
+     {
+      "text": "{a} keeps looking for the legs. Pure wrestler.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is a wrestler first. The strikes are just a way in.",
+      "tier": 0
+     },
+     {
+      "text": "Get {a} in close, and it's a different fight.",
+      "tier": 0
+     },
+     {
+      "text": "The wrestling base on {a} is the real deal.",
+      "tier": 0
+     },
+     {
+      "text": "{b} has to keep this standing. {a} is the wrestler.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.spec.flyer": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: a lull: {a} is a high-flyer",
+    "lines": [
+     {
+      "text": "{a} is the high-flyer, {pbp}. Expect something spectacular.",
+      "tier": 0
+     },
+     {
+      "text": "Keep {a} off the ropes. That's where the magic happens.",
+      "tier": 0
+     },
+     {
+      "text": "{a} fights like gravity is optional.",
+      "tier": 0
+     },
+     {
+      "text": "The athleticism on {a} is ridiculous.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is always one leap away from a highlight.",
+      "tier": 0
+     },
+     {
+      "text": "Pure high-flyer. {a} wants the big moment.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.spec.brawler": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: a lull: {a} is a brawler",
+    "lines": [
+     {
+      "text": "{a} is a brawler, {pbp}. Wants a firefight.",
+      "tier": 0
+     },
+     {
+      "text": "No science with {a}. Just heavy leather.",
+      "tier": 0
+     },
+     {
+      "text": "{a} will take one to give two. Classic brawler.",
+      "tier": 0
+     },
+     {
+      "text": "{a} wants it ugly, and close.",
+      "tier": 0
+     },
+     {
+      "text": "Brawler's instincts. {a} walks through everything.",
+      "tier": 0
+     },
+     {
+      "text": "{b} has to fight smart and stay off the ropes with {a}.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.spec.technician": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: a lull: {a} is a technician",
+    "lines": [
+     {
+      "text": "{a} is a technician, {pbp}. Everything is measured.",
+      "tier": 0
+     },
+     {
+      "text": "Every move from {a} has a purpose.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is picking shots like a surgeon.",
+      "tier": 0
+     },
+     {
+      "text": "Technically, {a} is as clean as they come.",
+      "tier": 0
+     },
+     {
+      "text": "{a} wants to out-think {b}, not out-muscle.",
+      "tier": 0
+     },
+     {
+      "text": "Patience is the weapon for {a}.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.big": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a big shot ({a} landed it on {b})",
+    "lines": [
+     {
+      "text": "Oh, flush!",
+      "tier": 1
+     },
+     {
+      "text": "Big shot, {pbp}!",
+      "tier": 1
+     },
+     {
+      "text": "Ooh, that landed!",
+      "tier": 1
+     },
+     {
+      "text": "Heavy, heavy shot.",
+      "tier": 0
+     },
+     {
+      "text": "Right on the chin!",
+      "tier": 1
+     },
+     {
+      "text": "Oh, {b} felt every bit of that one.",
+      "tier": 1
+     },
+     {
+      "text": "That's been coming, {pbp}. {a} set it up beautifully.",
+      "tier": 1
+     },
+     {
+      "text": "Right on the button. {b} has to respect that now.",
+      "tier": 1
+     },
+     {
+      "text": "There's the power everybody talks about.",
+      "tier": 1
+     },
+     {
+      "text": "{a} sat down on that shot. Pure leverage.",
+      "tier": 1
+     },
+     {
+      "text": "Clean, and right down the middle.",
+      "tier": 0
+     },
+     {
+      "text": "{b} never saw that coming, {pbp}.",
+      "tier": 1
+     },
+     {
+      "text": "Big shot. Now {a} has to keep the pressure on.",
+      "tier": 1
+     },
+     {
+      "text": "Heavy hands from {a} tonight.",
+      "tier": 0
+     },
+     {
+      "text": "Oof. That one's going to leave a mark.",
+      "tier": 1
+     },
+     {
+      "text": "The timing on that, {pbp}! Gorgeous.",
+      "tier": 1
+     },
+     {
+      "text": "Short, sharp, and flush.",
+      "tier": 0
+     },
+     {
+      "text": "{b} needs to tighten up after that.",
+      "tier": 1
+     },
+     {
+      "text": "That's a fight-changer if {a} follows up.",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.combo": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a combination ({a} landed it)",
+    "lines": [
+     {
+      "text": "Beautiful hands!",
+      "tier": 1
+     },
+     {
+      "text": "Lovely work.",
+      "tier": 0
+     },
+     {
+      "text": "Sharp, sharp stuff.",
+      "tier": 0
+     },
+     {
+      "text": "Great combination!",
+      "tier": 1
+     },
+     {
+      "text": "Beautiful combination. Down the middle, then around the guard.",
+      "tier": 1
+     },
+     {
+      "text": "{a} is putting it together now, {pbp}.",
+      "tier": 1
+     },
+     {
+      "text": "That's the volume {a} wanted to show.",
+      "tier": 0
+     },
+     {
+      "text": "Hands, hands, hands! {b} has to get out of there.",
+      "tier": 1
+     },
+     {
+      "text": "Smart. {a} doubles up and changes the angle.",
+      "tier": 0
+     },
+     {
+      "text": "That's the work, {pbp}. Combinations take rounds.",
+      "tier": 0
+     },
+     {
+      "text": "{b} covers up, but those still count.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is letting the hands go, and it's paying off.",
+      "tier": 1
+     },
+     {
+      "text": "Clever. In with the shots, and back out again.",
+      "tier": 0
+     },
+     {
+      "text": "That's lovely work in close from {a}.",
+      "tier": 1
+     },
+     {
+      "text": "{b} has to fire something back there.",
+      "tier": 1
+     },
+     {
+      "text": "That's what {a} has been working towards.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.control": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a control call ({a} has the momentum, still true when said)",
+    "lines": [
+     {
+      "text": "All {a} now!",
+      "tier": 1
+     },
+     {
+      "text": "{a} is rolling now!",
+      "tier": 1
+     },
+     {
+      "text": "{a} is cooking.",
+      "tier": 0
+     },
+     {
+      "text": "Momentum's all {a} right now, {pbp}.",
+      "tier": 1
+     },
+     {
+      "text": "{b} needs to change something, and fast.",
+      "tier": 1
+     },
+     {
+      "text": "This is exactly the fight {a} wanted.",
+      "tier": 1
+     },
+     {
+      "text": "{b} can't find an answer to {a} right now.",
+      "tier": 0
+     },
+     {
+      "text": "{b} is taking too much, {pbp}.",
+      "tier": 1
+     },
+     {
+      "text": "{a} is dictating everything now. Pace, range, all of it.",
+      "tier": 0
+     },
+     {
+      "text": "That's the shift, {pbp}. {a} has taken over.",
+      "tier": 1
+     },
+     {
+      "text": "{b} has to weather this, then find a way back.",
+      "tier": 1
+     },
+     {
+      "text": "{a} is fighting with real confidence now.",
+      "tier": 0
+     },
+     {
+      "text": "The crowd can feel it. This is {a}'s fight right now.",
+      "tier": 1
+     },
+     {
+      "text": "{b} looks a step behind everything.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is breaking {b} down, piece by piece.",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.hurt": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a hurt call ({a} is the one hurt)",
+    "lines": [
+     {
+      "text": "Danger for {a}!",
+      "tier": 2
+     },
+     {
+      "text": "Wobbly legs!",
+      "tier": 2
+     },
+     {
+      "text": "Big trouble for {a}!",
+      "tier": 2
+     },
+     {
+      "text": "Survive this spell, {a}!",
+      "tier": 2
+     },
+     {
+      "text": "Tie up, {a}! Get through it!",
+      "tier": 2
+     },
+     {
+      "text": "Those shots are adding up on {a}, {pbp}.",
+      "tier": 1
+     },
+     {
+      "text": "{b} senses it now! Here comes the pressure!",
+      "tier": 2
+     },
+     {
+      "text": "{a} has to clear the head, and quickly.",
+      "tier": 1
+     },
+     {
+      "text": "Hold on, {a}! Just hold on!",
+      "tier": 2
+     },
+     {
+      "text": "That's the danger zone for {a}.",
+      "tier": 1
+     },
+     {
+      "text": "The legs don't look right on {a}, {pbp}.",
+      "tier": 1
+     },
+     {
+      "text": "Big moment! {a} has to dig deep here!",
+      "tier": 2
+     },
+     {
+      "text": "{a} is running on instinct now.",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.up": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after the rising ({a} got up, {b} scored the knockdown)",
+    "lines": [
+     {
+      "text": "What a chin!",
+      "tier": 2
+     },
+     {
+      "text": "Tough as nails!",
+      "tier": 2
+     },
+     {
+      "text": "Brave, brave fighter!",
+      "tier": 2
+     },
+     {
+      "text": "What heart from {a}! But are the legs there?",
+      "tier": 2
+     },
+     {
+      "text": "{a} is up, but {b} will be all over this.",
+      "tier": 1
+     },
+     {
+      "text": "Up! Now {a} has to survive the next exchange!",
+      "tier": 2
+     },
+     {
+      "text": "Big test now for {a}, {pbp}.",
+      "tier": 1
+     },
+     {
+      "text": "Don't count {a} out yet. That's a tough one.",
+      "tier": 1
+     },
+     {
+      "text": "{b} has to be smart here. No wild swings.",
+      "tier": 1
+     },
+     {
+      "text": "Unbelievable toughness from {a}!",
+      "tier": 2
+     },
+     {
+      "text": "{a} beat the count, but the damage is done.",
+      "tier": 1
+     },
+     {
+      "text": "Look at the eyes, {pbp}. {a} is still in there.",
+      "tier": 1
+     },
+     {
+      "text": "That's a fighter's response from {a}.",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.takedown": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a takedown or throw ({a} took {b} down)",
+    "lines": [
+     {
+      "text": "Great takedown.",
+      "tier": 0
+     },
+     {
+      "text": "Textbook!",
+      "tier": 1
+     },
+     {
+      "text": "Beautiful slam!",
+      "tier": 1
+     },
+     {
+      "text": "Great level change from {a}. {b} never saw it.",
+      "tier": 1
+     },
+     {
+      "text": "That's the wrestling base showing, {pbp}.",
+      "tier": 1
+     },
+     {
+      "text": "Textbook. Hips in, and down they go.",
+      "tier": 0
+     },
+     {
+      "text": "Now {a} has to do something with it.",
+      "tier": 1
+     },
+     {
+      "text": "{a} timed that perfectly.",
+      "tier": 0
+     },
+     {
+      "text": "That's a statement takedown. {a} can wrestle.",
+      "tier": 1
+     },
+     {
+      "text": "Points in the bank for {a}, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "{b} hits the mat hard. That one hurt.",
+      "tier": 1
+     },
+     {
+      "text": "That knocks the wind out of anybody.",
+      "tier": 1
+     },
+     {
+      "text": "Smart wrestling from {a}. Take the air out of {b}.",
+      "tier": 0
+     },
+     {
+      "text": "{a} makes that look so easy.",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.stuffed": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a stuffed takedown ({a} stuffed it)",
+    "lines": [
+     {
+      "text": "Great sprawl.",
+      "tier": 0
+     },
+     {
+      "text": "Not today.",
+      "tier": 0
+     },
+     {
+      "text": "No chance.",
+      "tier": 0
+     },
+     {
+      "text": "Textbook sprawl.",
+      "tier": 0
+     },
+     {
+      "text": "{a} read that all the way, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "Hips back, and that's the end of that.",
+      "tier": 0
+     },
+     {
+      "text": "{a} isn't going anywhere! Brilliant defence.",
+      "tier": 1
+     },
+     {
+      "text": "Telegraphed. {a} saw it coming a mile off.",
+      "tier": 0
+     },
+     {
+      "text": "That's good takedown defence. Stay on the feet.",
+      "tier": 0
+     },
+     {
+      "text": "{a} wants none of the mat tonight.",
+      "tier": 0
+     },
+     {
+      "text": "Lovely balance from {a}.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.flying": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a flying move lands ({a} the flyer; never a top-rope move: colour.top)",
+    "lines": [
+     {
+      "text": "Fearless!",
+      "tier": 1
+     },
+     {
+      "text": "Spectacular!",
+      "tier": 1
+     },
+     {
+      "text": "Whoa, airborne!",
+      "tier": 1
+     },
+     {
+      "text": "{a} has no fear at all, {pbp}!",
+      "tier": 1
+     },
+     {
+      "text": "Pure showmanship, and it lands!",
+      "tier": 1
+     },
+     {
+      "text": "The crowd lives for that kind of thing.",
+      "tier": 1
+     },
+     {
+      "text": "Risky, but it paid off for {a}.",
+      "tier": 1
+     },
+     {
+      "text": "That's athleticism nobody can teach.",
+      "tier": 0
+     },
+     {
+      "text": "{b} didn't expect {a} to take flight there.",
+      "tier": 1
+     },
+     {
+      "text": "That's why this is fight night, {pbp}!",
+      "tier": 1
+     },
+     {
+      "text": "What a leap from {a}!",
+      "tier": 1
+     },
+     {
+      "text": "Hang time like that should be illegal.",
+      "tier": 0
+     },
+     {
+      "text": "Off the ropes and right on target!",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.top": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: v6: after a move off the top rope lands ({a} the flyer)",
+    "lines": [
+     {
+      "text": "Off the top! Wow!",
+      "tier": 2
+     },
+     {
+      "text": "Wow! Off the top!",
+      "tier": 2
+     },
+     {
+      "text": "Unreal from {a}! Off the top rope!",
+      "tier": 2
+     },
+     {
+      "text": "{a} came off the top like a missile, {pbp}!",
+      "tier": 2
+     },
+     {
+      "text": "The height off the top rope! {b} took all of it!",
+      "tier": 1
+     },
+     {
+      "text": "Off the top! That's the highlight of the night!",
+      "tier": 2
+     },
+     {
+      "text": "Nobody climbs the corner like {a}.",
+      "tier": 1
+     },
+     {
+      "text": "Gravity-defying, {pbp}! Right off the top rope!",
+      "tier": 2
+     },
+     {
+      "text": "Brave doesn't even cover it. Off the top rope!",
+      "tier": 1
+     },
+     {
+      "text": "{a} owned the top rope there.",
+      "tier": 1
+     },
+     {
+      "text": "Top rope, perfect timing, perfect landing.",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.wipeout": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a flying move misses ({a} the flyer, {b} moved)",
+    "lines": [
+     {
+      "text": "Ouch.",
+      "tier": 1
+     },
+     {
+      "text": "Big miss.",
+      "tier": 0
+     },
+     {
+      "text": "That had to hurt.",
+      "tier": 1
+     },
+     {
+      "text": "That's the risk of going airborne, {pbp}.",
+      "tier": 1
+     },
+     {
+      "text": "Ouch. {a} paid for that one.",
+      "tier": 1
+     },
+     {
+      "text": "{b} just stepped aside and let gravity work.",
+      "tier": 0
+     },
+     {
+      "text": "All that hang time, and nobody home!",
+      "tier": 1
+     },
+     {
+      "text": "Big gamble from {a}, and it didn't come off.",
+      "tier": 0
+     },
+     {
+      "text": "{a} will feel that landing tomorrow.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.nearFall": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a kick-out at two ({a} kicked out, {b} covered)",
+    "lines": [
+     {
+      "text": "So close!",
+      "tier": 2
+     },
+     {
+      "text": "What heart!",
+      "tier": 2
+     },
+     {
+      "text": "Unbelievable!",
+      "tier": 2
+     },
+     {
+      "text": "I thought that was it, {pbp}!",
+      "tier": 2
+     },
+     {
+      "text": "{a} is still in this! What heart!",
+      "tier": 2
+     },
+     {
+      "text": "How did {a} kick out of that?",
+      "tier": 2
+     },
+     {
+      "text": "{b} must be wondering what it takes.",
+      "tier": 1
+     },
+     {
+      "text": "So close! The whole place thought it was done!",
+      "tier": 2
+     },
+     {
+      "text": "{a} refuses to stay down, {pbp}.",
+      "tier": 1
+     },
+     {
+      "text": "Kicked out! The crowd can't believe it!",
+      "tier": 2
+     },
+     {
+      "text": "That's pure survival from {a}.",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.nearFall.one": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a kick-out at one",
+    "lines": [
+     {
+      "text": "Not yet.",
+      "tier": 1
+     },
+     {
+      "text": "Way too early!",
+      "tier": 1
+     },
+     {
+      "text": "Nowhere near.",
+      "tier": 0
+     },
+     {
+      "text": "Way too early for that cover, {pbp}.",
+      "tier": 1
+     },
+     {
+      "text": "{a} was never staying down for that.",
+      "tier": 1
+     },
+     {
+      "text": "That's a statement kick-out. Not even close.",
+      "tier": 0
+     },
+     {
+      "text": "{b} needs more damage before going for the pin.",
+      "tier": 1
+     },
+     {
+      "text": "Barely a one. {a} still has plenty left.",
+      "tier": 0
+     },
+     {
+      "text": "Too soon! {a} shrugs that off.",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.round.kd": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a round's bell, the round {a}'s with a knockdown",
+    "lines": [
+     {
+      "text": "That knockdown makes it a big round for {a}.",
+      "tier": 1
+     },
+     {
+      "text": "{b} has to regroup in the corner. Clear the head.",
+      "tier": 0
+     },
+     {
+      "text": "Huge round for {a}, {pbp}. The knockdown changes everything.",
+      "tier": 0
+     },
+     {
+      "text": "{b} needs this break more than anybody.",
+      "tier": 0
+     },
+     {
+      "text": "Ten-eight round, easily. {a} was all over it.",
+      "tier": 1
+     },
+     {
+      "text": "{b} gets a moment to reset. It needs to be a good one.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.round.edge": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a round's bell, the round {a}'s",
+    "lines": [
+     {
+      "text": "I had that round for {a}. Cleaner shots, better work.",
+      "tier": 0
+     },
+     {
+      "text": "Good round for {a}, {pbp}. {b} needs a better answer.",
+      "tier": 0
+     },
+     {
+      "text": "{a} edges that one. The heavier work made the difference.",
+      "tier": 0
+     },
+     {
+      "text": "{b} has to come out quicker in the next.",
+      "tier": 0
+     },
+     {
+      "text": "That's {a}'s round. The question is what {b} changes.",
+      "tier": 0
+     },
+     {
+      "text": "Effective round from {a}. Nothing wasted.",
+      "tier": 0
+     },
+     {
+      "text": "{a} banks that one, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "Clear enough for {a}. The crowd saw it too.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.round.even": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a round's bell, too close to call",
+    "lines": [
+     {
+      "text": "Tough round to score, {pbp}. I could see it either way.",
+      "tier": 0
+     },
+     {
+      "text": "Nothing in that one. Both had their moments.",
+      "tier": 0
+     },
+     {
+      "text": "Coin-flip round. The next one matters.",
+      "tier": 0
+     },
+     {
+      "text": "Even round. Somebody has to take a risk soon.",
+      "tier": 0
+     },
+     {
+      "text": "Close, close round. The corners will want more.",
+      "tier": 0
+     },
+     {
+      "text": "Honestly? I had it level, {pbp}.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.taunt": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a taunt ({a} taunted)",
+    "lines": [
+     {
+      "text": "Oh, cocky!",
+      "tier": 1
+     },
+     {
+      "text": "Love the swagger!",
+      "tier": 1
+     },
+     {
+      "text": "Oh, {a} is enjoying this!",
+      "tier": 1
+     },
+     {
+      "text": "Bit of showboating. {b} will remember that.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is playing to the crowd, and they love it!",
+      "tier": 1
+     },
+     {
+      "text": "Careful, {a}. That's how fighters get caught.",
+      "tier": 0
+     },
+     {
+      "text": "Confidence is sky high for {a}, {pbp}.",
+      "tier": 1
+     },
+     {
+      "text": "That's gamesmanship. Get inside the head of {b}.",
+      "tier": 0
+     }
+    ]
+   },
+   "flying.climb": {
+    "needs": [
+     "a",
+     "b"
+    ],
+    "fires": "v6: a fighter climbs the corner for a move off the top (before contact; only with top)",
+    "lines": [
+     {
+      "text": "Going up top!",
+      "tier": 2
+     },
+     {
+      "text": "Up top!",
+      "tier": 2
+     },
+     {
+      "text": "{a} is going up top!",
+      "tier": 2
+     },
+     {
+      "text": "Up top goes {a}!",
+      "tier": 2
+     },
+     {
+      "text": "{a} climbs the corner!",
+      "tier": 2
+     },
+     {
+      "text": "{a} heads up top!",
+      "tier": 2
+     },
+     {
+      "text": "Up top! {a} is climbing!",
+      "tier": 2
+     },
+     {
+      "text": "{a} is on the top rope!",
+      "tier": 2
+     },
+     {
+      "text": "Look out, up top!",
+      "tier": 2
+     }
+    ]
+   },
+   "flying.top": {
+    "needs": [
+     "a",
+     "b",
+     "move"
+    ],
+    "fires": "v6: a move off the top rope lands (not a knockdown, the KO, or straight into a cover)",
+    "lines": [
+     {
+      "text": "Off the top! {a} crashes down!",
+      "tier": 3
+     },
+     {
+      "text": "From the top rope! {Move}!",
+      "tier": 3
+     },
+     {
+      "text": "{a} leaps off the top! {Move}!",
+      "tier": 3
+     },
+     {
+      "text": "Off the top! Direct hit!",
+      "tier": 3
+     },
+     {
+      "text": "Bombs away! {a} off the top!",
+      "tier": 3
+     },
+     {
+      "text": "Sky high! {a} off the top rope!",
+      "tier": 3
+     },
+     {
+      "text": "{a} flies off the top! Right on target!",
+      "tier": 3
+     },
+     {
+      "text": "Off the top! {b} gets flattened!",
+      "tier": 3
+     },
+     {
+      "text": "Off the top rope! What a leap!",
+      "tier": 3
+     },
+     {
+      "text": "Up top, and down! {a} lands it!",
+      "tier": 3
+     }
+    ]
+   },
+   "flying.top.cover": {
+    "needs": [
+     "a",
+     "b",
+     "move"
+    ],
+    "fires": "v6: a move off the top rope lands and the cover comes straight after",
+    "lines": [
+     {
+      "text": "Off the top! And the cover!",
+      "tier": 3
+     },
+     {
+      "text": "Off the top! {a} covers!",
+      "tier": 3
+     },
+     {
+      "text": "{Move} off the top! Cover!",
+      "tier": 3
+     },
+     {
+      "text": "Top rope! Cover!",
+      "tier": 3
+     },
+     {
+      "text": "Off the top, and {a} hooks the leg!",
+      "tier": 3
+     },
+     {
+      "text": "Flying off the top! Cover!",
+      "tier": 3
+     }
+    ]
+   },
+   "flying.top.miss": {
+    "needs": [
+     "a",
+     "b"
+    ],
+    "fires": "v6: a move off the top rope misses or is dodged ({a} the flyer)",
+    "lines": [
+     {
+      "text": "Off the top, and nobody home!",
+      "tier": 2
+     },
+     {
+      "text": "{a} dives off the top and finds only canvas!",
+      "tier": 2
+     },
+     {
+      "text": "{b} moves! {a} crashes down off the top!",
+      "tier": 2
+     },
+     {
+      "text": "All that height off the top rope, and nothing!",
+      "tier": 2
+     },
+     {
+      "text": "Off the top, and {b} rolls away!",
+      "tier": 2
+     },
+     {
+      "text": "Off the top rope! No target! {a} misses!",
+      "tier": 2
+     }
+    ]
    }
   },
   "chog-walkout": {
@@ -6360,6 +8489,229 @@
      },
      {
       "text": "{A} is on {streak}. Can it go on?",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.walk": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: an even fight, as red walks the aisle with no specialty: how {a} looks",
+    "lines": [
+     {
+      "text": "{a} looks loose and ready, {pbp}.",
+      "tier": 1
+     },
+     {
+      "text": "Total focus from {a}.",
+      "tier": 1
+     },
+     {
+      "text": "{a} has trained for this moment.",
+      "tier": 1
+     },
+     {
+      "text": "What swagger! {a} wants this.",
+      "tier": 1
+     },
+     {
+      "text": "{a} walks out like it's home.",
+      "tier": 1
+     },
+     {
+      "text": "Calm eyes. {a} is ready.",
+      "tier": 1
+     },
+     {
+      "text": "The crowd loves {a}, {pbp}.",
+      "tier": 1
+     },
+     {
+      "text": "{a} is soaking all of this up.",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.spec": {
+    "needs": [
+     "a",
+     "b",
+     "pbp",
+     "spec"
+    ],
+    "fires": "booth: the billing slot: {a}'s specialty (any the lines below don't cover)",
+    "lines": [
+     {
+      "text": "{a} brings the {spec} style tonight.",
+      "tier": 1
+     },
+     {
+      "text": "A true {spec}, {pbp}. That's {a}.",
+      "tier": 1
+     },
+     {
+      "text": "The {spec} label fits {a} perfectly.",
+      "tier": 1
+     },
+     {
+      "text": "Classic {spec}, that's {a}.",
+      "tier": 1
+     },
+     {
+      "text": "{a} the {spec}. That's the danger.",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.spec.striker": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: the billing slot: {a} is a striker",
+    "lines": [
+     {
+      "text": "{a} is a striker. Heavy hands.",
+      "tier": 1
+     },
+     {
+      "text": "Pure striker, {a}. Fireworks!",
+      "tier": 1
+     },
+     {
+      "text": "{a} wants this on the feet.",
+      "tier": 1
+     },
+     {
+      "text": "{a} hits hard, and hits often.",
+      "tier": 1
+     },
+     {
+      "text": "Everything {a} does starts with the hands.",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.spec.wrestler": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: the billing slot: {a} is a wrestler",
+    "lines": [
+     {
+      "text": "{a} is a wrestler. Expect takedowns.",
+      "tier": 1
+     },
+     {
+      "text": "Wrestler, {pbp}. {a} wants the mat.",
+      "tier": 1
+     },
+     {
+      "text": "Get close to {a}, and it's trouble.",
+      "tier": 1
+     },
+     {
+      "text": "Takedowns and slams. That's {a}.",
+      "tier": 1
+     },
+     {
+      "text": "{a} lives on the mat, {pbp}.",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.spec.flyer": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: the billing slot: {a} is a high-flyer",
+    "lines": [
+     {
+      "text": "{a} flies, {pbp}. Expect big leaps!",
+      "tier": 1
+     },
+     {
+      "text": "High-flyer. {a} takes the big risks.",
+      "tier": 1
+     },
+     {
+      "text": "Gravity is optional for {a}.",
+      "tier": 1
+     },
+     {
+      "text": "{a} lives for the big leap.",
+      "tier": 1
+     },
+     {
+      "text": "The air show is {a}, {pbp}.",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.spec.brawler": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: the billing slot: {a} is a brawler",
+    "lines": [
+     {
+      "text": "{a} brawls, {pbp}. Wants a firefight.",
+      "tier": 1
+     },
+     {
+      "text": "Toe to toe is where {a} lives.",
+      "tier": 1
+     },
+     {
+      "text": "Brawler. {a} likes it ugly.",
+      "tier": 1
+     },
+     {
+      "text": "Heavy shots, no science. That's {a}.",
+      "tier": 1
+     },
+     {
+      "text": "{a} wants a war tonight, {pbp}.",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.spec.technician": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: the billing slot: {a} is a technician",
+    "lines": [
+     {
+      "text": "{a} is a technician. Pure precision.",
+      "tier": 1
+     },
+     {
+      "text": "Clean, precise, patient. That's {a}.",
+      "tier": 1
+     },
+     {
+      "text": "{a} out-thinks people for a living.",
+      "tier": 1
+     },
+     {
+      "text": "Technician, {pbp}. {a} wastes nothing.",
+      "tier": 1
+     },
+     {
+      "text": "{a} fights like a chess player.",
       "tier": 1
      }
     ]
@@ -6762,6 +9114,828 @@
       "tier": 1
      }
     ]
+   },
+   "colour.land": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: filler, only when the play-by-play has run long: after an ordinary landed blow ({a} landed it)",
+    "lines": [
+     {
+      "text": "Good shot.",
+      "tier": 0
+     },
+     {
+      "text": "Nicely placed.",
+      "tier": 0
+     },
+     {
+      "text": "That'll register.",
+      "tier": 0
+     },
+     {
+      "text": "Well placed, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "Tidy work from {a}.",
+      "tier": 0
+     },
+     {
+      "text": "{a} picks that one well.",
+      "tier": 0
+     },
+     {
+      "text": "Sensible punch.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.defence": {
+    "needs": [
+     "pbp"
+    ],
+    "fires": "booth: filler, only when the play-by-play has run long: after a slip, a block or a whiff",
+    "lines": [
+     {
+      "text": "Good defence.",
+      "tier": 0
+     },
+     {
+      "text": "Nice head movement.",
+      "tier": 0
+     },
+     {
+      "text": "Well read.",
+      "tier": 0
+     },
+     {
+      "text": "Slipped nicely.",
+      "tier": 0
+     },
+     {
+      "text": "Nothing there.",
+      "tier": 0
+     },
+     {
+      "text": "Good feet, {pbp}.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.clock": {
+    "needs": [
+     "pbp"
+    ],
+    "fires": "booth: filler, only when the play-by-play has run long: after the ten-second call",
+    "lines": [
+     {
+      "text": "Ten seconds. Finish well.",
+      "tier": 0
+     },
+     {
+      "text": "Close the round well.",
+      "tier": 0
+     },
+     {
+      "text": "Last ten. Make it count.",
+      "tier": 0
+     },
+     {
+      "text": "Bank the round now.",
+      "tier": 0
+     },
+     {
+      "text": "Finish the round strongly, {pbp}.",
+      "tier": 0
+     }
+    ]
+   },
+   "boost": {
+    "needs": [
+     "a",
+     "pbp"
+    ],
+    "fires": "boost (commentary/boost.ts): a backer powers {a} up on screen; the analyst says it, measured; the show only, never the fight",
+    "lines": [
+     {
+      "text": "The pit has come alive for {a}, {pbp}.",
+      "tier": 1
+     },
+     {
+      "text": "The crowd in the pit is behind {a}.",
+      "tier": 1
+     },
+     {
+      "text": "A boost for {a}. The supporters are making noise.",
+      "tier": 1
+     },
+     {
+      "text": "{a} has the backing of the pit now.",
+      "tier": 1
+     },
+     {
+      "text": "The {a} supporters are in good voice, {pbp}.",
+      "tier": 1
+     },
+     {
+      "text": "There's the boost for {a}. What an atmosphere.",
+      "tier": 1
+     },
+     {
+      "text": "The pit lights up for {a}. The crowd wants more.",
+      "tier": 1
+     },
+     {
+      "text": "The supporters have spoken. {a} is glowing.",
+      "tier": 1
+     },
+     {
+      "text": "That's a lot of noise for {a}.",
+      "tier": 1
+     },
+     {
+      "text": "A proper roar for {a} there.",
+      "tier": 1
+     },
+     {
+      "text": "The pit is on its feet for {a}.",
+      "tier": 1
+     },
+     {
+      "text": "Plenty of support for {a} tonight, {pbp}.",
+      "tier": 1
+     },
+     {
+      "text": "Hear that, {pbp}? That's all for {a}.",
+      "tier": 1
+     }
+    ]
+   },
+   "throw": {
+    "needs": [
+     "col"
+    ],
+    "fires": "booth: a lull, the play-by-play hands over (a colour.read answer follows)",
+    "lines": [
+     {
+      "text": "How's it scoring, {col}?",
+      "tier": 0
+     },
+     {
+      "text": "{Col}, who's doing the better work?",
+      "tier": 0
+     },
+     {
+      "text": "{Col}, what's the picture?",
+      "tier": 0
+     },
+     {
+      "text": "{Col}, who's controlling this?",
+      "tier": 0
+     },
+     {
+      "text": "{Col}, how are the cards looking?",
+      "tier": 0
+     },
+     {
+      "text": "Talk us through it, {col}.",
+      "tier": 0
+     },
+     {
+      "text": "{Col}, where's the edge?",
+      "tier": 0
+     },
+     {
+      "text": "What's catching the eye, {col}?",
+      "tier": 0
+     },
+     {
+      "text": "{Col}, is anybody pulling ahead?",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.read": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: the answer to a throw: {a} has done more",
+    "lines": [
+     {
+      "text": "{a}, for me.",
+      "tier": 0
+     },
+     {
+      "text": "{a}, narrowly.",
+      "tier": 0
+     },
+     {
+      "text": "{a}. The cleaner work.",
+      "tier": 0
+     },
+     {
+      "text": "It's {a}, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "{a}, {pbp}. The cleaner work, the better feet.",
+      "tier": 0
+     },
+     {
+      "text": "I'd give the edge to {a}. More accurate, more patient.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is boxing the better fight so far.",
+      "tier": 0
+     },
+     {
+      "text": "{a} has been more effective. {b} needs to let the hands go.",
+      "tier": 0
+     },
+     {
+      "text": "It's {a} on my card. Steady, sensible work.",
+      "tier": 0
+     },
+     {
+      "text": "{a}. Simple as that. Better shot selection.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is in charge of the range, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "The better work is coming from {a}. Not by much.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.read.level": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: the answer to a throw: level",
+    "lines": [
+     {
+      "text": "Level, I'd say.",
+      "tier": 0
+     },
+     {
+      "text": "Even, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "Too close to split.",
+      "tier": 0
+     },
+     {
+      "text": "Too close to split, {pbp}. Genuinely level.",
+      "tier": 0
+     },
+     {
+      "text": "Nothing between them. A proper contest.",
+      "tier": 0
+     },
+     {
+      "text": "Even, I'd say. One good spell takes it.",
+      "tier": 0
+     },
+     {
+      "text": "I can't separate them yet.",
+      "tier": 0
+     },
+     {
+      "text": "It's level. The next clean shot gets the edge.",
+      "tier": 0
+     },
+     {
+      "text": "Honestly? It's anybody's.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.lull": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: a lull in the action",
+    "lines": [
+     {
+      "text": "Very tactical. Both are respecting the power.",
+      "tier": 0
+     },
+     {
+      "text": "It's a thinking fight at the moment, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "Feet, feints, and patience. Proper boxing.",
+      "tier": 0
+     },
+     {
+      "text": "The pit has gone quiet. Everyone's waiting.",
+      "tier": 0
+     },
+     {
+      "text": "Neither wants to lead. That suits a counter-puncher.",
+      "tier": 0
+     },
+     {
+      "text": "This is where the fitness work pays off.",
+      "tier": 0
+     },
+     {
+      "text": "Lots of feinting, very little committing.",
+      "tier": 0
+     },
+     {
+      "text": "Good discipline from both corners.",
+      "tier": 0
+     },
+     {
+      "text": "They're reading each other now. Very cagey.",
+      "tier": 0
+     },
+     {
+      "text": "One clean shot changes the shape of this fight.",
+      "tier": 0
+     },
+     {
+      "text": "Fights like this are decided in the small moments.",
+      "tier": 0
+     },
+     {
+      "text": "Both are working behind the guard, waiting.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.spec": {
+    "needs": [
+     "a",
+     "b",
+     "pbp",
+     "spec"
+    ],
+    "fires": "booth: a lull: {a}'s specialty",
+    "lines": [
+     {
+      "text": "{a} brings the {spec} style, {pbp}. It shows.",
+      "tier": 0
+     },
+     {
+      "text": "That's the {spec} in {a}. Very disciplined.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is a true {spec}, and it's on show tonight.",
+      "tier": 0
+     },
+     {
+      "text": "Classic {spec} work from {a}.",
+      "tier": 0
+     },
+     {
+      "text": "{b} has to solve the {spec} style of {a}.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is boxing exactly to type. Pure {spec}.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.big": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a big shot ({a} landed it on {b})",
+    "lines": [
+     {
+      "text": "Good shot.",
+      "tier": 0
+     },
+     {
+      "text": "Lovely punch.",
+      "tier": 0
+     },
+     {
+      "text": "Clean.",
+      "tier": 0
+     },
+     {
+      "text": "That landed, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "Short and straight. That's why it landed.",
+      "tier": 0
+     },
+     {
+      "text": "That's the shot {a} has been setting up, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "{b} felt that one. The legs dipped.",
+      "tier": 0
+     },
+     {
+      "text": "Textbook. Feet set, and right through the target.",
+      "tier": 0
+     },
+     {
+      "text": "{b} has to respect that power now.",
+      "tier": 0
+     },
+     {
+      "text": "Perfect timing. {b} was caught coming in.",
+      "tier": 0
+     },
+     {
+      "text": "That's experience, {pbp}. {a} waited for it.",
+      "tier": 0
+     },
+     {
+      "text": "Good punch. {a} turned the shoulder over on that.",
+      "tier": 0
+     },
+     {
+      "text": "{b} dropped the hands for a moment, and paid for it.",
+      "tier": 0
+     },
+     {
+      "text": "That one will register on the cards.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.combo": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a combination ({a} landed it)",
+    "lines": [
+     {
+      "text": "Nice work.",
+      "tier": 0
+     },
+     {
+      "text": "Lovely hands.",
+      "tier": 0
+     },
+     {
+      "text": "Tidy.",
+      "tier": 0
+     },
+     {
+      "text": "Lovely combination. In and out, nicely done.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is starting to put punches together, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "That's the variety {a} needs.",
+      "tier": 0
+     },
+     {
+      "text": "Good hands. {b} is having to cover up.",
+      "tier": 0
+     },
+     {
+      "text": "Fluent from {a}. That's the work of a proper boxer.",
+      "tier": 0
+     },
+     {
+      "text": "Busy and accurate. Then gone.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is finding the rhythm now.",
+      "tier": 0
+     },
+     {
+      "text": "That's what the corner has been asking for, {pbp}.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.control": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a control call ({a} has the momentum, still true when said)",
+    "lines": [
+     {
+      "text": "{a} is in charge.",
+      "tier": 0
+     },
+     {
+      "text": "Composed stuff from {a}.",
+      "tier": 0
+     },
+     {
+      "text": "Lovely distance control from {a} now.",
+      "tier": 0
+     },
+     {
+      "text": "That's ring generalship, {pbp}. {a} is running this.",
+      "tier": 0
+     },
+     {
+      "text": "{b} has to find a way inside. Nothing is working at range.",
+      "tier": 0
+     },
+     {
+      "text": "{a} has settled into this fight. Very composed.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is setting the pace, and {b} is following.",
+      "tier": 0
+     },
+     {
+      "text": "{b} needs to change something before this gets away.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is boxing smart. Hit, and don't get hit.",
+      "tier": 0
+     },
+     {
+      "text": "Patient pressure from {a}. {b} is running out of ideas.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.hurt": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a hurt call ({a} is the one hurt)",
+    "lines": [
+     {
+      "text": "Danger for {a} now.",
+      "tier": 1
+     },
+     {
+      "text": "Hurt. Tie up now.",
+      "tier": 1
+     },
+     {
+      "text": "Trouble for {a}.",
+      "tier": 1
+     },
+     {
+      "text": "{a} has to hold now. Smother everything.",
+      "tier": 1
+     },
+     {
+      "text": "That's a dangerous moment for {a}, {pbp}.",
+      "tier": 1
+     },
+     {
+      "text": "{a} needs to clear the head. Clinch, move, survive.",
+      "tier": 1
+     },
+     {
+      "text": "{b} has to be patient here. No wild swings.",
+      "tier": 1
+     },
+     {
+      "text": "This is the test for {a}, {pbp}.",
+      "tier": 1
+     },
+     {
+      "text": "{a} knows the danger here.",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.up": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after the rising ({a} got up, {b} scored the knockdown)",
+    "lines": [
+     {
+      "text": "Gutsy.",
+      "tier": 1
+     },
+     {
+      "text": "Good recovery.",
+      "tier": 1
+     },
+     {
+      "text": "Resilient stuff.",
+      "tier": 1
+     },
+     {
+      "text": "Brave.",
+      "tier": 1
+     },
+     {
+      "text": "Tough customer.",
+      "tier": 1
+     },
+     {
+      "text": "Brave, but hurt.",
+      "tier": 1
+     },
+     {
+      "text": "{a} beat the count, but those legs aren't right.",
+      "tier": 1
+     },
+     {
+      "text": "Now we find out what {a} is made of, {pbp}.",
+      "tier": 1
+     },
+     {
+      "text": "{b} can't get careless now. Measured pressure.",
+      "tier": 1
+     },
+     {
+      "text": "Brave from {a}. The question is what's left.",
+      "tier": 1
+     },
+     {
+      "text": "{a} is up. The referee takes a long look.",
+      "tier": 1
+     },
+     {
+      "text": "Good recovery. {a} needs to tie up and buy time.",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.round.kd": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a round's bell, the round {a}'s with a knockdown",
+    "lines": [
+     {
+      "text": "A ten-eight round for {a}, {pbp}. That knockdown is gold.",
+      "tier": 0
+     },
+     {
+      "text": "{b} needs this rest. Badly.",
+      "tier": 0
+     },
+     {
+      "text": "The knockdown makes it {a}'s round, no argument.",
+      "tier": 0
+     },
+     {
+      "text": "{b} has to reset in the corner. That was a hard round.",
+      "tier": 0
+     },
+     {
+      "text": "{a} has the big round in the bank now.",
+      "tier": 0
+     },
+     {
+      "text": "That changes the shape of the fight, {pbp}.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.round.edge": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a round's bell, the round {a}'s",
+    "lines": [
+     {
+      "text": "I had that one for {a}. Cleaner work throughout.",
+      "tier": 0
+     },
+     {
+      "text": "{a} edges it. The better punches, the better feet.",
+      "tier": 0
+     },
+     {
+      "text": "Close, but {a} did the cleaner work, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "{b} needs more output in the next.",
+      "tier": 0
+     },
+     {
+      "text": "A good, professional round from {a}.",
+      "tier": 0
+     },
+     {
+      "text": "That's {a}'s round on my card.",
+      "tier": 0
+     },
+     {
+      "text": "{a} won that round with the cleaner work.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.round.even": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a round's bell, too close to call",
+    "lines": [
+     {
+      "text": "Very hard to split them, {pbp}. I had it even.",
+      "tier": 0
+     },
+     {
+      "text": "Could go either way, that one.",
+      "tier": 0
+     },
+     {
+      "text": "Nothing in it. Both had good spells.",
+      "tier": 0
+     },
+     {
+      "text": "Even round. The next one could decide a lot.",
+      "tier": 0
+     },
+     {
+      "text": "Honestly, I couldn't separate them.",
+      "tier": 0
+     },
+     {
+      "text": "A round for the purists. Very little between them.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.taunt": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: after a taunt ({a} crowed)",
+    "lines": [
+     {
+      "text": "Cheeky.",
+      "tier": 0
+     },
+     {
+      "text": "Bit of theatre.",
+      "tier": 0
+     },
+     {
+      "text": "A bit of showboating there. The crowd enjoys it.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is feeling confident, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "Careful. That's exactly how boxers get caught.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is trying to get inside the head of {b}.",
+      "tier": 0
+     },
+     {
+      "text": "The crow from {a}! Pure theatre.",
+      "tier": 0
+     },
+     {
+      "text": "That'll annoy {b}.",
+      "tier": 0
+     }
+    ]
    }
   }
  },
@@ -6854,7 +10028,7 @@
     ],
     "elbow": [
      "a flying elbow",
-     "an elbow off the top"
+     "a leaping elbow"
     ],
     "crossbody": [
      "a crossbody",
@@ -6863,6 +10037,22 @@
     "knee": [
      "a flying knee",
      "a jumping knee"
+    ]
+   },
+   "TOP": {
+    "elbow": [
+     "a diving elbow",
+     "a flying elbow",
+     "a big elbow drop"
+    ],
+    "crossbody": [
+     "a diving crossbody",
+     "a flying crossbody",
+     "a crossbody"
+    ],
+    "knee": [
+     "a diving knee",
+     "a flying knee"
     ]
    }
   }

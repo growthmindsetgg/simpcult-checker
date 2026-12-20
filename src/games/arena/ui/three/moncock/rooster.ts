@@ -10,6 +10,9 @@
  * The rig is a tree of groups the pose code writes each frame (pose.ts). Local +z is forward,
  * +y up, feet at y = 0. Each fighter gets its own materials so it can be tinted by its colours
  * (body → feathers, accent → comb tint, cuff tape and tail tips) and carry its own rim and flash.
+ *
+ * v0.6: every fighter wears the SIMPCULT headband (a white terry band at the brow line, printed on
+ * both temples and the back, the heart on the forehead; one shared texture), whatever its look.
  */
 import {
   BufferAttribute,
@@ -40,7 +43,7 @@ import { COCK_ACCESSORIES, CORNER, type CockAccessory, type Look } from "../look
 import { brass, fighterFx, mix, shiftHsl, shine, type FighterFx } from "./materials";
 import { Bag, merge, place } from "./util";
 
-export type RoosterTextures = { feather: Texture; body: Texture; eye: Texture; stripes: Texture };
+export type RoosterTextures = { feather: Texture; body: Texture; eye: Texture; stripes: Texture; /** the SIMPCULT headband print (textures.ts headbandTexture) */ band: Texture };
 
 export type Arm = { shoulder: Group; mesh: Mesh; glove: Group; side: number };
 
@@ -318,6 +321,62 @@ function legGeometry(rich = true) {
   return merge(parts);
 }
 
+/**
+ * The SIMPCULT headband (face units, the head ball's own space): a terry band hugging the head at
+ * the brow line, a touch higher at the forehead than at the back (BAND.tilt), BAND.half either side
+ * of its centre line, standing BAND.out off the feathers, its edges rolled in under the band so no
+ * gap shows. The brows sit on it (they stand ~0.035 off the head, the band 0.014); the comb rises
+ * from just above it. u runs once round (0.5 the forehead, 0 / 1 the back), v up the band.
+ */
+export const BAND = { y: 0.1775, tilt: 0.0275, half: 0.04, out: 0.014, cols: 72 } as const;
+export function headbandGeometry(): BufferGeometry {
+  // the head ball's semi-axes (headGeometry: radius 0.3 scaled 0.9, 1, 0.98)
+  const A = 0.27;
+  const B = 0.3;
+  const C = 0.294;
+  const N = BAND.cols;
+  // rows bottom → top: [edge (−1 bottom, +1 top), extra height past the edge, standoff]
+  const rows: [number, number, number][] = [
+    [-1, 0.006, -0.004],
+    [-1, 0, BAND.out],
+    [1, 0, BAND.out],
+    [1, 0.006, -0.004],
+  ];
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  rows.forEach(([edge, extra, out]) => {
+    for (let i = 0; i <= N; i++) {
+      const phi = -Math.PI + (2 * Math.PI * i) / N;
+      const y = BAND.y + BAND.tilt * Math.cos(phi) + edge * (BAND.half + extra);
+      const s = Math.sqrt(Math.max(0, 1 - (y / B) ** 2));
+      let x = A * s * Math.sin(phi);
+      let z = C * s * Math.cos(phi);
+      const nx = x / (A * A);
+      const nz = z / (C * C);
+      const nl = Math.hypot(nx, nz) || 1;
+      x += (nx / nl) * out;
+      z += (nz / nl) * out;
+      pos.push(x, y, z);
+      uv.push(i / N, edge < 0 ? 0 : 1);
+    }
+  });
+  for (let j = 0; j < rows.length - 1; j++)
+    for (let i = 0; i < N; i++) {
+      const a = j * (N + 1) + i;
+      const b = a + 1;
+      const c = a + N + 1;
+      const d = c + 1;
+      idx.push(a, b, c, b, d, c);
+    }
+  const g = new BufferGeometry();
+  g.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute("uv", new BufferAttribute(new Float32Array(uv), 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
 /* ── accessories ──────────────────────────────────────────────────────────────────────────── */
 
 /** the body lathe's control profile (radius by height), as bodyGeometry() shapes it */
@@ -378,7 +437,8 @@ function accessoryGeometry(kind: CockAccessory): AccessoryGeo {
       const plane = new Vector3().crossVectors(n, new Vector3(-0.6, 0.8, 0)).normalize();
       const strap = new TorusGeometry(1, 0.045, 6, 64);
       strap.applyMatrix4(new Matrix4().makeRotationFromQuaternion(new Quaternion().setFromUnitVectors(ZAX, plane)));
-      strap.scale(0.3 * 0.92, 0.3 * 1.02, 0.3 * 1.0);
+      // a touch over the head's size so the strap rides over the SIMPCULT band where they cross
+      strap.scale(0.318 * 0.92, 0.318 * 1.02, 0.318 * 1.0);
       return { on: "head", main: merge([patch, strap]) };
     }
     case "spurBands": {
@@ -393,11 +453,11 @@ function accessoryGeometry(kind: CockAccessory): AccessoryGeo {
       // painted in setColors (more accent feathers, a bigger fan): no geometry
       return { on: "tail" };
     case "headband": {
-      // a sweatband round the head under the comb, two tails knotted at the back (face units)
-      const band = new TorusGeometry(1, 0.1, 8, 40).rotateX(Math.PI / 2 + 0.18).scale(0.262, 0.27, 0.285).translate(0, 0.11, 0.0);
-      const tails = [-1, 1].map((s) => place(new CapsuleGeometry(0.022, 0.12, 4, 8), [s * 0.04, 0.05, -0.31], [-0.7, 0, s * 0.35], [1.4, 1, 0.45]));
-      const knot = place(new SphereGeometry(0.032, 12, 10), [0, 0.1, -0.29]);
-      return { on: "head", main: merge([band, ...tails, knot]) };
+      // v0.6: everyone wears the SIMPCULT band (headbandGeometry); this look ties it at the back
+      // with a knot and two tails in the accent (face units, at the band's back: y 0.15, z −0.27)
+      const tails = [-1, 1].map((s) => place(new CapsuleGeometry(0.022, 0.12, 4, 8), [s * 0.04, 0.095, -0.3], [-0.7, 0, s * 0.35], [1.4, 1, 0.45]));
+      const knot = place(new SphereGeometry(0.032, 12, 10), [0, 0.15, -0.285]);
+      return { on: "head", main: merge([...tails, knot]) };
     }
     case "earring": {
       // a brass hoop through each earlobe, an accent bead on it
@@ -487,6 +547,8 @@ export function buildRooster(tx: RoosterTextures, bag: Bag, shadows: boolean, si
   // the accessory: lacquer in the accent (same program as the gloves), its metal brass
   const accMat = bag.add(shine(new MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.32, clearcoat: 0.9, clearcoatRoughness: 0.08, sheen: 0.25, sheenColor: new Color("#ffffff") }), 0.95, fx));
   const metalMat = bag.add(brass(0.2));
+  // the SIMPCULT headband: matte terry, the print shared by both fighters; it takes the rim and flash
+  const bandMat = bag.add(shine(new MeshPhysicalMaterial({ map: tx.band, roughness: 0.78, sheen: 0.6, sheenRoughness: 0.6, sheenColor: new Color("#ffffff") }), 0.6, fx));
   const fleshMat = bag.add(shine(new MeshPhysicalMaterial({ color: "#e0449e", roughness: 0.4, clearcoat: 0.45, clearcoatRoughness: 0.25, sheen: 0.7, sheenColor: new Color("#ffd0ea"), sheenRoughness: 0.4 }), 0.7, fx));
   const wattleMat = bag.add(shine(new MeshPhysicalMaterial({ color: "#e0449e", map: tx.stripes, roughness: 0.38, clearcoat: 0.5, clearcoatRoughness: 0.2, sheen: 0.5, sheenColor: new Color("#ffd0ea") }), 0.7, fx));
   // a salmon horn beak (the community art's salmon "lips"), satin rather than candy-glossy
@@ -504,6 +566,7 @@ export function buildRooster(tx: RoosterTextures, bag: Bag, shadows: boolean, si
     eyes: bag.add(eyesGeometry()),
     lids: bag.add(lidsGeometry()),
     faceSkin: bag.add(faceSkinGeometry()),
+    band: bag.add(headbandGeometry()),
     brows: bag.add(browsGeometry()),
     arm: bag.add(armGeometry()),
     glove: bag.add(gloveGeometry()),
@@ -548,6 +611,8 @@ export function buildRooster(tx: RoosterTextures, bag: Bag, shadows: boolean, si
   head.add(face);
   mesh(geo.head, headMat, face);
   mesh(geo.faceSkin, fleshMat, face);
+  // never mirrored (the print would read backwards): it is symmetric, SIMPCULT on both temples
+  mesh(geo.band, bandMat, face);
   // the comb scales about its root on the crown (a look's taller or smaller comb)
   const combG = new Group();
   combG.position.set(0, 0.22, 0.02);

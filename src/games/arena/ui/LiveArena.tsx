@@ -8,10 +8,12 @@
  * result: liveRules.followGame); picking a game stays on it. The clocks run on the server's time
  * (useLiveArena.liveNow); "bets close in" counts to when the page stops taking bets.
  */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { ARENA_GAMES, BET_STEPS, DERBY_V4_ROSTER, TARGET_RTP } from "../config";
 import type { Lineup } from "../engine";
-import { styleLabel } from "../profiles";
+import { fighterProfile, runnerProfile, styleLabel } from "../profiles";
+import { RulesGate } from "@/components/RulesGate";
+import { cornerName, cornerOf } from "@/lib/rules/corners";
 import { useRouletteTier } from "@/games/roulette/ui/tier";
 import { demoSnapshot } from "./demo";
 import { FlatShow } from "./FlatShow";
@@ -20,6 +22,8 @@ import { fmt } from "./useArenaGame";
 import { liveNow, useLiveArena } from "./useLiveArena";
 import { CANCEL_STOPS_BEFORE_CLOSE_MS, betsCloseAt, cancelWindowAt, followGame, maxPicksFor, winFor } from "./liveRules";
 import { Commentary } from "./Commentary";
+import { BoostPanel } from "./BoostPanel";
+import { BoostOverlay } from "./three/boost/BoostOverlay";
 import { ArenaStage, SpeakerIcon, VERBS, buzz, details, useIdleGate, useReducedMotion } from "./ArenaGame";
 import { mmss } from "./LiveBanner";
 import { FormGuidePanel, cardLine, conditionText, useFormGuide } from "./FormGuide";
@@ -44,10 +48,131 @@ const hueOf = (name: string) => {
 };
 const clockTime = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
+/* ── full screen (v0.6) ───────────────────────────────────────────────────────────────────────── */
+
+/**
+ * "off", "full" (the Fullscreen API) or "theatre": the CSS stand-in where the API can't take an
+ * element full screen (Safari on iPhone), a fixed layer over the whole page. Either way the stage,
+ * its status bar and the commentary strip fill the screen; Escape (or the same key) leaves.
+ */
+export type ScreenMode = "off" | "full" | "theatre";
+export type StageScreen = { mode: ScreenMode; toggle: () => void };
+
+type FsDoc = Document & { webkitFullscreenElement?: Element | null; webkitFullscreenEnabled?: boolean; webkitExitFullscreen?: () => Promise<void> | void };
+type FsEl = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+
+/**
+ * The full-screen host is the arena's own wrapper, not a room: a room is keyed by game and remounts
+ * when "follow the action" moves on, which would throw the browser out of full screen every show.
+ * The wrapper stays; the new room's screen renders inside it.
+ */
+/**
+ * position: fixed is only fixed to the screen if no ancestor has a transform, a filter or a transform
+ * animation (the page template's fade-in keeps one, filled). The theatre parks those while it's on;
+ * the returned function puts them back, bar the fade-in (it has run: letting it go again would replay
+ * it on the way out).
+ */
+function parkAncestors(from: HTMLElement | null): () => void {
+  const parked: { el: HTMLElement; css: string }[] = [];
+  for (let el = from?.parentElement ?? null; el && el !== document.body; el = el.parentElement) {
+    const cs = getComputedStyle(el);
+    if (cs.transform !== "none" || cs.animationName !== "none" || cs.filter !== "none" || cs.willChange.includes("transform") || (cs.backdropFilter && cs.backdropFilter !== "none")) {
+      parked.push({ el, css: el.style.cssText });
+      el.style.animation = "none";
+      el.style.transform = "none";
+      el.style.filter = "none";
+      el.style.willChange = "auto";
+      el.style.backdropFilter = "none";
+    }
+  }
+  return () => {
+    for (const p of parked) {
+      p.el.style.cssText = p.css;
+      p.el.style.animation = "none";
+    }
+  };
+}
+
+/** how long a full-screen request may go unanswered before the theatre stands in (ms) */
+const FS_PATIENCE_MS = 1200;
+
+function useStageScreen(host: RefObject<HTMLElement | null>): StageScreen {
+  const [full, setFull] = useState(false);
+  const [theatre, setTheatre] = useState(false);
+  useEffect(() => {
+    const d = document as FsDoc;
+    const sync = () => {
+      const on = !!host.current && (d.fullscreenElement ?? d.webkitFullscreenElement ?? null) === host.current;
+      setFull(on);
+      // a slow grant landing after the theatre took over: the real thing wins
+      if (on) setTheatre(false);
+    };
+    document.addEventListener("fullscreenchange", sync);
+    document.addEventListener("webkitfullscreenchange", sync);
+    return () => {
+      document.removeEventListener("fullscreenchange", sync);
+      document.removeEventListener("webkitfullscreenchange", sync);
+    };
+  }, [host]);
+  // theatre: the page under it holds still (no scroll), the bar steps aside (chrome.module.css), Escape leaves
+  useEffect(() => {
+    if (!theatre) return;
+    const root = document.documentElement;
+    const overflow = root.style.overflow;
+    const y = window.scrollY;
+    root.style.overflow = "hidden";
+    root.dataset.theatre = "on";
+    const unpark = parkAncestors(host.current);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setTheatre(false);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      unpark();
+      root.style.overflow = overflow;
+      delete root.dataset.theatre;
+      window.removeEventListener("keydown", onKey);
+      window.scrollTo({ top: y, behavior: "instant" });
+    };
+  }, [theatre, host]);
+  const toggle = useCallback(() => {
+    const d = document as FsDoc;
+    if (theatre) return setTheatre(false);
+    if (full) {
+      void Promise.resolve((d.exitFullscreen ?? d.webkitExitFullscreen)?.call(d)).catch(() => {});
+      return;
+    }
+    const el = host.current as FsEl | null;
+    if (!el) return;
+    const can = d.fullscreenEnabled || d.webkitFullscreenEnabled;
+    const req = el.requestFullscreen ? () => el.requestFullscreen({ navigationUI: "hide" }) : el.webkitRequestFullscreen ? () => el.webkitRequestFullscreen!() : null;
+    if (!can || !req) return setTheatre(true);
+    // called in the tap itself (Safari wants the gesture); refused (a browser setting, an iframe
+    // without allowfullscreen) or left hanging (some embedded web views never answer): the theatre
+    // instead, after FS_PATIENCE_MS at most
+    let answered = false;
+    try {
+      void Promise.resolve(req()).then(
+        () => (answered = true),
+        () => {
+          answered = true;
+          setTheatre(true);
+        },
+      );
+    } catch {
+      return setTheatre(true);
+    }
+    window.setTimeout(() => {
+      if (!answered && !(d.fullscreenElement ?? d.webkitFullscreenElement)) setTheatre(true);
+    }, FS_PATIENCE_MS);
+  }, [full, theatre, host]);
+  return { mode: full ? "full" : theatre ? "theatre" : "off", toggle };
+}
+
 export function LiveArena() {
   const [now, setNow] = useState(0);
   /** null: follow the action (whichever show is on); else the game the viewer picked */
   const [chosen, setChosen] = useState<LiveGame | null>(null);
+  const host = useRef<HTMLDivElement>(null);
+  const screen = useStageScreen(host);
   useEffect(() => {
     const tick = () => setNow(liveNow());
     const id = window.setInterval(tick, 1000);
@@ -60,6 +185,14 @@ export function LiveArena() {
     return () => window.clearInterval(id);
   }, []);
   const game = chosen ?? (now ? followGame(now) : null);
+  /**
+   * The rules popup opens on its own (the first time a game is seen in this browser) only for the
+   * room the viewer came for: the first one this page shows, or one they picked. "Follow the
+   * action" moving to the next show never pops it up mid-bet; that room's Rules key still opens it.
+   */
+  const [arrived, setArrived] = useState<LiveGame | null>(null);
+  if (game && arrived === null) setArrived(game);
+  const autoRules = !!game && (chosen !== null || game === arrived) && screen.mode === "off";
   /** set by "bet on X now": that room scrolls its picks into view once its lineup is in */
   const [focus, setFocus] = useState<LiveGame | null>(null);
   const pick = (g: LiveGame | null, focusPicks = false) => {
@@ -73,10 +206,26 @@ export function LiveArena() {
     window.history.replaceState(window.history.state, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
   };
   return (
-    <div className={s.wrap}>
+    <div className={s.wrap} ref={host} data-screen={screen.mode === "off" ? undefined : screen.mode}>
       <LiveTabs now={now} game={game} follow={chosen === null} onPick={(g) => pick(g)} onFollow={() => pick(null)} />
-      {game ? <LiveRoom key={game} game={game} onPick={(g) => pick(g, true)} focusPicks={focus === game} onFocused={() => setFocus(null)} /> : <div className={s.stage} aria-busy="true" />}
+      {game ? (
+        <LiveRoom key={game} game={game} onPick={(g) => pick(g, true)} focusPicks={focus === game} onFocused={() => setFocus(null)} screen={screen} autoRules={autoRules} />
+      ) : (
+        <div className={s.stage} aria-busy="true" />
+      )}
     </div>
+  );
+}
+
+/** the full-screen key on the stage: enter, and leave (Escape works too) */
+function ScreenKey({ screen }: { screen: StageScreen }) {
+  const on = screen.mode !== "off";
+  return (
+    <button type="button" className={`btn btn-ghost btn-sm ${s.screenKey}`} onClick={screen.toggle} aria-pressed={on} aria-label={on ? "leave full screen (Esc)" : "watch full screen"} title={on ? "Leave full screen (Esc)" : "Full screen"}>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        {on ? <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /> : <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />}
+      </svg>
+    </button>
   );
 }
 
@@ -118,7 +267,21 @@ function LiveTabs({ now, game, follow, onPick, onFollow }: { now: number; game: 
   );
 }
 
-function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onPick: (g: LiveGame) => void; focusPicks: boolean; onFocused: () => void }) {
+function LiveRoom({
+  game,
+  onPick,
+  focusPicks,
+  onFocused,
+  screen,
+  autoRules,
+}: {
+  game: LiveGame;
+  onPick: (g: LiveGame) => void;
+  focusPicks: boolean;
+  onFocused: () => void;
+  screen: StageScreen;
+  autoRules: boolean;
+}) {
   const reduced = useReducedMotion();
   const tier = useRouletteTier();
   const g = useLiveArena(game);
@@ -130,7 +293,10 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
 
   const cfg = ARENA_GAMES[game];
   const verbs = VERBS[game];
+  const fight = cfg.kind === "fight";
   const lineup = g.pub?.lineup ?? null;
+  /** "RED · Spike" in a fight, the plain name in a race (lib/rules/corners.ts) */
+  const who = (i: number) => cornerName(i, lineup?.entrants[i]?.name ?? `#${i + 1}`, fight);
   const info = useMemo(() => (lineup ? details(game, lineup, []) : null), [game, lineup]);
   // the form guide: fetched for every round (one CDN-shared request, no storage), shown in full on demand
   const form = useFormGuide(game, g.slot?.slot ?? null);
@@ -142,6 +308,15 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
     onFocused();
   }, [haveLineup, focusPicks, onFocused, reduced]);
   const [showForm, setShowForm] = useState(false);
+  /**
+   * The choice screen (v0.6): while the round takes bets, every card shows its details (rating,
+   * condition, record, style and specialty, recent results, who's backing it). Once the show is on
+   * (and while its result is up) the cards fold to the numbers only (name, corner, price, chance,
+   * your stake); "show details" opens them again.
+   */
+  const compact = g.phase !== "betting";
+  const [details_, setDetails] = useState(false);
+  const detailed = !compact || details_;
   // "bets close in" counts to when the page stops taking bets (liveRules.betsCloseAt), not to the off
   const closesIn = g.slot ? betsCloseAt(g.slot) - g.now : 0;
   // signed in, or a guest whose one round is this one (or not started yet): games/shared/guest.ts
@@ -210,12 +385,18 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
           </p>
           <h1 className={s.title}>{g.slot ? cfg.name : "Live arena"}</h1>
         </div>
-        <div className={s.balance}>
-          {gs ? <GuestBadge session={gs} /> : <span>{demo ? "demo · pretend points" : "points"}</span>}
-          <strong>{g.mine ? fmt(g.mine.balance) : g.signedIn === false ? "—" : "…"}</strong>
+        <div className={s.headEnd}>
+          {/* v0.6: this game's rules and guidelines, open on its own the first time (components/RulesGate.tsx) */}
+          <RulesGate game={game} auto={autoRules} triggerClassName={`btn btn-ghost btn-sm ${s.rulesKey}`} />
+          <div className={s.balance}>
+            {gs ? <GuestBadge session={gs} /> : <span>{demo ? "demo · pretend points" : "points"}</span>}
+            <strong>{g.mine ? fmt(g.mine.balance) : g.signedIn === false ? "—" : "…"}</strong>
+          </div>
         </div>
       </header>
 
+      {/* the screen: what full screen keeps (the clock, the stage, the commentary) */}
+      <div className={s.screen}>
       <div className={s.liveBar} role="status" aria-live="polite">
         <strong>{status}</strong>
         <span>{g.bettors.count} betting</span>
@@ -230,15 +411,29 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
         <button type="button" className={`btn btn-ghost btn-sm ${s.mute}`} onClick={g.toggleMute} aria-pressed={g.muted} aria-label={g.muted ? "turn sound on" : "mute sound"}>
           <SpeakerIcon muted={g.muted} />
         </button>
+        <ScreenKey screen={screen} />
+        {/* the corners on the stage, as on the cards: red left, blue right (the 3D rings put side 0 on the left) */}
+        {fight && lineup ? (
+          <div className={s.cornerHud} aria-hidden>
+            {lineup.entrants.slice(0, 2).map((e, i) => (
+              <span key={e.id} data-corner={i} data-mine={g.backing.has(i) || undefined}>
+                <b>{cornerOf(i)?.short}</b> <span className={s.hudName}>{e.name}</span> <em>×{e.multiplier.toFixed(2)}</em>
+              </span>
+            ))}
+          </div>
+        ) : null}
         {tier && open3d && g.slot && <ArenaStage game={game} quality={tier.quality} constrained={tier.constrained} reducedMotion={reduced} className={s.canvas} />}
+        {/* v0.6 power boost: the banner on the stage for everyone watching (nothing for the Derby) */}
+        <BoostOverlay game={game} />
       </div>
       {/* the live call (Chog Fight's ring walks and fight, the Derby): renders nothing for other games */}
       <Commentary game={game} />
+      </div>
 
       {g.phase === "result" && g.reveal && lineup ? (
         <div className={s.liveResult} data-won={myResult && myResult.win > 0 && !myResult.refunded ? "1" : undefined}>
           <p>
-            <strong>{lineup.entrants[g.reveal.winner]?.name}</strong> {cfg.kind === "race" ? "crossed first" : "took it"}.
+            <strong>{who(g.reveal.winner)}</strong> {cfg.kind === "race" ? "crossed first" : "took it"}.
           </p>
           {myResult ? (
             <p>
@@ -272,26 +467,39 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
       <div className={s.livePanels}>
         <div className={s.panel} ref={betEl} style={{ scrollMarginTop: 84 }}>
           <div className={s.lineupHead}>
-            <h2>{g.phase === "betting" ? verbs.pick : "the lineup"}</h2>
+            <h2>{!compact ? (fight ? "back a corner" : verbs.pick) : g.phase === "showing" ? "live now · the numbers" : "the numbers"}</h2>
             <button type="button" className={fg.toggle} aria-expanded={showForm} aria-controls="form-guide" onClick={() => setShowForm((v) => !v)}>
-              {showForm ? "hide the form guide" : cfg.kind === "fight" ? "form guide · tale of the tape" : "form guide · full form table"}
+              {showForm ? "hide the form guide" : fight ? "form guide · tale of the tape" : "form guide · full form table"}
             </button>
             <span className={s.hint}>
-              everyone bets on this same {cfg.playUnit} · odds fixed before betting · every pick returns {Math.round(TARGET_RTP * 1000) / 10}% (paid in whole points, rounded down)
+              {compact
+                ? `odds fixed before betting · paid in whole points, rounded down`
+                : `everyone bets on this same ${cfg.playUnit} · odds fixed before betting · every pick returns ${Math.round(TARGET_RTP * 1000) / 10}% (paid in whole points, rounded down)`}
             </span>
           </div>
-          <div className={s.lineup} data-kind={cfg.kind} role="radiogroup" aria-label="Contestants">
+          <div className={s.lineup} data-kind={cfg.kind} data-compact={compact && !details_ ? "1" : undefined} role="radiogroup" aria-label={fight ? "Corners: red or blue" : "Runners"}>
             {(lineup?.entrants ?? []).map((e, i) => {
               const chance = lineup ? Math.round((e.weight / lineup.total) * 1000) / 10 : 0;
               const d = info?.[i];
-              const backers = g.bettors.list.filter((b) => b.pick === i).length;
+              const backs = g.bettors.list.filter((b) => b.pick === i);
+              const backed = backs.reduce((a, b) => a + b.stake, 0);
               const mineOn = g.myPicks.find((p) => p.pick === i);
               // the card being chosen: only while you can still bet (after the lock, your bets show as backed)
               const chosen = canBet && g.pick === i;
               // a v4 Derby runner carries its condition (`form`) and style; its rating is the v4 stable's
               const rating = e.form !== undefined ? (DERBY_V4_ROSTER.find((c) => c.id === e.id)?.rating ?? d?.rating ?? 0) : (d?.rating ?? 0);
               const cond = e.form ?? (d ? e.weight / (d.rating * 10) : 1);
-              const fl = cardLine(form.guide?.entries.find((x) => x.id === e.id), cfg.kind === "race");
+              const entry = form.guide?.entries.find((x) => x.id === e.id);
+              const fl = cardLine(entry, cfg.kind === "race");
+              const corner = fight ? cornerOf(i) : null;
+              // who it is beyond the numbers: a Chog fighter's profile and its specialty (from Chog v6 the
+              // form guide carries it, config.CHOG_SPECIALTY: it shapes the show, never the odds; before
+              // v6 the profile's signature strength, called that), a Derby runner's way of racing. Moncock
+              // has no profiles, so nothing is claimed for it
+              const prof = fight ? fighterProfile(e.id) : null;
+              const runner = fight ? null : runnerProfile(e.id);
+              const special = fl?.spec ? { k: "specialty", v: fl.spec, title: fl.specLine } : prof ? { k: "best at", v: prof.strengths[0], title: undefined } : null;
+              const last = entry?.last.slice(0, 5) ?? [];
               return (
                 <button
                   key={e.id}
@@ -299,6 +507,7 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
                   role="radio"
                   aria-checked={chosen}
                   className={s.entrant}
+                  data-corner={corner ? i : undefined}
                   data-picked={chosen ? "1" : undefined}
                   data-backed={mineOn ? "1" : undefined}
                   data-won={winner === i ? "1" : undefined}
@@ -308,13 +517,13 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
                     g.setPick(g.pick === i ? -1 : i);
                   }}
                 >
+                  {corner ? <span className={s.cornerTag}>{corner.name}</span> : null}
                   <span
                     className={s.swatch}
                     style={{
-                      background:
-                        cfg.kind === "fight"
-                          ? `radial-gradient(circle at 35% 30%, #fff6, ${e.colors.accent} 38%, color-mix(in oklab, ${e.colors.accent} 55%, ${e.colors.body}) 80%)`
-                          : `radial-gradient(circle at 35% 30%, ${e.colors.accent}, ${e.colors.body} 72%)`,
+                      background: fight
+                        ? `radial-gradient(circle at 35% 30%, #fff6, ${e.colors.accent} 38%, color-mix(in oklab, ${e.colors.accent} 55%, ${e.colors.body}) 80%)`
+                        : `radial-gradient(circle at 35% 30%, ${e.colors.accent}, ${e.colors.body} 72%)`,
                     }}
                     aria-hidden
                   >
@@ -322,31 +531,62 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
                   </span>
                   <span className={s.entrantName}>{e.name}</span>
                   <span className={s.odds}>×{e.multiplier.toFixed(2)}</span>
-                  {d ? (
-                    <span className={s.meta}>
-                      <span>rating {rating}</span>
-                      <span className={s.form} data-form={cond >= 1.05 ? "hot" : cond <= 0.95 ? "cold" : "steady"}>
-                        {conditionText(cond)}
+                  {detailed && d ? (
+                    <span className={s.more}>
+                      <span className={s.meta}>
+                        <span>rating {rating}</span>
+                        <span className={s.form} data-form={cond >= 1.05 ? "hot" : cond <= 0.95 ? "cold" : "steady"}>
+                          {conditionText(cond)}
+                        </span>
+                        {fl ? <span>{fl.rec}</span> : null}
+                        {fl ? (
+                          <span className={fg.cardRest} data-rest={fl.state}>
+                            {fl.rest}
+                          </span>
+                        ) : null}
+                        <span>{styleLabel(e.id, e.style) ?? d.style}</span>
                       </span>
-                      {fl ? <span>{fl.rec}</span> : null}
-                      {fl ? (
-                        <span className={fg.cardRest} data-rest={fl.state}>
-                          {fl.rest}
+                      {prof ? (
+                        <span className={s.special}>
+                          <span>
+                            &ldquo;{prof.nickname}&rdquo; · {prof.type} · {prof.stance}
+                          </span>
+                          {special ? (
+                            <span title={special.title}>
+                              <b>{special.k}:</b> {special.v}
+                            </span>
+                          ) : null}
+                        </span>
+                      ) : runner ? (
+                        <span className={s.special}>
+                          <span>{runner.races}</span>
                         </span>
                       ) : null}
-                      <span>{styleLabel(e.id, e.style) ?? d.style}</span>
-                      {backers ? <span>{`${backers} backing`}</span> : null}
+                      {last.length ? (
+                        <span className={s.lastRow}>
+                          <span>last {last.length}</span>
+                          {last.map((r) => {
+                            const won = r.place === 1;
+                            return (
+                              <i key={r.slot} data-won={won || undefined} title={fight ? `${won ? "beat" : "lost to"} ${r.vs ?? "…"}${r.how ? ` · ${r.how}` : ""}` : `${r.place} of ${r.of}`}>
+                                {fight ? (won ? "W" : "L") : r.place}
+                              </i>
+                            );
+                          })}
+                        </span>
+                      ) : null}
+                      {backs.length ? (
+                        <span className={s.backers}>
+                          {backs.length} backing · {fmt(backed)} pts
+                        </span>
+                      ) : null}
                     </span>
                   ) : null}
                   <span className={s.meter} style={{ ["--p" as string]: `${Math.min(100, chance)}%` }}>
                     <i aria-hidden />
                     {chance}%
                   </span>
-                  {mineOn ? (
-                    <span className={s.yourStake}>
-                      you: {fmt(mineOn.stake)}
-                    </span>
-                  ) : null}
+                  {mineOn ? <span className={s.yourStake}>you: {fmt(mineOn.stake)}</span> : null}
                   {chosen ? (
                     <span className={s.pickBadge} aria-hidden>
                       ✓
@@ -356,13 +596,19 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
               );
             })}
           </div>
+          {compact && lineup ? (
+            // the details folded away while the show is on: one tap brings them back
+            <button type="button" className={s.detailsKey} aria-expanded={details_} onClick={() => setDetails((v) => !v)}>
+              {details_ ? "hide the details" : fight ? "show fighter details" : "show runner details"}
+            </button>
+          ) : null}
           {showForm && lineup ? (
             <div id="form-guide">
               <FormGuidePanel guide={form.guide} failed={form.failed} retry={form.retry} lineup={lineup} kind={cfg.kind} />
             </div>
           ) : null}
 
-          {g.myBets.length ? <MyBets g={g} lineup={lineup} /> : null}
+          {g.myBets.length ? <MyBets g={g} lineup={lineup} fight={fight} /> : null}
 
           {gs && g.guest.phase === "locked" ? (
             // the guest try is used: what it did (pretend) and the way to keep playing; no betting
@@ -398,14 +644,22 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
                   );
                 })}
               </div>
-              <button type="button" className="btn btn-primary btn-lg" disabled={g.pick < 0 || g.placing || !!why || (balance ?? 0) < g.stake} onClick={() => void g.bet()}>
+              <button
+                type="button"
+                className={`btn btn-primary btn-lg ${s.betKey}`}
+                data-corner={fight && g.pick >= 0 ? g.pick : undefined}
+                disabled={g.pick < 0 || g.placing || !!why || (balance ?? 0) < g.stake}
+                onClick={() => void g.bet()}
+              >
                 {g.placing
                   ? "placing…"
                   : g.pick < 0
                     ? g.myPicks.length
                       ? "tap a card to add or back another"
-                      : verbs.pick
-                    : `${have ? "add" : "bet"} ${fmt(g.stake)} ${have ? "to" : "on"} ${lineup?.entrants[g.pick]?.name ?? ""}`}
+                      : fight
+                        ? "pick red or blue"
+                        : verbs.pick
+                    : `${have ? "Add" : "Bet"} ${fmt(g.stake)} ${have ? "to" : "on"} ${who(g.pick)}`}
               </button>
             </div>
           ) : g.phase === "betting" ? (
@@ -420,6 +674,8 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
               ) : null}
             </p>
           )}
+          {/* v0.6 power boost: bettors can power up a fighter during the show (visual only, never the result) */}
+          <BoostPanel view={g.boostView} boosting={g.boosting} message={g.boostMessage} onBoost={g.boost} demo={demo} />
           {/* why the button can't go comes first (a tap clears an old message), then the last message, then what a win pays */}
           {canBet && !broke && (why || short) ? (
             <p className={s.line} role="status">
@@ -476,8 +732,8 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
                     {initials(b.name)}
                   </span>
                   <span className={s.bettorName}>{b.name}</span>
-                  <span>
-                    {fmt(b.stake)} on {lineup?.entrants[b.pick]?.name}
+                  <span data-corner={fight && b.pick < 2 ? b.pick : undefined} className={s.bettorPick}>
+                    {fmt(b.stake)} on {who(b.pick)}
                   </span>
                 </li>
               ))}
@@ -499,7 +755,7 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
           {/* the round before: not while this round's own result is up */}
           {g.pub?.previous && winner < 0 ? (
             <p className={s.small}>
-              last {cfg.name}: {g.pub.previous.lineup.entrants[g.pub.previous.winner]?.name} won.
+              last {cfg.name}: {cornerName(g.pub.previous.winner, g.pub.previous.lineup.entrants[g.pub.previous.winner]?.name ?? "", fight)} won.
             </p>
           ) : null}
         </aside>
@@ -519,7 +775,8 @@ const STATUS: Record<LiveBetRecord["status"], string> = {
 };
 
 /** your bets on this round: each stake, its state, and its cancel button for the first 5 s */
-function MyBets({ g, lineup }: { g: ReturnType<typeof useLiveArena>; lineup: Lineup | null }) {
+function MyBets({ g, lineup, fight }: { g: ReturnType<typeof useLiveArena>; lineup: Lineup | null; fight: boolean }) {
+  const who = (i: number) => cornerName(i, lineup?.entrants[i]?.name ?? `#${i + 1}`, fight);
   const live = g.myPicks.filter((p) => !p.done);
   // while betting: how many of the picks you can make (never more than the field); after: how many you made
   const made = g.myPicks.length;
@@ -530,17 +787,17 @@ function MyBets({ g, lineup }: { g: ReturnType<typeof useLiveArena>; lineup: Lin
         <h3 className={s.subhead}>your bets</h3>
         <span className={s.hint}>
           {picks}
-          {live.length && lineup ? ` · a win pays ${live.map((p) => `${fmt(winFor(lineup, p.pick, g.stakesOn(p.pick), g.slot?.lockAt))} (${lineup.entrants[p.pick]?.name})`).join(" or ")}` : ""}
+          {live.length && lineup ? ` · a win pays ${live.map((p) => `${fmt(winFor(lineup, p.pick, g.stakesOn(p.pick), g.slot?.lockAt))} (${who(p.pick)})`).join(" or ")}` : ""}
         </span>
       </div>
       <ul className={s.myBetList}>
         {g.myBets.map((b) => {
           const left = g.cancelLeft(b);
-          const name = lineup?.entrants[b.pick]?.name ?? `#${b.pick + 1}`;
+          const name = who(b.pick);
           const result = b.status === "settled" ? ((b.win ?? 0) > 0 ? `won +${fmt(b.win!)}` : "lost") : STATUS[b.status];
           return (
             <li key={b.req ?? `${b.n}`} className={s.myBet} data-status={b.status} data-won={b.status === "settled" && (b.win ?? 0) > 0 ? "1" : undefined}>
-              <span className={s.myBetWhat}>
+              <span className={s.myBetWhat} data-corner={fight && b.pick < 2 ? b.pick : undefined}>
                 <strong>{fmt(b.stake)}</strong> on {name}
               </span>
               <span className={s.myBetState}>{result}</span>

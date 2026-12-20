@@ -6,6 +6,7 @@
  */
 import { CanvasTexture, LinearFilter, RepeatWrapping, SRGBColorSpace, NoColorSpace } from "three";
 import { loadSignFont } from "@/casino/scene/textures";
+import { BRAND, HEART_PATH, drawTextPrint } from "@/lib/brand/marks";
 import { rng } from "./layout";
 
 const DISPLAY = `"Bodoni Moda Variable", "SimpSignBodoni", Didot, "Bodoni 72", Georgia, serif`;
@@ -130,12 +131,15 @@ const NUM_FONT = `900 %px "Arial Black", "Helvetica Neue", Arial, sans-serif`;
 
 /**
  * Saddle cloths, one cell (256 × 128) per lane, side by side: satin in the lane's accent colour,
- * a hem in its body colour under a gold piping, and the lane number on an ivory roundel on each
- * flank, upright when seen from that side (see clothGeometry for the UV layout).
+ * a hem in its body colour under a gold piping (printed SIMPCULT since v0.6), and the lane number
+ * on an ivory roundel on each flank, upright when seen from that side (see clothGeometry for the UV
+ * layout).
  */
 export function clothAtlas(silks: readonly Silks[]) {
   const CW = 256;
   const CH = 128;
+  /** the hem strip's width (px; v0.6: 26, was 22, to carry SIMPCULT) */
+  const HEM = 26;
   const n = silks.length;
   const { c, ctx } = canvas(CW * n, CH);
   const draw = () => {
@@ -146,11 +150,23 @@ export function clothAtlas(silks: readonly Silks[]) {
       ctx.fillRect(x0, 0, CW, CH);
       // hems (u = 0 and u = 1) in the body colour, gold piping inside them and along the spine
       ctx.fillStyle = body;
-      ctx.fillRect(x0, 0, 22, CH);
-      ctx.fillRect(x0 + CW - 22, 0, 22, CH);
+      ctx.fillRect(x0, 0, HEM, CH);
+      ctx.fillRect(x0 + CW - HEM, 0, HEM, CH);
       ctx.fillStyle = "#e9bf5a";
-      ctx.fillRect(x0 + 22, 0, 4, CH);
-      ctx.fillRect(x0 + CW - 26, 0, 4, CH);
+      ctx.fillRect(x0 + HEM, 0, 4, CH);
+      ctx.fillRect(x0 + CW - HEM - 4, 0, 4, CH);
+      // v0.6: SIMPCULT along each hem (the cloth's lower edge on the flank), turned like the number so
+      // it reads head → tail on the near side (left panel) and tail → head on the far side, always
+      // left to right; ivory with a dark edge so it reads on any silks
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.translate(x0 + (side < 0 ? HEM / 2 : CW - HEM / 2), CH / 2);
+        ctx.rotate(side < 0 ? Math.PI / 2 : -Math.PI / 2);
+        ctx.shadowColor = "rgba(14,4,22,0.85)";
+        ctx.shadowBlur = 2.5;
+        drawTextPrint(ctx, "SIMPCULT", -CH / 2 + 4, -HEM / 2, CH - 8, HEM, "#fbf6ec", 900);
+        ctx.restore();
+      }
       ctx.fillRect(x0 + CW / 2 - 3, 0, 6, CH);
       // tail and shoulder edges
       ctx.fillRect(x0, 0, CW, 4);
@@ -654,4 +670,40 @@ export function neonText(text: string, color: string, italic = true) {
     th.needsUpdate = true;
   });
   return { core: tc, halo: th, aspect: W / H, stop };
+}
+
+/* ── v0.6: the SIMPCULT cap band ────────────────────────────────────────────────────────── */
+
+/** where the cap band's SIMPCULT copies sit (u: 0.25 the right side, 0.5 the peak, 0.75 the left; character.ts capBandGeometry) */
+export const CAP_BAND_COPIES = [0.25, 0.5, 0.75] as const;
+
+/**
+ * The band round every runner's jockey cap (one texture for the whole field): white with
+ * Simp-pink edges, SIMPCULT in deep ink on both sides and over the peak, the heart at the back.
+ */
+export function capBandTexture() {
+  const W = 1024;
+  const H = 64;
+  const { c, ctx } = canvas(W, H);
+  ctx.fillStyle = "#f7f3f8";
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = BRAND.simpPink;
+  ctx.fillRect(0, 0, W, 6);
+  ctx.fillRect(0, H - 6, W, 6);
+  const size = 36;
+  const bw = (size * 8 * 0.62) / 0.92 + 1;
+  const bh = size / 0.6;
+  for (const u of CAP_BAND_COPIES) drawTextPrint(ctx, "SIMPCULT", u * W - bw / 2, H / 2 + 1 - bh / 2, bw, bh, BRAND.simpInk, 900);
+  // the heart at the back of the cap, split across the seam (u = 0 / 1)
+  const hw = 26;
+  const s = hw / 16;
+  for (const cx of [0, W]) {
+    ctx.save();
+    ctx.translate(cx - hw / 2, H / 2 - (14 * s) / 2);
+    ctx.scale(s, s);
+    ctx.fillStyle = BRAND.simpPink;
+    ctx.fill(new Path2D(HEART_PATH));
+    ctx.restore();
+  }
+  return tex(c);
 }

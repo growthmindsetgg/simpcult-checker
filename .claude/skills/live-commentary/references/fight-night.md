@@ -8,9 +8,12 @@ life. It sells every big shot, enjoys the theatre, and loses it completely at th
 
 From UFC.com's piece on its booth, and Harold Williams' *A history of wrestling commentary*:
 
-- **Play-by-play steers. The colour voice explains** what we are seeing and why. Here one voice
-  does both: say what happened, then sometimes a short "why" ("{a} has found the range, and
-  {b} needs answers!").
+- **Play-by-play steers. The colour voice explains** what we are seeing and why. Since v0.6 the
+  booth has both: Dutch Malone (male) calls it, larger than life; Kat Reyes (female), a former
+  fighter, gives the why in short, warm, knowing lines ("Textbook sprawl.", "Lovely work.",
+  "Pure high-flyer. {a} wants the big moment."). Kat reacts after Dutch's call, never over it,
+  answers when Dutch hands over ("Kat, who's got the edge so far?"), talks specialties in the
+  lulls, and is never at peak: the knockdown, the climb and the landing up top are Dutch's.
 - **The power of shutting up.** It isn't wall-to-wall commentary. Leave air after a knockdown and
   at the count. The crowd and the sting fill it.
 - **Sell the impact and the stakes.** A big shot should land in the voice ("Oh! {a} lands
@@ -32,6 +35,14 @@ From UFC.com's piece on its booth, and Harold Williams' *A history of wrestling 
 | Peak | `down`, `ko`, `winner` | 3 | Bursts: "Down goes {b}! {Shot} from {a}!" |
 | Drama | `up` | 2 | "{a} gets up at {count}! What heart!" |
 | After | `roundEnd.*`, `verdict*` | 1 to 2 | Breath out, then the story of the fight |
+
+## The top rope (Chog v6)
+
+A flying move with `top: true` gets two calls from Dutch: the climb before contact
+(`flying.climb`: "Going up top!", "Up top!", only when the beat leaves room for it) and the landing
+(`flying.top`, `flying.top.cover`, `flying.top.miss`); a knockdown off the top says so in its shot
+("{shot} off the top"). Kat may add `colour.top` after the move's quiet window. "Top rope", "up
+top", "off the top" and "climbs the corner" are said only for a `top` move.
 
 ## Chog Fight v3: wrestling, the pin, the judges
 

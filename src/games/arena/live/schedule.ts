@@ -93,6 +93,18 @@ export const LIVE = {
    * lineup is on screen from its open, 232 s before its gates. Never moved once a 5+ race has aired.
    */
   derbyField5: { at: Date.UTC(2026, 11, 20, 15, 0, 0) },
+  /**
+   * Chog Fight v6 (script version 6: each fighter's specialty shapes how it fights and how the
+   * winner wins, top-rope flying moves; config.CHOG_V6), for Chog rounds locking at or after `at`
+   * (slot `chogV6Slot`); earlier Chog rounds re-derive the v3 (version 5) or v2 fight they were
+   * shown with, and Moncock keeps v2 for good. Who wins is the same rule as ever (the lineup's
+   * weights). The show still fits showMaxMs["chog-fight"] (at most 109.2 s, as v5).
+   * 21:30 UTC 2026-12-20 (slot 834), a Chog lock set at the v0.6.0 deploy with about two hours'
+   * margin (the release merges before 20:30 UTC). Never earlier than the deploy that ships v6 (a
+   * round's show must be derived by the code that shows it), never earlier than chogV3.at, and never
+   * moved once a v6 round has aired: live/__tests__/derby-field5.test.ts pins it.
+   */
+  chogV6: { at: Date.UTC(2026, 11, 20, 21, 30, 0) },
 } as const;
 
 /**
@@ -110,10 +122,23 @@ export function chogV3AtFrom(env: { NODE_ENV?: string; NEXT_PUBLIC_CHOG_V3_AT?: 
   const ms = /^\d+$/.test(raw) ? Number(raw) : Date.parse(raw);
   return Number.isFinite(ms) ? ms : at;
 }
+/**
+ * DEV ONLY: the Chog v6 cutover moved by NEXT_PUBLIC_CHOG_V6_AT (ms since 1970, or an ISO date), to
+ * try v6 on `next dev` before the real cutover; the same rules as chogV3AtFrom (read only when
+ * NODE_ENV is "development": a production build, the tests and a bare script get the real `at`).
+ * On a dev server the v6 cutover may come before the v3 one: v6 wins from its own slot on.
+ */
+export function chogV6AtFrom(env: { NODE_ENV?: string; NEXT_PUBLIC_CHOG_V6_AT?: string }, at: number = LIVE.chogV6.at): number {
+  if (env.NODE_ENV !== "development") return at;
+  const raw = env.NEXT_PUBLIC_CHOG_V6_AT?.trim();
+  if (!raw) return at;
+  const ms = /^\d+$/.test(raw) ? Number(raw) : Date.parse(raw);
+  return Number.isFinite(ms) ? ms : at;
+}
 /** the env as built (each name written out in full, so Next.js inlines it; `process` may not exist outside Next) */
-function builtEnv(): { NODE_ENV?: string; NEXT_PUBLIC_CHOG_V3_AT?: string } {
+function builtEnv(): { NODE_ENV?: string; NEXT_PUBLIC_CHOG_V3_AT?: string; NEXT_PUBLIC_CHOG_V6_AT?: string } {
   try {
-    return { NODE_ENV: process.env.NODE_ENV, NEXT_PUBLIC_CHOG_V3_AT: process.env.NEXT_PUBLIC_CHOG_V3_AT };
+    return { NODE_ENV: process.env.NODE_ENV, NEXT_PUBLIC_CHOG_V3_AT: process.env.NEXT_PUBLIC_CHOG_V3_AT, NEXT_PUBLIC_CHOG_V6_AT: process.env.NEXT_PUBLIC_CHOG_V6_AT };
   } catch {
     return {};
   }
@@ -164,12 +189,21 @@ export const chogV3Slot = chogV3SlotFor(chogV3AtFrom(builtEnv()));
 /** a Chog round on v3 (script version 5) */
 export const isChogV3 = (game: string, slot: number, from: number = chogV3Slot) => game === "chog-fight" && slot >= from;
 
+/** the first Chog round (by lock time) of a v6 cutover at `at` (Chog's lock offset, as v3's) */
+export const chogV6SlotFor = (at: number): number => chogV3SlotFor(at);
+/** the first Chog round on v6 (= chogV6SlotFor(LIVE.chogV6.at), unless a dev build moved it) */
+export const chogV6Slot = chogV6SlotFor(chogV6AtFrom(builtEnv()));
+/** a Chog round on v6 (script version 6) */
+export const isChogV6 = (game: string, slot: number, from: number = chogV6Slot) => game === "chog-fight" && slot >= from;
+
 /**
- * the show generator version for a round (fair.scriptFor's `version`): Chog v3 is 5 (from
- * `chogFrom`, the cutover slot; pass chogV3SlotFor(LIVE.chogV3.at) to ignore a dev override)
+ * the show generator version for a round (fair.scriptFor's `version`): Chog v6 is 6 (from
+ * `chogV6From`, its cutover slot), Chog v3 is 5 (from `chogFrom`, its cutover slot). Pass
+ * chogV3SlotFor(LIVE.chogV3.at) and chogV6SlotFor(LIVE.chogV6.at) to ignore a dev override, or
+ * Infinity as `chogV6From` for the rule before v6
  */
-export const liveScriptVersion = (game: LiveGame, slot: number, chogFrom: number = chogV3Slot): 2 | 3 | 4 | 5 =>
-  isChogV3(game, slot, chogFrom) ? 5 : game !== "molandak-race" ? 3 : isDerbyV4(game, slot) ? 4 : slotInfo(game, slot).lockAt < LIVE.raceV3At ? 2 : 3;
+export const liveScriptVersion = (game: LiveGame, slot: number, chogFrom: number = chogV3Slot, chogV6From: number = chogV6Slot): 2 | 3 | 4 | 5 | 6 =>
+  isChogV6(game, slot, chogV6From) ? 6 : isChogV3(game, slot, chogFrom) ? 5 : game !== "molandak-race" ? 3 : isDerbyV4(game, slot) ? 4 : slotInfo(game, slot).lockAt < LIVE.raceV3At ? 2 : 3;
 
 /** a live round's lineup and odds, from its public commitment (v4 Derby rounds draw theirs from the v4 stable) */
 export const liveLineup = (game: LiveGame, slot: number, hash: string): Lineup =>

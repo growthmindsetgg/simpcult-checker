@@ -9,9 +9,11 @@
  * silently: with no speech engine, or no English voice, the ticker still shows the text, the room
  * still reacts under the big lines, and the PA keeps its usual sound.
  *
- * - The voices: each booth (the race caller, the fight-night announcer, the boxing booth) gets the
- *   best English voice the device offers for it, a different one per booth where the device has
- *   them (delivery.ts's pickVoices). Novelty voices are never picked.
+ * - The voices: each booth (the race caller, the fight-night announcer, the boxing booth) has two
+ *   people, the play-by-play and the analyst (v0.6), and each gets the best English voice of their
+ *   gender the device offers, the analyst a different one from the partner's where there's a good one
+ *   (delivery.ts's pickCrewVoices); with one usable voice the analyst shares it at a pitch offset.
+ *   A call's `voice` says who says it (none: the play-by-play). Novelty voices are never picked.
  * - The queue holds one line. A line is said at most `MAX_LATE_MS` after its moment or not at all:
  *   a call about who leads is wrong two seconds later. A surge or a peak can cut off what is being
  *   said (delivery.ts's cutsIn); steady lines never cut in. A line that waits is replaced by a
@@ -25,7 +27,7 @@
  */
 import type { ArenaGameId } from "../config";
 import type { Call } from "../commentary";
-import { crowdCue, cutsIn, pickVoices, planLine, tierFor, type BoothId, type LinePlan } from "./delivery";
+import { crowdCue, cutsIn, pickCrewVoices, planLine, tierFor, type BoothId, type CrewVoices, type LinePlan } from "./delivery";
 import { boothCue, boothRelease, boothSting, isMuted, onMuteChange, setCommentator } from "./sound";
 
 const VOICE_KEY = "simp-arena-voice";
@@ -40,7 +42,9 @@ export const speechSupported = () => synth() !== null;
 
 /* ── the voices ────────────────────────────────────────────────────────────────────────── */
 
-let voices: Record<BoothId, SpeechSynthesisVoice | null> = { race: null, fightNight: null, boxing: null };
+type Seats = CrewVoices<SpeechSynthesisVoice>;
+const NO_VOICE: Seats = { pbp: null, colour: null, colourPitch: 1 };
+let voices: Record<BoothId, Seats> = { race: NO_VOICE, fightNight: NO_VOICE, boxing: NO_VOICE };
 let voicesSeen = false;
 function pickVoice() {
   const s = synth();
@@ -48,11 +52,18 @@ function pickVoice() {
   const all = s.getVoices();
   if (!all.length) return;
   voicesSeen = true;
-  voices = pickVoices(all);
+  voices = pickCrewVoices(all);
   voiceListeners.forEach((f) => f());
 }
 const voiceListeners = new Set<() => void>();
-const anyVoice = () => voices.race ?? voices.fightNight ?? voices.boxing;
+const anyVoice = () => voices.race.pbp ?? voices.fightNight.pbp ?? voices.boxing.pbp;
+/** the voice a line's seat says it in, and the pitch on top of its plan (the analyst falls back to the partner's voice) */
+const voiceFor = (plan: LinePlan): { voice: SpeechSynthesisVoice | null; pitch: number } => {
+  const v = voices[plan.booth];
+  // the analyst has a voice whenever the play-by-play has one (pickCrewVoices): theirs, or the partner's at a pitch offset
+  if (plan.seat === "colour" && v.colour) return { voice: v.colour, pitch: v.colourPitch };
+  return { voice: v.pbp, pitch: 1 };
+};
 
 /**
  * Some engines take every line and end it at once without saying a word (an embedded browser with
@@ -77,7 +88,12 @@ function heard(spoke: boolean) {
 /** an English voice is available (after the browser has listed its voices) and really speaks */
 export const hasVoice = () => anyVoice() !== null && !voiceDead;
 /** the voice a game's booth uses (any booth's when no game is given), for the ticker's tooltip */
-export const voiceName = (booth?: BoothId) => (booth ? voices[booth] : anyVoice())?.name ?? null;
+export const voiceName = (booth?: BoothId) => (booth ? voices[booth].pbp : anyVoice())?.name ?? null;
+/** a booth's two voices by name (the analyst's null when they share the partner's), for the ticker's tooltip */
+export const crewVoiceNames = (booth: BoothId): { pbp: string | null; colour: string | null; shared: boolean } => {
+  const v = voices[booth];
+  return { pbp: v.pbp?.name ?? null, colour: v.colour?.name ?? null, shared: v.colour !== null && v.colour === v.pbp };
+};
 
 let ready = false;
 /** set up once: list the voices (they arrive late in Chrome), follow the sound switch, unlock on the first tap */
@@ -145,6 +161,18 @@ export const canSpeak = () => {
   return synth() !== null && hasVoice() && isVoiceOn() && !isMuted() && !hidden();
 };
 
+/**
+ * Development only: who said each line in which voice (window.__simpVoiceLog, the last 40), so a
+ * check in a browser can see the two seats get two voices without hearing them.
+ */
+function logVoice(line: Line, voice: SpeechSynthesisVoice, pitch: number) {
+  if (process.env.NODE_ENV === "production" || typeof window === "undefined") return;
+  const w = window as unknown as { __simpVoiceLog?: unknown[] };
+  const log = (w.__simpVoiceLog ??= []);
+  log.push({ seat: line.plan.seat, speaker: line.call.speaker ?? null, energy: line.call.energy ?? null, voice: voice.name, pitch, text: line.call.text });
+  if (log.length > 40) log.splice(0, log.length - 40);
+}
+
 /* ── saying a line ─────────────────────────────────────────────────────────────────────── */
 
 type Line = {
@@ -202,7 +230,7 @@ function cueSting(line: Line) {
 
 function start(line: Line) {
   const s = synth();
-  const voice = voices[line.plan.booth];
+  const { voice, pitch: seatPitch } = voiceFor(line.plan);
   const now = performance.now();
   // too late by now (its pre-beat included): drop it, and give the waiting one its turn
   if (!s || !voice || now - line.due + line.plan.preBeatMs > MAX_LATE_MS) {
@@ -229,8 +257,9 @@ function start(line: Line) {
     u.voice = voice;
     u.lang = voice.lang;
     u.rate = b.rate;
-    u.pitch = b.pitch;
+    u.pitch = Math.round(Math.min(2, Math.max(0, b.pitch * seatPitch)) * 1000) / 1000;
     u.volume = b.volume;
+    if (i === 0) logVoice(line, voice, u.pitch);
     u.onstart = () => {
       if (my !== gen) return;
       if (!started) {

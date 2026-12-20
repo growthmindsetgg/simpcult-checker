@@ -13,6 +13,7 @@ import { DOWN_COUNT, FIGHT, eventIndexAt, type FightFrame, type FightPlan } from
 import { stagingAt } from "../fight/director";
 import { CORNER_SPOT, ENTRANCE, FLOOR_Y, WALK, type PreFrame } from "./entrance";
 import { STANCE_X } from "./palette";
+import { CREW_HOP, ROPE, crewLean, ropeHop } from "./ropes";
 
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const smooth = (a: number, b: number, x: number) => {
@@ -20,6 +21,8 @@ const smooth = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+/** the inverse of smoothstep on 0..1 (t for which t²(3 − 2t) = k) */
+const unsmooth = (k: number) => 0.5 - Math.sin(Math.asin(1 - 2 * clamp01(k)) / 3);
 
 /* ── the award ────────────────────────────────────────────────────────────────────────────────── */
 
@@ -379,7 +382,7 @@ export const CREW = {
     { x: 1.9, z: -1.12 },
     { x: 1.9, z: -0.4 },
   ],
-  /** between rounds: one in through the ropes behind the stool, one on the apron leaning in */
+  /** between rounds: one in over the top rope (chog/ropes.ts CREW_HOP) behind the stool, one on the apron leaning in */
   inside: [
     { x: 1.06, z: -1.2, y: 0 },
     { x: 1.6, z: -0.44, y: 0 },
@@ -430,7 +433,13 @@ export function cornerAt(f: FightFrame | null, pre: PreFrame | null, side: 0 | 1
   return c;
 }
 
-export type CrewMan = { x: number; y: number; z: number; yaw: number; duck: number; reach: number };
+/** a cornerman's spot (its feet), heading, lean (rad, + forward: the whole figure pitches about its feet) and reach for the fighter */
+/** the cornerman who comes in: the step up onto the apron (or down from it), as a fraction of its way in (or out) */
+export const CREW_STEP = 0.25;
+/** its hop out: CREW_HOP the other way (set inside behind the stool, landed on the apron's edge) */
+const CREW_OUT = { ...CREW_HOP, from: CREW_HOP.to, to: CREW_HOP.from };
+
+export type CrewMan = { x: number; y: number; z: number; yaw: number; lean: number; reach: number };
 
 /**
  * Cornerman `i` (0: the one who comes through the ropes, 1: the one on the apron) of corner
@@ -452,18 +461,43 @@ export function crewAt(side: 0 | 1, i: 0 | 1, c: Corner, t: number): CrewMan {
   let z = oz;
   let y = FLOOR_Y;
   let yaw = yawOut;
-  let duck = 0;
+  let lean = 0;
   let reach = 0;
-  if (k > 0) {
-    // up onto the apron first, then in
+  if (k > 0 && i === 0) {
+    // up onto the apron's edge by its side rope, then over the top rope (chog/ropes.ts) to behind the
+    // stool; out the same way, facing out. The way in and out, linear in time: k is a smoothstep of the
+    // break's clock (cornerAt), the crew comes in ahead of the stool and leaves ahead of it too.
+    const leaving = k < c.stool;
+    const tau = unsmooth(k);
+    const v = leaving ? 1 - tau : tau;
+    const ax = sx * (ROPE.line + CREW_HOP.from);
+    const az = lerp(oz, inn.z, 0.3);
+    const ix = sx * inn.x;
+    // the step up onto the apron (outside it, the first or last CREW_STEP of the way)
+    const up = leaving ? smooth(1 - CREW_STEP, 1, v) : 1 - smooth(0, CREW_STEP, v);
+    const hopU = leaving ? clamp01(v / (1 - CREW_STEP)) : clamp01((v - CREW_STEP) / (1 - CREW_STEP));
+    const h = ropeHop(hopU, leaving ? CREW_OUT : CREW_HOP);
+    // the hop's distance past the rope line, inward (entering) or outward (leaving)
+    const across = leaving ? -h.d : h.d;
+    const hx = sx * (ROPE.line - across);
+    x = up > 0 ? lerp(ax, ox, up) : hx;
+    z = up > 0 ? lerp(az, oz, up) : leaving ? lerp(inn.z, az, h.k) : lerp(az, inn.z, h.k);
+    y = up > 0 ? lerp(0, FLOOR_Y, up) : h.h;
+    const faceIn = Math.atan2(-sx, 0);
+    const faceOut = Math.atan2(sx, 0);
+    const settle = leaving ? 0 : smooth(0.88, 1, v);
+    yaw = up > 0 ? (leaving ? faceOut : lerpYaw(yawOut, faceIn, 1 - up)) : lerpYaw(leaving ? faceOut : faceIn, Math.atan2(fx - ix, fz - inn.z), settle);
+    lean = up > 0 ? 0 : crewLean(h);
+    reach = Math.max(c.bottle, c.towel);
+  } else if (k > 0) {
+    // up onto the apron, leaning in over the ropes
     const up = smooth(0, 0.45, k);
     const across = smooth(0.3, 1, k);
     x = lerp(ox, sx * inn.x, across);
     z = lerp(oz, inn.z, across);
     y = lerp(FLOOR_Y, inn.y, up);
     yaw = lerpYaw(yawOut, Math.atan2(fx - sx * inn.x, fz - inn.z), across);
-    duck = i === 0 ? Math.sin(across * Math.PI) * 0.8 : 0;
-    reach = i === 0 ? Math.max(c.bottle, c.towel) : c.ice;
+    reach = c.ice;
   } else if (r > 0) {
     const up = smooth(0, 0.5, r);
     x = lerp(ox, sx * CREW.robe.x, smooth(0.2, 1, r));
@@ -474,5 +508,5 @@ export function crewAt(side: 0 | 1, i: 0 | 1, c: Corner, t: number): CrewMan {
   }
   // a little life: weight shifting from foot to foot
   y += 0.012 * Math.abs(Math.sin(t * 2.2 + side * 1.3 + i * 2.1)) * (k > 0 ? 0.3 : 1);
-  return { x, y, z, yaw, duck, reach };
+  return { x, y, z, yaw, lean, reach };
 }

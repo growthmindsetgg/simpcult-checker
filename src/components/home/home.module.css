@@ -142,6 +142,109 @@
   }
 }
 
+/* the brand rail (v0.6): top right of the hero, under the bar. Monad × Simp Cult (each opens its X)
+   and OpenSea (the collection) at the very corner. A dark pill, so it reads over the poster and the
+   live room alike; 44 px targets */
+.brandRail {
+  position: absolute;
+  inset: calc(64px + env(safe-area-inset-top) + 12px) 0 auto;
+  z-index: 3;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+.brands {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 0 4px;
+  list-style: none;
+  border: 1px solid rgb(217 168 69 / 0.32);
+  border-radius: 999px;
+  background: rgb(18 5 47 / 0.72);
+  box-shadow: 0 8px 24px -10px rgb(0 0 0 / 0.6);
+  pointer-events: auto;
+}
+.brandLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: 999px;
+  color: var(--text);
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease;
+}
+.brandLink:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: -2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .brandLink:hover {
+    background-color: rgb(255 255 255 / 0.07);
+    color: #fffaf0;
+  }
+}
+.monadMark {
+  display: block;
+  width: auto;
+  height: 22px;
+}
+.brandX {
+  color: rgb(246 220 149 / 0.7);
+  font-size: 14px;
+  line-height: 1;
+}
+.simpMark {
+  font-family: var(--display);
+  font-style: italic;
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.simpHeart {
+  width: 15px;
+  height: 13px;
+  color: var(--neon);
+}
+.brandRule {
+  width: 1px;
+  height: 22px;
+  margin: 0 4px;
+  background: rgb(217 168 69 / 0.35);
+}
+.openSea {
+  color: #8fc8ff;
+}
+.openSeaIcon {
+  width: 24px;
+  height: 24px;
+}
+.openSeaWord {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+/* a phone: the word goes (the mark and its label stay), so the rail fits beside nothing */
+@media (max-width: 480px) {
+  .openSeaWord {
+    display: none;
+  }
+  .simpMark {
+    font-size: 13px;
+  }
+  .monadMark {
+    height: 20px;
+  }
+  .brandLink {
+    padding: 0 6px;
+  }
+}
+
 /* ═══ shared ═══════════════════════════════════════════════════ */
 /* the tracked label that stands in for a section headline (only two Bodoni headlines on this page) */
 .label {

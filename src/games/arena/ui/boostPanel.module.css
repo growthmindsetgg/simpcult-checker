@@ -1,0 +1,187 @@
+/*
+  The fight's power boost (v0.6): the same velvet panel as the room's, with the two corners as
+  hot plaques (red left, blue right). Plain words, big targets, one confirm.
+*/
+.panel {
+  --boost-red: #ff3858;
+  --boost-blue: #3f8cff;
+  --boost-hot: #ffe9a8;
+  margin-top: 14px;
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: rgb(20 10 31 / 0.82);
+  box-shadow:
+    0 0 0 1px rgb(246 220 149 / 0.22),
+    0 0 40px -18px var(--boost-hot);
+}
+.panel[data-state="open"] {
+  box-shadow:
+    0 0 0 1.5px rgb(255 233 168 / 0.5),
+    0 0 46px -14px var(--boost-hot);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 14px;
+}
+.title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-family: var(--display, inherit);
+  font-size: 1.25rem;
+  color: var(--gold-hi, #ffe9a8);
+}
+.bolt {
+  width: 0.75em;
+  height: 1.1em;
+  fill: var(--boost-hot);
+  filter: drop-shadow(0 0 6px rgb(255 200 90 / 0.8));
+}
+.hint,
+.small {
+  font-size: var(--fs-xs, 0.78rem);
+  color: var(--mute, #b6a6c9);
+}
+.note {
+  margin: 10px 0 0;
+  font-weight: 600;
+  color: var(--dim, #d9cde6);
+}
+
+.corners {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 12px;
+}
+@media (max-width: 420px) {
+  .corners {
+    grid-template-columns: 1fr;
+  }
+}
+.corner {
+  --c: var(--boost-red);
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  min-height: 84px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  text-align: left;
+  color: #fff8e2;
+  background: linear-gradient(160deg, color-mix(in oklab, var(--c) 42%, #14061f), color-mix(in oklab, var(--c) 14%, #14061f));
+  box-shadow:
+    0 0 0 1.5px color-mix(in oklab, var(--c) 70%, transparent),
+    0 0 26px -10px var(--c);
+  transition:
+    transform 160ms var(--ease, ease),
+    box-shadow 160ms var(--ease, ease),
+    opacity 160ms;
+}
+.corner[data-corner="BLUE"] {
+  --c: var(--boost-blue);
+}
+.corner:not(:disabled):hover {
+  transform: translateY(-1px);
+  box-shadow:
+    0 0 0 2px color-mix(in oklab, var(--c) 60%, var(--boost-hot)),
+    0 0 34px -6px var(--c);
+}
+.corner:not(:disabled):active {
+  transform: translateY(0) scale(0.985);
+}
+.corner:focus-visible {
+  outline: 2px solid var(--boost-hot);
+  outline-offset: 2px;
+}
+.corner:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.cornerTag {
+  font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  color: color-mix(in oklab, var(--c) 40%, #fff);
+}
+.cornerName {
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+.cost {
+  font-family: var(--f-mono, ui-monospace, monospace);
+  font-size: 0.92rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--boost-hot);
+}
+.cornerWhy {
+  font-size: var(--fs-xs, 0.78rem);
+  color: rgb(255 248 226 / 0.75);
+}
+
+.fair {
+  margin: 12px 0 0;
+  font-weight: 800;
+  line-height: 1.35;
+  color: #fff8e2;
+}
+
+.confirm {
+  --c: var(--boost-red);
+  margin-top: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: color-mix(in oklab, var(--c) 16%, #14061f);
+  box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--c) 65%, transparent);
+}
+.confirm[data-corner="BLUE"] {
+  --c: var(--boost-blue);
+}
+.confirm .fair {
+  margin-top: 8px;
+}
+.ask {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.ask strong {
+  color: var(--boost-hot);
+}
+.why {
+  margin: 8px 0 0;
+  font-weight: 700;
+  color: #ffb4b4;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+.go {
+  min-height: 44px;
+}
+.back {
+  min-height: 44px;
+}
+
+.message {
+  margin: 12px 0 0;
+  font-weight: 700;
+  color: #ffb4b4;
+}
+.message[data-ok] {
+  color: var(--boost-hot);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .corner {
+    transition: none;
+  }
+}
