@@ -93,7 +93,9 @@ export function lineupFor(game: ArenaGameId, commitHash: string, roster: readonl
 
 /**
  * A v4 Derby lineup (live Derby rounds from LIVE.derbyV4.at), a public function of the commitment:
- *  - the field is 2–10 runners (DERBY_V4.fieldOdds) drawn from DERBY_V4_ROSTER;
+ *  - the field is 2–10 runners (DERBY_V4.fieldOdds) drawn from DERBY_V4_ROSTER; live Derby rounds
+ *    from LIVE.derbyField5.at pass DERBY_FIELD5's odds and floor instead, for 5–10 runners. Earlier
+ *    rounds call it with the defaults, so they derive exactly what they did;
  *  - each runner's power is rating × condition (condition 0.65–1.35 this round, shown in the form
  *    guide); chances are proportional to power^k, one k per race, chosen so the strongest runner's
  *    chance lands on a target drawn in DERBY_V4.fav (40–60%; a match race 52–62%). Class tells: a
@@ -108,14 +110,14 @@ export function lineupFor(game: ArenaGameId, commitHash: string, roster: readonl
  *    about 0.65% (a price of up to about ×150);
  *  - odds are exact as always: every pick returns ≤ TARGET_RTP (multiplierFor).
  */
-export function lineupForDerbyV4(commitHash: string): Lineup {
+export function lineupForDerbyV4(commitHash: string, fieldOdds: Readonly<Record<number, number>> = DERBY_V4.fieldOdds, minField = 2): Lineup {
   const b = hexBytes(commitHash.toLowerCase());
   const next = stream(((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0);
   const u = () => next() / 4294967296;
   // the field size
   let roll = next() % 100;
   let n = 6;
-  for (const [k, w] of Object.entries(DERBY_V4.fieldOdds)) {
+  for (const [k, w] of Object.entries(fieldOdds)) {
     if (roll < w) {
       n = Number(k);
       break;
@@ -123,7 +125,7 @@ export function lineupForDerbyV4(commitHash: string): Lineup {
     roll -= w;
   }
   const pool = [...DERBY_V4_ROSTER];
-  n = Math.max(2, Math.min(n, DERBY_V4.maxField, pool.length));
+  n = Math.max(minField, Math.min(n, DERBY_V4.maxField, pool.length));
   for (let i = 0; i < n; i++) {
     const j = i + (next() % (pool.length - i));
     [pool[i], pool[j]] = [pool[j], pool[i]];
