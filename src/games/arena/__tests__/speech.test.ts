@@ -131,14 +131,14 @@ after(() => {
 });
 
 describe("the commentator's voice", () => {
-  it("speaks a steady line in one breath, in the booth's own voice and voicing", () => {
+  it("speaks a steady line in one breath, in the lead voice and the booth's own voicing", () => {
     fresh();
     assert.equal(sp.canSpeak(), true);
     sp.say(call("Comet leads by two lengths.", 0), 0, "molandak-race");
     assert.equal(engine.said.length, 1);
     const u = engine.said[0];
     const t = DELIVERY.booths.race.tiers[0];
-    assert.match(u.voice!.name, /Ryan/);
+    assert.match(u.voice!.name, /Guy/, "the American lead voice");
     assert.deepEqual([u.rate, u.pitch, u.volume], [t.rate, t.pitch, t.volume]);
     engine.start();
     assert.equal(sp.sayingNow(), "Comet leads by two lengths.");
@@ -146,24 +146,28 @@ describe("the commentator's voice", () => {
     assert.equal(sp.sayingNow(), null);
   });
 
-  it("gives each game its own voice", () => {
+  it("gives every game the same lead voice, in that game's own voicing", () => {
     fresh();
     sp.say(call("Jab, jab, and a right hand.", 0), 0, "chog-fight");
-    assert.match(engine.said[0].voice!.name, /Guy/);
+    const chog = engine.said[0];
+    assert.match(chog.voice!.name, /Guy/);
     fresh();
     sp.say(call("Jab, jab, and a right hand.", 0), 0, "moncock-fight");
-    assert.match(engine.said[0].voice!.name, /William/);
+    const moncock = engine.said[0];
+    assert.match(moncock.voice!.name, /Guy/);
+    assert.notDeepEqual([chog.rate, chog.pitch], [moncock.rate, moncock.pitch], "each booth still sounds its own");
   });
 
   it("says the analyst's lines in the analyst's voice, the play-by-play's in theirs", () => {
-    // the test device has four male voices: Graham and Leon (Moncock's booth, two men) get two of them
+    // the test device has four male voices: Graham and Leon (Moncock's booth, two men) get two of them,
+    // Graham the American lead
     fresh();
     sp.say({ ...call("Graham on the call.", 0), voice: "pbp", speaker: "Graham Ashby" }, 0, "moncock-fight");
     const pbp = engine.said[0];
     fresh();
     sp.say({ ...call("Leon on the analysis.", 0), voice: "colour", speaker: "Leon Okafor" }, 0, "moncock-fight");
     const col = engine.said[0];
-    assert.match(pbp.voice!.name, /William/);
+    assert.match(pbp.voice!.name, /Guy/);
     assert.ok(col.voice, "the analyst has a voice");
     assert.notEqual(col.voice!.name, pbp.voice!.name, "two people, two voices");
     // Kat (a woman) with only male voices on the device: a voice of her own, pitched up towards hers
