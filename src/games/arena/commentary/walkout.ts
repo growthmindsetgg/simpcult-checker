@@ -15,6 +15,8 @@ import { fnv, schedule, type Call, type Pools, type Slot } from "./core";
 
 /** fighters this close in the betting (win chance, either way) are billed as level */
 const EVEN_WITHIN = 0.04;
+/** the longest a billing line may run (ms): leaves each walk room for the intro, the billing and a pick line */
+const BILLING_MAX_MS = 2800;
 
 export const WALKOUT_LINES: Pools = {
   open: [
@@ -49,7 +51,7 @@ export const WALKOUT_LINES: Pools = {
     "{A} is the underdog, with everything to prove.",
     "{A}, the outsider tonight, looks relaxed.",
     "The underdog, {a}, doesn't look worried at all.",
-    "{A} comes in as the underdog. A big payday if the upset comes.",
+    "{A}, the underdog, has nothing to lose.",
   ],
   even: [
     "{A} and {b} are nearly level in the betting.",
@@ -89,11 +91,12 @@ export function walkoutCalls(lineup: Lineup, opts: WalkoutOpts = {}): Call[] {
   const even = Math.abs((chance[0] ?? 0.5) - (chance[1] ?? 0.5)) <= EVEN_WITHIN;
   const fav = (chance[0] ?? 0) >= (chance[1] ?? 0) ? 0 : 1;
   const names = [red, blue];
-  const seed = fnv(`walkout:${red}:${blue}:${opts.slot ?? 0}`);
+  // the weights change every round, so the same pair meeting again is called differently
+  const seed = fnv(`walkout:${red}:${blue}:${lineup.entrants.map((e) => e.weight).join(",")}:${opts.slot ?? 0}`);
   const [w0, w1] = ENTRANCE.walkAt;
   const slots: Slot[] = [];
-  const add = (at: number, priority: number, defer: number, pool: string, vars: Record<string, string>, kind: Call["kind"] = "intro", lane?: number) =>
-    slots.push({ at, kind, priority, defer, write: () => ({ pool, vars, lane }) });
+  const add = (at: number, priority: number, defer: number, pool: string, vars: Record<string, string>, kind: Call["kind"] = "intro", lane?: number, maxMs?: number) =>
+    slots.push({ at, kind, priority, defer, maxMs, write: () => ({ pool, vars, lane }) });
 
   const billing = (s: 0 | 1) => (even ? "even" : s === fav ? "fav" : "dog");
   const vars = (s: 0 | 1) => ({ a: names[s], b: names[1 - s], red, blue, fav: names[fav], dog: names[1 - fav] });
@@ -102,12 +105,13 @@ export function walkoutCalls(lineup: Lineup, opts: WalkoutOpts = {}): Call[] {
   add(ENTRANCE.darkMs[0], 7, 600, "open", vars(0));
   add(w0 + 400, 9, 900, "red", vars(0), "intro", 0);
   // level fighters: one "even" line, with the blue corner, rather than two
-  if (!even) add(w0 + WALK.aisle[0] + 900, 5, 1500, billing(0), vars(0), "intro", 0);
+  // billing lines stay short so a backed fighter's line still fits as he climbs in
+  if (!even) add(w0 + WALK.aisle[0] + 900, 5, 1500, billing(0), vars(0), "intro", 0, BILLING_MAX_MS);
   add(w1 + WALK.posTop[0], 9, 900, "blue", vars(1), "intro", 1);
-  add(w1 + WALK.aisle[0] + 900, even ? 4 : 5, 1500, billing(1), vars(1), "intro", 1);
+  add(w1 + WALK.aisle[0] + 900, even ? 4 : 5, 1500, billing(1), vars(1), "intro", 1, BILLING_MAX_MS);
   add(ENTRANCE.lightsUp[0], 8, 900, even ? "tapeEven" : "tape", vars(0), "intro");
   for (const s of [0, 1] as const) {
-    if (opts.picks?.includes(s)) add([w0, w1][s] + WALK.climb[0], 3, 1200, "pick", vars(s), "pick", s);
+    if (opts.picks?.includes(s)) add([w0, w1][s] + WALK.climb[0], 3, 1500, "pick", vars(s), "pick", s);
   }
   // every line is done by the bell, where the fight's own intro line starts
   const out = schedule(slots, WALKOUT_LINES, seed, ENTRANCE.windowMs - COMMENTARY.tailMs - 200);

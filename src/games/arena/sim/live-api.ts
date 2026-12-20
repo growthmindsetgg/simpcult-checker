@@ -65,7 +65,8 @@ async function grant(address: string, amount: number) {
   if (r.status !== 200) throw new Error(`grant failed ${r.status} ${JSON.stringify(r.body)}`);
 }
 // the game whose betting has the most time left (one of the three always has a minute or more)
-const pickGame = (): LiveGame => roundsAt(Date.now()).sort((a, b) => b.lockAt - a.lockAt)[0].game;
+/** the round to test: LIVE_GAME (e.g. molandak-race) or the open round that closes last */
+const pickGame = (): LiveGame => (process.env.LIVE_GAME as LiveGame | undefined) ?? roundsAt(Date.now()).sort((a, b) => b.lockAt - a.lockAt)[0].game;
 let G: LiveGame = pickGame();
 const pub = async (game: LiveGame = G) => (await call<LivePublic>(null, `/api/games/arena/live?game=${game}&k=${Date.now()}`)).body;
 

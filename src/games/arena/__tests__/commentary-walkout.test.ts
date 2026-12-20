@@ -61,10 +61,15 @@ describe("Chog Fight walk-out call", () => {
   });
 
   it("says a line for each backed fighter, and nothing about who wins", () => {
-    const L = lineupFor("chog-fight", hashes[3]);
-    for (const picks of [[0], [1], [0, 1]]) {
-      const calls = walkoutCalls(L, { picks });
-      for (const p of picks) assert.ok(calls.some((c) => c.pick && c.lane === p && c.text.includes(L.entrants[p].name)), `a line for pick ${p}`);
+    for (const h of hashes.slice(0, 40)) {
+      const L = lineupFor("chog-fight", h);
+      for (const picks of [[0], [1], [0, 1]]) {
+        const calls = walkoutCalls(L, { picks });
+        for (const p of picks) assert.ok(calls.some((c) => c.pick && c.lane === p && c.text.includes(L.entrants[p].name)), `a line for pick ${p} (${L.entrants.map((e) => e.name)})`);
+        // the room's lines are the same whatever you back
+        const base = walkoutCalls(L).map((c) => c.text);
+        assert.deepEqual(calls.filter((c) => !c.pick).map((c) => c.text), base, "your picks never change the room's lines");
+      }
     }
     for (const lines of Object.values(WALKOUT_LINES)) for (const t of lines) {
       assert.doesNotMatch(t, BANNED);

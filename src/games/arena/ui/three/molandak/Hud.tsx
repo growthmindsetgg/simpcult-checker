@@ -269,9 +269,13 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
     if (f.round && d.gap && f.t - L.gapAt > 0.14) {
       L.gapAt = f.t;
       const st = f.story;
+      // once the winner is home every gap is the finish margin (where each was as the winner hit the
+      // line): measured against a winner easing up past the post, the gaps of those still running
+      // would shrink and jump
+      const home = f.place.some((p) => p >= 0);
       f.order.forEach((lane, k) => {
         let g: string;
-        if (f.place[lane] >= 0 && st) g = f.place[lane] === 0 ? (held ? "PHOTO" : "WIN") : `+${st.behind[lane].toFixed(1)}`;
+        if ((f.place[lane] >= 0 || home) && st) g = f.place[lane] === 0 ? (held ? "PHOTO" : "WIN") : `+${st.behind[lane].toFixed(1)}`;
         else if (k === 0) g = f.started ? "LEAD" : "";
         else g = `+${Math.max(0, (f.s[lead] - f.s[lane]) / LENGTH_M).toFixed(1)}`;
         if (e.rows[lane].gap.textContent !== g) e.rows[lane].gap.textContent = g;

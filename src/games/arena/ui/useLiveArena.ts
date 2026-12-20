@@ -294,9 +294,10 @@ export function useLiveArena(game: LiveGame) {
       return;
     }
     shown.current = si.slot;
-    // the show starts on the bell the walk-outs counted down to (if that's within 3 s of today's estimate)
+    // Chog Fight's show starts on the bell its walk-outs counted down to (if that's within 3 s of
+    // today's estimate); the other shows start off the freshest clock estimate, as always
     const est = performance.now() - (serverNow() - si.lockAt);
-    const anchor = lockPerf.current?.slot === si.slot && Math.abs(lockPerf.current.at - est) <= 3_000 ? lockPerf.current.at : est;
+    const anchor = si.game === "chog-fight" && lockPerf.current?.slot === si.slot && Math.abs(lockPerf.current.at - est) <= 3_000 ? lockPerf.current.at : est;
     const intoShow = performance.now() - anchor;
     const won = shownPicks.length ? shownPicks.includes(rv.winner) : null;
     arenaShow.set({
