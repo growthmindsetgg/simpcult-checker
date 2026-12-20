@@ -173,7 +173,17 @@ export type Call = {
   voice?: Voice;
   speaker?: string;
   energy?: Energy;
+  /**
+   * The template the line was dealt from and the facts that filled it (only the ones it uses), so
+   * the pre-recorded voice (ui/clips.ts) can say exactly this line from its clips: the template's
+   * recorded parts with each hole's value spliced in. Set on every dealt line; never changes the
+   * text, the timing or anything else.
+   */
+  line?: Spoken;
 };
+
+/** a dealt line's template and the values of its holes ({a} → vars.a) */
+export type Spoken = { tpl: string; vars: Readonly<Record<string, string>> };
 
 export type CommentaryOpts = {
   /** the viewer's entrant (-1 or absent: none); a few lines mention it */
@@ -293,7 +303,7 @@ export function fill(t: string, v: Vars): string {
  * preference, never a filter: if any line of the pool fits, one is dealt. A template with no
  * tier (a line swapped in at runtime) counts as any tier.
  */
-export function dealer(pools: Pools, seed: number, tiers?: Tiers) {
+export function dealer(pools: Pools, seed: number, tiers?: Tiers): Dealer {
   const minTier = COMMENTARY.intensity.minTierLines;
   const used = new Set<string>();
   const decks = new Map<string, { order: number[]; next: number }>();
@@ -313,7 +323,8 @@ export function dealer(pools: Pools, seed: number, tiers?: Tiers) {
     return d;
   };
   /** the next template of `pool` that has its facts, takes at most `maxMs` to say and is nearest the tier `want` */
-  return (pool: string, vars: Vars, maxMs = Infinity, want?: Intensity): string | null => {
+  const deal = (pool: string, vars: Vars, maxMs = Infinity, want?: Intensity): string | null => {
+    deal.last = null;
     const list = pools[pool];
     if (!list?.length) return null;
     const d = deck(pool);
@@ -336,8 +347,21 @@ export function dealer(pools: Pools, seed: number, tiers?: Tiers) {
     const [k, t, text] = ok.find((x) => x[3] <= r)!;
     d.next = (d.next + k + 1) % d.order.length;
     used.add(t);
+    deal.last = spokenOf(t, vars);
     return text;
   };
+  deal.last = null as Spoken | null;
+  return deal;
+}
+
+/** a dealer: deals a line's text; `last` is the template and facts of the line it last dealt (null when it dealt none) */
+export type Dealer = ((pool: string, vars: Vars, maxMs?: number, want?: Intensity) => string | null) & { last: Spoken | null };
+
+/** the template and the values of the holes it uses (lower-cased keys, as fill reads them) */
+export function spokenOf(tpl: string, vars: Vars): Spoken {
+  const out: Record<string, string> = {};
+  for (const k of needs(tpl)) out[k] = vars[k] ?? "";
+  return { tpl, vars: out };
 }
 
 /** how long each of a pool's usable lines takes to say with these facts (ms, longest first) */
@@ -439,6 +463,7 @@ export function schedule(slots: Slot[], pools: Pools, seed: number, end: number,
       hold: Math.round(speakMs(text) * pace),
       pool: p.draft.pool,
     };
+    if (deal.last) c.line = deal.last;
     if (p.draft.lane !== undefined) c.lane = p.draft.lane;
     if (p.draft.other !== undefined) c.other = p.draft.other;
     if (p.draft.lengths !== undefined) c.lengths = p.draft.lengths;
@@ -476,6 +501,7 @@ export function weavePick(
     const text = deal(d.pool, d.vars, maxMs, intensity);
     if (!text) return null;
     const c: Call = { at: Math.round(at), text, kind: "pick", priority: 1, intensity, hold: Math.round(speakMs(text) * pace), pick: true, pool: d.pool };
+    if (deal.last) c.line = deal.last;
     if (d.lane !== undefined) c.lane = d.lane;
     if (d.place !== undefined) c.place = d.place;
     if (d.lengths !== undefined) c.lengths = d.lengths;

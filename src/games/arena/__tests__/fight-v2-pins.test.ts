@@ -19,12 +19,14 @@
  * stripped, and the bell's new name lines left out of the bank, every v2 call (both booths, both
  * paces, 160 shows) is byte-identical to the call before it (19256a58… and 9f2157b1… above it);
  * cues and show clock unchanged.
+ * And the pre-recorded voice (v0.7): every call carries `line` (its template and facts, for the
+ * clips). Left out of the digest like any new field: without it the calls are byte-identical.
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 import { fightScript, lineupFor } from "../engine";
-import { fightCalls } from "../commentary";
+import { fightCalls, type Call } from "../commentary";
 import { fightFrame, fightPlan, showDuration, skipTo } from "../ui/timeline";
 import { fightCues } from "../ui/conductor";
 
@@ -34,6 +36,9 @@ const hexOf = (s: string) => createHash("sha256").update(s).digest("hex");
 const OLD = ["phase", "round", "rounds", "nextRound", "roundClockMs", "roundLength", "roundLeftMs", "breakT", "cardT", "bellMs", "event", "eventT", "hp", "stats", "down", "momentum", "callout", "koT", "koMs", "koPart", "koCount", "replay"] as const;
 const STAT = ["thrown", "landed", "big", "blocked", "dodged", "knockdowns", "damage"] as const;
 const pickStats = (st: readonly Record<string, number>[]) => st.map((x) => STAT.map((k) => x[k]));
+/** a call as it was before v0.7: `line` (the clips' template and facts) is new and left out */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+const old = (calls: Call[]) => calls.map(({ line, ...c }) => c);
 
 function digests(game: "moncock-fight" | "chog-fight") {
   const hc = createHash("sha256");
@@ -42,7 +47,7 @@ function digests(game: "moncock-fight" | "chog-fight") {
   for (let i = 0; i < 40; i++) {
     const lu = lineupFor(game, hexOf(`pin2-${game}:${i}`));
     const s = fightScript(bytesOf(`pin2-${game}-script:${i}`), i % 2);
-    hc.update(JSON.stringify([fightCalls(s, lu), fightCalls(s, lu, { pick: i % 2 }), fightCalls(s, lu, { pick: 1 - (i % 2), picks: [0, 1], pace: 2.5 })]));
+    hc.update(JSON.stringify([old(fightCalls(s, lu)), old(fightCalls(s, lu, { pick: i % 2 })), old(fightCalls(s, lu, { pick: 1 - (i % 2), picks: [0, 1], pace: 2.5 }))]));
     for (const won of [null, true, false]) hq.update(JSON.stringify(fightCues(s, game, won).map((c) => [c.at, c.name])));
     const p = fightPlan(s);
     hf.update(JSON.stringify([showDuration(s), skipTo(s), p.koHit, p.koStart, p.total, p.roundStart, p.roundEnd, p.hpAfter, p.statsAfter.map((x) => pickStats(x as unknown as Record<string, number>[]))]));

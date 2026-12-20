@@ -199,6 +199,7 @@ function weave(calls: Call[], o: TwoHanded, pace: number): Call[] {
     const text = deal(d.pool, { ...common, ...d.vars }, maxMs, intensity);
     if (!text) return null;
     const c: Call = { at: Math.round(at), text, kind: d.kind ?? (voice === "colour" ? "colour" : "throw"), priority: 1, intensity, hold: Math.round(speakMs(text) * pace), pool: d.pool, voice };
+    if (deal.last) c.line = deal.last;
     if (d.lane !== undefined) c.lane = d.lane;
     if (d.other !== undefined) c.other = d.other;
     if (d.place !== undefined) c.place = d.place;

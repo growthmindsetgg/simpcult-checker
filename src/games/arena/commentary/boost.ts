@@ -15,7 +15,7 @@
 import { BOXING_LINES } from "./boxingLines";
 import { crewOf, energyOf, type BoothKey } from "./booth";
 import { COMMENTARY } from "./config";
-import { fill, fnv, heatOf, rng, speakMs, type Call, type Energy, type Pools } from "./core";
+import { fill, fnv, heatOf, rng, speakMs, spokenOf, type Call, type Energy, type Pools } from "./core";
 import { FIGHT_LINES } from "./fightLines";
 
 /** a boost's call: a Call (on the show clock at `at`), always the analyst's */
@@ -51,7 +51,11 @@ export function boostCall(game: string, name: string, seed: number | string, opt
   const lines = boostLines(game, name);
   if (!b || !lines.length) return null;
   const s = fnv(`boost:${game}:${name}:${typeof seed === "number" ? seed >>> 0 : seed}`);
-  const text = lines[Math.floor(rng(s)() * lines.length)];
+  const pickAt = Math.floor(rng(s)() * lines.length);
+  const text = lines[pickAt];
+  // the same templates boostLines filled, in the same order: lines[i] is tpls[i] filled
+  const vars = { a: name, pbp: crewOf(b.booth).pbp.short };
+  const tpls = (b.lines.boost ?? []).filter((t) => fill(t, vars).length <= COMMENTARY.maxChars);
   const intensity = heatOf(b.heat, "boost");
   const call: BoostCall = {
     at: Math.round(opts.at ?? 0),
@@ -66,5 +70,6 @@ export function boostCall(game: string, name: string, seed: number | string, opt
     energy: energyOf({ intensity, pool: "boost" }, "colour"),
   };
   if (opts.lane !== undefined) call.lane = opts.lane;
+  if (tpls[pickAt] !== undefined && fill(tpls[pickAt], vars) === text) call.line = spokenOf(tpls[pickAt], vars);
   return call;
 }
