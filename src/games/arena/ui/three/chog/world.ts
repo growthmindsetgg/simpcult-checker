@@ -5,8 +5,15 @@
  * During a round every pose, flash, shake and HP value is a pure function of the show clock
  * (`arenaShow.elapsed()`), so the 3D show ends exactly when the shell's timeline does. Between
  * rounds the fighters ease back to their idle from wherever the last show left them.
+ *
+ * Fight night (Chog only): in the last seconds of betting the ring walks are staged off the time
+ * to the bell (`arenaShow` closesAt; chog/entrance.ts): lights down, the big screen, pyro, each
+ * fighter down the aisle into its corner, the tale of the tape. The referee (chog/referee.ts) and
+ * the corner teams (chog/corner.ts) work the whole show from chog/ringside.ts; the broadcast
+ * graphics are chog/broadcast.ts over the shared overlay. No award is worn before the result: the
+ * winner's medal is hung after the result card (ringside.ts awardAt).
  */
-import { Group, MathUtils, Mesh, MeshStandardMaterial, PerspectiveCamera, Vector3, type Texture, type WebGLRenderer } from "three";
+import { Color, Group, MathUtils, Mesh, MeshStandardMaterial, PerspectiveCamera, Vector3, type ShaderMaterial, type Texture, type WebGLRenderer } from "three";
 import type { Lineup } from "../../../engine";
 import { arenaShow } from "../../showStore";
 import { FIGHT, fightFrame, fightOf, fightPlan, type FightFrame, type FightPlan } from "../../timeline";
@@ -14,11 +21,19 @@ import { shotAt, traumaAt } from "../fight/director";
 import { FightOverlay, screenBox, type ScreenBox } from "../fight/overlay";
 import { Confetti, DizzyStars, Dust, FloorDisc, HpBar, ImpactStar, Spray } from "./fx";
 import { ARENA_GAMES } from "../../../config";
-import { lookFor, type Quirk } from "../looks";
+import { lookFor, type ChogWalkout, type Quirk } from "../looks";
+import { newMood } from "../crowd/mood";
 import { DEFAULT_COLORS, STANCE_X } from "./palette";
-import { Pose, powerOf, relax, showPoses, smooth, type ShowSample } from "./pose";
+import { Pose, corner as cornerPose, powerOf, relax, showPoses, smooth, type ShowSample } from "./pose";
 import { ChogFighter, ChogKit } from "./rig";
 import { RingSet } from "./set";
+import { cornerYaw, entranceMood, preShowAt, type PreFrame, type Walker } from "./entrance";
+import { awardAt, cornerAt, refereeAt, refereePre, type Body, type Corner } from "./ringside";
+import { Referee } from "./referee";
+import { CornerTeams } from "./corner";
+import { Venue } from "./venue";
+import { ChogBroadcast, type CardInfo } from "./broadcast";
+import { EXPR } from "./textures";
 
 /** before a lineup arrives: the first two of the house roster (whose colours DEFAULT_COLORS are) */
 const DEFAULT_IDS = ARENA_GAMES["chog-fight"].roster.slice(0, 2).map((c) => c.id);
@@ -32,7 +47,12 @@ const BODY_GAP = 0.6;
 export type Tier = { quality: "high" | "mid"; constrained: boolean; reducedMotion: boolean };
 
 const damp = (a: number, b: number, lambda: number, dt: number) => MathUtils.damp(a, b, lambda, dt);
-const DEV_CAM = process.env.NODE_ENV !== "production" && typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("ccam") : null;
+const DEV = process.env.NODE_ENV !== "production" && typeof window !== "undefined";
+const DEV_CAM = DEV ? new URLSearchParams(window.location.search).get("ccam") : null;
+/** each fighter's facing in the ring (along the fight line) */
+const YAW0 = [Math.PI / 2, -Math.PI / 2] as const;
+/** the crowd's reaction lag in the pre-show (as in the fight: the slowest react this much later) */
+const LAG_MS = 320;
 
 export class ChogWorld {
   group = new Group();
@@ -67,10 +87,25 @@ export class ChogWorld {
   private barA = 0;
   private conf = { age: -1, fade: 0, x: 0 };
   private dizzyAmt = 0;
-  private cam = { d: 4, tx: 0, ty: 0.7, el: 0.2, az: 0, init: false };
+  private cam = { d: 4, tx: 0, ty: 0.7, tz: 0, el: 0.2, az: 0, init: false };
   private v = new Vector3();
   private v2 = new Vector3();
   private warm = true;
+  // fight night: the referee, the corners, the venue, the pay-per-view graphics
+  private ref: Referee;
+  private crew: CornerTeams;
+  private venue: Venue;
+  private cast = new ChogBroadcast();
+  private endPose = new Pose();
+  private walkout: [ChogWalkout, ChogWalkout] = ["robe", "robe"];
+  private moodNow = newMood();
+  private moodEarlier = newMood();
+  private spill0 = new Color();
+  private amb0 = new Color();
+  /** the referee between rounds eases to his spot from wherever the last show left him */
+  private refAt = { x: 0, z: -1.16, yaw: 0, init: false };
+  private heads: [Vector3, Vector3] = [new Vector3(), new Vector3()];
+  private torsos: [Vector3, Vector3] = [new Vector3(), new Vector3()];
 
   setReducedMotion(v: boolean) {
     this.tier = { ...this.tier, reducedMotion: v };
@@ -93,7 +128,17 @@ export class ChogWorld {
       b.mesh.material.uniforms.uColor.value.set("#ffd166");
     }
     if (this.dust) this.group.add(this.dust.points);
-    this.group.add(this.overlay.group);
+    this.ref = new Referee(this.kit, high);
+    this.crew = new CornerTeams(tier.quality, tier.constrained);
+    this.venue = new Venue(tier.quality, tier.constrained);
+    this.group.add(this.ref.root, this.crew.group, this.venue.group);
+    // Chog draws its own round and winner cards (broadcast.ts); the shared overlay keeps the rest
+    this.overlay.cards = false;
+    this.overlay.winCard = false;
+    this.group.add(this.overlay.group, this.cast.group);
+    const cu = (this.set.crowd.mesh.material as ShaderMaterial).uniforms;
+    this.spill0.copy(cu.uSpillCol.value as Color);
+    this.amb0.copy(cu.uAmb.value as Color);
     this.bars[1].mesh.material.uniforms.uMirror.value = 1;
     this.recolor(null);
   }
@@ -105,6 +150,7 @@ export class ChogWorld {
       const look = lookFor(e?.id ?? DEFAULT_IDS[s]);
       this.colors[s] = { ...c };
       this.quirks[s] = look.quirk;
+      this.walkout[s] = look.walkout;
       this.fighters[s].setColors(c.body, c.accent, look);
       this.bars[s].mesh.material.uniforms.uColor.value.set(c.accent).multiplyScalar(1.25);
     }
@@ -184,48 +230,86 @@ export class ChogWorld {
     // the real frame (HUD, outro), and the moment the fighters are drawn at (earlier during the replay)
     const real = plan ? fightFrame(plan.script, Math.max(0, ms)) : null;
     const poseMs = real?.replay ? real.replay.ms : ms;
+    // every fighter you back is marked; backing both marks both (and lights neither as "the" pick)
+    const picks: number[] = (st.picks ?? [st.pick]).filter((p) => p === 0 || p === 1);
+    const backed = (s: number) => picks.includes(s);
+    const lead = picks.length === 1 ? picks[0] : -1;
+
+    /* fight night: the ring walks, off the time to the bell (unknown in solo play: the room as it is) */
+    const devPre = DEV ? (window as Window & { __chogPre?: number }).__chogPre : undefined;
+    const toBell = round || st.game !== "chog-fight" ? null : typeof devPre === "number" ? devPre : st.closesAt != null ? st.closesAt - performance.now() : null;
+    const pre = round ? null : preShowAt(toBell);
+    const walking = !!pre && pre.on && (pre.gone || pre.walkers[0].shown || pre.walkers[1].shown);
 
     /* poses */
     let sample: ShowSample | null = null;
     if (round && plan) {
-      sample = showPoses(this.poses, plan, round.winner, poseMs, t, st.pick, rm, this.quirks);
+      sample = showPoses(this.poses, plan, round.winner, poseMs, t, lead, rm, this.quirks);
+    } else if (walking && pre) {
+      for (const s of [0, 1] as const) this.walkPose(s, pre.walkers[s], t);
     } else {
       const k = this.warm ? 1 : 1 - Math.exp(-5 * dt);
       for (const s of [0, 1] as const) {
-        relax(this.idle[s], t, s, st.pick === s, this.quirks[s]);
+        relax(this.idle[s], t, s, backed(s), this.quirks[s]);
         this.poses[s].lerp(this.idle[s], k);
         this.poses[s].face = this.idle[s].face;
         this.poses[s].eyes = this.idle[s].eyes;
       }
     }
     this.warm = false;
-    this.fighters[0].apply(this.poses[0]);
-    this.fighters[1].apply(this.poses[1]);
-    this.fighters[0].keepInside(this.poses[0]);
-    this.fighters[1].keepInside(this.poses[1]);
-    this.separate();
+    // the corners between rounds (the stool, the crew), and the walk-out robe
+    const cf = sample ? sample.frame : null;
+    const corners: [Corner, Corner] = [cornerAt(cf, pre, 0), cornerAt(cf, pre, 1)];
+    for (const s of [0, 1] as const) {
+      const f = this.fighters[s];
+      f.root.rotation.y = YAW0[s];
+      f.root.visible = true;
+      f.apply(this.poses[s]);
+      f.keepInside(this.poses[s]);
+      f.sit(corners[s].sit);
+      // no award in the ring: the winner's medal goes on after the result is announced
+      const w = walking && pre ? pre.walkers[s] : null;
+      f.extras(this.walkout[s], w && w.shown ? w.robe : 0, "medal", round ? awardAt(s, round.winner, real) : 0);
+    }
+    if (walking && pre) {
+      for (const s of [0, 1] as const) this.place(s, pre.walkers[s], pre.gone);
+    } else this.separate();
+    for (const s of [0, 1] as const) {
+      this.fighters[s].torso.getWorldPosition(this.torsos[s]);
+      this.fighters[s].headWorld(this.heads[s]);
+    }
 
     /* floor discs follow the feet; the pick ring glows under the backed fighter */
     for (const s of [0, 1] as const) {
       const d = this.discs[s];
       // the disc sits under the body's middle, wherever the pose has taken it (a KO'd chog included)
-      this.fighters[s].torso.getWorldPosition(this.v);
-      d.mesh.position.x = this.v.x;
-      d.mesh.position.z = this.v.z;
+      const root = this.fighters[s].root;
+      d.mesh.position.x = this.torsos[s].x;
+      d.mesh.position.z = this.torsos[s].z;
+      d.mesh.position.y = root.position.y + 0.003;
+      d.mesh.visible = root.visible;
       const fallen = this.poses[s].fall;
       d.mesh.material.uniforms.uSpread.value = 1;
       d.mesh.scale.setScalar(1 + fallen * 0.5);
-      this.pick[s] = damp(this.pick[s], st.pick === s ? 1 : 0, 6, dt);
+      this.pick[s] = damp(this.pick[s], backed(s) ? 1 : 0, 6, dt);
       d.mesh.material.uniforms.uPick.value = this.pick[s];
       d.mesh.material.uniforms.uTime.value = t;
     }
-    const picked = st.pick === 0 || st.pick === 1 ? (st.pick as 0 | 1) : null;
-    const pickI = picked !== null ? (round ? 14 : 24) : 0;
-    this.set.pick.intensity = damp(this.set.pick.intensity, pickI, 5, dt);
-    if (picked !== null) {
-      const px = this.fighterX(picked);
-      this.set.pickTarget.position.set(px, 0.6, 0);
-      this.set.pick.position.set(px * 0.6, 4.2, 2.4);
+    if (walking && pre && pre.focus >= 0 && pre.follow > 0.01) {
+      // the follow spot on the fighter walking out
+      const at = this.torsos[pre.focus as 0 | 1];
+      this.set.pickTarget.position.set(at.x, at.y + 0.2, at.z);
+      this.set.pick.position.set(at.x * 0.5, 4.6, at.z + 2.4);
+      this.set.pick.intensity = 38 * pre.follow;
+    } else {
+      const picked = lead === 0 || lead === 1 ? (lead as 0 | 1) : null;
+      const pickI = picked !== null ? (round ? 14 : 24) * (pre ? pre.ring : 1) : 0;
+      this.set.pick.intensity = damp(this.set.pick.intensity, pickI, 5, dt);
+      if (picked !== null) {
+        const px = this.fighterX(picked);
+        this.set.pickTarget.position.set(px, 0.6, 0);
+        this.set.pick.position.set(px * 0.6, 4.2, 2.4);
+      }
     }
 
     /* HP bars, the impact star, the shake */
@@ -295,10 +379,28 @@ export class ChogWorld {
       this.spray.show(this.v, -1, 0, 1, 0, false, bufferHeight);
       this.canvasDust.show(this.v, -1, 0, 1, 0, true, bufferHeight);
     }
-    this.set.key.intensity = this.keyBase * (1 + 0.9 * flash * (rm ? 0.3 : 1));
+    // the ring's lights (down for the walk-outs)
+    const ringL = pre ? pre.ring : 1;
+    const house = pre ? pre.house : 1;
+    this.set.key.intensity = this.keyBase * ringL * (1 + 0.9 * flash * (rm ? 0.3 : 1));
+    this.set.rimA.intensity = this.set.base.rimA * (0.4 + 0.6 * ringL);
+    if (this.set.rimB) this.set.rimB.intensity = this.set.base.rimB * (0.4 + 0.6 * ringL);
+    this.set.hemi.intensity = this.set.base.hemi * (0.45 + 0.55 * ringL);
+    const cu = (this.set.crowd.mesh.material as ShaderMaterial).uniforms;
+    (cu.uSpillCol.value as Color).copy(this.spill0).multiplyScalar(house);
+    (cu.uAmb.value as Color).copy(this.amb0).multiplyScalar(0.55 + 0.45 * house);
     // the crowd: its mood is a pure function of the plan and the real show clock (it watches the replay live)
     this.v4.set(0.5 * (this.at[0] + this.at[1]), 0.9, 0);
-    this.set.crowd.fight(round ? plan : null, ms, t, this.v4, rm);
+    if (pre && pre.on) {
+      // the ring walks: up for each fighter, phones out (Chog only)
+      if (pre.focus >= 0) this.v4.copy(this.torsos[pre.focus as 0 | 1]);
+      entranceMood(pre, this.moodNow);
+      entranceMood(preShowAt(toBell === null ? null : toBell + LAG_MS), this.moodEarlier);
+      this.set.crowd.update(this.moodNow, this.moodEarlier, t, this.v4, rm);
+    } else this.set.crowd.fight(round ? plan : null, ms, t, this.v4, rm);
+
+    /* the referee, the corners, the venue */
+    this.officials(plan, sample, poseMs, round?.winner ?? 0, pre, corners, t, dt, bufferHeight, rm);
     for (const s of [0, 1] as const) {
       const bar = this.bars[s];
       // the bars step aside for the replay and the winner's card
@@ -364,7 +466,7 @@ export class ChogWorld {
     }
 
     /* camera: the director's shot, framed for the canvas aspect, shaken on impacts */
-    this.direct(camera, aspect, t, dt, ms, real, plan, round?.winner ?? 0, rm);
+    this.direct(camera, aspect, t, dt, ms, real, plan, round?.winner ?? 0, rm, walking ? pre : null);
     const shake = Math.min(1, trauma) ** 2 * (rm ? 0.25 : 1);
     if (shake > 1e-4) {
       const sm = ms > 0 ? ms : 0;
@@ -377,6 +479,7 @@ export class ChogWorld {
     /* the broadcast graphics (the knockdown and KO plates keep clear of the fighters) */
     const L = st.lineup;
     const boxes = round && real && (real.phase === "ko" || real.down) ? ([this.bodyBox(camera, 0), this.bodyBox(camera, 1)] as [ScreenBox | null, ScreenBox | null]) : undefined;
+    this.overlay.avoidAlso = boxes ? this.refBox(camera) : null;
     this.overlay.update(
       camera,
       round ? real : null,
@@ -385,6 +488,126 @@ export class ChogWorld {
       rm,
       boxes,
     );
+    this.cast.update(camera, pre && pre.on ? pre : null, round ? real : null, plan, this.cardInfo(L, round?.winner ?? 0), rm);
+  }
+
+  /** the lineup's names, colours, pay-outs and chances, for the screen and the graphics */
+  private cardInfo(L: Lineup | null, winner: number): CardInfo {
+    const e = [L?.entrants[0], L?.entrants[1]];
+    const total = L?.total ?? 0;
+    return {
+      names: [e[0]?.name ?? "Chog", e[1]?.name ?? "Chog"],
+      colors: [this.colors[0].accent, this.colors[1].accent],
+      odds: [e[0]?.multiplier ?? null, e[1]?.multiplier ?? null],
+      chance: [e[0] && total > 0 ? e[0].weight / total : null, e[1] && total > 0 ? e[1].weight / total : null],
+      winner,
+    };
+  }
+
+  /**
+   * A fighter on its ring walk: square to its heading (the root turns, so the legs stride where it
+   * goes), arms swinging, high knees up the steps, a duck through the ropes, arms up to the crowd,
+   * then into the corner pose the bell's first frame starts from (the intro's: chog/pose.ts).
+   */
+  private walkPose(s: 0 | 1, w: Walker, t: number) {
+    const o = this.poses[s];
+    const end = this.endPose;
+    relax(end, t, s, false, this.quirks[s]);
+    end.fwd = -0.2;
+    cornerPose(end, 1, t, s, 0);
+    if (w.ring >= 1 || !w.shown) {
+      o.copy(end);
+      return;
+    }
+    relax(o, t, s, false, this.quirks[s]);
+    o.fwd = o.back = o.turn = 0;
+    o.look = 0;
+    o.hy *= 0.3;
+    const g = w.gait;
+    const sw = Math.sin(w.stride * 7.4);
+    const amp = 0.5 + 0.45 * w.climb;
+    o.lN = amp * g * sw - 0.35 * w.climb;
+    o.lF = -amp * g * sw - 0.35 * w.climb;
+    o.lift = 0.03 * g * Math.abs(sw);
+    o.aN.pitch = -0.4 - 0.42 * g * sw;
+    o.aF.pitch = -0.4 + 0.42 * g * sw;
+    o.lean += 0.06 * g + 0.5 * w.duck;
+    o.hp += 0.2 * w.duck;
+    o.sq -= 0.07 * w.duck;
+    // playing to the crowd
+    const p = w.pose;
+    o.aN.pitch += p * (-2.75 - o.aN.pitch);
+    o.aF.pitch += p * (-2.85 - o.aF.pitch);
+    o.aN.spread += p * (0.6 - o.aN.spread);
+    o.aF.spread += p * (0.55 - o.aF.spread);
+    o.hp += p * (-0.2 - o.hp);
+    if (p > 0.3 || g > 0.2) o.face = EXPR.grin;
+    if (w.ring > 0) o.lerp(end, w.ring);
+  }
+
+  /**
+   * Put a walking fighter where its walk is: the body at the walker's spot facing its way (the root
+   * turned so the pose's turn is undone), handing off to the intro's placement as `ring` reaches 1.
+   * Backstage (not shown) it is hidden once the house is dark.
+   */
+  private place(s: 0 | 1, w: Walker, gone: boolean) {
+    const f = this.fighters[s];
+    f.root.visible = w.shown || !gone;
+    if (!w.shown) {
+      f.root.updateMatrixWorld(true);
+      return;
+    }
+    const sg = s === 0 ? 1 : -1;
+    const p = this.poses[s];
+    const k = f.root.scale.x;
+    const y0 = YAW0[s];
+    const home = s === 0 ? -STANCE_X : STANCE_X;
+    // where the corner pose puts the body (the hand-off target), scaled like the root
+    const cbx = sg * this.endPose.back;
+    const cbz = this.endPose.fwd;
+    const cx = home + k * (cbx * Math.cos(y0) + cbz * Math.sin(y0));
+    const cz = k * (-cbx * Math.sin(y0) + cbz * Math.cos(y0));
+    const px = MathUtils.lerp(w.at.x, cx, w.ring);
+    const pz = MathUtils.lerp(w.at.z, cz, w.ring);
+    const r = w.yaw + sg * p.turn;
+    const ox = sg * p.back;
+    const oz = p.fwd;
+    f.root.rotation.y = r;
+    f.root.position.set(px - k * (ox * Math.cos(r) + oz * Math.sin(r)), w.at.y, pz - k * (-ox * Math.sin(r) + oz * Math.cos(r)));
+    f.root.updateMatrixWorld(true);
+    this.at[s] = f.torso.getWorldPosition(this.v).x;
+  }
+
+  /** the referee, the corner teams and the venue for this frame */
+  private officials(plan: FightPlan | null, sample: ShowSample | null, poseMs: number, winner: number, pre: PreFrame | null, corners: [Corner, Corner], t: number, dt: number, bufferHeight: number, rm: boolean) {
+    const bodies: [Body, Body] = [0, 1].map((s) => ({ x: this.torsos[s].x, z: this.torsos[s].z, hx: this.heads[s].x, hz: this.heads[s].z })) as [Body, Body];
+    const R = this.refAt;
+    if (plan && sample) {
+      const rp = refereeAt(plan, sample.frame, poseMs, winner, bodies);
+      Object.assign(R, { x: rp.x, z: rp.z, yaw: rp.yaw, init: true });
+      this.ref.apply(rp, poseMs);
+    } else {
+      const rp = refereePre(pre ?? preShowAt(null), t);
+      if (pre && pre.on) Object.assign(R, { x: rp.x, z: rp.z, yaw: rp.yaw, init: true });
+      else if (!R.init) Object.assign(R, { x: rp.x, z: rp.z, yaw: rp.yaw, init: true });
+      else {
+        // between rounds: walk back to his spot from wherever the last show left him
+        const k = 1 - Math.exp(-2.2 * dt);
+        const moving = Math.hypot(rp.x - R.x, rp.z - R.z);
+        R.x += (rp.x - R.x) * k;
+        R.z += (rp.z - R.z) * k;
+        R.yaw += (rp.yaw - R.yaw) * k;
+        rp.gait = Math.min(1, moving * 3);
+      }
+      rp.x = R.x;
+      rp.z = R.z;
+      rp.yaw = R.yaw;
+      this.ref.apply(rp, t * 1000);
+    }
+    this.crew.update(corners, this.heads, this.torsos, [cornerYaw(0), cornerYaw(1)], plan ? poseMs / 1000 : t);
+    const L = arenaShow.get().lineup;
+    const walker = pre && pre.focus >= 0 ? this.torsos[pre.focus as 0 | 1] : null;
+    this.venue.update(pre && pre.on ? pre : null, this.cardInfo(L, winner), walker, bufferHeight, rm);
   }
 
   private boxPts = [new Vector3(), new Vector3(), new Vector3()];
@@ -404,9 +627,24 @@ export class ChogWorld {
     ]);
   }
 
+  /** the referee's extent on screen: the count is his, so the plates shouldn't sit on his face */
+  private refBox(camera: PerspectiveCamera): ScreenBox | null {
+    if (!this.ref.root.visible) return null;
+    this.ref.root.updateMatrixWorld(true);
+    const [h, t, r] = this.boxPts;
+    this.ref.headWorld(h);
+    this.ref.torsoWorld(t);
+    this.ref.root.getWorldPosition(r);
+    return screenBox(camera, [
+      { p: h, r: 0.34 },
+      { p: t, r: 0.3 },
+      { p: r, r: 0.14 },
+    ]);
+  }
+
   private shotKey = -1;
   /** the camera: the director picks the shot; a new shot cuts, a held one eases and drifts */
-  private direct(camera: PerspectiveCamera, aspect: number, t: number, dt: number, ms: number, f: FightFrame | null, plan: FightPlan | null, winner: number, rm: boolean) {
+  private direct(camera: PerspectiveCamera, aspect: number, t: number, dt: number, ms: number, f: FightFrame | null, plan: FightPlan | null, winner: number, rm: boolean, pre: PreFrame | null = null) {
     const tanH = Math.tan(MathUtils.degToRad(camera.fov / 2));
     const fit = (halfH: number, halfW: number) => Math.max(halfH / tanH, halfW / (tanH * aspect));
     const narrow = MathUtils.clamp((1.5 - aspect) / 0.35, 0, 1);
@@ -417,7 +655,77 @@ export class ChogWorld {
     let az = rm ? 0 : 0.07 * Math.sin(t * 0.16);
     let lam = 2;
     let key = -1;
-    if (f && plan) {
+    let tz = 0;
+    if (pre && pre.shot.kind !== "betting" && !f) {
+      // the ring walks: the hall, the tunnel, a crane down the aisle, the steps, the pose, the face-off
+      const sh = pre.shot;
+      key = sh.key;
+      lam = 2.6;
+      const at = sh.focus >= 0 ? this.torsos[sh.focus as 0 | 1] : null;
+      const sx = sh.focus === 0 ? -1 : 1;
+      const drift = rm ? 0 : sh.since / 1000;
+      switch (sh.kind) {
+        case "venue": {
+          const a = smooth(0, 4000, sh.since);
+          d = fit(2.0, 3.1) * (1.04 - 0.06 * a);
+          ty = 0.55;
+          tz = -1.9;
+          el = 0.42 - 0.08 * a;
+          az = rm ? 0 : 0.1 * Math.sin(drift * 0.3);
+          break;
+        }
+        case "tunnel":
+          // from over the ring, down the aisle to the tunnel and the screen above it
+          d = fit(1.3, 1.25) * (1 - 0.03 * Math.min(1.5, drift));
+          ty = 0.75;
+          tz = -4.7;
+          el = 0.24;
+          az = 0;
+          break;
+        case "aisle":
+          // a crane ahead of the fighter, tracking it to the ring
+          if (at) {
+            tx = at.x * 0.6;
+            ty = at.y + 0.2;
+            tz = at.z + 0.5;
+          }
+          d = fit(1.2, 1.45);
+          el = 0.52;
+          az = sx * 0.2;
+          lam = 3.5;
+          break;
+        case "steps":
+          if (at) {
+            tx = at.x * 0.85;
+            ty = at.y + 0.25;
+            tz = at.z;
+          }
+          d = fit(0.85, 1.0);
+          el = 0.2;
+          // head-on through the ring: from wider round, the back corner post hides the climb and
+          // the side rope runs past the lens
+          az = rm ? 0 : sx * 0.04 * Math.min(2, drift);
+          lam = 3.5;
+          break;
+        case "ringPose":
+          if (at) {
+            tx = at.x * 0.9;
+            ty = at.y + 0.15;
+            tz = at.z * 0.6;
+          }
+          d = fit(0.82, 0.9);
+          el = 0.08;
+          az = -sx * 0.22;
+          lam = 3.5;
+          break;
+        case "faceoff":
+          // exactly the bell's opening shot (the intro's "open" at its first frame): no cut at the bell
+          d *= 1.22;
+          el = 0.3;
+          az = 0.32;
+          break;
+      }
+    } else if (f && plan) {
       const shot = shotAt(plan, f, ms, winner);
       key = shot.key;
       lam = 3.2;
@@ -523,16 +831,17 @@ export class ChogWorld {
     // reduced motion still cuts (a cut is not motion): easing between shots on the wall clock while
     // the show runs 2.5x faster left a fighter out of frame for seconds after a knockdown
     if (!C.init || (cut && key >= 0)) {
-      Object.assign(C, { d, tx, ty, el, az, init: true });
+      Object.assign(C, { d, tx, ty, tz, el, az, init: true });
     } else {
       C.d = damp(C.d, d, lam, dt);
       C.tx = damp(C.tx, tx, lam, dt);
       C.ty = damp(C.ty, ty, lam, dt);
+      C.tz = damp(C.tz, tz, lam, dt);
       C.el = damp(C.el, el, lam, dt);
       C.az = damp(C.az, az, lam, dt);
     }
-    camera.position.set(C.tx + Math.sin(C.az) * Math.cos(C.el) * C.d, C.ty + Math.sin(C.el) * C.d, Math.cos(C.az) * Math.cos(C.el) * C.d);
-    camera.lookAt(C.tx, C.ty, 0);
+    camera.position.set(C.tx + Math.sin(C.az) * Math.cos(C.el) * C.d, C.ty + Math.sin(C.el) * C.d, C.tz + Math.cos(C.az) * Math.cos(C.el) * C.d);
+    camera.lookAt(C.tx, C.ty, C.tz);
   }
 
   /** dev only: `?ccam=face0|face1` frames a chog's face for close-up checks */
@@ -575,5 +884,9 @@ export class ChogWorld {
     this.dizzy.dispose();
     this.dust?.dispose();
     this.overlay.dispose();
+    this.ref.dispose();
+    this.crew.dispose();
+    this.venue.dispose();
+    this.cast.dispose();
   }
 }

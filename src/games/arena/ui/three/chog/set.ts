@@ -6,9 +6,13 @@
  *
  * Every static piece that shares a material is merged into one mesh (posts + trims, ropes, pads,
  * neon), so the whole set is about a dozen draw calls.
+ *
+ * The stands are cut at the back for the ring walks' aisle (chog/entrance.ts AISLE: the walkway
+ * from the tunnel under the big screen to the ring steps; chog/venue.ts builds those).
  */
 import {
   AdditiveBlending,
+  BufferAttribute,
   BoxGeometry,
   BufferGeometry,
   CatmullRomCurve3,
@@ -26,6 +30,8 @@ import {
   Object3D,
   PlaneGeometry,
   ShaderMaterial,
+  Shape,
+  ShapeGeometry,
   SphereGeometry,
   SpotLight,
   TubeGeometry,
@@ -40,6 +46,7 @@ import { Crowd, arcSeats } from "../crowd/crowd";
 import { brassMaterial, capSpec, envLevel, hdr, velvetMaterial } from "./materials";
 import { ROOM } from "./palette";
 import { matTexture, neonSignTexture, rampTexture } from "./textures";
+import { AISLE, STEPS } from "./entrance";
 
 export const RING = { half: 1.5, apron: 0.5, post: 1.12, ropes: [0.36, 0.66, 0.96] } as const;
 
@@ -91,6 +98,9 @@ export class RingSet {
   rimB: SpotLight | null = null;
   pick: SpotLight;
   pickTarget = new Object3D();
+  hemi: HemisphereLight;
+  /** the lights' own intensities (the ring walks dim them from these) */
+  base = { rimA: 0, rimB: 0, hemi: 0 };
   /** the spectators (one instanced draw) */
   crowd: Crowd;
   private geos: BufferGeometry[] = [];
@@ -225,17 +235,50 @@ export class RingSet {
       for (let k = 1; k < S.rows; k++) prof.push(new Vector2(rr(k) - 0.31, ty(k)), new Vector2(k + 1 < S.rows ? rr(k + 1) - 0.31 : rr(k) + 0.45, ty(k)));
       const top = ty(S.rows - 1);
       prof.push(new Vector2(rr(S.rows - 1) + 0.45, top + 0.95), new Vector2(rr(S.rows - 1) + 0.55, top + 0.95), new Vector2(rr(S.rows - 1) + 0.55, floor));
-      const risers = new LatheGeometry(prof, 72, S.from - 0.05, S.to - S.from + 0.1);
+      // the risers in two wings either side of the aisle, each cut end closed by its profile
+      const cutA = Math.PI - AISLE.halfAngle;
+      const cutB = Math.PI + AISLE.halfAngle;
+      const wings: [number, number][] = [
+        [S.from - 0.05, cutA],
+        [cutB, S.to + 0.05],
+      ];
+      const lathe = (pts: Vector2[], a: number, b: number) => new LatheGeometry(pts, Math.max(8, Math.round(72 * ((b - a) / (S.to - S.from + 0.1)))), a, b - a);
+      const shape = new Shape(prof.map((v) => new Vector2(v.x, v.y)));
+      const cap = (phi: number) => {
+        const g = new ShapeGeometry(shape);
+        const p = g.getAttribute("position") as BufferAttribute;
+        for (let i = 0; i < p.count; i++) {
+          const r = p.getX(i);
+          p.setXYZ(i, r * Math.sin(phi), p.getY(i), r * Math.cos(phi));
+        }
+        g.computeVertexNormals();
+        return g;
+      };
+      const risers = merge([...wings.map(([a, b]) => lathe(prof, a, b)), cap(cutA), cap(cutB)]);
       const riserMat = new MeshStandardMaterial({ color: "#0d0b10", roughness: 0.82, metalness: 0.3, side: DoubleSide });
       add(risers, riserMat);
       const strips: BufferGeometry[] = [];
-      for (let k = 1; k < S.rows; k++) strips.push(new LatheGeometry([new Vector2(rr(k) - 0.3, ty(k) + 0.006), new Vector2(rr(k) - 0.27, ty(k) + 0.006)], 72, S.from - 0.04, S.to - S.from + 0.08));
-      // a strip along the ringside floor too
-      strips.push(new LatheGeometry([new Vector2(rr(0) - 0.42, floor + 0.004), new Vector2(rr(0) - 0.39, floor + 0.004)], 72, S.from - 0.04, S.to - S.from + 0.08));
+      for (const [a, b] of wings) {
+        for (let k = 1; k < S.rows; k++) strips.push(lathe([new Vector2(rr(k) - 0.3, ty(k) + 0.006), new Vector2(rr(k) - 0.27, ty(k) + 0.006)], a + 0.01, b - 0.01));
+        // a strip along the ringside floor too
+        strips.push(lathe([new Vector2(rr(0) - 0.42, floor + 0.004), new Vector2(rr(0) - 0.39, floor + 0.004)], a + 0.01, b - 0.01));
+      }
       add(merge(strips), new MeshBasicMaterial({ color: hdr(1.25, 0.55, 0.2), side: DoubleSide, fog: false }));
 
       const keep = high ? 1 : constrained ? 0.45 : 0.72;
-      const seats = arcSeats({ rows: Array.from({ length: S.rows }, (_, k) => ({ r: rr(k), y: ty(k) })), from: S.from, to: S.to, spacing: 0.4, scale: S.scale, seed: 4207, keep });
+      // nobody sits in the aisle, or in the way from its end to the ring steps
+      const path = (x: number, z: number) => {
+        const seg = (ax: number, az: number, bx: number, bz: number) => {
+          const dx = bx - ax;
+          const dz = bz - az;
+          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+          return Math.hypot(x - ax - dx * t, z - az - dz * t);
+        };
+        return Math.min(...[-1, 1].map((sx) => Math.min(seg(0, AISLE.endZ, sx * STEPS.x, STEPS.z0 - 0.1), seg(sx * STEPS.x, STEPS.z0 - 0.1, sx * STEPS.x, STEPS.z1))));
+      };
+      const seats = arcSeats({ rows: Array.from({ length: S.rows }, (_, k) => ({ r: rr(k), y: ty(k) })), from: S.from, to: S.to, spacing: 0.4, scale: S.scale, seed: 4207, keep }).filter(
+        (st) => Math.PI - Math.abs(Math.atan2(st.x, st.z)) > AISLE.halfAngle + 0.05 && path(st.x, st.z) > 0.55,
+      );
       this.crowd = new Crowd({
         seats,
         seed: 977,
@@ -259,16 +302,20 @@ export class RingSet {
     nparts.push(new CylinderGeometry(0.011, 0.011, 2 * NE, 10).rotateZ(Math.PI / 2).translate(0, ny, -NE));
     nparts.push(new CylinderGeometry(0.011, 0.011, 2 * NE, 10).rotateX(Math.PI / 2).translate(NE, ny, 0));
     nparts.push(new CylinderGeometry(0.011, 0.011, 2 * NE, 10).rotateX(Math.PI / 2).translate(-NE, ny, 0));
+    // the walkway's edges, from the tunnel to the ring
+    const walk = AISLE.endZ - AISLE.mouthZ;
+    for (const sx of [-1, 1]) nparts.push(new CylinderGeometry(0.009, 0.009, walk, 8).rotateX(Math.PI / 2).translate(sx * (AISLE.halfWidth + 0.03), -RING.apron + 0.012, (AISLE.endZ + AISLE.mouthZ) / 2));
     add(merge(nparts), neonLav);
     const bars: BufferGeometry[] = [];
-    for (const sx of [-1, 1]) bars.push(new CylinderGeometry(0.022, 0.022, 3.2, 12).translate(sx * 3.3, 1.55, -4.45));
-    bars.push(new CylinderGeometry(0.016, 0.016, 6.6, 12).rotateZ(Math.PI / 2).translate(0, 2.75, -4.6));
+    for (const sx of [-1, 1]) bars.push(new CylinderGeometry(0.022, 0.022, 3.9, 12).translate(sx * 3.3, 1.45, -4.45));
+    bars.push(new CylinderGeometry(0.016, 0.016, 6.6, 12).rotateZ(Math.PI / 2).translate(0, 3.38, -4.6));
     add(merge(bars), neonPink);
 
+    // the sign over the big screen
     const signTex = neonSignTexture("Chog Fight");
     this.texs.push(signTex);
     const sign = new MeshBasicMaterial({ map: signTex, color: hdr(...ROOM.neonPink), transparent: true, depthWrite: false, fog: false });
-    add(new PlaneGeometry(2.3, 0.575).translate(0, 2.1, -4.4), sign);
+    add(new PlaneGeometry(2.3, 0.575).translate(0, 3.0, -4.5), sign);
 
     /* haze in the key light's cone */
     if (!constrained) {
@@ -311,7 +358,9 @@ export class RingSet {
     this.pick.target = this.pickTarget;
     this.group.add(this.pick);
 
-    this.group.add(new HemisphereLight("#6a4bb0", "#24091c", 0.16));
+    this.hemi = new HemisphereLight("#6a4bb0", "#24091c", 0.16);
+    this.group.add(this.hemi);
+    this.base = { rimA: this.rimA.intensity, rimB: this.rimB?.intensity ?? 0, hemi: this.hemi.intensity };
   }
 
   dispose() {
