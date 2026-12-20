@@ -18,6 +18,7 @@ import { arenaShow } from "./showStore";
 import { DOWN_COUNT, FIGHT, fightOf, fightPlan, showDuration } from "./timeline";
 import { BOO_MS, fightMood, newMood, raceMood } from "./three/crowd/mood";
 import { LAP, LAPS, distancesAt, planOf } from "./three/molandak/layout";
+import { photoPlanOf } from "./three/molandak/photo";
 import { logCue, sfx } from "./sound";
 
 export type Cue = { at: number; name: string; play: () => void };
@@ -79,14 +80,17 @@ export function raceCues(script: AnyScript, won: boolean | null): Cue[] {
   // the pack speeds up into the final stretch
   cues.push({ at: plan.runStart + (winAt - plan.runStart) * 0.75, name: "hooves:fast", play: () => sfx.hooves(1.4) });
   cues.push({ at: winAt, name: "finish", play: () => sfx.finish() });
-  if (won !== null) cues.push({ at: winAt + 600, name: won ? "win" : "lose", play: () => (won ? sfx.win(true) : sfx.lose()) });
+  // a photo (molandak/photo.ts): your win or loss sounds once the judge has called it, not on the line
+  const call = photoPlanOf(script)?.resolve;
+  if (won !== null) cues.push({ at: call !== undefined ? Math.max(winAt + 600, call + 150) : winAt + 600, name: won ? "win" : "lose", play: () => (won ? sfx.win(true) : sfx.lose()) });
   return cues;
 }
 
 /** start sounding the current round; returns a stop function */
-export function conduct(game: ArenaGameId, script: AnyScript, won: boolean | null): () => void {
+/** `walkedOut`: the ring announcer already called the fighters in during the walk-outs (Chog Fight's pre-show), so the show doesn't call them again */
+export function conduct(game: ArenaGameId, script: AnyScript, won: boolean | null, walkedOut = false): () => void {
   sfx.venue(game);
-  const cues = (script.kind === "race" ? raceCues(script, won) : fightCues(script, game, won)).sort((a, b) => a.at - b.at);
+  const cues = (script.kind === "race" ? raceCues(script, won) : fightCues(script, game, won)).filter((c) => !(walkedOut && c.name === "walkout")).sort((a, b) => a.at - b.at);
   const end = showDuration(script);
   const plan = script.kind === "fight" ? fightPlan(fightOf(script)!) : null;
   const mood = newMood();

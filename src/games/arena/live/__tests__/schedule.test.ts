@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 import { BET_STEPS } from "../../config";
-import { lineupFor } from "../../engine";
 import {
   BOT_FIRST,
   BOT_LAST,

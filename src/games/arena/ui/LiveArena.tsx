@@ -16,6 +16,7 @@ import { FlatShow } from "./FlatShow";
 import { arenaStage } from "./showStore";
 import { fmt } from "./useArenaGame";
 import { useLiveArena } from "./useLiveArena";
+import { Commentary } from "./Commentary";
 import { ArenaStage, SpeakerIcon, VERBS, buzz, details, useIdleGate, useReducedMotion } from "./ArenaGame";
 import { mmss } from "./LiveBanner";
 import { FormGuidePanel, cardLine, conditionText, useFormGuide } from "./FormGuide";
@@ -185,6 +186,8 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
         </button>
         {tier && open3d && g.slot && <ArenaStage game={game} quality={tier.quality} constrained={tier.constrained} reducedMotion={reduced} className={s.canvas} />}
       </div>
+      {/* the live call (Chog Fight's ring walks and fight, the Derby): renders nothing for other games */}
+      <Commentary game={game} />
 
       {g.phase === "result" && g.reveal && lineup ? (
         <div className={s.liveResult} data-won={myResult && myResult.win > 0 && !myResult.refunded ? "1" : undefined}>

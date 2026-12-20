@@ -8,6 +8,7 @@ import { LIVE, LIVE_BETS, liveLineup, liveScriptVersion, phaseAt, type LiveGame,
 import type { LiveBetRecord, LiveBetResponse, LiveCancelResponse, LiveError, LiveMine, LivePublic } from "../live/types";
 import { arenaShow } from "./showStore";
 import { conduct } from "./conductor";
+import { ENTRANCE } from "./three/chog/entrance";
 import { demoOn } from "./demo";
 import { loadMuted, setMuted as persistMuted, sfx, unlock } from "./sound";
 
@@ -35,6 +36,8 @@ const buzzSoft = () => {
 export type Verification = "none" | "checking" | "ok" | "fail";
 type Res<T> = { ok: true; data: T; age: number } | { ok: false; status: number; err: LiveError };
 
+/** when Chog Fight's walk-out call plays, before the bell: the entrance's sting (ENTRANCE.windowMs − ENTRANCE.stingAt) */
+const WALKOUT_CALL_MS = ENTRANCE.windowMs - ENTRANCE.stingAt;
 /** the bettors list refreshes this often while betting (the bots arrive on the client's own clock) */
 const POLL_BETTING_MS = 30_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -81,6 +84,10 @@ export function useLiveArena(game: LiveGame) {
   const lastSlot = useRef<number | null>(null);
   const shown = useRef<number | null>(null);
   const stopSound = useRef<(() => void) | null>(null);
+  /** performance.now() of the open round's lock, as first worked out while betting: the show starts on the same instant (no jump from the walk-outs into the fight) */
+  const lockPerf = useRef<{ slot: number; at: number } | null>(null);
+  /** the round whose walk-out call has played (Chog Fight's pre-show) */
+  const walked = useRef<number | null>(null);
 
   const serverNow = useCallback(() => Date.now() + offset.current, []);
 
@@ -206,6 +213,15 @@ export function useLiveArena(game: LiveGame) {
     if (phase !== "betting" || muted) return;
     sfx.crowd(0.22);
   }, [phase, muted, t]);
+  // Chog Fight's walk-outs (three/chog/entrance.ts): the ring announcer calls the fighters in as the
+  // lights go down, ~24 s before the bell (once a round; a late arrival hears it at the bell instead)
+  useEffect(() => {
+    if (game !== "chog-fight" || phase !== "betting" || muted || !slot) return;
+    const toBell = slot.lockAt - t;
+    if (toBell > WALKOUT_CALL_MS || toBell < WALKOUT_CALL_MS - 4_000 || walked.current === slot.slot) return;
+    walked.current = slot.slot;
+    sfx.walkout();
+  }, [game, phase, muted, slot, t]);
   /** your stakes on this round, newest first (a void one, never taken, isn't shown) */
   const myBets = useMemo(
     () => (slot && mine ? mine.bets.filter((b) => b.game === slot.game && b.slot === slot.slot && b.status !== "void").sort((a, b) => b.at - a.at) : []),
@@ -267,7 +283,10 @@ export function useLiveArena(game: LiveGame) {
         stopSound.current?.();
         shown.current = null;
       }
-      arenaShow.set({ game: si.game, lineup: pub.lineup, pick: shownPick, picks: shownPicks, round: null, closesAt: performance.now() + (si.lockAt - serverNow()) });
+      // anchored once per round: a later clock estimate (a CDN copy's Age is whole seconds) must not move the bell
+      const at = performance.now() + (si.lockAt - serverNow());
+      if (lockPerf.current?.slot !== si.slot || Math.abs(lockPerf.current.at - at) > 3_000) lockPerf.current = { slot: si.slot, at };
+      arenaShow.set({ game: si.game, lineup: pub.lineup, pick: shownPick, picks: shownPicks, round: null, closesAt: lockPerf.current.at });
       return;
     }
     if (shown.current === si.slot) {
@@ -275,7 +294,10 @@ export function useLiveArena(game: LiveGame) {
       return;
     }
     shown.current = si.slot;
-    const intoShow = serverNow() - si.lockAt;
+    // the show starts on the bell the walk-outs counted down to (if that's within 3 s of today's estimate)
+    const est = performance.now() - (serverNow() - si.lockAt);
+    const anchor = lockPerf.current?.slot === si.slot && Math.abs(lockPerf.current.at - est) <= 3_000 ? lockPerf.current.at : est;
+    const intoShow = performance.now() - anchor;
     const won = shownPicks.length ? shownPicks.includes(rv.winner) : null;
     arenaShow.set({
       game: si.game,
@@ -286,7 +308,7 @@ export function useLiveArena(game: LiveGame) {
       round: { script: rv.script, winner: rv.winner, startedAt: performance.now() - intoShow, speed: 1, won: !!won },
     });
     stopSound.current?.();
-    stopSound.current = intoShow < rv.showMs ? conduct(si.game, rv.script, won) : null;
+    stopSound.current = intoShow < rv.showMs ? conduct(si.game, rv.script, won, walked.current === si.slot) : null;
     setVerification("checking");
     const v = myBets.find((b) => b.status === "placed" || b.status === "settled") ?? { pick: 0, stake: 100 };
     void verifyRound(
