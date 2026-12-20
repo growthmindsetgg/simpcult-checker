@@ -266,21 +266,57 @@ describe("the voices", () => {
   const CHROME = [v("Microsoft David - English (United States)", "en-US", true), v("Microsoft Zira - English (United States)", "en-US"), v("Google US English", "en-US"), v("Google UK English Female", "en-GB"), v("Google UK English Male", "en-GB"), v("Google Deutsch", "de-DE")];
   // a Mac
   const MAC = [v("Samantha", "en-US", true), v("Daniel", "en-GB"), v("Karen", "en-AU"), v("Albert", "en-US"), v("Zarvox", "en-US"), v("Bad News", "en-US"), v("Thomas", "fr-FR"), v("Alex", "en-US")];
+  // Edge on Windows 11 now (a part of it): the newer natural US voices
+  const EDGE_NOW = [
+    v("Microsoft David - English (United States)", "en-US", true),
+    v("Microsoft AvaMultilingual Online (Natural) - English (United States)", "en-US"),
+    v("Microsoft AndrewMultilingual Online (Natural) - English (United States)", "en-US"),
+    v("Microsoft Emma Online (Natural) - English (United States)", "en-US"),
+    v("Microsoft Brian Online (Natural) - English (United States)", "en-US"),
+    v("Microsoft Ana Online (Natural) - English (United States)", "en-US"),
+    v("Microsoft Christopher Online (Natural) - English (United States)", "en-US"),
+    v("Microsoft Guy Online (Natural) - English (United States)", "en-US"),
+    v("Microsoft Jenny Online (Natural) - English (United States)", "en-US"),
+    v("Microsoft Ryan Online (Natural) - English (United Kingdom)", "en-GB"),
+    v("Microsoft Sonia Online (Natural) - English (United Kingdom)", "en-GB"),
+  ];
+  // Safari on an iPhone (the voices it has without downloads; a part of them)
+  const IOS = [
+    v("Samantha", "en-US", true),
+    v("Aaron", "en-US"),
+    v("Nicky", "en-US"),
+    v("Fred", "en-US"),
+    v("Daniel", "en-GB"),
+    v("Arthur", "en-GB"),
+    v("Martha", "en-GB"),
+    v("Gordon", "en-AU"),
+    v("Karen", "en-AU"),
+    v("Moira", "en-IE"),
+    v("Rishi", "en-IN"),
+    v("Albert", "en-US"),
+    v("Bad News", "en-US"),
+  ];
 
-  it("gives each booth its own voice, matched to its accent, natural voices first", () => {
+  it("gives every booth the same lead voice: American and nearest Aiden, natural voices first", () => {
+    const same = (p: ReturnType<typeof pickVoices>) => BOOTH_ORDER.every((id) => p[id] === p.race);
     const e = pickVoices(EDGE);
-    assert.match(e.race!.name, /Ryan/);
-    assert.match(e.fightNight!.name, /Guy|Christopher/);
-    assert.match(e.boxing!.name, /William/);
-    // every play-by-play commentator is a man (COMMENTARY.booth.crew): Chrome's one good male voice
-    // serves all three booths rather than a woman's voice under a man's name (only one booth is on air at once)
+    assert.match(e.race!.name, /Guy/);
+    assert.ok(same(e));
+    const now = pickVoices(EDGE_NOW);
+    assert.match(now.race!.name, /Andrew/, "the nearest to Aiden's sunny American midrange");
+    assert.ok(same(now));
+    const m = pickVoices(MAC);
+    assert.equal(m.race!.name, "Alex");
+    assert.ok(same(m));
+    const i = pickVoices(IOS);
+    assert.equal(i.race!.name, "Aaron", "the iPhone's American man");
+    assert.ok(same(i));
+    // humanness before accent: Chrome on Windows has no natural American man (its US voice is a
+    // woman's, the other is robotic), so the lead is its natural British man
     const c = pickVoices(CHROME);
     assert.equal(c.race!.name, "Google UK English Male");
-    for (const id of BOOTH_ORDER) assert.equal(genderOf(c[id]!.name), "male", id);
-    const m = pickVoices(MAC);
-    assert.equal(m.race!.name, "Daniel");
-    assert.equal(m.fightNight!.name, "Alex");
-    assert.equal(m.boxing!.name, "Daniel", "Karen is a woman's voice: not for Graham");
+    assert.ok(same(c));
+    for (const list of [EDGE, EDGE_NOW, MAC, IOS]) for (const id of BOOTH_ORDER) assert.equal(pickVoices(list)[id]!.lang, "en-US", id);
   });
 
   it("never picks a novelty voice or another language; shares the only voice there is", () => {
@@ -290,14 +326,16 @@ describe("the voices", () => {
     assert.equal(one.boxing!.name, one.race!.name);
     const none = pickVoices([v("Google Deutsch", "de-DE"), v("Zarvox", "en-US")]);
     assert.deepEqual(none, { race: null, fightNight: null, boxing: null });
-    assert.equal(voiceScore(v("Fred", "en-US"), DELIVERY.booths.race), -Infinity);
-    assert.ok(voiceScore(v("Alfred", "en_GB"), DELIVERY.booths.race) > 0, "only the whole name counts as a novelty voice");
+    assert.equal(voiceScore(v("Fred", "en-US")), -Infinity);
+    assert.ok(voiceScore(v("Alfred", "en_GB")) > 0, "only the whole name counts as a novelty voice");
   });
 
-  it("keeps a natural voice another booth has over a robotic free one", () => {
+  it("keeps a natural voice over a robotic one, whatever its accent", () => {
     const p = pickVoices([v("Microsoft Ryan Online (Natural) - English (United Kingdom)", "en-GB"), v("Microsoft David - English (United States)", "en-US")]);
-    assert.match(p.race!.name, /Ryan/);
-    assert.match(p.fightNight!.name, /Ryan/);
+    for (const id of BOOTH_ORDER) assert.match(p[id]!.name, /Ryan/, id);
+    // within a quality class, the American accent wins
+    const q = pickVoices([v("Microsoft Ryan Online (Natural) - English (United Kingdom)", "en-GB"), v("Microsoft Eric Online (Natural) - English (United States)", "en-US")]);
+    for (const id of BOOTH_ORDER) assert.match(q[id]!.name, /Eric/, id);
   });
 });
 
@@ -336,13 +374,33 @@ describe("the two-person booth", () => {
       assert.equal(e[id].colourPitch, 1, "their own voice needs no pitch offset");
     }
     assert.match(e.fightNight.colour!.name, /Aria/, "Kat: the US natural female voice");
+    assert.match(e.race.colour!.name, /Aria/, "Fiona: the US natural female voice");
     // Moncock's booth is two men: two different male voices, natural ones first
-    assert.match(e.boxing.pbp!.name, /William/);
+    assert.match(e.boxing.pbp!.name, /Guy/);
     assert.match(e.boxing.colour!.name, /Ryan/);
     const m = pickCrewVoices(MAC);
-    assert.equal(m.boxing.pbp!.name, "Daniel");
-    assert.equal(m.boxing.colour!.name, "Alex");
+    assert.equal(m.boxing.pbp!.name, "Alex");
+    assert.equal(m.boxing.colour!.name, "Daniel");
     assert.equal(m.fightNight.colour!.name, "Samantha");
+    // Edge now: Andrew leads, Ava (warm, calm) for the women, Guy for Leon: all American
+    const now = pickCrewVoices([
+      v("Microsoft David - English (United States)", "en-US", true),
+      v("Microsoft AndrewMultilingual Online (Natural) - English (United States)", "en-US"),
+      v("Microsoft AvaMultilingual Online (Natural) - English (United States)", "en-US"),
+      v("Microsoft Jenny Online (Natural) - English (United States)", "en-US"),
+      v("Microsoft Guy Online (Natural) - English (United States)", "en-US"),
+      v("Microsoft Christopher Online (Natural) - English (United States)", "en-US"),
+    ]);
+    assert.match(now.fightNight.pbp!.name, /Andrew/);
+    assert.match(now.fightNight.colour!.name, /Ava/);
+    assert.match(now.race.colour!.name, /Ava/);
+    assert.match(now.boxing.colour!.name, /Guy/);
+    // an iPhone: Aaron leads, Samantha for the women, and Leon a different man
+    const ios = pickCrewVoices([v("Samantha", "en-US", true), v("Aaron", "en-US"), v("Nicky", "en-US"), v("Daniel", "en-GB"), v("Martha", "en-GB"), v("Karen", "en-AU")]);
+    assert.equal(ios.fightNight.pbp!.name, "Aaron");
+    assert.equal(ios.fightNight.colour!.name, "Samantha");
+    assert.equal(ios.boxing.colour!.name, "Daniel");
+    assert.equal(ios.boxing.colourPitch, 1);
   });
 
   it("shares the partner's voice at a pitch offset when there's no better one", () => {
@@ -350,7 +408,7 @@ describe("the two-person booth", () => {
     const c = pickCrewVoices(CHROME);
     assert.equal(c.boxing.colour, c.boxing.pbp);
     assert.equal(c.boxing.colourPitch, DELIVERY.sharedPitch.male);
-    assert.equal(c.race.colour!.name, "Google UK English Female");
+    assert.equal(c.race.colour!.name, "Google US English", "Fiona: Chrome's American woman");
     // one English voice on the device: everyone shares it, the analysts pitched by their gender
     const one = pickCrewVoices([v("Microsoft Zira - English (United States)", "en-US")]);
     for (const id of BOOTH_ORDER) {

@@ -96,13 +96,13 @@ export const COMMENTARY = {
       },
       /** Moncock Fight: a professional boxing broadcast, two different men */
       boxing: {
-        pbp: { name: "Graham Ashby", short: "Graham", gender: "male", voice: "British male, 50-60, measured boxing play-by-play: low, even, precise; lifts only for knockdowns and the finish" },
-        colour: { name: "Leon Okafor", short: "Leon", gender: "male", voice: "British male, 35-45, former boxer turned analyst: deeper and slower than the play-by-play, technical, dry humour" },
+        pbp: { name: "Graham Ashby", short: "Graham", gender: "male", voice: "American male (the lead voice of every booth: Aiden's accent), 50-60, measured boxing play-by-play: low, even, precise; lifts only for knockdowns and the finish" },
+        colour: { name: "Leon Okafor", short: "Leon", gender: "male", voice: "American male, 35-45, former boxer turned analyst: a second man, livelier in rhythm but never louder than the play-by-play, technical, dry humour" },
       },
       /** the Molandak Derby: a race caller, with an analyst now and then */
       race: {
-        pbp: { name: "Rory Quinlan", short: "Rory", gender: "male", voice: "Irish or British male, 40-55, racecourse caller: crisp, clipped, climbs in pitch and pace to the line" },
-        colour: { name: "Fiona Hart", short: "Fiona", gender: "female", voice: "British female, 35-50, form analyst: bright, conversational, knowing" },
+        pbp: { name: "Rory Quinlan", short: "Rory", gender: "male", voice: "American male (the lead voice of every booth: Aiden's accent), 40-55, racecourse caller: crisp, clipped, climbs in pitch and pace to the line" },
+        colour: { name: "Fiona Hart", short: "Fiona", gender: "female", voice: "American female, 35-50, form analyst: warm, calm, conversational, knowing" },
       },
     } satisfies Record<string, Crew>,
     /**

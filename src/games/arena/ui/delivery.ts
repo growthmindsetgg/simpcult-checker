@@ -90,16 +90,31 @@ export type Booth = {
   name: string;
   /** the ticker's tag */
   tag: string;
-  /**
-   * The voice it wants: accents in order (first = most wanted), and names that suit the booth
-   * (a bonus, never a requirement). Natural/neural voices always beat the robotic defaults.
-   */
-  voice: { langs: readonly string[]; names: RegExp };
   /** by intensity: 0 steady, 1 lifted, 2 surge, 3 peak */
   tiers: readonly [Tier, Tier, Tier, Tier];
 };
 
 const quiet = (duck: number, lift = 0) => ({ duck, lift, attackMs: 250, releaseMs: 700, swell: 0 });
+
+/**
+ * The voices the booths want (owner, 2026-12-21: "Aiden", the voice lab's best, sets the sound of
+ * every game: its American accent and its pairing, said live by the device's own voices).
+ *  - accents, most wanted first: American, then the rest of English;
+ *  - the lead (every booth's play-by-play): the device voices nearest Aiden's "sunny American
+ *    male, clear midrange", best first;
+ *  - the analysts: warm and calm (the lab's Serena) for the women, Kat and Fiona; a second,
+ *    livelier man (the lab's Ryan) for Leon, Moncock's analyst.
+ * Names are a bonus within a quality class, never a requirement: a natural voice always beats a
+ * robotic one (humanness first), whatever its accent.
+ */
+export const VOICES = {
+  langs: ["en-us", "en-ca", "en-gb", "en-au", "en-ie", "en-nz", "en-za"],
+  lead: ["andrew", "brian", "guy", "christopher", "eric", "roger", "steffan", "davis", "tony", "jason", "evan", "aaron", "nathan", "tom", "alex"],
+  analyst: {
+    female: ["ava", "emma", "jenny", "aria", "michelle", "samantha", "allison", "nicky", "zoe", "susan", "joanna", "google us english"],
+    male: ["guy", "roger", "davis", "eric", "christopher", "tony", "jason", "steffan", "brian", "andrew", "aaron", "evan", "nathan", "tom", "alex"],
+  },
+} as const satisfies { langs: readonly string[]; lead: readonly string[]; analyst: Readonly<Record<"male" | "female", readonly string[]>> };
 
 export const DELIVERY = {
   /** the rate speakMs() (commentary/core.ts) was tuned at: a line said at rate r takes speakMs × refRate / r */
@@ -117,8 +132,6 @@ export const DELIVERY = {
    * A line whose beats wouldn't fit its hold with it is said in one breath instead (planLine).
    */
   utteranceGapMs: 120,
-  /** a voice another booth already has counts this much less (so booths differ where the device allows) */
-  takenPenalty: 3,
   /**
    * A voice whose name says it is the other gender from the seat's commentator counts this much less
    * (SpeechSynthesisVoice has no gender field: genderOf reads the name). Less than a quality class
@@ -158,37 +171,34 @@ export const DELIVERY = {
       id: "race",
       name: "the race caller",
       tag: "live call",
-      voice: { langs: ["en-gb", "en-ie", "en-au", "en-nz", "en-us"], names: /\b(ryan|thomas|george|daniel|arthur|oliver|alfie|elliot|harry|noah|uk english male)\b/i },
       tiers: [
         { rate: 1.05, pitch: 0.98, volume: 0.8, split: false, beatGapMs: 0, preBeatMs: 0, crowd: quiet(0.7), sting: null, whoosh: false },
         { rate: 1.1, pitch: 1.04, volume: 0.9, split: false, beatGapMs: 0, preBeatMs: 0, crowd: { duck: 1, lift: 0.1, attackMs: 400, releaseMs: 900, swell: 0 }, sting: null, whoosh: false },
-        { rate: 1.17, pitch: 1.12, volume: 1, split: true, beatGapMs: 50, preBeatMs: 0, crowd: { duck: 1, lift: 0.32, attackMs: 250, releaseMs: 1400, swell: 0.4 }, sting: null, whoosh: true },
-        { rate: 1.22, pitch: 1.2, volume: 1, split: true, beatGapMs: 90, preBeatMs: 120, crowd: { duck: 1, lift: 0.5, attackMs: 150, releaseMs: 2200, swell: 0 }, sting: "shing", whoosh: false },
+        { rate: 1.17, pitch: 1.14, volume: 1, split: true, beatGapMs: 50, preBeatMs: 0, crowd: { duck: 1, lift: 0.32, attackMs: 250, releaseMs: 1400, swell: 0.4 }, sting: null, whoosh: true },
+        { rate: 1.22, pitch: 1.26, volume: 1, split: true, beatGapMs: 90, preBeatMs: 120, crowd: { duck: 1, lift: 0.5, attackMs: 150, releaseMs: 2200, swell: 0 }, sting: "shing", whoosh: false },
       ],
     },
     fightNight: {
       id: "fightNight",
       name: "the fight-night announcer",
       tag: "fight night",
-      voice: { langs: ["en-us", "en-ca", "en-gb", "en-au"], names: /\b(guy|christopher|eric|andrew|brian|davis|roger|steffan|tony|jason|aaron|alex|tom|evan|nathan|david|mark)\b/i },
       tiers: [
         { rate: 1.04, pitch: 0.9, volume: 0.82, split: false, beatGapMs: 0, preBeatMs: 0, crowd: quiet(0.72), sting: null, whoosh: false },
         { rate: 1.1, pitch: 0.98, volume: 0.92, split: false, beatGapMs: 0, preBeatMs: 0, crowd: { duck: 1, lift: 0.12, attackMs: 350, releaseMs: 900, swell: 0 }, sting: null, whoosh: false },
-        { rate: 1.16, pitch: 1.1, volume: 1, split: true, beatGapMs: 40, preBeatMs: 0, crowd: { duck: 1, lift: 0.35, attackMs: 200, releaseMs: 1300, swell: 0.25 }, sting: null, whoosh: true },
-        { rate: 1.18, pitch: 1.24, volume: 1, split: true, beatGapMs: 60, preBeatMs: 120, crowd: { duck: 1, lift: 0.55, attackMs: 120, releaseMs: 2400, swell: 0 }, sting: "impact", whoosh: false },
+        { rate: 1.16, pitch: 1.14, volume: 1, split: true, beatGapMs: 40, preBeatMs: 0, crowd: { duck: 1, lift: 0.35, attackMs: 200, releaseMs: 1300, swell: 0.25 }, sting: null, whoosh: true },
+        { rate: 1.18, pitch: 1.32, volume: 1, split: true, beatGapMs: 60, preBeatMs: 120, crowd: { duck: 1, lift: 0.55, attackMs: 120, releaseMs: 2400, swell: 0 }, sting: "impact", whoosh: false },
       ],
     },
     boxing: {
       id: "boxing",
       name: "the boxing booth",
       tag: "ringside",
-      voice: { langs: ["en-au", "en-ie", "en-nz", "en-gb", "en-za", "en-us"], names: /\b(william|connor|liam|duncan|lee|darren|ken|neil|mitchell|tim|james)\b/i },
       tiers: [
         // calm and measured between the shots, so its peaks jump out (the widest calm-to-peak range of the three)
         { rate: 1.04, pitch: 0.96, volume: 0.8, split: false, beatGapMs: 0, preBeatMs: 0, crowd: quiet(0.75), sting: null, whoosh: false },
         { rate: 1.08, pitch: 1.02, volume: 0.88, split: false, beatGapMs: 0, preBeatMs: 0, crowd: { duck: 1, lift: 0.08, attackMs: 350, releaseMs: 800, swell: 0 }, sting: null, whoosh: false },
-        { rate: 1.15, pitch: 1.13, volume: 1, split: true, beatGapMs: 40, preBeatMs: 0, crowd: { duck: 1, lift: 0.26, attackMs: 220, releaseMs: 1200, swell: 0.2 }, sting: null, whoosh: false },
-        { rate: 1.21, pitch: 1.26, volume: 1, split: true, beatGapMs: 80, preBeatMs: 100, crowd: { duck: 1, lift: 0.45, attackMs: 140, releaseMs: 2000, swell: 0 }, sting: "thump", whoosh: false },
+        { rate: 1.15, pitch: 1.16, volume: 1, split: true, beatGapMs: 40, preBeatMs: 0, crowd: { duck: 1, lift: 0.26, attackMs: 220, releaseMs: 1200, swell: 0.2 }, sting: null, whoosh: false },
+        { rate: 1.21, pitch: 1.3, volume: 1, split: true, beatGapMs: 80, preBeatMs: 100, crowd: { duck: 1, lift: 0.45, attackMs: 140, releaseMs: 2000, swell: 0 }, sting: "thump", whoosh: false },
       ],
     },
   } as Readonly<Record<BoothId, Booth>>,
@@ -387,18 +397,27 @@ const NOVELTY = /\b(albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|goo
 /** a voice's quality class: 3 natural/neural, 2 premium/enhanced, 1.5 Google's network voices, 0 the robotic defaults */
 const quality = (name: string) => (/natural|neural|online/i.test(name) ? 3 : /premium|enhanced/i.test(name) ? 2 : /google/i.test(name) ? 1.5 : 0);
 
+const wordIn = (name: string, word: string) => new RegExp(`\\b${word.replace(/\s+/g, "\\s+")}(?:multilingual)?\\b`, "i").test(name);
+/** a name's bonus from a list, best first: 1.5 for the first, a little less down the list, 0 if not on it */
+function nameBonus(name: string, list: readonly string[]): number {
+  const i = list.findIndex((w) => wordIn(name, w));
+  return i < 0 ? 0 : 1.5 - 0.05 * i;
+}
+
 /**
- * How well a voice suits a booth (-Infinity: never: not English, or a novelty voice). Quality
- * comes first by a distance (×10: no accent, name or "taken" penalty ever puts a robotic voice
- * above a natural one); within a quality class, the booth's accent, then a name that suits it.
+ * How well a voice suits a seat (-Infinity: never: not English, or a novelty voice). Quality
+ * comes first by a distance (×10: no accent, name or partner penalty ever puts a robotic voice
+ * above a natural one); within a quality class, gender (when wanted), then the accent (VOICES.langs,
+ * American first), then a name near the seat's sound: Aiden's for the lead, the analysts' for
+ * the analyst of that gender.
  */
-export function voiceScore(v: VoiceLike, booth: Booth, want?: Gender): number {
+export function voiceScore(v: VoiceLike, seat: Seat = "pbp", want?: Gender): number {
   const lang = v.lang.replace("_", "-").toLowerCase();
   if (!lang.startsWith("en") || NOVELTY.test(v.name)) return -Infinity;
-  const k = booth.voice.langs.indexOf(lang.slice(0, 5));
+  const k = (VOICES.langs as readonly string[]).indexOf(lang.slice(0, 5));
   // its accent first, then the rest of English
   let s = 10 * quality(v.name) + (k >= 0 ? 3 - 0.4 * k : 0.5);
-  if (booth.voice.names.test(v.name)) s += 1.5;
+  s += nameBonus(v.name, seat === "colour" ? VOICES.analyst[want ?? "female"] : VOICES.lead);
   if (v.default) s += 0.5;
   if (want) {
     const g = genderOf(v.name);
@@ -411,9 +430,9 @@ export type Gender = "male" | "female";
 // the voices' names say their gender (SpeechSynthesisVoice has no field for it): Windows / Edge,
 // Chrome's Google voices, macOS and iOS, Android. Unknown names are neither (no bonus, no penalty).
 const FEMALE_NAMES =
-  /\b(female|woman|aria|jenny|michelle|ana|ava|emma|sonia|libby|maisie|mia|natasha|clara|emily|molly|zira|hazel|susan|linda|heather|catherine|samantha|karen|moira|tessa|fiona|serena|victoria|allison|kate|veena|nicky|joanna|kendra|kimberly|salli|ivy|amy|olivia|isla|abbi|bella|hollie|elsie|freya|annette|carly|kim|tina|neerja|leah|luna|nancy|sara|jane|ashley|amber|cora|elizabeth|monica|aditi|raveena|sonya|yan|imogen|niamh|rosa|zoe|joelle|nora|ruth|siobhan)\b/i;
+  /\b(female|woman|aria|jenny|michelle|ana|ava|emma|sonia|libby|maisie|mia|natasha|clara|emily|molly|zira|hazel|susan|linda|heather|catherine|samantha|karen|moira|tessa|fiona|serena|victoria|allison|kate|veena|nicky|joanna|kendra|kimberly|salli|ivy|amy|olivia|isla|abbi|bella|hollie|elsie|freya|annette|carly|kim|tina|neerja|leah|luna|nancy|sara|jane|ashley|amber|cora|elizabeth|monica|aditi|raveena|sonya|yan|imogen|niamh|rosa|zoe|joelle|nora|ruth|siobhan|martha)(?:multilingual)?\b/i;
 const MALE_NAMES =
-  /\b(male|man|guy|christopher|eric|roger|steffan|andrew|brian|davis|tony|jason|ryan|thomas|george|william|liam|connor|mitchell|david|mark|james|daniel|alex|tom|aaron|oliver|arthur|rishi|alfie|elliot|ethan|noah|harry|ken|duncan|darren|neil|tim|lee|matthew|joey|justin|kevin|russell|brandon|gordon|evan|nathan|jacob|kai|prabhat|ravi|wayne|sean|abeo|chilemba|luke|ollie|aiden|lewis|rory|graham|leon)\b/i;
+  /\b(male|man|guy|christopher|eric|roger|steffan|andrew|brian|davis|tony|jason|ryan|thomas|george|william|liam|connor|mitchell|david|mark|james|daniel|alex|tom|aaron|oliver|arthur|rishi|alfie|elliot|ethan|noah|harry|ken|duncan|darren|neil|tim|lee|matthew|joey|justin|kevin|russell|brandon|gordon|evan|nathan|jacob|kai|prabhat|ravi|wayne|sean|abeo|chilemba|luke|ollie|aiden|lewis|rory|graham|leon|gordon)(?:multilingual)?\b/i;
 /** a voice's gender from its name (null: the name doesn't say). "Google US English" is Chrome's female US voice. */
 export function genderOf(name: string): Gender | null {
   if (/^google us english$/i.test(name.trim())) return "female";
@@ -423,29 +442,24 @@ export function genderOf(name: string): Gender | null {
 }
 
 /**
- * A voice for each booth from what the device offers: each booth its best-suited English voice,
- * a different one from the booths before it where a good one is left (a natural voice already
- * taken still beats a robotic free one). Null for every booth when there's no English voice.
+ * The lead voice of each booth from what the device offers: the one nearest Aiden for every booth
+ * (one lead voice for all games, the owner's choice; only one booth is ever on air, and each
+ * booth's own tone map still sets it apart). Null for every booth when there's no English voice.
  */
 export function pickVoices<V extends VoiceLike>(all: readonly V[]): Record<BoothId, V | null> {
   const out: Record<BoothId, V | null> = { race: null, fightNight: null, boxing: null };
-  const taken = new Set<V>();
   for (const id of BOOTH_ORDER) {
-    const booth = DELIVERY.booths[id];
     const want = COMMENTARY.booth.crew[id].pbp.gender;
     let best: V | null = null;
     let bestScore = -Infinity;
     for (const v of all) {
-      let s = voiceScore(v, booth, want);
-      if (s === -Infinity) continue;
-      if (taken.has(v)) s -= DELIVERY.takenPenalty;
+      const s = voiceScore(v, "pbp", want);
       if (s > bestScore) {
         best = v;
         bestScore = s;
       }
     }
     out[id] = best;
-    if (best) taken.add(best);
   }
   return out;
 }
@@ -465,13 +479,12 @@ export function pickCrewVoices<V extends VoiceLike>(all: readonly V[]): Record<B
   const pbp = pickVoices(all);
   const out = {} as Record<BoothId, CrewVoices<V>>;
   for (const id of BOOTH_ORDER) {
-    const booth = DELIVERY.booths[id];
     const want = COMMENTARY.booth.crew[id].colour.gender;
     const partner = pbp[id];
     let best: V | null = null;
     let bestScore = -Infinity;
     for (const v of all) {
-      let s = voiceScore(v, booth, want);
+      let s = voiceScore(v, "colour", want);
       if (s === -Infinity) continue;
       if (v === partner) s -= DELIVERY.sameAsPartner;
       if (s > bestScore) {
