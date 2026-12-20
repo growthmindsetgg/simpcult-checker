@@ -298,6 +298,18 @@ export const easeOutBack = (t: number, s = 1.70158) => {
 };
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
+/** a billboard nearer the camera than this (m along the view, or behind it) is hidden */
+export const BILLBOARD_NEAR = 0.9;
+/**
+ * A camera-facing billboard's world size, capped so it never covers more than `share` of the view's
+ * height: `depth` is its distance along the camera's heading, `tanHalf` tan(fov / 2). 0 when it's
+ * nearer than BILLBOARD_NEAR or behind the camera (a runner brushing past the lens).
+ */
+export function capOnScreen(size: number, depth: number, tanHalf: number, share: number, near = BILLBOARD_NEAR): number {
+  if (!(depth >= near) || size <= 0) return 0;
+  return Math.min(size, share * 2 * depth * tanHalf);
+}
+
 /** a small seeded PRNG (mulberry32): deterministic looks without Math.random */
 export function rng(seed: number) {
   let a = seed >>> 0;

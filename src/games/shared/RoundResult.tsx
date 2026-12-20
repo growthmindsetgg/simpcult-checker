@@ -37,9 +37,14 @@ export type RoundResultProps = {
   idle?: string;
   /** phones: leave it out (the game's pinned HUD already shows the result and the play key) */
   offOnPhone?: boolean;
+  /**
+   * in place of "play again": a link (a signed-in wallet that can't cover the smallest stake gets
+   * the way to the portal instead of a dead key; games/shared/NoPoints.tsx)
+   */
+  againLink?: { href: string; label: string } | null;
 };
 
-export function RoundResult({ net, balance, unit, roundKey, againLabel, onAgain, againDisabled, primary, focusOnResult, note, demo, idle, offOnPhone }: RoundResultProps) {
+export function RoundResult({ net, balance, unit, roundKey, againLabel, onAgain, againDisabled, primary, focusOnResult, note, demo, idle, offOnPhone, againLink }: RoundResultProps) {
   const againRef = useRef<HTMLButtonElement>(null);
   const slipRef = useRef<HTMLElement>(null);
   const done = net !== null;
@@ -78,7 +83,11 @@ export function RoundResult({ net, balance, unit, roundKey, againLabel, onAgain,
         )}
       </div>
       <div className={s.keys}>
-        {done ? (
+        {done && againLink ? (
+          <Link href={againLink.href} className={`btn ${primary ? "btn-primary" : "btn-ghost"} ${s.key}`}>
+            {againLink.label}
+          </Link>
+        ) : done ? (
           <button ref={againRef} type="button" className={`btn ${primary ? "btn-primary" : "btn-ghost"} ${s.key}`} onClick={onAgain} disabled={againDisabled}>
             {againLabel}
           </button>

@@ -10,10 +10,15 @@
  *     (re-written at the later time, so a deferred "X leads" is still true on air), never over
  *     another line, so important moments pre-empt chatter and nothing piles up;
  *  3. write: in time order, each placed line deals a template from its pool (a per-show shuffled
- *     deck, so lines don't repeat within a show and vary between shows), fills in the names and
- *     numbers, and gets its speaking time.
+ *     deck, so lines don't repeat within a show and vary between shows), preferring the lines
+ *     written for the moment's intensity (see `dealer`), fills in the names and numbers, and gets
+ *     its speaking time.
  * Lines about the viewer's pick are added last, only into silence, so a pick never changes the
  * lines everyone else hears.
+ *
+ * How hot each moment is (its Intensity) is decided by the slot's draft at the moment it is said,
+ * from the tables in config.ts (COMMENTARY.intensity), not from its priority: priority says which
+ * line wins the air, intensity how the caller says it.
  */
 import { COMMENTARY } from "./config";
 
@@ -63,8 +68,60 @@ export type CallKind =
   | "winner"
   | "replay"
   | "verdict"
+  // the boxing booth's own colour: the referee's count over a knockdown, the booth's scorecard, the jab
+  | "count"
+  | "card"
+  | "jab"
+  // Chog Fight v3: wrestling, flying moves, the pin, the decision
+  | "takedown"
+  | "stuffed"
+  | "ground"
+  | "flying"
+  | "cover"
+  | "nearFall"
+  | "pin"
+  | "distance"
+  | "judges"
+  | "scorecard"
+  | "suspense"
+  | "raise"
   // either
   | "pick";
+
+/**
+ * How hot a line is delivered (the voice's pace, pitch and loudness, the crowd under it and the
+ * ticker's look: ui/speech.ts, ui/Commentary.tsx):
+ *  0 steady   – informative, the normal run of play (positions, the feel-out, stats)
+ *  1 lifted   – something is building (a move, closing in, a good shot, a lead change brewing)
+ *  2 surge    – a takeover: the lead changes hands, a big shot, a combination, a late charge
+ *  3 peak     – the biggest moments: the finish, a photo, a knockdown, the KO, the result
+ */
+export type Intensity = 0 | 1 | 2 | 3;
+/** a line's intensity when neither its slot nor its draft sets one (every engine slot does): by how important the moment is */
+export const intensityOf = (priority: number): Intensity => (priority >= 9 ? 3 : priority >= 7 ? 2 : priority >= 5 ? 1 : 0);
+
+/**
+ * A moment's tier in a COMMENTARY.intensity table: one tier, or one per phase of the show (a
+ * race: the first lap, the running, from the final turn; a fight: round one, the middle round,
+ * the last round).
+ */
+export type Heat = Intensity | readonly [Intensity, Intensity, Intensity];
+export type HeatTable = Readonly<Record<string, Heat>>;
+/**
+ * The tier for `key` (a pool, or a pool with a context after a colon: "gap:wide") in `phase`
+ * (0..2). A key the table lacks falls back to its pool ("gap:wide" → "gap"), then to its parent
+ * pool ("turn.wide" → "turn"), then to 1; the commentary test checks every pool has its own.
+ */
+export function heatOf(table: HeatTable, key: string, phase: 0 | 1 | 2 = 1): Intensity {
+  let k = key;
+  for (;;) {
+    const h = table[k];
+    if (h !== undefined) return typeof h === "number" ? h : h[phase];
+    if (k.includes(":")) k = k.slice(0, k.indexOf(":"));
+    else if (k.includes(".")) k = k.slice(0, k.lastIndexOf("."));
+    else return 1;
+  }
+}
 
 export type Call = {
   /** show ms the line starts */
@@ -74,8 +131,12 @@ export type Call = {
   kind: CallKind;
   /** 0 colour … 10 the result: the voice lets a higher one cut in */
   priority: number;
+  /** how hot it's delivered (see Intensity) */
+  intensity: Intensity;
   /** ms it takes to say (estimate, on the show clock): the next line never starts before at + hold */
   hold: number;
+  /** the pool the line was dealt from (raceLines.ts, fightLines.ts, boxingLines.ts, walkoutLines.ts) */
+  pool?: string;
   /** the entrant the line is mainly about, and a second one (the one passed, the one chasing…) */
   lane?: number;
   other?: number;
@@ -103,11 +164,13 @@ export type CommentaryOpts = {
 
 export type Vars = Record<string, string | undefined>;
 /** what a slot says, before a template is chosen (`kind` overrides the slot's: a lead change that turns out level is a "duel") */
-export type Draft = { pool: string; vars: Vars; kind?: CallKind; lane?: number; other?: number; lengths?: number; place?: number };
+export type Draft = { pool: string; vars: Vars; kind?: CallKind; lane?: number; other?: number; lengths?: number; place?: number; intensity?: Intensity };
 export type Slot = {
   at: number;
   kind: CallKind;
   priority: number;
+  /** how hot the line is delivered (the draft may override; default: intensityOf(priority)) */
+  intensity?: Intensity;
   /** how much later (ms) it may start when the moment is taken */
   defer?: number;
   /** lines with the same key (e.g. one runner's surges) are kept `keyGap` ms apart */
@@ -117,8 +180,36 @@ export type Slot = {
   maxMs?: number;
   /** the facts at show ms `at`, or null when there's nothing true to say then */
   write: (at: number) => Draft | null;
+  /**
+   * told when the slot gets its air (at, and the draft it will say). Slots are placed most
+   * important first, then in time order, so the write of a later slot of the same priority sees
+   * what the earlier ones placed: how a line can depend on what was said before it.
+   */
+  onPlace?: (at: number, draft: Draft) => void;
 };
+/** each pool's templates */
 export type Pools = Readonly<Record<string, readonly string[]>>;
+/** the tier each template was written for, per pool (pool → template → tier) */
+export type Tiers = Readonly<Record<string, Readonly<Record<string, Intensity>>>>;
+/** pools as they're written in the line files: each pool's templates by the tier they were written for */
+export type Bank = Readonly<Record<string, Readonly<Partial<Record<Intensity, readonly string[]>>>>>;
+
+/** a bank as the dealer reads it: the templates of each pool (tier 0 first), and each one's tier */
+export function tiered(bank: Bank): { lines: Record<string, string[]>; tiers: Tiers } {
+  const lines: Record<string, string[]> = {};
+  const tiers: Record<string, Record<string, Intensity>> = {};
+  for (const [pool, byTier] of Object.entries(bank)) {
+    lines[pool] = [];
+    tiers[pool] = {};
+    for (const t of [0, 1, 2, 3] as const) {
+      for (const text of byTier[t] ?? []) {
+        lines[pool].push(text);
+        tiers[pool][text] = t;
+      }
+    }
+  }
+  return { lines, tiers };
+}
 
 /* ── seed and dealing ─────────────────────────────────────────────────────────────────── */
 
@@ -166,8 +257,17 @@ export function fill(t: string, v: Vars): string {
  * Per pool, a deck of its templates shuffled by the show's seed, dealt in order, skipping ones
  * whose facts are missing or that run too long. A template is used at most once per show (null
  * when the pool has nothing left that fits: the line is dropped rather than repeated).
+ *
+ * Per-tier dealing: asked for a moment of intensity `want`, the dealer deals the first line in
+ * deck order written for that tier (`tiers`). When fewer than COMMENTARY.intensity.minTierLines
+ * of that tier are left that fit, the lines one tier either side join in (still in deck order),
+ * then two tiers, and so on: the moment gets its own heat when the pool has it, the nearest heat
+ * when it hasn't, and a thin tier is never dealt the same line show after show. It's an order of
+ * preference, never a filter: if any line of the pool fits, one is dealt. A template with no
+ * tier (a line swapped in at runtime) counts as any tier.
  */
-export function dealer(pools: Pools, seed: number) {
+export function dealer(pools: Pools, seed: number, tiers?: Tiers) {
+  const minTier = COMMENTARY.intensity.minTierLines;
   const used = new Set<string>();
   const decks = new Map<string, { order: number[]; next: number }>();
   const deck = (pool: string) => {
@@ -185,21 +285,31 @@ export function dealer(pools: Pools, seed: number) {
     }
     return d;
   };
-  /** the next template of `pool` that has its facts and takes at most `maxMs` to say */
-  return (pool: string, vars: Vars, maxMs = Infinity): string | null => {
+  /** the next template of `pool` that has its facts, takes at most `maxMs` to say and is nearest the tier `want` */
+  return (pool: string, vars: Vars, maxMs = Infinity, want?: Intensity): string | null => {
     const list = pools[pool];
     if (!list?.length) return null;
     const d = deck(pool);
+    const tierOf = tiers?.[pool];
+    // what's left that fits, in deck order from where the deck is: [k, template, its text, |tier - want|]
+    const ok: [number, string, string, number][] = [];
     for (let k = 0; k < d.order.length; k++) {
-      const i = d.order[(d.next + k) % d.order.length];
-      if (used.has(list[i]) || !fits(list[i], vars)) continue;
-      const text = fill(list[i], vars);
-      if (speakMs(text) > maxMs + 0.5) continue;
-      d.next = (d.next + k + 1) % d.order.length;
-      used.add(list[i]);
-      return text;
+      const t = list[d.order[(d.next + k) % d.order.length]];
+      if (used.has(t) || !fits(t, vars)) continue;
+      const text = fill(t, vars);
+      if (speakMs(text) > maxMs + 0.5 || text.length > COMMENTARY.maxChars) continue;
+      const tier = tierOf?.[t];
+      ok.push([k, t, text, want === undefined || tier === undefined ? 0 : Math.abs(tier - want)]);
     }
-    return null;
+    if (!ok.length) return null;
+    // the moment's own tier, widened a step at a time while it has fewer than minTier lines left
+    const need = Math.min(minTier, ok.length);
+    let r = 0;
+    while (ok.filter((x) => x[3] <= r).length < need) r++;
+    const [k, t, text] = ok.find((x) => x[3] <= r)!;
+    d.next = (d.next + k + 1) % d.order.length;
+    used.add(t);
+    return text;
   };
 }
 
@@ -240,9 +350,10 @@ type Placed = { at: number; slot: Slot; draft: Draft; book: number };
 
 /**
  * Place the slots (most important first) and write the lines (in time order). `end` is the show's
- * length: no line starts before 0 or runs past end + COMMENTARY.tailMs.
+ * length: no line starts before 0 or runs past end + COMMENTARY.tailMs. `tiers`: each template's
+ * tier, so a moment is dealt a line written for its heat (dealer).
  */
-export function schedule(slots: Slot[], pools: Pools, seed: number, end: number, pace = 1): Call[] {
+export function schedule(slots: Slot[], pools: Pools, seed: number, end: number, pace = 1, tiers?: Tiers): Call[] {
   const gap = COMMENTARY.gapMs * pace;
   const kindGap = COMMENTARY.kindGapMs;
   const limit = end + COMMENTARY.tailMs * pace;
@@ -277,18 +388,28 @@ export function schedule(slots: Slot[], pools: Pools, seed: number, end: number,
         const book = len * pace;
         if (free(t, book, s)) {
           placed.push({ at: Math.round(t), slot: s, draft: d, book });
+          s.onPlace?.(Math.round(t), d);
           break search;
         }
       }
     }
   }
   placed.sort((a, b) => a.at - b.at || b.slot.priority - a.slot.priority);
-  const deal = dealer(pools, seed);
+  const deal = dealer(pools, seed, tiers);
   const calls: Call[] = [];
   for (const p of placed) {
-    const text = deal(p.draft.pool, p.draft.vars, p.book / pace);
+    const intensity = p.draft.intensity ?? p.slot.intensity ?? intensityOf(p.slot.priority);
+    const text = deal(p.draft.pool, p.draft.vars, p.book / pace, intensity);
     if (!text) continue;
-    const c: Call = { at: p.at, text, kind: p.draft.kind ?? p.slot.kind, priority: p.slot.priority, hold: Math.round(speakMs(text) * pace) };
+    const c: Call = {
+      at: p.at,
+      text,
+      kind: p.draft.kind ?? p.slot.kind,
+      priority: p.slot.priority,
+      intensity,
+      hold: Math.round(speakMs(text) * pace),
+      pool: p.draft.pool,
+    };
     if (p.draft.lane !== undefined) c.lane = p.draft.lane;
     if (p.draft.other !== undefined) c.other = p.draft.other;
     if (p.draft.lengths !== undefined) c.lengths = p.draft.lengths;
@@ -300,9 +421,9 @@ export function schedule(slots: Slot[], pools: Pools, seed: number, end: number,
 
 /**
  * Lines about the viewer's pick, only into silence: after a line of one of `after`'s kinds, when
- * the gap to the next line has room. `write(at)` gives the facts at that moment. A last one may
- * follow the final line (`closing`: no earlier than `from`, written at its own moment). Base
- * lines are never moved or changed.
+ * the gap to the next line has room. `write(at)` gives the facts at that moment (and the line's
+ * intensity: 1 when the draft sets none). A last one may follow the final line (`closing`: no
+ * earlier than `from`, written at its own moment). Base lines are never moved or changed.
  */
 export function weavePick(
   calls: Call[],
@@ -313,17 +434,19 @@ export function weavePick(
   after: ReadonlySet<CallKind>,
   write: (at: number) => Draft | null,
   closing?: { from: number; write: (at: number) => Draft | null },
+  tiers?: Tiers,
 ): Call[] {
   const gap = COMMENTARY.gapMs * pace;
   const limit = end + COMMENTARY.tailMs * pace;
-  const deal = dealer(pools, fnv("pick", seed));
+  const deal = dealer(pools, fnv("pick", seed), tiers);
   const out: Call[] = [];
   let lastPick = -Infinity;
   let mentions = 0;
   const make = (at: number, d: Draft, maxMs = Infinity): Call | null => {
-    const text = deal(d.pool, d.vars, maxMs);
+    const intensity = d.intensity ?? 1;
+    const text = deal(d.pool, d.vars, maxMs, intensity);
     if (!text) return null;
-    const c: Call = { at: Math.round(at), text, kind: "pick", priority: 1, hold: Math.round(speakMs(text) * pace), pick: true };
+    const c: Call = { at: Math.round(at), text, kind: "pick", priority: 1, intensity, hold: Math.round(speakMs(text) * pace), pick: true, pool: d.pool };
     if (d.lane !== undefined) c.lane = d.lane;
     if (d.place !== undefined) c.place = d.place;
     if (d.lengths !== undefined) c.lengths = d.lengths;

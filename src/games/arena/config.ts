@@ -5,7 +5,7 @@
  *
  * Every round has a public LINEUP (who is in it and each one's integer weight), fixed by the
  * round's seed commitment before you bet. A contestant with weight w out of a total D wins with
- * probability exactly w / D, and backing it pays stake × multiplier, where
+ * probability exactly w / D, and backing it pays floor(stake × multiplier) (see EXACT_PAYOUT_AT), where
  *
  *     multiplier = floor(TARGET_RTP × D / w × 100) / 100        (never below MIN_MULTIPLIER)
  *
@@ -60,6 +60,19 @@ export const TARGET_RTP = 0.965;
 export const HOUSE_EDGE = 1 - TARGET_RTP;
 /** a heavy favourite still pays something on a win */
 export const MIN_MULTIPLIER = 1.05;
+
+/**
+ * Exact payouts. A winning stake pays floor(stake × multiplier) points. A round decided at or after
+ * this moment (a live round: its lockAt; a solo round: when it was played, its run's `at`) works
+ * that out in whole numbers, the multiplier in hundredths, so 100 × 1.15 pays 115 and 100 × 2.01
+ * pays 201. A round decided earlier keeps the expression it was paid with,
+ * Math.floor(stake * multiplier) in floating point, which came out 1 point short on about 1.8% of
+ * stake × multiplier pairs (100 × 1.15 = 114.99999999999999 → 114), so every past result still
+ * re-verifies against what it paid (engine.winOf, fair.verifyRound). Set to 13:15 UTC on
+ * 2026-12-20 (v0.5.0), about an hour after the deploy that shipped it: that deploy must land before it. Move
+ * it later if a deploy slips; never earlier than a deploy (it would re-price rounds already paid).
+ */
+export const EXACT_PAYOUT_AT = Date.UTC(2026, 11, 20, 13, 15, 0);
 
 /** form swings a contestant's weight by ±FORM_SPREAD around its rating, per round */
 export const FORM_SPREAD = 0.35;
@@ -139,6 +152,45 @@ export const ARENA_GAMES: Record<ArenaGameId, ArenaGameConfig> = {
   },
 };
 
+/* ── Chog Fight v3 (script version 5: live Chog rounds from LIVE.chogV3.at) ─────────────────── */
+
+/**
+ * How a v3 Chog fight is SHOWN (engine.fightScriptV3). Who wins is decided first, by the seeds
+ * (fair.winnerFor); these only decide how the win is dramatised, drawn from the round's own
+ * script bytes (a separate HMAC message), so none of them can move a result or a payout.
+ *
+ * Once v5 rounds have been played these are derivation inputs: a past round re-derives its
+ * script, and its show length is its settlement time (the live core settles at lockAt + showMs).
+ * So changing any of them later means a new script version and a new cutover, never an edit in
+ * place. The show clock's own timings (the outros) are ui/timeline.ts FIGHT_V3, under the same rule.
+ *
+ *   ending    KO 40% · pin 25% · decision 35% (each fight draws one)
+ *   koRound   a KO comes in round 1 / 2 / 3: 20% / 35% / 45%
+ *   pinRound  a pin comes in round 1 / 2 / 3: 15% / 35% / 50%
+ *   split     the share of decisions that are split, by story (one judge scores one close round
+ *             for the loser); domination never is (the winner takes every round): about 1 in 3
+ *             overall (0 + 0.45 + 0.5 + 0.4) / 4 = 0.3375. Never a draw, on any card
+ *   roundMs   a round's nominal length (24 s of action); a round stopped by a KO or a pin is
+ *             shorter (it ends with the finish). Shorter than v2's 30 s so the longest show, a
+ *             decision with two 8 s breaks, fits LIVE.showMaxMs["chog-fight"] (110.2 s):
+ *             3.2 + 3 × 24 + 2 × 8 + 18 (the decision's outro: the bell, the judges, three cards,
+ *             the suspense, the hand raise, the verdict) = 109.2 s
+ *   breakMs   each corner rest is drawn in 5,000–8,000 ms (inclusive, 1 ms steps)
+ *   finishAt  where in its round the finish lands, as a share of roundMs (uniform in the range):
+ *             round 1 later (there's a whole fight to happen first), rounds 2–3 any time
+ */
+export const CHOG_V3 = {
+  ending: { ko: 40, pin: 25, decision: 35 } as const,
+  koRound: [20, 35, 45] as const,
+  pinRound: [15, 35, 50] as const,
+  split: { domination: 0, comeback: 0.45, seesaw: 0.5, slugfest: 0.4 } as const,
+  roundMs: 24_000,
+  breakMs: [5_000, 8_000] as const,
+  finishAt: { first: [0.62, 0.96] as const, later: [0.4, 0.96] as const },
+  /** a round is close (a judge may see it either way) when neither side scored a knockdown and the damage is within this (HP) */
+  closeDmg: 4,
+} as const;
+
 /* ── Molandak Derby v4 (live Derby rounds from LIVE.derbyV4.at) ────────────────────────────── */
 
 const runner = (id: string, name: string, rating: number, body: string, accent: string, style: RunStyle): Contestant => ({
@@ -165,11 +217,20 @@ export const DERBY_V4 = {
    */
   fav: [0.4, 0.6] as const,
   favMatch: [0.52, 0.62] as const,
-  /** the least chance any runner is given (its price at most about ×64): no hopeless 1,000-to-1 shots */
+  /**
+   * the floor on a runner's chance, set relative to the favourite: a runner gets at least
+   * minChance / target of the favourite's weight, which is this chance (a price of about ×64) when
+   * the favourite sits on its drawn target. When kMax stops the favourite short of its target (the
+   * top two nearly level) the same relative floor comes to less: in about 1.8% of lineups the
+   * longest shot is below 1.5%, down to about 0.65% (a price of up to about ×150). Still no
+   * hopeless 1,000-to-1 shots
+   */
   minChance: 0.015,
   /**
    * how steeply chance follows rating × condition (chance ∝ power^k, k found per race to put the
-   * favourite on its drawn chance), at most: even a field of near-equals gets a clear favourite
+   * favourite on its drawn chance), at most: even a field of near-equals gets a clear favourite.
+   * k goes past 12 in about one lineup in five and sits on this cap in about one in forty (then the
+   * favourite gets what k = 60 gives, short of its target)
    */
   kMax: 60,
   /** total weight per lineup (integers; chances are weight / total) */

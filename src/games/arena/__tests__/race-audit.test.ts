@@ -89,7 +89,8 @@ describe("Derby v3 audit: what must not change", () => {
         const hash = await sha256Hex(seed);
         const lineup = lineupFor(game, hash);
         const winner = await winnerFor(game, lineup, seed, liveClientSeed(game, slot), slot);
-        const pays = lineup.entrants.map((_, p) => settle(lineup, p, 100, winner));
+        // priced by the round's lock time, as settlement paid it (engine.winOf)
+        const pays = lineup.entrants.map((_, p) => settle(lineup, p, 100, winner, slotInfo(game, slot).lockAt));
         h.update(JSON.stringify({ hash, lineup, winner, pays }));
       }
       assert.equal(h.digest("hex"), OLD[game], `${game}: outcomes changed`);
@@ -410,6 +411,15 @@ function memKV(now: () => number): LiveKV {
     async hgetall(k) { const h = hash(k, false); return h && h.size ? (Object.fromEntries([...h].map(([f, v]) => [f, c(v)])) as never) : null; },
     async hdel(k, f) { hash(k, false)?.delete(f); },
     async expire(k, ttl) { const e = live(k); if (e) e.exp = now() + ttl * 1000; },
+    async delIf(k, v) { if (live(k)?.v !== v) return false; m.delete(k); return true; },
+    async hwriteIf(lock, token, k, f, v, opts) {
+      if (live(lock)?.v !== token) return "lost";
+      if (v === null) return (hash(k, false)?.delete(f), "ok");
+      const h = hash(k, true)!;
+      if (opts?.nx && h.has(f)) return "exists";
+      h.set(f, c(v));
+      return "ok";
+    },
   };
 }
 
@@ -458,6 +468,7 @@ function fakePoints(start = 10_000, now: () => number = () => 0) {
       return bal.get(a) ?? start;
     },
     isInsufficient: (e: unknown) => e instanceof Insufficient,
+    async countRound() {},
   };
 }
 

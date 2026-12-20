@@ -10,7 +10,11 @@ import { FIXTURES_ENABLED, fixtureApi, readFixture } from "./fixtures";
 export { ApiError };
 export type { LedgerEntry, Submission, SubmissionKind, PoolId, BucketId };
 
-export type Category = "holder" | "card" | "active_monad" | "none";
+/** partner: a "community holder" (a listed NFT / memecoin other than Simp Cult; src/lib/eligible.ts) */
+export type Category = "holder" | "card" | "active_monad" | "partner" | "none";
+
+/** the daily 2× (POINTS_CONFIG.simpDaily): `multiplier` applies only while `active` */
+export type SimpDay = { enabled: boolean; active: boolean; multiplier: number; endsAt: number | null; since: number | null };
 
 export type TodayPool = {
   bucket: BucketId;
@@ -29,7 +33,7 @@ export type TodayPool = {
 export type Welcome =
   | { status: "granted"; amount: number; at: number }
   | { status: "pending"; amount: number; eta: number | null; reason: "holding_time" | "budget" | "season_closed" }
-  | { status: "not_eligible"; reason: "not_in_season" | "tokens_used" };
+  | { status: "not_eligible"; reason: "not_in_season" | "tokens_used" | "partner" };
 
 export type Me = {
   address: string;
@@ -39,8 +43,12 @@ export type Me = {
   monadCard: { enabled: boolean; holder: boolean };
   category: Category;
   categoryLabel: string;
-  categories: { holder: boolean; card: boolean; activeMonad: boolean };
+  categories: { holder: boolean; card: boolean; activeMonad: boolean; partner?: boolean };
+  /** the listed NFTs / memecoins (not Simp Cult) that make this wallet a community holder */
+  partnerHoldings?: string[];
   txCount: number | null;
+  /** absent from older API responses and design fixtures */
+  simpDay?: SimpDay;
   telegram: {
     bound: boolean;
     multiplier: number;
@@ -235,7 +243,7 @@ export const BUCKET_LABEL: Record<BucketId, string> = {
   active: "active simps",
   holding: "holding",
   card: "Monad Card holders",
-  amu: "active Monad users",
+  amu: "active Monad users and community holders",
 };
 
 /** one glossary for the whole portal (receipts, admin, tabs) */
@@ -248,7 +256,10 @@ export const KIND_LABEL: Record<SubmissionKind, string> = {
 
 export function reasonLabel(e: LedgerEntry): string {
   const r = e.reason;
-  const x3 = Number(e.meta?.multiplier ?? 1) > 1 ? ` · ${e.meta?.multiplier}× Telegram` : "";
+  // activity payouts: the Telegram factor (`multiplier`) and the simp day (`simpDay`, POINTS_CONFIG.simpDaily)
+  const x3 =
+    (Number(e.meta?.multiplier ?? 1) > 1 ? ` · ${e.meta?.multiplier}× Telegram` : "") +
+    (Number(e.meta?.simpDay ?? 1) > 1 ? ` · simp day ×${e.meta?.simpDay}` : "");
   if (r === "checkin") return `Check-in${e.meta?.streak ? ` · day ${e.meta.streak}` : ""}${x3}`;
   if (r === "holding") return `Holding · ${e.meta?.tokens ?? "?"} simp${e.meta?.tokens === 1 ? "" : "s"}`;
   if (r === "holding_drop") return `Holding bonus · season ${e.season}`;

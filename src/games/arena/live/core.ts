@@ -12,6 +12,12 @@
  *    settlement, or two settlements racing can never double-charge or double-pay;
  *  - a request carries the client's id (`req`): a retry with the same id finishes the stake it
  *    started, never adds a second;
+ *  - a request's writes to the round's stakes are fenced by its bet lock (KV.hwriteIf: applied only
+ *    while the lock still holds this request's token), it stops writing and asking the ledger once
+ *    it has held the lock for LIVE_BETS.lockBudgetMs (well inside the lock's TTL), it releases only
+ *    its own lock (KV.delIf), and the routes are killed at maxDuration (below the TTL). So a request
+ *    that stalls past its lock can never write over what a later request decided (a cancel, a
+ *    finished retry), and two requests can never both create a stake for one `req`;
  *  - a cancel is decided by a write made before the lock ("cancelling", checked against the clock
  *    right before it's written); its refund is idempotent and retried by settlement, so a cancel can
  *    never be decided after the reveal and is paid exactly once;
@@ -25,7 +31,7 @@
  */
 import { BET_STEPS, MAX_BET, MIN_BET } from "../config";
 import { settle, type Lineup, type Script } from "../engine";
-import { scriptFor, sha256Hex, winnerFor } from "../fair";
+import { randomHex, scriptFor, sha256Hex, winnerFor } from "../fair";
 import { showDuration } from "../ui/timeline";
 import { FORM_WINDOW, formGuide, summarize, type FormGuide, type PastRound } from "./form";
 import { LIVE, LIVE_BETS, LIVE_GAMES, botBets, isLiveGame, liveClientSeed, liveLineup, liveRoundId, liveScriptVersion, roundKey, shortAddr, slotAt, slotInfo, upcomingLocks, type LiveGame, type SlotInfo } from "./schedule";
@@ -42,15 +48,22 @@ export type LiveKV = {
   hgetall<T>(key: string): Promise<Record<string, T> | null>;
   hdel(key: string, field: string): Promise<void>;
   expire(key: string, ttlSec: number): Promise<void>;
+  /** delete `key` only while it holds `value` (atomic): see KV.delIf */
+  delIf(key: string, value: string): Promise<boolean>;
+  /** a hash write applied only while `lock` holds `token` (atomic; null deletes): see KV.hwriteIf */
+  hwriteIf(lock: string, token: string, key: string, field: string, value: unknown, opts?: { nx?: boolean }): Promise<"ok" | "exists" | "lost">;
 };
 
 export type LiveDeps = {
   kv: LiveKV;
   points: {
-    debit(address: string, amount: number, reason: string, refId: string): Promise<unknown>;
+    /** `countRound: false`: this stake-0 debit doesn't count a played round (settlement counts it: countRound) */
+    debit(address: string, amount: number, reason: string, refId: string, opts?: { countRound?: boolean }): Promise<unknown>;
     credit(address: string, amount: number, reason: string, refId: string): Promise<unknown>;
     getBalance(address: string): Promise<number>;
     isInsufficient(e: unknown): boolean;
+    /** count one played round on the weekly game board, once per (address, refId), in the UTC week of `at` */
+    countRound(address: string, refId: string, at: number): Promise<unknown>;
   };
   /** the round's server seed (hex); deterministic per (game, slot), secret until the lock */
   seed(game: LiveGame, slot: number): Promise<string>;
@@ -81,9 +94,40 @@ const K = {
   mine: (addr: string) => `live:mine:${addr}`,
   /** rounds that have real bets and aren't settled yet ("game:slot" → time): the cron's to-do list */
   open: "live:open",
-  /** one wallet's bet requests on a round run one at a time */
-  betLock: (g: LiveGame, slot: number, addr: string) => `live:${g}:betlock:${slot}:${addr}`,
+  /**
+   * one wallet's bet requests on a round run one at a time. Named with the round's bets hash as its
+   * hash tag, so the lock and the hash share a cluster slot and a fenced write (KV.hwriteIf) is one
+   * single-slot script on any Redis topology
+   */
+  betLock: (g: LiveGame, slot: number, addr: string) => `{live:${g}:bets:${slot}}:betlock:${addr}`,
 };
+
+/**
+ * Weekly-board rounds (LIVE.roundsCountAt): a round locking from then on is counted for a wallet
+ * once, at settlement, if one of its stakes ran to the result; its stake-0 debit doesn't count.
+ * Earlier rounds were counted by that debit, as before.
+ */
+const countsAtSettle = (lockAt: number) => lockAt >= LIVE.roundsCountAt;
+/** the ledger options for a stake's debit: a round counted at settlement isn't counted by its stake-0 debit */
+const debitOpts = (lockAt: number) => (countsAtSettle(lockAt) ? { countRound: false } : undefined);
+
+/** what a request can do while it holds a wallet's bet lock on a round */
+type Held = {
+  /** false once the lock has been held for LIVE_BETS.lockBudgetMs: no further writes or ledger calls */
+  alive(): boolean;
+  /** throw `fail()` unless alive */
+  check(fail: () => LiveBetError): void;
+  /**
+   * A write to the round's bets hash, fenced by the lock (null deletes the field; `nx` only if
+   * absent). Throws `fail()` (nothing written) when past the budget, when the lock was only taken
+   * at or after the round's lock time, or when the store finds the lock gone or someone else's.
+   */
+  write(field: string, value: LiveBetRecord | null, fail: () => LiveBetError, nx?: boolean): Promise<"ok" | "exists">;
+};
+
+const busy = () => new LiveBetError(409, { code: "busy", error: "your last bet on this round is still going through. try again in a moment." });
+const betPending = () => new LiveBetError(503, { code: "pending", error: "couldn't confirm your bet yet. it will settle or cancel on its own; you won't be charged twice." });
+const cancelPending = () => new LiveBetError(503, { code: "pending", error: "cancelled. your points are on their way back." });
 
 /** a stake's hash field: `<address>#<n>`; a record from before v4 sits under the bare address (stake 0) */
 const fieldOf = (addr: string, n: number) => `${addr}#${n}`;
@@ -140,7 +184,7 @@ export function liveArena(d: LiveDeps) {
   const settlesAt = (r: Round) => r.info.lockAt + r.showMs;
   const botPayouts = (r: Round): LivePayout[] =>
     botBets(r.hash, r.lineup, r.info.slot)
-      .map((bb) => ({ name: bb.name, bot: true, pick: bb.pick, stake: bb.stake, win: settle(r.lineup, bb.pick, bb.stake, r.winner).win }))
+      .map((bb) => ({ name: bb.name, bot: true, pick: bb.pick, stake: bb.stake, win: settle(r.lineup, bb.pick, bb.stake, r.winner, r.info.lockAt).win }))
       .sort((a, b) => b.win - a.win || b.stake - a.stake);
 
   /**
@@ -150,15 +194,16 @@ export function liveArena(d: LiveDeps) {
    *    stands only if its debit went through before the lock (a duplicate receipt carries the
    *    ledger's original entry and its time); a debit taken now is handed back and the stake is void;
    *  - cancelling: the bettor cancelled before the lock; pay the (idempotent) refund;
-   *  - placed: pays floor(stake × multiplier) if its contestant won; a stake placed against another
-   *    commitment (a rotated secret) is refunded and logged, never guessed.
+   *  - placed: pays floor(stake × multiplier) if its contestant won (the payout rule of the round's
+   *    lock time: engine.winOf); a stake placed against another commitment (a rotated secret) is
+   *    refunded and logged, never guessed.
    */
   async function settleStake(r: Round, game: LiveGame, slot: number, addr: string, n: number, b0: LiveBetRecord): Promise<LiveBetRecord> {
     const ref = stakeRef(liveRoundId(game, slot), n);
     let b = b0;
     if (b.status === "placing") {
       try {
-        const rcpt = (await d.points.debit(addr, b.stake, `game:${game}:${n === 0 ? "bet" : "add"}`, ref)) as { entry?: { ts?: unknown } } | null | undefined;
+        const rcpt = (await d.points.debit(addr, b.stake, `game:${game}:${n === 0 ? "bet" : "add"}`, ref, debitOpts(r.info.lockAt))) as { entry?: { ts?: unknown } } | null | undefined;
         const ts = rcpt?.entry?.ts;
         if (typeof ts === "number" && ts < r.info.lockAt) b = { ...b, status: "placed" };
         else {
@@ -180,7 +225,7 @@ export function liveArena(d: LiveDeps) {
         await d.points.credit(addr, b.stake, `game:${game}:win`, `${ref}:refund`);
         b = { ...b, status: "refunded", win: b.stake };
       } else {
-        const s = settle(r.lineup, b.pick, b.stake, r.winner);
+        const s = settle(r.lineup, b.pick, b.stake, r.winner, r.info.lockAt);
         if (s.win > 0) await d.points.credit(addr, s.win, `game:${game}:win`, ref);
         b = { ...b, status: "settled", win: s.win };
       }
@@ -194,7 +239,9 @@ export function liveArena(d: LiveDeps) {
    */
   async function settleSlot(game: LiveGame, slot: number): Promise<Done | null> {
     const r = await round(game, slot);
-    if (d.now() < settlesAt(r)) return null;
+    // never before the show ends, nor while a bet request's lock (taken before lockAt) could still
+    // be alive: every fenced stake write lands before lockAt + lockSec (shows run far longer anyway)
+    if (d.now() < Math.max(settlesAt(r), r.info.lockAt + LIVE_BETS.lockSec * 1000)) return null;
     // most rounds have no real bets: one read settles that (no bets can arrive after the lock),
     // remembered on this instance only, so an empty round costs one command per instance
     const any = await d.kv.hgetall<LiveBetRecord>(K.bets(game, slot));
@@ -217,8 +264,14 @@ export function liveArena(d: LiveDeps) {
       const bets = (await d.kv.hgetall<LiveBetRecord>(K.bets(game, slot))) ?? {};
       /** each wallet's settled stakes, per contestant, for the payouts list */
       const mine = new Map<string, { addr: string; pick: number; stake: number; win: number }>();
+      /** wallets with a stake that ran to the result (won or lost): they played the round */
+      const played = new Set<string>();
+      /** each wallet's first stake time in the round, any status: the week the round counts in (the
+       *  week its first bet debit was taken, as the ledger counted it before and the backfill does) */
+      const firstAt = new Map<string, number>();
       for (const [field, b0] of Object.entries(bets)) {
         const { addr, n } = parseField(field);
+        if (Number.isFinite(b0.at)) firstAt.set(addr, Math.min(firstAt.get(addr) ?? Infinity, b0.at));
         let b = b0;
         try {
           if (!FINAL.has(b.status)) {
@@ -228,6 +281,7 @@ export function liveArena(d: LiveDeps) {
           if (b.status === "settled" || b.status === "refunded") {
             paid += b.win ?? 0;
             if (b.status === "settled") {
+              played.add(addr);
               const key = `${addr}:${b.pick}`;
               const row = mine.get(key) ?? { addr, pick: b.pick, stake: 0, win: 0 };
               row.stake += b.stake;
@@ -241,6 +295,16 @@ export function liveArena(d: LiveDeps) {
         }
       }
       for (const row of mine.values()) payouts.push({ name: shortAddr(row.addr), bot: false, pick: row.pick, stake: row.stake, win: row.win });
+      // the weekly board's round count: once per wallet that played (idempotent per round), never
+      // for a round that was all cancelled, voided or refunded; a failure is retried with the round
+      if (countsAtSettle(r.info.lockAt))
+        for (const addr of played)
+          try {
+            await d.points.countRound(addr, liveRoundId(game, slot), firstAt.get(addr) ?? r.info.lockAt);
+          } catch (e) {
+            incomplete++;
+            d.log(`[live] round count for ${game} round ${slot} ${addr} failed; will retry`, e);
+          }
       if (incomplete) return null;
       const all = [...payouts, ...botPayouts(r)].sort((a, b) => b.win - a.win || b.stake - a.stake);
       const done: Done = { slot, game, hash: r.hash, winner: r.winner, at: d.now(), bets: Object.keys(bets).length, paid, payouts: all.slice(0, 12) };
@@ -321,45 +385,87 @@ export function liveArena(d: LiveDeps) {
   /** a stake as stored and sent (without the field it lives in) */
   const bare = ({ field: _field, ...b }: LiveBetRecord & { field?: string }): LiveBetRecord => (void _field, b);
 
-  /** run `fn` holding the wallet's bet lock for the round (refused, not queued, if another request holds it) */
-  async function underLock<T>(game: LiveGame, slot: number, addr: string, fn: () => Promise<T>): Promise<T> {
+  /**
+   * Run `fn` holding the wallet's bet lock for the round (refused, not queued, if another request
+   * holds it). The lock holds this request's own token: `fn` writes the round's stakes only through
+   * `held.write` (fenced by the token, so nothing lands once the lock is gone), stops writing and
+   * asking the ledger once it has held the lock for LIVE_BETS.lockBudgetMs, and the release deletes
+   * the lock only while it is still this request's. A lock that only came back at or after
+   * `lockAt` (a stalled SETNX) writes nothing, so every fenced write lands before
+   * lockAt + lockSec: long before the round can settle.
+   */
+  async function underLock<T>(game: LiveGame, slot: number, addr: string, lockAt: number, fn: (held: Held) => Promise<T>): Promise<T> {
     const key = K.betLock(game, slot, addr);
-    if (!(await d.kv.setnx(key, d.now(), LIVE_BETS.lockSec)))
-      throw new LiveBetError(409, { code: "busy", error: "your last bet on this round is still going through. try again in a moment." });
+    const token = `${d.now().toString(36)}.${randomHex(8)}`;
+    // read before the SETNX is sent: its TTL starts when it lands, so the lock outlives since + lockSec
+    const since = d.now();
+    if (!(await d.kv.setnx(key, token, LIVE_BETS.lockSec))) throw busy();
+    const late = d.now() >= lockAt;
+    const alive = () => d.now() - since < LIVE_BETS.lockBudgetMs;
+    const check = (fail: () => LiveBetError) => {
+      if (!alive()) throw fail();
+    };
+    const held: Held = {
+      alive,
+      check,
+      async write(field, value, fail, nx) {
+        if (late) throw fail();
+        check(fail);
+        const res = await d.kv.hwriteIf(key, token, K.bets(game, slot), field, value, nx ? { nx: true } : undefined);
+        if (res === "lost") throw fail();
+        return res;
+      },
+    };
     try {
-      return await fn();
+      return await fn(held);
     } finally {
-      await d.kv.del(key).catch(() => {});
+      await d.kv.delIf(key, token).catch(() => {});
     }
   }
 
-  /** take stake n's points (one immediate retry); throws LiveBetError on a refusal or an unknown answer */
-  async function takeStake(game: LiveGame, slot: number, addr: string, field: string, rec: LiveBetRecord): Promise<LiveBetRecord> {
+  /**
+   * Take stake n's points (one immediate retry) and mark it placed; throws LiveBetError on a
+   * refusal or an unknown answer. Its writes are fenced by the bet lock: a request that finds the
+   * lock gone (or its budget spent) answers "pending" and leaves the stake to whoever holds the
+   * lock now, to a retry with the same request id, or to settlement.
+   */
+  async function takeStake(held: Held, game: LiveGame, slot: number, addr: string, field: string, rec: LiveBetRecord, lockAt: number): Promise<LiveBetRecord> {
     const n = rec.n ?? 0;
     const ref = stakeRef(liveRoundId(game, slot), n);
     const reason = `game:${game}:${n === 0 ? "bet" : "add"}`;
+    const debit = async () => {
+      held.check(betPending);
+      return d.points.debit(addr, rec.stake, reason, ref, debitOpts(lockAt));
+    };
     try {
       try {
-        await d.points.debit(addr, rec.stake, reason, ref);
+        await debit();
       } catch (e) {
-        if (d.points.isInsufficient(e)) throw e;
+        if (e instanceof LiveBetError || d.points.isInsufficient(e)) throw e;
         // one immediate retry (idempotent per stake ref): a stake left "placing" is only decided at
         // settlement, after the result is public, when the bettor's balance (theirs to spend
         // meanwhile) decides whether the debit is taken or the stake is voided
-        await d.points.debit(addr, rec.stake, reason, ref);
+        await debit();
       }
     } catch (e) {
+      // the lock budget ran out before the ledger answered: the stake stays "placing"
+      if (e instanceof LiveBetError) throw e;
       if (d.points.isInsufficient(e)) {
-        await d.kv.hdel(K.bets(game, slot), field);
+        // backed out only while the lock is still ours: a late delete could remove a stake that a
+        // later request (a retry with the same id) has placed since
+        await held.write(field, null, betPending);
         throw new LiveBetError(402, { code: "insufficient", error: "not enough points for that stake" });
       }
       // unknown: the stake stays "placing"; settlement retries the debit and keeps or voids it
       d.log(`[live] debit for ${game} round ${slot} ${field} failed; left placing`, e);
+      // unfenced and idempotent: a stake that exists is always listed in /me, even one whose
+      // request ran out of lock budget (settlement decides it; the bettor must see the result)
       await rememberMine(addr, rec);
-      throw new LiveBetError(503, { code: "pending", error: "couldn't confirm your bet yet. it will settle or cancel on its own; you won't be charged twice." });
+      throw betPending();
     }
     const done: LiveBetRecord = { ...rec, status: "placed" };
-    await d.kv.hset(K.bets(game, slot), field, done);
+    // fenced: never over a stake a later request has decided since (a cancel, say)
+    await held.write(field, done, betPending);
     await rememberMine(addr, done);
     return done;
   }
@@ -387,7 +493,7 @@ export function liveArena(d: LiveDeps) {
     if (req.req !== undefined && (typeof req.req !== "string" || !REQ_RE.test(req.req))) throw new LiveBetError(400, { code: "bad-request", error: "bad request id" });
     const reqId = req.req as string | undefined;
 
-    return underLock(game, slot, addr, async () => {
+    return underLock(game, slot, addr, r.info.lockAt, async (held) => {
       const mine = await stakesOf(game, slot, addr);
       // a retry: finish the stake it started (or answer with it)
       const again = reqId ? [...mine.values()].find((b) => b.req === reqId) : mine.size === 1 && !mine.get(0)?.req ? mine.get(0) : undefined;
@@ -396,7 +502,7 @@ export function liveArena(d: LiveDeps) {
         if (again.status === "void") throw new LiveBetError(402, { code: "insufficient", error: "not enough points for that stake" });
         if (again.status !== "placing") return { bet: bare(again), balance: await d.points.getBalance(addr).catch(() => null) };
         if (d.now() >= r.info.lockAt) throw new LiveBetError(409, { code: "closed", error: "bets are closed for this round." });
-        return { bet: await takeStake(game, slot, addr, again.field, bare(again)), balance: await d.points.getBalance(addr).catch(() => null) };
+        return { bet: await takeStake(held, game, slot, addr, again.field, bare(again), r.info.lockAt), balance: await d.points.getBalance(addr).catch(() => null) };
       }
       if (!reqId && mine.size) throw new LiveBetError(409, { code: "already", error: "you already have a bet on this round. refresh to add to it." });
       // the limits: contestants backed, points on one contestant, stakes a round
@@ -409,20 +515,26 @@ export function liveArena(d: LiveDeps) {
       let n = mine.size ? Math.max(...mine.keys()) + 1 : 0;
       const rec0 = (k: number): LiveBetRecord => ({ slot, game, hash: r.hash, n: k, pick, stake, at: d.now(), status: "placing", ...(reqId ? { req: reqId } : {}) });
       // the cron's to-do list, written before the stake so a stake can never exist off the list (a
-      // listed round with no stake left, say a refused one, is cleared by the cron)
+      // listed round with no stake left, say a refused one, is cleared by the cron). It isn't
+      // fenced (another slot): an entry that lands late only gives the cron a round to look at
+      held.check(busy);
       await d.kv.hset(K.open, roundKey(game, slot), now);
       // checked again right before the stake is written: a request that stalled must not write a
       // bet after the lock (the seed is public from then on, and a bet written after settlement
       // would never settle)
       if (d.now() >= r.info.lockAt) throw new LiveBetError(409, { code: "closed", error: "bets are closed for this round." });
       let rec = rec0(n);
-      // HSETNX: if the lock ever expired under a stalled request, a second writer takes the next number
-      while (!(await d.kv.hsetnx(K.bets(game, slot), fieldOf(addr, n), rec))) {
+      // HSETNX fenced by the lock: a request whose lock has gone creates nothing (so two requests
+      // with one id can't both create a stake); a number already taken moves on to the next
+      while ((await held.write(fieldOf(addr, n), rec, busy, true)) === "exists") {
         if (n > LIVE_BETS.maxStakes + 20) throw new LiveBetError(409, { code: "busy", error: "too many bets at once. try again." });
         rec = rec0(++n);
       }
+      // listed in /me as soon as it exists (unfenced, idempotent): whatever happens to this
+      // request from here, the stake and its result show for the bettor
+      await rememberMine(addr, rec);
       if (!mine.size) await d.kv.expire(K.bets(game, slot), BETS_TTL).catch(() => {});
-      return { bet: await takeStake(game, slot, addr, fieldOf(addr, n), rec), balance: await d.points.getBalance(addr).catch(() => null) };
+      return { bet: await takeStake(held, game, slot, addr, fieldOf(addr, n), rec, r.info.lockAt), balance: await d.points.getBalance(addr).catch(() => null) };
     });
   }
 
@@ -443,7 +555,7 @@ export function liveArena(d: LiveDeps) {
     const info = slotInfo(game, slot);
     const cutoff = info.lockAt - LIVE_BETS.serverCancelCutoffMs;
     if (now >= cutoff) throw new LiveBetError(409, { code: "too-late", error: "too close to the off to cancel." });
-    return underLock(game, slot, addr, async () => {
+    return underLock(game, slot, addr, info.lockAt, async (held) => {
       const found = (await stakesOf(game, slot, addr)).get(n);
       if (!found) throw new LiveBetError(404, { code: "bad-request", error: "no such bet." });
       const at = found.field;
@@ -456,16 +568,19 @@ export function liveArena(d: LiveDeps) {
         // decided here, before the lock: the mark is written only while the round is still open
         if (d.now() >= cutoff) throw new LiveBetError(409, { code: "too-late", error: "too close to the off to cancel." });
         b = { ...b, status: "cancelling" };
-        await d.kv.hset(K.bets(game, slot), at, b);
+        // fenced: a request that lost its lock changes nothing (and is told to try again)
+        await held.write(at, b, busy);
       }
+      // the mark is down: from here a request past its budget leaves the refund to settlement
+      held.check(cancelPending);
       try {
         await d.points.credit(addr, b.stake, `game:${game}:cancel`, `${stakeRef(liveRoundId(game, slot), n)}:cancel`);
       } catch (e) {
         d.log(`[live] cancel refund for ${game} round ${slot} ${at} failed; settlement pays it`, e);
-        throw new LiveBetError(503, { code: "pending", error: "cancelled. your points are on their way back." });
+        throw cancelPending();
       }
       b = { ...b, status: "cancelled" };
-      await d.kv.hset(K.bets(game, slot), at, b);
+      await held.write(at, b, cancelPending);
       return { bet: b, balance: await d.points.getBalance(addr).catch(() => null) };
     });
   }

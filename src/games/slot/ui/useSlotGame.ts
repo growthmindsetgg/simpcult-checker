@@ -11,6 +11,9 @@ import { loadMuted, setMuted as persistMuted, sfx, unlockAudio } from "./sound";
 import type { Verification } from "./Fairness";
 import { toast } from "@/components/Toast";
 import { casino, type CasinoControls } from "@/casino/contract";
+import { GUEST_TRIAL, guestCanPlay, guestPhase, guestStore } from "../../shared/guest";
+import { lockGuestAfter, useGuestLock, useGuestSession, useSignedInAs } from "../../shared/useGuest";
+import { guestSlot } from "./guestSlot";
 
 /**
  * All of the slot's game logic, with no opinion about how reels are drawn.
@@ -208,6 +211,20 @@ export function useSlotGame({
   const [lastSpin, setLastSpin] = useState<SpinResponse | null>(null);
   const [verification, setVerification] = useState<Verification>("none");
 
+  /**
+   * Guest mode (games/shared/guest.ts): the server says signed out and a guest try is started, so
+   * the machine runs here (./guestSlot) for pretend points; nothing is sent. One spin: the try
+   * locks once its result has been on screen (`guestShowing` until then).
+   */
+  const guest = useGuestSession();
+  const guestApi = useMemo(() => guestSlot(guestStore), []);
+  const guestRef = useRef(false);
+  const [guestMode, setGuestMode] = useState(false);
+  const [guestShowing, setGuestShowing] = useState(false);
+  const guestUnlock = useRef<(() => void) | null>(null);
+  useGuestLock(guest, guestShowing);
+  useEffect(() => () => guestUnlock.current?.(), []);
+
   /** next line from a set, in rotation (no repeats back to back) */
   const pick = (set: readonly string[]) => set[lineTurn.current++ % set.length];
 
@@ -232,7 +249,7 @@ export function useSlotGame({
   }, []);
 
   const loadState = useCallback(async () => {
-    const r = await api<SlotState>("/api/games/slot/state");
+    const r = guestRef.current ? await guestApi.state() : await api<SlotState>("/api/games/slot/state");
     if (!alive.current) return;
     if (r.ok) {
       setBalance(r.data.balance);
@@ -240,17 +257,36 @@ export function useSlotGame({
       setHash(r.data.serverSeedHash);
       setRecent(r.data.recent);
       setStatus("ready");
-      setFaceOwner(r.data.address);
+      setFaceOwner(guestRef.current ? null : r.data.address);
     } else if (r.status === 401) {
       setStatus("signedOut");
       setFaceOwner(null);
     } else setStatus("error");
-  }, []);
+  }, [guestApi]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount
-    void loadState();
+    void loadState(); // fetch on mount
   }, [loadState]);
+
+  // signed out, and a guest try that can still spin here: switch to the local machine (no request)
+  useEffect(() => {
+    if (status !== "signedOut" || guestRef.current || !guestCanPlay(guest, "slot")) return;
+    guestRef.current = true;
+    setGuestMode(true);
+    void loadState();
+  }, [status, guest, loadState]);
+
+  // signed in from this page (the menu's sign-in) after /state said signed out: back to the real
+  // table, guest try or not (real points from here; the guest try stays used or unused as it was)
+  const signedInAs = useSignedInAs();
+  useEffect(() => {
+    if (!signedInAs || (status !== "signedOut" && !guestRef.current)) return;
+    guestRef.current = false;
+    setGuestMode(false);
+    setGuestShowing(false);
+    void loadState();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new sign-in moves it
+  }, [signedInAs]);
 
   // any 5xx (storage not configured yet, a cold store) is "warming up": look again quietly now and then
   useEffect(() => {
@@ -334,12 +370,25 @@ export function useSlotGame({
   const seedValid = CLIENT_SEED_RE.test(clientSeed);
   /** with a stage on screen, spins wait for its intro and its controls */
   const stageReady = !stageExpected || (!!controls && (introDone || introGraceOver));
-  const canSpin = status === "ready" && !!hash && canAfford && seedValid && artReady && stageReady;
+  /** a guest's one spin is still to come */
+  const guestReady = !guestMode || guestPhase(guest) === "ready";
+  const canSpin = status === "ready" && !!hash && canAfford && seedValid && artReady && stageReady && guestReady;
 
   // ── the spin ──────────────────────────────────────────────────────────────
   const spin = async () => {
     if (busy.current || !canSpin || !hash) return;
+    // a guest: storage as it is now (another tab or page may have used the try)
+    if (guestRef.current && guestPhase(guestStore.get()) !== "ready") return;
     busy.current = true;
+    if (guestRef.current) setGuestShowing(true);
+    /** a guest's spin has had its result on screen: lock the try (after the hold) */
+    const guestAfter = (ms: number) => {
+      if (!guestRef.current) return;
+      guestUnlock.current?.();
+      guestUnlock.current = lockGuestAfter(ms + GUEST_TRIAL.resultHoldMs, () => {
+        if (alive.current) setGuestShowing(false);
+      });
+    };
     unlockAudio();
     countCancel.current?.();
     setSpinning(true);
@@ -381,7 +430,7 @@ export function useSlotGame({
     // let the server pick its next committed seed after already knowing yours.
     const seedNow = clientSeed;
     setClientSeed(newSeed());
-    const r = await postSpin(bet, seedNow, hash);
+    const r = guestRef.current ? await guestApi.spin(bet, seedNow, hash) : await postSpin(bet, seedNow, hash);
     await pulled;
 
     const elapsed = performance.now() - t0;
@@ -406,6 +455,7 @@ export function useSlotGame({
       }
       busy.current = false;
       setSpinning(false);
+      setGuestShowing(false);
       return;
     }
 
@@ -460,6 +510,7 @@ export function useSlotGame({
       setSay(pick(nudge ? LINES.breather : LINES.loss));
       sfx.lose();
       if (res.balance !== null) setBalance(res.balance);
+      guestAfter(0);
       return;
     }
     lossStreak.current = 0;
@@ -499,6 +550,7 @@ export function useSlotGame({
       };
     } else countUp(res.totalWin, ms, settleBalance);
     if (showBanner) setTimeout(() => alive.current && setBanner((b) => (b && b.amount === res.totalWin ? null : b)), ms + 1400);
+    guestAfter(lead + ms + (showBanner ? 1400 : 0));
   };
 
   // the 3D lever (and anything else outside React) asks for a spin with a window event
@@ -515,8 +567,10 @@ export function useSlotGame({
   const credits = useMemo(() => artCredits(art), [art]);
 
   return {
-    // state
-    status,
+    // state (signed out with a guest try that can spin here: "loading" for the moment it takes to switch)
+    status: status === "signedOut" && guestCanPlay(guest, "slot") ? ("loading" as const) : status,
+    /** the guest try (games/shared/guest.ts): `mode` the machine runs locally; `showing` this page's spin is still on screen */
+    guest: { mode: guestMode, session: guest, phase: guestPhase(guest), showing: guestShowing },
     balance,
     serverBalance,
     bet,

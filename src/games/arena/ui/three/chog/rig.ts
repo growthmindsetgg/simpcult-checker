@@ -33,15 +33,18 @@ import {
   TorusGeometry,
   Vector2,
   Vector3,
+  type CanvasTexture,
   type Material,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { CHOG_ACCESSORIES, CHOG_GEAR, CORNER, type ChogAccessory, type ChogAward, type ChogWalkout, type Look } from "../looks";
-import { EYE, FACE, HEAD, MOUTH, NOSE, STANCE_X } from "./palette";
+import { BODY_PROFILE, EYE, FACE, HEAD, MOUTH, NOSE, STANCE_X } from "./palette";
 import { brassMaterial, creamMaterial, eyeMaterial, scleraMaterial, faceMaterial, furMaterial, gearColor, glintMaterial, glossPinkMaterial, lacquerMaterial, laceMaterial, pinkMaterial, satinMaterial, tintFur } from "./materials";
 import { EXPR, faceTextures, furNormal } from "./textures";
 import type { Pose } from "./pose";
+import { KIT_DARK, outfitKey, type ChogOutfit } from "./outfit";
+import { carriedBelt, disposeWardrobe, hoodieGeometry, kitCanvas, paintKit, wardrobeGeometry, type Wardrobe } from "./wardrobe";
 
 /* ── geometry helpers ─────────────────────────────────────────────────────────────────────── */
 
@@ -199,22 +202,8 @@ function headGeometry(): BufferGeometry {
 
 function bodyGeometry(): BufferGeometry {
   // a fighter's torso: a firm waist under the trunks, then a deep chest and square shoulders
-  // rising into a short thick neck under the head
-  const prof = [
-    [0, 0.17],
-    [0.09, 0.175],
-    [0.15, 0.2],
-    [0.185, 0.26],
-    [0.196, 0.36],
-    [0.197, 0.46],
-    [0.21, 0.56],
-    [0.222, 0.65],
-    [0.216, 0.73],
-    [0.185, 0.8],
-    [0.13, 0.87],
-    [0.1, 0.92],
-    [0.0, 0.96],
-  ].map(([r, y]) => new Vector2(r + 1e-4, y));
+  // rising into a short thick neck under the head (palette.ts BODY_PROFILE)
+  const prof = BODY_PROFILE.map(([r, y]) => new Vector2(r + 1e-4, y));
   const g = new LatheGeometry(prof, 44).scale(1, 1, 0.9);
   return paint(g, (_x, y, _z, o) => furRamp(y, o));
 }
@@ -303,7 +292,7 @@ function spikeFrame([a, tilt]: SpikeSpec) {
  * (optional) is brass. Head pieces ride the head, arm pieces both arms (in the arm's own space:
  * the shoulder at 0, the glove 0.3 down), the others the torso.
  */
-type AccessoryGeo = { on: "head" | "torso" | "arms"; main: BufferGeometry; metal?: BufferGeometry };
+type AccessoryGeo = { on: "head" | "torso" | "arms"; main: BufferGeometry; metal?: BufferGeometry; /** a part worn on both arms too (arm space): the hoodie's sleeves */ arms?: BufferGeometry };
 function accessoryGeometry(kind: ChogAccessory): AccessoryGeo {
   switch (kind) {
     case "headband": {
@@ -449,6 +438,11 @@ function accessoryGeometry(kind: ChogAccessory): AccessoryGeo {
       const trim = new TorusGeometry(0.305, 0.011, 6, 40, Math.PI * 2 - 2 * open).rotateZ(Math.PI / 2 + open).rotateX(Math.PI / 2).scale(1, 1, 0.94).translate(0, 0.13, 0);
       return { on: "torso", main: mergeParts([shell, lining, sash, hood]), metal: trim };
     }
+    case "hoodie": {
+      // the walk-out hoodie: hood down behind the neck, a front pocket, drawstrings, sleeves
+      const h = hoodieGeometry();
+      return { on: "torso", main: h.main, metal: h.metal, arms: h.arms };
+    }
     case "towel": {
       // a towel round the neck, both ends hanging down the chest
       const ring = new TorusGeometry(0.205, 0.042, 10, 40).rotateX(Math.PI / 2).scale(1, 0.6, 0.93).translate(0, 0.795, 0.006);
@@ -512,13 +506,14 @@ export class ChogKit {
   glove = gloveGeometry();
   /** the glove laces: only at the high tier (two draw calls a fighter saved on phones) */
   laces: BufferGeometry | null;
+  /** the old satin trunks: the referee's trousers seat (the fighters wear chog/wardrobe.ts's kit) */
   trunks = trunksGeometry();
-  hem = new TorusGeometry(0.238, 0.012, 8, 48).rotateX(Math.PI / 2).scale(1, 1, 0.92).translate(0, 0.207, 0);
   /** cream upper lids over the top of each eye, the lid line sloping down toward the nose */
   lids: BufferGeometry;
   cuff = new CylinderGeometry(0.07, 0.076, 0.07, 28, 1);
-  belt = new TorusGeometry(0.2, 0.03, 14, 56).rotateX(Math.PI / 2).scale(1.0, 1, 0.9);
-  buckle = new RoundedBoxGeometry(0.095, 0.072, 0.03, 3, 0.012);
+  /** the fight kit's pieces (outfit.ts chooses, wardrobe.ts builds), and the favourite's title belt over a robe or hoodie */
+  wardrobe: Wardrobe = wardrobeGeometry();
+  beltOver = carriedBelt(true);
 
   furNormal = furNormal();
   faces = faceTextures();
@@ -610,8 +605,9 @@ export class ChogKit {
   }
 
   dispose() {
-    [this.head, this.body, this.face, this.eyes, this.sclera, this.glints, this.nose, this.nostrils, this.lids, this.arm, this.leg, this.foot, this.bootCuff, this.glove, this.laces, this.trunks, this.hem, this.cuff, this.belt, this.buckle].forEach((g) => g?.dispose());
-    for (const a of Object.values(this.accessories)) [a.main, a.metal].forEach((g) => g?.dispose());
+    [this.head, this.body, this.face, this.eyes, this.sclera, this.glints, this.nose, this.nostrils, this.lids, this.arm, this.leg, this.foot, this.bootCuff, this.glove, this.laces, this.trunks, this.cuff, this.beltOver.strap, this.beltOver.plate].forEach((g) => g?.dispose());
+    disposeWardrobe(this.wardrobe);
+    for (const a of Object.values(this.accessories)) [a.main, a.metal, a.arms].forEach((g) => g?.dispose());
     [this.furNormal, ...this.faces].forEach((t) => t.dispose());
     [this.pink, this.glossPink, this.eye, this.white, this.glint, this.brass, this.cream, this.lace].forEach((m) => m.dispose());
   }
@@ -619,8 +615,10 @@ export class ChogKit {
 
 /* ── one fighter ──────────────────────────────────────────────────────────────────────────── */
 
-type ArmRig = { g: Group; mesh: Mesh; glove: Group; gloveMesh: Mesh };
-type LegRig = { g: Group; mesh: Mesh; foot: Mesh };
+/** an arm and its hands: one of the boxing glove (+ cuff, laces), the MMA glove (paw, pad, strap) or the taped paw is shown */
+type ArmRig = { g: Group; mesh: Mesh; glove: Group; gloveMesh: Mesh; boxing: Mesh[]; mma: Mesh[]; tape: Mesh[] };
+/** a leg, with the kit's thigh sleeve, knee pad / boot and ankle wrap (each hidden when not worn) */
+type LegRig = { g: Group; mesh: Mesh; foot: Mesh; sleeve: Mesh; gear: Mesh; ankle: Mesh; left: boolean };
 
 const NECK_Y = 0.86;
 const HIP_Y = 0.3;
@@ -639,12 +637,22 @@ export class ChogFighter {
   legL: LegRig;
   legR: LegRig;
   fur: MeshPhysicalMaterial;
+  /** the gloves (boxing gloves, MMA padding) in the corner's shade */
   gear: MeshPhysicalMaterial;
-  belt: MeshPhysicalMaterial;
+  /** the shorts / singlet: satin over the fighter's painted kit texture */
+  shortsMat: MeshPhysicalMaterial;
   faceMat: MeshPhysicalMaterial;
-  /** the accessory paint (the accent) and the corner trim on the glove cuffs (red / blue by side) */
+  /** the accessory paint (the accent) and the trim on the glove cuffs (the kit's trim) */
   accMat: MeshPhysicalMaterial;
   trim: MeshPhysicalMaterial;
+  /** boots, knee pads, MMA wrist straps */
+  kitMat: MeshPhysicalMaterial;
+  private kitTex: CanvasTexture;
+  private kitCanvas: HTMLCanvasElement;
+  private kitKey = "";
+  private shorts: Mesh;
+  /** the outfit on now (null until the first lineup) */
+  outfit: ChogOutfit | null = null;
   private gearOf = {} as Record<ChogAccessory, Mesh[]>;
   /** each accessory mesh's resting height (the award drops in from above it) */
   private restY = new Map<Mesh, number>();
@@ -658,12 +666,20 @@ export class ChogFighter {
     shadows: boolean,
   ) {
     this.fur = furMaterial(kit.furNormal);
-    this.gear = lacquerMaterial();
-    this.belt = satinMaterial();
+    this.gear = lacquerMaterial(CORNER[side]);
+    const kc = kitCanvas();
+    this.kitCanvas = kc.canvas;
+    this.kitTex = kc.tex;
+    this.shortsMat = satinMaterial("#ffffff");
+    this.shortsMat.map = this.kitTex;
     this.faceMat = faceMaterial(kit.faces[EXPR.happy]);
     this.accMat = lacquerMaterial();
     this.trim = satinMaterial(CORNER[side]);
-    this.owned = [this.fur, this.gear, this.belt, this.faceMat, this.accMat, this.trim];
+    this.kitMat = lacquerMaterial(KIT_DARK);
+    this.kitMat.roughness = 0.42;
+    this.kitMat.clearcoat = 0.5;
+    this.owned = [this.fur, this.gear, this.shortsMat, this.faceMat, this.accMat, this.trim, this.kitMat];
+    const W = kit.wardrobe;
 
     const mesh = (g: BufferGeometry, m: Material, cast = true) => {
       const o = new Mesh(g, m);
@@ -675,7 +691,7 @@ export class ChogFighter {
     this.root.position.x = side === 0 ? -STANCE_X : STANCE_X;
     this.root.rotation.y = side === 0 ? Math.PI / 2 : -Math.PI / 2;
 
-    // legs and feet
+    // legs and feet, and the kit's pieces on each leg (hidden until an outfit shows them)
     const leg = (x: number): LegRig => {
       const g = new Group();
       g.position.set(x, HIP_Y, 0);
@@ -685,30 +701,30 @@ export class ChogFighter {
       const cuff = mesh(kit.bootCuff, kit.pink);
       foot.add(cuff);
       cuff.position.set(0, 0.055, -0.036);
-      g.add(m, foot);
+      const left = x > 0;
+      const sleeve = mesh(W.sleeves.shorts[left ? 0 : 1], this.shortsMat, false);
+      const gear = mesh(W.kneeBoot, this.kitMat, false);
+      const ankle = mesh(W.ankle, kit.lace, false);
+      for (const o of [sleeve, gear, ankle]) o.visible = false;
+      g.add(m, foot, sleeve, gear, ankle);
       this.base.add(g);
-      return { g, mesh: m, foot };
+      return { g, mesh: m, foot, sleeve, gear, ankle, left };
     };
     this.legL = leg(0.086);
     this.legR = leg(-0.086);
 
-    // torso (pivots at the hips), the belt and buckle
+    // torso (pivots at the hips) and the kit's body piece: trunks, shorts, tights or a singlet in the
+    // corner's shade (the band, the hem, the stripes and the lettering are painted on it)
     this.torso.position.y = HIP_Y;
     this.base.add(this.torso);
     const body = mesh(kit.body, this.fur);
     body.position.y = -HIP_Y;
-    const belt = mesh(kit.belt, this.belt);
-    belt.position.y = 0.4 - HIP_Y;
-    const buckle = mesh(kit.buckle, kit.brass);
-    buckle.position.set(0, 0.4 - HIP_Y, 0.2 * 0.9 + 0.022);
-    // the trunks in the fighter's colour (the belt is their waistband), hemmed in the corner's colour
-    const trunks = mesh(kit.trunks, this.belt);
-    trunks.position.y = -HIP_Y;
-    const hem = mesh(kit.hem, this.trim, false);
-    hem.position.y = -HIP_Y;
-    this.torso.add(body, trunks, hem, belt, buckle);
+    this.shorts = mesh(W.shells.trunks, this.shortsMat);
+    this.shorts.position.y = -HIP_Y;
+    this.torso.add(body, this.shorts);
 
-    // arms with gloves (the right glove is mirrored so both thumbs sit inside)
+    // arms with gloves (the right hand is mirrored so both thumbs sit inside): boxing gloves, MMA
+    // gloves or taped paws, whichever the kit has (the others hidden)
     const arm = (x: number): ArmRig => {
       const g = new Group();
       g.rotation.order = "YXZ";
@@ -716,19 +732,22 @@ export class ChogFighter {
       const m = mesh(kit.arm, this.fur);
       const glove = new Group();
       const gm = mesh(kit.glove, this.gear);
-      if (x < 0) gm.scale.x = -1;
       const cuff = mesh(kit.cuff, this.trim);
       cuff.position.y = 0.112;
-      glove.add(gm, cuff);
-      if (kit.laces) {
-        const laces = mesh(kit.laces, kit.lace, false);
-        if (x < 0) laces.scale.x = -1;
-        glove.add(laces);
+      const boxing = [gm, cuff];
+      if (kit.laces) boxing.push(mesh(kit.laces, kit.lace, false));
+      const paw = () => mesh(W.paw, kit.pink);
+      const mma = [paw(), mesh(W.mmaPad, this.gear, false), mesh(W.mmaStrap, this.kitMat, false)];
+      const tape = [paw(), mesh(W.tape, kit.lace, false)];
+      for (const o of [...boxing, ...mma, ...tape]) {
+        if (x < 0 && o !== cuff) o.scale.x = -1;
+        glove.add(o);
       }
+      for (const o of [...mma, ...tape]) o.visible = false;
       glove.position.y = -0.3;
       g.add(m, glove);
       this.torso.add(g);
-      return { g, mesh: m, glove, gloveMesh: gm };
+      return { g, mesh: m, glove, gloveMesh: gm, boxing, mma, tape };
     };
     this.armL = arm(SHOULDER.x);
     this.armR = arm(-SHOULDER.x);
@@ -771,33 +790,92 @@ export class ChogFighter {
           ms.push(m);
         }
       }
+      // the hoodie's sleeves, one per arm
+      if (a.arms)
+        for (const parent of [this.armL.g, this.armR.g]) {
+          const m = mesh(a.arms, this.accMat, false);
+          m.visible = false;
+          parent.add(m);
+          ms.push(m);
+        }
       this.gearOf[k] = ms;
+    }
+    // the favourite's title belt, carried over a robe or a hoodie on the walk-out
+    this.beltOver = [mesh(kit.beltOver.strap, this.accMat, false), mesh(kit.beltOver.plate, kit.brass, false)];
+    for (const m of this.beltOver) {
+      m.position.y = -HIP_Y;
+      m.visible = false;
+      this.torso.add(m);
     }
   }
 
-  setColors(body: string, accent: string, look?: Look) {
+  private beltOver: Mesh[];
+
+  /**
+   * The fighter's colours, look and fight kit (`outfit`: chog/outfit.ts outfitFor; omitted, the kit
+   * stays as it was). Only visibility, colours and the kit texture change: every mesh and material
+   * exists from the constructor, so the stage's environment binding reaches all of them.
+   */
+  setColors(body: string, accent: string, look?: Look, outfit?: ChogOutfit) {
     tintFur(this.fur, body, look);
-    gearColor(accent, this.gear.color);
-    gearColor(accent, this.belt.color);
     gearColor(accent, this.accMat.color);
     this.accent.set(accent);
     // in the ring a chog only ever wears fight gear (never an award)
     this.gearKind = look && (CHOG_GEAR as readonly string[]).includes(look.chog) ? look.chog : null;
-    for (const k of CHOG_ACCESSORIES) for (const m of this.gearOf[k]) m.visible = this.gearKind === k;
+    // the kit's sweatband, when the look's own gear leaves the brow free
+    const band = !!outfit?.headband && this.gearKind !== "eyepatch";
+    for (const k of CHOG_ACCESSORIES) for (const m of this.gearOf[k]) m.visible = this.gearKind === k || (k === "headband" && band);
     this.root.scale.setScalar(look?.scale ?? 1);
+    if (outfit) this.wear(outfit);
+  }
+
+  /** put on a fight kit: the body piece and its texture, the sleeves, the hands, the leg gear */
+  private wear(o: ChogOutfit) {
+    this.outfit = o;
+    const W = this.kit.wardrobe;
+    const key = outfitKey(o);
+    if (key !== this.kitKey) {
+      this.kitKey = key;
+      paintKit(this.kitCanvas, o);
+      this.kitTex.needsUpdate = true;
+    }
+    this.gear.color.set(o.main);
+    this.trim.color.set(o.trim);
+    this.shorts.geometry = W.shells[o.bottoms];
+    for (const l of [this.legL, this.legR]) {
+      l.sleeve.visible = o.bottoms !== "trunks";
+      if (o.bottoms !== "trunks") l.sleeve.geometry = W.sleeves[o.bottoms][l.left ? 0 : 1];
+      l.gear.visible = o.kneePads || o.boots;
+      l.gear.geometry = o.kneePads && o.boots ? W.kneeBoot : o.boots ? W.boot : W.knee;
+      l.ankle.visible = o.ankleWraps;
+    }
+    for (const a of [this.armL, this.armR]) {
+      for (const m of a.boxing) m.visible = o.hands === "boxing";
+      for (const m of a.mma) m.visible = o.hands === "mma";
+      for (const m of a.tape) m.visible = o.hands === "tape";
+    }
   }
 
   /**
-   * Per frame: the walk-out item (`walk` 1 worn, shrinking to 0 as the corner takes it) and the
-   * award (`drop` 0 not won, 0..1 dropping in over the head, 1 hung). The gear stays as the look set it.
+   * Per frame: the walk-out item (`walk` 1 worn, shrinking to 0 as the corner takes it), the
+   * favourite's title belt carried with it (`belt` 1 carried, 0 not: it goes to the corner with the
+   * robe) and the award (`drop` 0 not won, 0..1 dropping in over the head, 1 hung). The gear stays as
+   * the look set it.
    */
-  extras(walkout: ChogWalkout | null, walk: number, award: ChogAward | null, drop: number) {
-    for (const k of ["robe", "towel", "beltCarry"] as const) {
-      const on = walkout === k && walk > 0.001;
+  extras(walkout: ChogWalkout | null, walk: number, award: ChogAward | null, drop: number, belt = 0) {
+    // the belt over the shoulder: on the fur with a towel (or on its own), over the cloth with a robe or a hoodie
+    const carry = belt * walk > 0.001;
+    const over = carry && (walkout === "robe" || walkout === "hoodie");
+    for (const k of ["robe", "towel", "beltCarry", "hoodie"] as const) {
+      const on = (walkout === k || (k === "beltCarry" && carry && !over)) && walk > 0.001;
       for (const m of this.gearOf[k]) {
         m.visible = on;
         if (on) m.scale.set((this.side === 0 ? -1 : 1) * walk, walk, walk);
       }
+    }
+    for (const m of this.beltOver) {
+      m.visible = over;
+      if (over) m.scale.set((this.side === 0 ? -1 : 1) * walk, walk, walk);
     }
     for (const k of ["medal", "crown", "champBelt"] as const) {
       const on = award === k && drop > 0.001;
@@ -900,5 +978,6 @@ export class ChogFighter {
 
   dispose() {
     this.owned.forEach((m) => m.dispose());
+    this.kitTex.dispose();
   }
 }

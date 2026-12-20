@@ -3,20 +3,31 @@
 /**
  * The commentary ticker under the stage, broadcast style: the line on air now, with the one or two
  * before it fading above, and the commentator's voice (speech.ts) saying each line as it lands.
- * Chog Fight and Molandak Derby only: for any other game it renders nothing.
+ * Every game with commentary (commentary/index.ts's hasCommentary) gets it, in its own booth
+ * (delivery.ts): the race caller for the Derby, fight night for Chog Fight, the boxing booth for
+ * Moncock Fight. For any other game it renders nothing.
+ *
+ * Each line carries its intensity (`data-intensity` 0 steady … 3 peak), and the ticker shows it:
+ * steady lines calm, a takeover hotter (the booth's colour, heavier, a quick pop and a sweep of
+ * light), the peaks unmistakable (bigger, a glow, a flash, a brief shake; no movement with reduced
+ * motion), and a four-bar energy meter in the tag. The ticker's height is fixed so nothing below it
+ * jumps as lines change: a call of up to two lines at any intensity fits with the earlier lines
+ * above it; a call that runs to three (a long one on a narrow phone) hides the earlier lines.
  *
  * It reads the show off `arenaShow` on its own animation frame (like the scenes do) and only
  * touches React state when the line on air changes. The lines themselves are a pure function of
- * the round (commentary/), computed once per round and pick, so every viewer hears the same call.
+ * the round (commentary/), computed once per round, so every viewer hears the same general call
+ * (never "your pick …").
  */
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { ArenaGameId } from "../config";
-import { COMMENTARY, callIndexAt, callsFor, hasCommentary, walkoutCalls, type Call } from "../commentary";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ARENA_GAMES, type ArenaGameId } from "../config";
+import { COMMENTARY, callIndexAt, callsFor, hasCommentary, walkoutCalls, type Call, type Intensity } from "../commentary";
 import { arenaShow } from "./showStore";
 import { showDuration } from "./timeline";
 import { ENTRANCE } from "./three/chog/entrance";
 import { LENGTH_M, S_END, S_START } from "./three/molandak/layout";
-import { MAX_LATE_MS, canSpeak, hasVoice, isVoiceOn, liveFor, onVoiceChange, say, setVoiceOn, speechSupported, stop } from "./speech";
+import { boothFor, intensityOfCall } from "./delivery";
+import { MAX_LATE_MS, canSpeak, hasVoice, isVoiceOn, liveFor, onVoiceChange, say, setVoiceOn, speechSupported, stop, voiceName } from "./speech";
 import s from "./commentary.module.css";
 
 /** the Derby oval in lengths, so the call's gaps match the HUD board and the winner card */
@@ -30,8 +41,19 @@ const GAP_MS = 3000;
 /** the walk-out call stays on screen this long past the bell while the round's reveal is on its way */
 const WALK_TAIL_MS = 4000;
 
-type Shown = { round: string; lines: { id: number; text: string; big: boolean; kind: Call["kind"] }[] };
+type ShownLine = { id: number; text: string; kind: Call["kind"]; intensity: Intensity };
+type Shown = { round: string; lines: ShownLine[] };
 const EMPTY: Shown = { round: "", lines: [] };
+
+/** the last three lines up to `idx`, for the screen */
+const windowAt = (calls: readonly Call[], idx: number): ShownLine[] =>
+  calls.slice(Math.max(0, idx - 2), idx + 1).map((c, i, a) => ({ id: idx - (a.length - 1 - i), text: c.text, kind: c.kind, intensity: intensityOfCall(c) }));
+
+const IDLE: Record<ArenaGameId, string> = {
+  "chog-fight": "The commentary starts with the ring walks, just before the bell.",
+  "moncock-fight": "The commentary starts at the bell.",
+  "molandak-race": "The commentary starts at the off.",
+};
 
 export function Commentary({ game }: { game: ArenaGameId }) {
   if (!hasCommentary(game)) return null;
@@ -47,13 +69,40 @@ function Ticker({ game }: { game: ArenaGameId }) {
   );
   // what's on screen, for the frame loop (written only by its own `show`)
   const shownRef = useRef(EMPTY);
+  const tickerRef = useRef<HTMLElement>(null);
+  const nowRef = useRef<HTMLParagraphElement>(null);
+  const booth = boothFor(game);
+
+  // a call that runs to a third line (a long one on a narrow phone): the earlier lines make way, so
+  // the ticker keeps its height. Measured, not guessed: the fonts and the width decide; re-checked
+  // when the call's box changes size (a font arriving late, the phone turning).
+  useLayoutEffect(() => {
+    const sec = tickerRef.current;
+    const line = nowRef.current?.firstElementChild as HTMLElement | null | undefined;
+    if (!sec || !line) return;
+    const fit = () => {
+      const lh = parseFloat(getComputedStyle(line).lineHeight);
+      if (lh > 0 && line.offsetHeight > lh * 2.5) sec.dataset.tight = "1";
+      else delete sec.dataset.tight;
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(fit);
+    ro.observe(line);
+    return () => ro.disconnect();
+  }, [shown]);
 
   useEffect(() => {
-    const kind = game === "chog-fight" ? "fight" : "race";
+    const kind = ARENA_GAMES[game].kind;
     let raf = 0;
-    let cache: { script: unknown; pick: number; picks: string; lineup: unknown; speed: number; calls: Call[]; end: number } | null = null;
-    /** Chog Fight's ring-walk call (commentary/walkout.ts), for the lineup and picks it was made for */
-    let walk: { lineup: unknown; picks: string; calls: Call[] } | null = null;
+    /*
+     * ONE general call for everyone (the owner's rule, 2026-12-20): the viewer's picks are never
+     * handed to the commentary, so it never says "your pick …" (where it is, how it finished). What
+     * you backed still shows on stage (the YOUR PICK marker, the gold row) and in the result.
+     */
+    let cache: { script: unknown; lineup: unknown; speed: number; calls: Call[]; end: number } | null = null;
+    /** Chog Fight's ring-walk call (commentary/walkout.ts), for the lineup it was made for */
+    let walk: { lineup: unknown; calls: Call[] } | null = null;
     let roundKey = "";
     let lastIdx = -1;
     let lastMs = -1;
@@ -81,13 +130,12 @@ function Ticker({ game }: { game: ArenaGameId }) {
       liveFor(ours && canSpeak() && !(r && (quiet || r.speed !== 1)) ? game : null);
       // Chog Fight before the bell: the ring walks (three/chog/entrance.ts), called on the entrance's
       // own clock (0 = the house lights going down, ENTRANCE.windowMs = the bell)
-      if (ours && !r && kind === "fight" && st.lineup && st.closesAt != null) {
+      if (ours && !r && game === "chog-fight" && st.lineup && st.closesAt != null) {
         const now = performance.now();
         const wms = ENTRANCE.windowMs - (st.closesAt - now);
         if (wms >= 0 && wms < ENTRANCE.windowMs + WALK_TAIL_MS) {
           // closesAt is anchored once a round (useLiveArena), so it keys the walk-out
           const key = `walk:${Math.round(st.closesAt)}`;
-          const picks = (st.picks ?? []).join(",");
           if (key !== roundKey) {
             roundKey = key;
             lastIdx = -1;
@@ -96,8 +144,8 @@ function Ticker({ game }: { game: ArenaGameId }) {
             stop();
           } else if (lastNow > 0 && now - lastNow > GAP_MS) stop();
           lastNow = now;
-          if (!walk || walk.lineup !== st.lineup || walk.picks !== picks) {
-            walk = { lineup: st.lineup, picks, calls: walkoutCalls(st.lineup, { picks: st.picks }) };
+          if (!walk || walk.lineup !== st.lineup) {
+            walk = { lineup: st.lineup, calls: walkoutCalls(st.lineup) };
             lastIdx = -1;
           }
           const idx = callIndexAt(walk.calls, wms);
@@ -108,12 +156,12 @@ function Ticker({ game }: { game: ArenaGameId }) {
             return;
           }
           const calls = walk.calls;
-          show({ round: key, lines: calls.slice(Math.max(0, idx - 2), idx + 1).map((c, i, a) => ({ id: idx - (a.length - 1 - i), text: c.text, big: c.priority >= 8, kind: c.kind })) });
+          show({ round: key, lines: windowAt(calls, idx) });
           const c = calls[idx];
           const late = wms - c.at;
           if (c.at > saidAt && late <= MAX_LATE_MS) {
             saidAt = c.at;
-            say(c, late);
+            say(c, late, game);
           }
           return;
         }
@@ -147,16 +195,12 @@ function Ticker({ game }: { game: ArenaGameId }) {
       lastMs = ms;
       lastNow = now;
 
-      const pick = st.pick >= 0 ? st.pick : undefined;
-      const picks = (st.picks ?? []).join(",");
-      if (!cache || cache.script !== r.script || cache.pick !== (pick ?? -1) || cache.picks !== picks || cache.lineup !== st.lineup || cache.speed !== r.speed) {
+      if (!cache || cache.script !== r.script || cache.lineup !== st.lineup || cache.speed !== r.speed) {
         cache = {
           script: r.script,
-          pick: pick ?? -1,
-          picks,
           lineup: st.lineup,
           speed: r.speed,
-          calls: callsFor(game, r.script, st.lineup, { pick, picks: st.picks, pace: r.speed, lengthsPerRace: LENGTHS_PER_RACE }),
+          calls: callsFor(game, r.script, st.lineup, { pace: r.speed, lengthsPerRace: LENGTHS_PER_RACE }),
           end: showDuration(r.script),
         };
         lastIdx = -1;
@@ -170,13 +214,12 @@ function Ticker({ game }: { game: ArenaGameId }) {
         show({ round: key, lines: [] });
         return;
       }
-      const lines = calls.slice(Math.max(0, idx - 2), idx + 1).map((c, i, a) => ({ id: idx - (a.length - 1 - i), text: c.text, big: c.priority >= 8, kind: c.kind }));
-      show({ round: key, lines });
+      show({ round: key, lines: windowAt(calls, idx) });
       const c = calls[idx];
       const late = (ms - c.at) / r.speed;
       if (c.at > saidAt && !quiet && r.speed === 1 && late <= MAX_LATE_MS) {
         saidAt = c.at;
-        say(c, late);
+        say(c, late, game);
       }
     };
     raf = requestAnimationFrame(frame);
@@ -189,32 +232,48 @@ function Ticker({ game }: { game: ArenaGameId }) {
 
   const current = shown.lines[shown.lines.length - 1];
   const earlier = shown.lines.slice(0, -1);
+  const hot = current && current.intensity >= 2 ? current : null;
   return (
-    <section className={s.ticker} data-empty={current ? undefined : "1"} aria-label="commentary">
+    <section ref={tickerRef} className={s.ticker} data-booth={booth.id} data-intensity={current ? current.intensity : undefined} data-empty={current ? undefined : "1"} aria-label="commentary">
+      {/* the sweep of light under a takeover, the flash under a peak: once per line */}
+      {hot && <i key={`${shown.round}:${hot.id}`} className={s.flash} data-intensity={hot.intensity} aria-hidden />}
       <div className={s.tag} aria-hidden>
         <span className={s.dot} />
-        live call
+        {booth.tag}
+        <span className={s.meter}>
+          <i />
+          <i />
+          <i />
+          <i />
+        </span>
       </div>
       <div className={s.lines}>
         <ol className={s.earlier} aria-hidden>
           {earlier.map((l, i) => (
-            <li key={`${shown.round}:${l.id}`} data-age={earlier.length - i}>
+            <li key={`${shown.round}:${l.id}`} data-age={earlier.length - i} data-intensity={l.intensity}>
               {l.text}
             </li>
           ))}
         </ol>
-        <p className={s.now} aria-live={voice === "on" ? "off" : "polite"} aria-atomic="true">
+        <p ref={nowRef} className={s.now} aria-live={voice === "on" ? "off" : "polite"} aria-atomic="true">
           {current ? (
-            <span key={`${shown.round}:${current.id}`} className={s.line} data-big={current.big ? "1" : undefined}>
+            <span key={`${shown.round}:${current.id}`} className={s.line} data-intensity={current.intensity}>
               {current.text}
             </span>
           ) : (
-            <span className={s.idle}>{game === "chog-fight" ? "The commentary starts with the ring walks, just before the bell." : "The commentary starts at the off."}</span>
+            <span className={s.idle}>{IDLE[game]}</span>
           )}
         </p>
       </div>
       {voice !== "none" && (
-        <button type="button" className={s.voice} onClick={() => setVoiceOn(voice !== "on")} aria-pressed={voice === "on"} aria-label={voice === "on" ? "turn the commentator's voice off" : "turn the commentator's voice on"}>
+        <button
+          type="button"
+          className={s.voice}
+          onClick={() => setVoiceOn(voice !== "on")}
+          aria-pressed={voice === "on"}
+          aria-label={voice === "on" ? "turn the commentator's voice off" : "turn the commentator's voice on"}
+          title={`${booth.name}${voiceName(booth.id) ? `: ${voiceName(booth.id)}` : ""}`}
+        >
           <MicIcon off={voice !== "on"} />
           <span>{voice === "on" ? "voice on" : "voice off"}</span>
         </button>

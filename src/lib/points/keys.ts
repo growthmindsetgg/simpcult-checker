@@ -80,6 +80,16 @@ export const K = {
 
   /** cached Monad transaction count */
   txCount: (a: string) => `${P}:txc:${a}`,
+  /**
+   * cached partner check (eligibility.ts): the listed NFTs / memecoins other than Simp Cult this
+   * wallet holds, as labels (`[]` = none). 10 minutes either way: holdings can be sold.
+   */
+  partner: (a: string) => `${P}:partner:${a}`,
+  /**
+   * Simp day (POINTS_CONFIG.simpDaily): set once per wallet per UTC day by the first verified post
+   * that turns it on ({ at, kind, sub }); ~50 h TTL, read for that day only.
+   */
+  simpDay: (a: string, day: string) => `${P}:simpday:${a}:${day}`,
 
   /** welcome bonus: first time we saw each token in the wallet; tokens already used; on-chain check cooldown */
   welcomeSeen: (a: string) => `${P}:welcome:seen:${a}`,

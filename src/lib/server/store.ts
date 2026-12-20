@@ -41,14 +41,33 @@ export interface KV {
   hgetall<T = unknown>(key: string): Promise<Record<string, T> | null>;
   hdel(key: string, field: string): Promise<void>;
   expire(key: string, ttlSec: number): Promise<void>;
+  /**
+   * Delete `key` only while it still holds `value` (one atomic step on Redis): releases a lock
+   * without ever deleting a successor's. `value` is a string token. True when this call deleted it.
+   */
+  delIf(key: string, value: string): Promise<boolean>;
+  /**
+   * A hash write fenced by a lock: applied only while `lock` holds `token`, in one atomic step on
+   * Redis, so a request that lost its lock (stalled past the TTL, or the lock was taken over) can
+   * never write. `value` null deletes the field; `nx` writes only if the field is absent.
+   * "ok": written (or deleted); "exists": `nx` and the field was there; "lost": the lock isn't
+   * held by `token` (nothing written). The lock key must sit in the hash's cluster slot: name it
+   * with the hash's key as its hash tag (`{<hash key>}:…`).
+   */
+  hwriteIf(lock: string, token: string, key: string, field: string, value: unknown, opts?: { nx?: boolean }): Promise<"ok" | "exists" | "lost">;
 }
 
 export class MemoryKV implements KV {
   private m = new Map<string, { v: unknown; exp: number }>();
+  /** the clock TTLs run on (tests and sims pass their own); the default reads Date.now at each call, so a test that swaps Date.now still moves it */
+  private clock: () => number;
+  constructor(clock: () => number = () => Date.now()) {
+    this.clock = clock;
+  }
   private live(k: string) {
     const e = this.m.get(k);
     if (!e) return null;
-    if (e.exp && e.exp < Date.now()) {
+    if (e.exp && e.exp < this.clock()) {
       this.m.delete(k);
       return null;
     }
@@ -58,7 +77,7 @@ export class MemoryKV implements KV {
     return (this.live(k)?.v as T) ?? null;
   }
   async set(k: string, v: unknown, ttl?: number) {
-    this.m.set(k, { v, exp: ttl ? Date.now() + ttl * 1000 : 0 });
+    this.m.set(k, { v, exp: ttl ? this.clock() + ttl * 1000 : 0 });
   }
   async del(k: string) {
     this.m.delete(k);
@@ -72,13 +91,13 @@ export class MemoryKV implements KV {
   async setnx(k: string, v: unknown, ttl?: number) {
     // no await between check and write, so two concurrent calls can't both win
     if (this.live(k)) return false;
-    this.m.set(k, { v, exp: ttl ? Date.now() + ttl * 1000 : 0 });
+    this.m.set(k, { v, exp: ttl ? this.clock() + ttl * 1000 : 0 });
     return true;
   }
   async incr(k: string, ttl: number) {
     const e = this.live(k);
     const n = Number(e?.v ?? 0) + 1;
-    this.m.set(k, { v: n, exp: e ? e.exp : Date.now() + ttl * 1000 });
+    this.m.set(k, { v: n, exp: e ? e.exp : this.clock() + ttl * 1000 });
     return n;
   }
   async keys(prefix: string) {
@@ -114,7 +133,24 @@ export class MemoryKV implements KV {
   }
   async expire(k: string, ttl: number) {
     const e = this.live(k);
-    if (e) e.exp = Date.now() + ttl * 1000;
+    if (e) e.exp = this.clock() + ttl * 1000;
+  }
+  async delIf(k: string, v: string) {
+    // no await between the check and the delete (atomic, like the Lua on Redis)
+    if (this.live(k)?.v !== v) return false;
+    this.m.delete(k);
+    return true;
+  }
+  async hwriteIf(lock: string, token: string, k: string, f: string, v: unknown, opts?: { nx?: boolean }): Promise<"ok" | "exists" | "lost"> {
+    if (this.live(lock)?.v !== token) return "lost";
+    if (v === null) {
+      this.hash(k, false)?.delete(f);
+      return "ok";
+    }
+    const h = this.hash(k, true)!;
+    if (opts?.nx && h.has(f)) return "exists";
+    h.set(f, structuredClone(v));
+    return "ok";
   }
 }
 
@@ -123,6 +159,30 @@ local n = redis.call('INCR', KEYS[1])
 if n == 1 then redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1])) end
 return n
 `;
+
+/** KEYS: 1 key   ARGV: 1 the value it must still hold */
+const DEL_IF_LUA = `
+if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
+return 0
+`;
+
+/**
+ * KEYS: 1 lock, 2 hash   ARGV: 1 token, 2 mode ('set' | 'nx' | 'del'), 3 field, 4 value
+ * → 1 written / deleted, 0 nx and the field exists, -1 the lock isn't held by the token
+ */
+const HWRITE_IF_LUA = `
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return -1 end
+if ARGV[2] == 'del' then
+  redis.call('HDEL', KEYS[2], ARGV[3])
+  return 1
+end
+if ARGV[2] == 'nx' then return redis.call('HSETNX', KEYS[2], ARGV[3], ARGV[4]) end
+redis.call('HSET', KEYS[2], ARGV[3], ARGV[4])
+return 1
+`;
+
+/** how @upstash/redis stores a value (its default serializer), so a value written by Lua reads back like one written by HSET */
+const asStored = (v: unknown): string | number | boolean => (typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? v : JSON.stringify(v));
 
 export class UpstashKV implements KV {
   private r: Redis;
@@ -177,6 +237,14 @@ export class UpstashKV implements KV {
   async expire(k: string, ttl: number) {
     await this.r.expire(k, ttl);
   }
+  async delIf(k: string, v: string) {
+    return Number(await this.r.eval<string[], number>(DEL_IF_LUA, [k], [v])) === 1;
+  }
+  async hwriteIf(lock: string, token: string, k: string, f: string, v: unknown, opts?: { nx?: boolean }): Promise<"ok" | "exists" | "lost"> {
+    const mode = v === null ? "del" : opts?.nx ? "nx" : "set";
+    const r = Number(await this.r.eval<(string | number | boolean)[], number>(HWRITE_IF_LUA, [lock, k], [token, mode, f, v === null ? "" : asStored(v)]));
+    return r < 0 ? "lost" : r === 0 ? "exists" : "ok";
+  }
 }
 
 declare global {
@@ -185,7 +253,8 @@ declare global {
 
 export function kv(): KV {
   const cached = globalThis.__simpKV;
-  if (cached && typeof cached.setnx === "function") return cached;
+  // the newest method: a store built by an older version of this module lacks it
+  if (cached && typeof cached.hwriteIf === "function") return cached;
   if (cached instanceof Object && "m" in cached) {
     // dev hot reload only: an in-memory store built by an older version of this
     // module keeps its data but gains the current methods

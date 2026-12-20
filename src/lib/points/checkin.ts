@@ -10,9 +10,10 @@ import { payActivity } from "./activity";
 /**
  * Daily check-in: once per UTC day per wallet, for every wallet in the
  * season (holders → active pool, card holders → community 9%, active Monad
- * users → community 1%). For holders each tokenId can only power one
- * check-in per day, so one NFT hopping between wallets can't farm it.
- * Telegram-bound wallets get the activity multiplier.
+ * users and partner wallets → community 1%). For holders each tokenId can
+ * only power one check-in per day, so one NFT hopping between wallets can't
+ * farm it. Telegram-bound wallets get the activity multiplier, and a check-in
+ * after the day's verified "simp" post counts 2× (simp day, activity.ts).
  */
 
 type Streak = { last: string; count: number };
@@ -36,7 +37,9 @@ export async function checkinStatus(addr: string) {
   };
 }
 
-export async function checkin(addr: string): Promise<Receipt & { streak: number; multiplier: number; units: number }> {
+export async function checkin(
+  addr: string,
+): Promise<Receipt & { streak: number; multiplier: number; units: number; simpDay: number }> {
   const a = normAddr(addr);
   const day = utcDay();
   const season = seasonAt();
@@ -69,7 +72,7 @@ export async function checkin(addr: string): Promise<Receipt & { streak: number;
   const streak = prev && prev.last === previousUtcDay(day) ? prev.count + 1 : 1;
   const amount = checkinReward(season, streak);
 
-  let receipt: Receipt & { multiplier: number; units: number };
+  let receipt: Receipt & { multiplier: number; units: number; simpDay: number };
   try {
     receipt = await payActivity(bucket, a, amount, "checkin", refFor(day), { streak, day });
   } catch (e) {

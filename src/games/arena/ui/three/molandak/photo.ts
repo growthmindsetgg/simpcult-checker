@@ -6,8 +6,9 @@
  *   0          the winner's nose on the line: a white flash, the picture freezes, PHOTO lights up
  *   stripAt    the photo-finish print slides in and develops (the noses at the line, true margins)
  *   holdMs     the picture creeps on in slow motion
- *   resolveMs  the judge's call: the print stamps 1st, the medallions, the board, the tote and the
- *              winner's card come out (held back until now)
+ *   resolveMs  the judge's call: the print stamps 1st, the medallions, the board's places, the
+ *              tote's, the winner's card and its celebration come out (held back until now: see
+ *              photoHeld / boardOrder / feteAt below)
  *   endMs      the cut to the winner (never later than the show's end less `minWinnerMs`)
  *   … the print stays up until resolve + stripHoldMs
  *
@@ -96,4 +97,44 @@ export function photoAt(p: PhotoPlan, ms: number, slow = true): PhotoState {
   const vms = slow && live ? p.from + (x < PHOTO.holdMs ? 0 : (x - PHOTO.holdMs) * PHOTO.slowmo) : ms;
   const develop = Math.max(0, Math.min(1, (x - PHOTO.stripAt) / PHOTO.developMs));
   return { x, live, frozen, vms, develop, strip: x >= PHOTO.stripAt && ms < p.stripEnd, resolved: ms >= p.resolve };
+}
+
+/* ── holding the result until the call ─────────────────────────────────────────────────────
+ * From the winner's nose on the line to the judge's call, nothing on screen may single the winner
+ * out: the board and the tote list the runners on the print in lane order (no places), the print
+ * stays in lane order, and the winner's celebration (quills, glitter, confetti) waits for the call.
+ */
+
+/** the photo is being judged at show `ms` (from the line to the call) */
+export const photoHeld = (p: PhotoPlan | null, ms: number) => !!p && ms >= p.from && ms < p.resolve;
+
+/** the result is out at show `ms`: always, bar a photo finish before the judge's call */
+export const resultOut = (p: PhotoPlan | null, ms: number) => !p || ms >= p.resolve;
+
+/** seconds since the result came out (the winner on the line; a photo: the judge's call), -1 before: what the celebrations run on */
+export function feteAt(p: PhotoPlan | null, winnerCross: number, ms: number): number {
+  const from = p ? p.resolve : winnerCross;
+  return Number.isFinite(from) && ms >= from ? (ms - from) / 1000 : -1;
+}
+
+/**
+ * The running order as the board and the tote show it, written into `out` (the first `n`): the
+ * true order, except that while a photo is judged the runners on the print lead, in lane order.
+ * Returns how many lead undecided (0: none), so their places can be left blank.
+ */
+export function boardOrder(order: readonly number[], n: number, p: PhotoPlan | null, ms: number, out: number[]): number {
+  out.length = 0;
+  if (!p || !photoHeld(p, ms)) {
+    for (let k = 0; k < n; k++) out.push(order[k]);
+    return 0;
+  }
+  const lanes = p.lanes.filter((l) => l < n).sort((a, b) => a - b);
+  for (const l of lanes) out.push(l);
+  for (let k = 0; k < n; k++) if (!lanes.includes(order[k])) out.push(order[k]);
+  return lanes.length;
+}
+
+/** the print's bands: the runners on it in lane order (their track positions, as a slit camera sees them), each with its place */
+export function printBands(p: PhotoPlan): { lane: number; place: number; behind: number }[] {
+  return p.lanes.map((lane, place) => ({ lane, place, behind: p.behind[place] })).sort((a, b) => a.lane - b.lane);
 }

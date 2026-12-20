@@ -31,6 +31,7 @@ import {
   endPot,
   finalWindow,
   instantCap,
+  nextUtcMidnight,
   poolBudget,
   seasonAt,
   seasonBounds,
@@ -292,8 +293,14 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
       monadCard: { enabled: false, holder: false },
       category,
       categoryLabel: { holder: "simp cult holder", active_monad: "active monad user", none: "not in this season" }[category],
-      categories: { holder: s.holder, card: false, activeMonad: !!s.community },
+      categories: { holder: s.holder, card: false, activeMonad: !!s.community, partner: false },
+      partnerHoldings: [],
       txCount: s.community ? 214 : s.holder ? 37 : 12,
+      // the simp day: on in "punched" (the badge), off elsewhere (the hint by the post quest)
+      simpDay:
+        name === "punched"
+          ? { enabled: true, active: true, multiplier: 2, endsAt: nextUtcMidnight(), since: Date.now() - 3 * HOUR }
+          : { enabled: true, active: false, multiplier: 2, endsAt: null, since: null },
       telegram:
         name === "tgshown" || name === "tghidden"
           ? {

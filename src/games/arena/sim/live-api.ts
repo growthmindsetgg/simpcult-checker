@@ -180,7 +180,8 @@ for (let i = 0; i < 5 && !r.reveal; i++) {
 }
 ok(!!r.reveal, "seed revealed at the lock");
 const rv = r.reveal!;
-const want = settle(r.lineup, 0, 50, rv.winner).win;
+// priced by the round's lock time, as settlement and fair.verifyRound price it (engine.winOf)
+const want = settle(r.lineup, 0, 50, rv.winner, r.slot.lockAt).win;
 const v = await verifyRound({ game: r.slot.game, serverSeed: rv.serverSeed, serverSeedHash: rv.serverSeedHash, clientSeed: rv.clientSeed, nonce: rv.nonce, pick: 0, stake: 50, winner: rv.winner, win: want }, r.lineup);
 ok(v.hashOk && v.outcomeOk, "the revealed round re-verifies");
 
@@ -192,7 +193,7 @@ ok(b?.status === "settled" && b.win === want, `settled: win ${b?.win} (expected 
 ok(mine.balance === 1_000 - 50 + want, `balance moved by exactly win − stake (${mine.balance})`);
 const mine2 = (await call<LiveMine>(me, "/api/games/arena/live/me")).body;
 ok(mine2.balance === mine.balance, "checking again pays nothing twice");
-const multiWant = [...Array(nPick).keys()].reduce((a, i) => a + settle(r.lineup, i, 100, rv.winner).win, 0) + settle(r.lineup, 1, 50, rv.winner).win;
+const multiWant = [...Array(nPick).keys()].reduce((a, i) => a + settle(r.lineup, i, 100, rv.winner, r.slot.lockAt).win, 0) + settle(r.lineup, 1, 50, rv.winner, r.slot.lockAt).win;
 const multiAfter = (await call<LiveMine>(mc, "/api/games/arena/live/me")).body;
 ok(multiAfter.balance === 2_000 - multiStake + multiWant && multiAfter.bets.every((x) => x.status === "settled" || x.status === "cancelled"), `the new client's stakes each settled on their own: balance ${multiAfter.balance} (expected ${2_000 - multiStake + multiWant})`);
 await sleep(3_500);

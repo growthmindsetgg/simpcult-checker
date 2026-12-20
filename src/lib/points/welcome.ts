@@ -26,6 +26,14 @@ import type { WalletProfile } from "./eligibility";
  *                 the 100 path, even while its 1,000 is pending.
  *   card holders / active Monad users — 100 from their community sub-pool's
  *                 instant budget, right away.
+ *   partner wallets (only a listed NFT / memecoin other than Simp Cult, see
+ *                 eligibility.ts) — none, ever ("not_eligible", "partner").
+ *                 Unlike a Simp Cult token, a memecoin balance has no id to
+ *                 lock, and 50+ transactions cost every wallet something:
+ *                 one token or NFT passed from fresh wallet to fresh wallet
+ *                 would collect a welcome in each. If the wallet later makes
+ *                 50+ Monad transactions it becomes an active Monad user and
+ *                 gets the 100 then.
  *   An empty instant budget leaves it pending (retried on the next visit).
  *   Welcome payouts may use at most 20% (`maxShareOfInstant`) of a sub-pool's
  *   season instant budget, so a flood of new wallets can't starve the daily
@@ -36,7 +44,7 @@ import type { WalletProfile } from "./eligibility";
 export type WelcomeStatus =
   | { status: "granted"; amount: number; at: number }
   | { status: "pending"; amount: number; eta: number | null; reason: "holding_time" | "budget" | "season_closed" }
-  | { status: "not_eligible"; reason: "not_in_season" | "tokens_used" };
+  | { status: "not_eligible"; reason: "not_in_season" | "tokens_used" | "partner" };
 
 const refFor = (a: string) => `welcome:${a}`;
 const CHAIN_CHECK_COOLDOWN_SEC = 300;
@@ -48,6 +56,8 @@ export async function welcomeStatus(profile: WalletProfile): Promise<WelcomeStat
 
   const w = POINTS_CONFIG.welcome;
   if (profile.category === "none") return { status: "not_eligible", reason: "not_in_season" };
+  // a listed token or NFT can hop between fresh wallets: no welcome for that path (see above)
+  if (profile.category === "partner") return { status: "not_eligible", reason: "partner" };
   const holder = profile.category === "holder";
   const amount = holder ? w.holder : w.community;
   if (seasonAt() < 1) return { status: "pending", amount, eta: SEASON1_START_MS, reason: "season_closed" };

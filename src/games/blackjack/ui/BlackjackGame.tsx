@@ -16,6 +16,8 @@ import { TableLazy } from "./TableLazy";
 import { fmt, useBlackjack, type BlackjackApi } from "./useBlackjack";
 import styles from "./blackjack.module.css";
 import { RoundResult } from "../../shared/RoundResult";
+import { GuestBadge, GuestElsewhere, GuestOffer, GuestUsed, guestBetNote } from "../../shared/GuestTrial";
+import { NoPointsNote, cantCoverMin } from "../../shared/NoPoints";
 
 type Drawer = "rules" | "fairness" | null;
 
@@ -136,9 +138,21 @@ const MOVES: { action: Action; label: string; key: string; cls: string }[] = [
 ];
 
 function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void }) {
-  const { status, busy, bet, live, hand } = game;
-  const signedOut = status === "signedOut";
+  const { status, busy, bet, live, hand, guest } = game;
+  // the guest try (games/shared/guest.ts), for a signed-out visitor or one playing as a guest here:
+  // used (once this page's own hand has had its moment on screen), or under way in another game
+  const guestSide = status === "signedOut" || guest.mode;
+  const guestCard =
+    guestSide && guest.session && (guest.phase === "locked" || (guest.phase === "settled" && !guest.showing)) ? (
+      <GuestUsed session={guest.session} tone="paper" />
+    ) : guestSide && guest.session && guest.phase === "playing" && guest.session.round?.game !== "blackjack" ? (
+      <GuestElsewhere session={guest.session} tone="paper" />
+    ) : null;
+  // no seat: signed out (the offer), or a guest whose try is used or elsewhere (its card)
+  const signedOut = status === "signedOut" || !!guestCard;
   const ready = status === "ready";
+  // signed in with less than the smallest bet, between hands: the reason and the way to the portal, no dead Deal key
+  const broke = ready && !signedOut && !guest.mode && !live && !busy && cantCoverMin(game.serverBalance, BET_STEPS[0]);
   const t = hand?.table;
   const enabled: Record<Action, boolean> = {
     hit: game.legal.hit,
@@ -181,24 +195,10 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
       </div>
 
       <div className={styles.hudRow}>
-        {signedOut ? (
-          <Slip
-            stamp="Members only"
-            title="Pull up a chair, simp."
-            stack
-            action={
-              <>
-                <Link href="/join" className="btn btn-primary">
-                  Sign in
-                </Link>
-                <Link href="/#earn" className="btn btn-ghost btn-on-paper">
-                  How to earn points
-                </Link>
-              </>
-            }
-          >
-            Sign in to play. Hands use SIMP Points you earn by checking in and posting.
-          </Slip>
+        {guestCard ? (
+          guestCard
+        ) : signedOut ? (
+          <GuestOffer tone="paper" title="Pull up a chair, simp." what="hand" lead="Sign in to play: hands use SIMP Points you earn by checking in and posting." />
         ) : status === "error" ? (
           <Slip
             stamp="Back soon"
@@ -214,7 +214,7 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
         ) : (
           <div className={styles.plaque}>
             <div className={styles.plaqueCell}>
-              <span className={`t-caps ${styles.engraved}`}>Your points</span>
+              <span className={`t-caps ${styles.engraved}`}>{guest.mode ? "Pretend points" : "Your points"}</span>
               <span className={styles.balance} data-testid="bj-balance">
                 {ready ? fmt(game.balance) : "—"}
               </span>
@@ -229,7 +229,7 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
         )}
 
         <div className={styles.console}>
-          {signedOut || status === "error" ? null : live ? (
+          {signedOut || status === "error" || broke ? null : live ? (
             <div className={styles.moves} role="group" aria-label="your move">
               {MOVES.map((m) => (
                 <button
@@ -308,20 +308,30 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
         </div>
       </div>
 
+      {/* a guest's one hand: its result is the table, then the locked card (pretend, never "again") */}
       <RoundResult
         unit="hand"
-        net={!live && !busy ? net : null}
+        net={!guest.mode && !live && !busy ? net : null}
         balance={ready ? game.serverBalance : null}
         roundKey={game.lastHand?.handId}
         againLabel={`Deal again · ${fmt(bet)}`}
         onAgain={() => void game.deal()}
         againDisabled={!game.canDeal}
-        idle={signedOut || status === "error" ? "" : undefined}
+        againLink={broke ? { href: "/portal", label: "Earn points on the portal" } : null}
+        idle={signedOut || status === "error" || guest.mode ? "" : undefined}
       />
 
       <p className={styles.hint}>
         {status === "loading" ? (
           "Setting the table…"
+        ) : guest.mode && guest.session && !signedOut ? (
+          // a guest at the table: the badge, and what pretend points mean, where they bet
+          <span data-guest-note>
+            <GuestBadge session={guest.session} />{" "}
+            {!live && !game.canAfford ? `That's more than your ${fmt(game.serverBalance)} pretend points: lower the bet.` : guestBetNote()}
+          </span>
+        ) : broke ? (
+          <NoPointsNote balance={game.serverBalance} minStake={BET_STEPS[0]} />
         ) : ready && !live && !game.canAfford ? (
           <>
             Not enough points for this bet. Lower it, or earn more in the{" "}

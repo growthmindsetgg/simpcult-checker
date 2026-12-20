@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
-import { ARENA_GAMES, ARENA_GAME_IDS, BET_STEPS, MIN_MULTIPLIER, TARGET_RTP, isArenaGameId } from "../config";
-import { FIGHT_FORMAT, RACE_FORMAT, fightScript, limitFor, lineupFor, multiplierFor, raceScript, settle, winnerFromDigest, type FightScript, type Lineup, type RaceScript } from "../engine";
+import { ARENA_GAMES, ARENA_GAME_IDS, BET_STEPS, EXACT_PAYOUT_AT, MIN_MULTIPLIER, TARGET_RTP, isArenaGameId } from "../config";
+import { FIGHT_FORMAT, RACE_FORMAT, fightScript, limitFor, lineupFor, multiplierFor, raceScript, settle, winOf, winnerFromDigest, type FightScript, type Lineup, type RaceScript } from "../engine";
 import { scriptFor, scriptVersionOf, sha256Hex, verifyRound, winnerFor } from "../fair";
 
 const h = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -101,7 +101,10 @@ describe("arena: the draw", () => {
 
   it("settle pays floor(stake × multiplier) to the winner only, and refuses bad picks", () => {
     const m = L.entrants[2].multiplier;
-    assert.deepEqual(settle(L, 2, 250, 2), { winner: 2, pick: 2, stake: 250, multiplier: m, win: Math.floor(250 * m) });
+    assert.deepEqual(settle(L, 2, 250, 2), { winner: 2, pick: 2, stake: 250, multiplier: m, win: winOf(250, m) });
+    // a round before config.EXACT_PAYOUT_AT keeps the float floor it was paid; from it, exact (see payout.test.ts)
+    assert.equal(settle(L, 2, 250, 2, EXACT_PAYOUT_AT - 1).win, Math.floor(250 * m));
+    assert.equal(settle(L, 2, 250, 2, EXACT_PAYOUT_AT).win, Math.floor((250 * Math.round(m * 100)) / 100));
     assert.equal(settle(L, 1, 250, 2).win, 0);
     assert.throws(() => settle(L, L.entrants.length, 10, 0));
     assert.throws(() => settle(L, -1, 10, 0));

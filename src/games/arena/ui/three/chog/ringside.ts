@@ -98,7 +98,7 @@ export type RefPose = {
   crouch: number;
 };
 
-const blank = (): RefPose => ({ x: 0, z: REF.homeZ, yaw: 0, gait: 0, step: 0, point: 0, pointSide: 1, part: 0, chop: 0, chopP: 0, count: 0, beat: 0, wave: 0, raise: 0, raiseSide: 1, medal: 0, crouch: 0 });
+export const blank = (): RefPose => ({ x: 0, z: REF.homeZ, yaw: 0, gait: 0, step: 0, point: 0, pointSide: 1, part: 0, chop: 0, chopP: 0, count: 0, beat: 0, wave: 0, raise: 0, raiseSide: 1, medal: 0, crouch: 0 });
 
 /** distance from (x, z) to the segment a→b, and the closest point */
 function toSegment(x: number, z: number, ax: number, az: number, bx: number, bz: number) {
@@ -116,6 +116,11 @@ export const refClearance = (x: number, z: number, b: Body) => toSegment(x, z, b
 
 /** keep the spot inside the ropes and at least REF.gap from both bodies */
 function clear(p: { x: number; z: number }, bodies: readonly [Body, Body]) {
+  return clearOf(p, bodies, REF.gap);
+}
+
+/** keep the spot inside the ropes and at least `gap` from both bodies (v3: kneeling over a pin he comes closer) */
+export function clearOf(p: { x: number; z: number }, bodies: readonly [Body, Body], gap: number) {
   const B = REF.bound;
   for (let it = 0; it < 4; it++) {
     p.x = Math.max(-B, Math.min(B, p.x));
@@ -123,7 +128,7 @@ function clear(p: { x: number; z: number }, bodies: readonly [Body, Body]) {
     let moved = false;
     for (const b of bodies) {
       const s = toSegment(p.x, p.z, b.x, b.z, b.hx, b.hz);
-      if (s.d >= REF.gap) continue;
+      if (s.d >= gap) continue;
       moved = true;
       let nx = p.x - s.cx;
       let nz = p.z - s.cz;
@@ -137,17 +142,17 @@ function clear(p: { x: number; z: number }, bodies: readonly [Body, Body]) {
         nz /= n;
       }
       // against the ropes, slide along them instead of through them
-      const tx = s.cx + nx * (REF.gap + 0.01);
-      const tz = s.cz + nz * (REF.gap + 0.01);
+      const tx = s.cx + nx * (gap + 0.01);
+      const tz = s.cz + nz * (gap + 0.01);
       if (Math.abs(tz) > B) {
         p.z = Math.sign(tz) * B;
         const dz = p.z - s.cz;
-        const need = Math.sqrt(Math.max(0, (REF.gap + 0.01) ** 2 - dz * dz));
+        const need = Math.sqrt(Math.max(0, (gap + 0.01) ** 2 - dz * dz));
         p.x = s.cx + (Math.sign(p.x - s.cx) || (s.cx > 0 ? -1 : 1)) * need;
       } else if (Math.abs(tx) > B) {
         p.x = Math.sign(tx) * B;
         const dx = p.x - s.cx;
-        const need = Math.sqrt(Math.max(0, (REF.gap + 0.01) ** 2 - dx * dx));
+        const need = Math.sqrt(Math.max(0, (gap + 0.01) ** 2 - dx * dx));
         p.z = s.cz - need;
       } else {
         p.x = tx;
@@ -160,7 +165,7 @@ function clear(p: { x: number; z: number }, bodies: readonly [Body, Body]) {
 }
 
 /** the chop of a count: the arm drops on each number (`n` numbers from `first`, `step` apart) */
-function countBeat(into: number, first: number, step: number, n: number) {
+export function countBeat(into: number, first: number, step: number, n: number) {
   const k = Math.floor((into - first) / step);
   if (k < 0 || k >= n) return 0;
   const ph = (into - first - k * step) / step;
@@ -317,7 +322,7 @@ function refTarget(plan: FightPlan, f: FightFrame, ms: number, winner: number, b
   return o;
 }
 
-const lerpYaw = (a: number, b: number, t: number) => {
+export const lerpYaw = (a: number, b: number, t: number) => {
   let d = (b - a) % (Math.PI * 2);
   if (d > Math.PI) d -= Math.PI * 2;
   if (d < -Math.PI) d += Math.PI * 2;

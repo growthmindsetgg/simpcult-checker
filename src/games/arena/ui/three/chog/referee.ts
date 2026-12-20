@@ -3,7 +3,9 @@
  * shares the fighters' head, face, eyes and limbs (chog/rig.ts ChogKit) with its own fur and face
  * materials, and is posed each frame from chog/ringside.ts's RefPose (a pure function of the show
  * clock): where it stands, where it faces, the walk, and its calls (the instructions, breaking a
- * clinch, the count, waving it off, raising the winner's hand, hanging the medal).
+ * clinch, the count, waving it off, raising the winner's hand, hanging the medal). Chog Fight v3
+ * adds (chog/v3.ts RefExtra): down on his knees slapping the canvas for a pin's count, and a wrist
+ * of each fighter held through a decision's cards.
  *
  * About a dozen draw calls (the head's parts, the shirt, the trousers and tie, two arms, two legs).
  */
@@ -11,6 +13,7 @@ import { BufferGeometry, CanvasTexture, ConeGeometry, Group, Mesh, MeshStandardM
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { envLevel, faceMaterial, furMaterial, tintFur } from "./materials";
 import type { RefPose } from "./ringside";
+import type { RefExtra } from "./v3";
 import type { ChogKit } from "./rig";
 import { EXPR } from "./textures";
 
@@ -136,18 +139,19 @@ export class Referee {
     this.root.scale.setScalar(0.96);
   }
 
-  /** pose from the ring side's RefPose at show `ms` (the arms' waves run on it), standing at height `y` */
-  apply(p: RefPose, ms: number, y = 0) {
+  /** pose from the ring side's RefPose at show `ms` (the arms' waves run on it), standing at height `y`; `x`: v3's extra calls */
+  apply(p: RefPose, ms: number, y = 0, x?: RefExtra) {
     this.root.position.set(p.x, y, p.z);
     this.root.rotation.y = p.yaw;
     const sw = Math.sin(p.step);
     const crouch = p.crouch;
-    this.base.position.y = -0.07 * crouch + 0.014 * p.gait * Math.abs(sw);
-    this.torso.rotation.set(0.32 * crouch + 0.04 * p.gait, 0, 0);
-    this.head.rotation.set(-0.2 * crouch + 0.05 * p.medal, 0, 0);
-    // legs: the stride, and a knee bend over the count
-    this.legL.g.rotation.set(0.5 * p.gait * sw - 0.25 * crouch, 0, 0.04);
-    this.legR.g.rotation.set(-0.5 * p.gait * sw - 0.15 * crouch, 0, -0.04);
+    const kneel = x ? x.kneel : 0;
+    this.base.position.y = -0.07 * crouch + 0.014 * p.gait * Math.abs(sw) - 0.3 * kneel;
+    this.torso.rotation.set(0.32 * crouch + 0.04 * p.gait + 0.5 * kneel, 0, 0);
+    this.head.rotation.set(-0.2 * crouch + 0.05 * p.medal - 0.25 * kneel, 0, 0);
+    // legs: the stride, and a knee bend over the count (v3: down on both knees, the shins back)
+    this.legL.g.rotation.set(0.5 * p.gait * sw - 0.25 * crouch + 1.35 * kneel, 0, 0.04);
+    this.legR.g.rotation.set(-0.5 * p.gait * sw - 0.15 * crouch + 1.35 * kneel, 0, -0.04);
 
     // arms: rest, swing, then each call laid over the last (L is the arm at local +x)
     const cw = Math.cos(p.yaw) >= 0 ? 1 : -1;
@@ -177,6 +181,16 @@ export class Referee {
     const wv = 0.3 + 0.35 * Math.sin(ms / 85);
     to(L, -2.75, -wv, p.wave);
     to(R, -2.75, wv, p.wave);
+    // v3: a wrist of each fighter, arms out and down to them (the raise below takes the winner's up)
+    if (x && x.hold > 0) {
+      to(L, -0.4, 0.78, x.hold);
+      to(R, -0.4, -0.78, x.hold);
+    }
+    // v3: the pin count, the right hand from overhead down flat on the canvas on each number, the left posted
+    if (x && x.slap > 0) {
+      to(R, -1.0 - 1.6 * x.hand, -0.25, x.slap);
+      to(L, -0.95, 0.3, x.slap);
+    }
     // the winner's hand up (the arm toward the winner), then the medal over its head
     const rs = p.raiseSide * cw;
     to(rs > 0 ? L : R, -2.95, rs > 0 ? 0.3 : -0.3, p.raise);

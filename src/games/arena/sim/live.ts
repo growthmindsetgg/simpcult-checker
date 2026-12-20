@@ -8,7 +8,9 @@
  *   node src/games/arena/sim/run.mjs --live
  *
  * Checks: every stake ends final exactly once; no stake taken twice; no win or refund paid twice;
- * a cancel is refunded once and never wins; every wallet's balance = start − stakes taken + paid; every round's result re-verifies from its
+ * a cancel is refunded once and never wins; every wallet's balance = start − stakes taken + paid;
+ * each wallet's weekly-board round count is one per round it played to the result (never a round
+ * it only cancelled or that was voided/refunded; never by a bet's debit); every round's result re-verifies from its
  * revealed seed; everyone polling sees the same lineup, reveal and winner; bets after the lock
  * are refused; the cycle order and timing hold.
  */
@@ -74,6 +76,16 @@ function memKV(): LiveKV & { dump(): Map<string, unknown> } {
     async hgetall(k) { await tick(); const h = hash(k, false); return h && h.size ? (Object.fromEntries([...h].map(([f, v]) => [f, c(v)])) as never) : null; },
     async hdel(k, f) { await tick(); hash(k, false)?.delete(f); },
     async expire(k, ttl) { await tick(); const e = live(k); if (e) e.exp = clock + ttl * 1000; },
+    async delIf(k, v) { await tick(); if (live(k)?.v !== v) return false; m.delete(k); return true; },
+    async hwriteIf(lock, token, k, f, v, opts) {
+      await tick();
+      if (live(lock)?.v !== token) return "lost";
+      if (v === null) return (hash(k, false)?.delete(f), "ok");
+      const h = hash(k, true)!;
+      if (opts?.nx && h.has(f)) return "exists";
+      h.set(f, c(v));
+      return "ok";
+    },
   };
 }
 
@@ -88,9 +100,14 @@ let taken = 0;
 let paid = 0;
 /** wallet → how many of its next debit calls time out (2: the bet's debit and core's one retry) */
 const failNextDebit = new Map<string, number>();
+/** "<wallet>|<round id>" counted for the weekly board, and how many times (must be once) */
+const roundCounts = new Map<string, number>();
+/** bet debits that would have counted a round themselves (the live core counts at settlement) */
+let debitsCounting = 0;
 const points = {
-  async debit(a: string, amount: number, _reason: string, ref: string) {
+  async debit(a: string, amount: number, reason: string, ref: string, opts?: { countRound?: boolean }) {
     await tick();
+    if (reason.endsWith(":bet") && opts?.countRound !== false) debitsCounting++;
     const id = `d:${a}:${ref}`;
     const fails = failNextDebit.get(a) ?? 0;
     if (fails > 0) {
@@ -128,6 +145,12 @@ const points = {
     return balances.get(a) ?? START;
   },
   isInsufficient: (e: unknown) => e instanceof Insufficient,
+  // the ledger's countGameRound: idempotent per (address, refId)
+  async countRound(a: string, ref: string) {
+    await tick();
+    const k = `${a}|${ref}`;
+    roundCounts.set(k, (roundCounts.get(k) ?? 0) + 1);
+  },
 };
 
 let secret = "sim-secret-one";
@@ -373,7 +396,7 @@ for (const [, vs] of views) {
   const r = v.reveal!;
   const L = liveLineup(v.slot.game, v.slot.slot, r.serverSeedHash);
   assert.deepEqual(v.lineup, L, "the lineup re-derives from the commitment");
-  const check = await verifyRound({ game: v.slot.game, serverSeed: r.serverSeed, serverSeedHash: r.serverSeedHash, clientSeed: r.clientSeed, nonce: r.nonce, pick: 0, stake: 100, winner: r.winner, win: settle(v.lineup, 0, 100, r.winner).win }, L);
+  const check = await verifyRound({ game: v.slot.game, serverSeed: r.serverSeed, serverSeedHash: r.serverSeedHash, clientSeed: r.clientSeed, nonce: r.nonce, pick: 0, stake: 100, winner: r.winner, win: settle(v.lineup, 0, 100, r.winner, v.slot.lockAt).win }, L);
   assert.ok(check.hashOk && check.outcomeOk);
 }
 ok("every round re-verifies from its revealed seed");
@@ -416,6 +439,29 @@ for (const w of wallets) {
   assert.equal(balances.get(w) ?? start, start - debits + credits);
 }
 ok(`books balance: ${bets} stakes (${voided} voided, ${cancelled} cancelled, ${refunded} refunded after the secret rotation), ${stakesTaken} staked, ${winsPaid} paid, ${cancelRefunds} cancelled back, no double charge or pay`);
+// the weekly board: a round counts for a wallet iff one of its stakes there settled (won or lost)
+{
+  assert.ok(slotInfo("chog-fight", slotAt("chog-fight", t0)).lockAt >= LIVE.roundsCountAt, "the sim's rounds are all counted at settlement");
+  const want = new Set<string>();
+  let cancelOnly = 0;
+  for (const [k, v] of store.dump()) {
+    const m = /^live:([a-z-]+):bets:(\d+)$/.exec(k);
+    if (!m) continue;
+    const byWallet = new Map<string, string[]>();
+    for (const [field, b] of (v as { v: Map<string, LiveBetRecord> }).v) {
+      const a = field.split("#")[0];
+      byWallet.set(a, [...(byWallet.get(a) ?? []), b.status]);
+    }
+    for (const [a, st] of byWallet) {
+      if (st.includes("settled")) want.add(`${a}|live-${m[1]}-${m[2]}`);
+      else if (st.includes("cancelled")) cancelOnly++;
+    }
+  }
+  // a count call may repeat (a settlement retried): the ledger keeps one per (wallet, round)
+  assert.deepEqual([...roundCounts.keys()].sort(), [...want].sort(), "a count for each wallet and round played to the result, none for cancelled/voided/refunded ones");
+  assert.equal(debitsCounting, 0, "no bet debit counts a round itself");
+  ok(`weekly board: ${want.size} (wallet, round) pairs counted at settlement (the ledger keeps one per pair); ${cancelOnly} cancelled-only rounds not counted; no debit counted a round`);
+}
 assert.ok(dupes > 0 && pending > 0 && cancelled > 3);
 ok(`new clients: ${cancels} stakes cancelled in time, ${limited} stakes over a limit refused, ${busy} overlapping requests told to wait`);
 ok(`repeat requests absorbed (identical retries finish the same bet; ${dupes} second bets refused); ${pending} timed-out debits reconciled (${voidRefunds} points handed back for debits that only landed after the lock)`);

@@ -9,7 +9,7 @@ import type { Lineup, RaceScript } from "../../../engine";
 import { arenaShow } from "../../showStore";
 import { LANES, MAX_FIELD, S_START, bendAt, distancesAt, fieldOf, gateD, gateOf, makePoint, orderOf, pathAt, planOf, speedsAt, yawOf } from "./layout";
 import { lateralAt, makeLatFrame } from "./lateral";
-import { photoAt, photoPlanOf, type PhotoPlan, type PhotoState } from "./photo";
+import { feteAt, photoAt, photoPlanOf, resultOut, type PhotoPlan, type PhotoState } from "./photo";
 import { shotAt, storyOf, type Story } from "./story";
 
 export type ShowFrame = {
@@ -66,6 +66,10 @@ export type ShowFrame = {
   /** seconds since the winner crossed, -1 before (show clock; `vcelebrate` on the pictures' clock) */
   celebrate: number;
   vcelebrate: number;
+  /** the result is out: always, bar a photo before the judge's call (until then nothing may single the winner out) */
+  called: boolean;
+  /** seconds since the result came out (the winner's crossing; a photo: the judge's call), -1 before: the celebrations run on it */
+  fete: number;
   phase: "betting" | "intro" | "run" | "finish";
   /** the lead pick (-1: none), and every runner the player backs (the lead first; up to 3) */
   pick: number;
@@ -122,6 +126,8 @@ export function makeFrame(): ShowFrame {
     won: false,
     celebrate: -1,
     vcelebrate: -1,
+    called: false,
+    fete: -1,
     phase: "betting",
     pick: -1,
     picks: [],
@@ -154,11 +160,16 @@ function devPin(): number | undefined {
 /** the lineup's names and silks, rebuilt only when the lineup changes */
 let castOf: { lineup: Lineup | null; names: string[]; colors: { body: string; accent: string }[] } = { lineup: null, names: [], colors: [] };
 
-/** the runners the player backs: `picks` (the lead first), or the single `pick`; only real lanes */
-function picksOf(pick: number, picks: readonly number[] | undefined, n: number, out: number[]) {
+/**
+ * The runners the player backs (up to 3, only real lanes): `picks`, the lead `pick` first when it's
+ * one of them. A `pick` that isn't in `picks` is a card being looked at, not a runner you have
+ * points on, so it never gets the YOUR PICK marks. No `picks` at all (a staged show): the `pick`.
+ */
+export function picksOf(pick: number, picks: readonly number[] | undefined, n: number, out: number[]) {
   out.length = 0;
-  if (pick >= 0 && pick < n) out.push(pick);
-  if (picks) for (const p of picks) if (p >= 0 && p < n && !out.includes(p) && out.length < 3) out.push(p);
+  const lane = (p: number) => Number.isInteger(p) && p >= 0 && p < n;
+  if (lane(pick) && (!picks || picks.includes(pick))) out.push(pick);
+  if (picks) for (const p of picks) if (lane(p) && !out.includes(p) && out.length < 3) out.push(p);
   return out;
 }
 
@@ -200,6 +211,8 @@ export function updateFrame(f: ShowFrame, t: number, dt: number) {
     f.won = false;
     f.celebrate = -1;
     f.vcelebrate = -1;
+    f.called = false;
+    f.fete = -1;
     f.phase = "betting";
     f.place.fill(-1);
     f.cross.fill(Infinity);
@@ -268,6 +281,8 @@ export function updateFrame(f: ShowFrame, t: number, dt: number) {
   const wc = f.cross[r.winner];
   f.celebrate = ms >= wc ? (ms - wc) / 1000 : -1;
   f.vcelebrate = vms >= wc ? (vms - wc) / 1000 : -1;
+  f.called = resultOut(f.photo, ms);
+  f.fete = feteAt(f.photo, wc, ms);
   if (process.env.NODE_ENV !== "production" && typeof window !== "undefined") {
     const w = window as unknown as { __molandak?: { frame?: ShowFrame; show?: typeof arenaShow } };
     w.__molandak = w.__molandak ?? {};

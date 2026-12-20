@@ -208,7 +208,8 @@ export function useArenaGame(game: ArenaGameId, reducedMotion: boolean) {
     setLast(d);
     setVerification("checking");
     void verifyRound(
-      { game, serverSeed: d.serverSeed, serverSeedHash: d.serverSeedHash, clientSeed: d.clientSeed, nonce: d.nonce, pick: d.pick, stake: d.stake, winner: d.winner, win: d.win },
+      // `at`: the server priced the round at its own play time; a browser clock on the other side of a cutover must not fail it
+      { game, serverSeed: d.serverSeed, serverSeedHash: d.serverSeedHash, clientSeed: d.clientSeed, nonce: d.nonce, pick: d.pick, stake: d.stake, winner: d.winner, win: d.win, at: d.at },
       d.lineup,
     ).then(
       (v) => setVerification(v.hashOk && v.outcomeOk ? "ok" : "fail"),

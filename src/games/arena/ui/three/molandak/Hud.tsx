@@ -19,6 +19,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import type { ShowFrame } from "./frame";
 import { LAP, LAPS, LENGTH_M, MAX_FIELD, lapOf } from "./layout";
+import { boardOrder, printBands } from "./photo";
 import { eventAt, eventText, lengthsText } from "./story";
 import { drawPhotoPrint } from "./textures";
 
@@ -123,7 +124,9 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
   const gl = useThree((s) => s.gl);
   const size = useThree((s) => s.size);
   const els = useRef<Els | null>(null);
-  const last = useRef({ lap: "", sub: "", order: "", gaps: "", gapAt: 0, ticker: "", card: "", compact: -1, phase: "", names: "", showBoard: -1, photo: -1, picks: "", rows: -1, sign: -1, print: "", printOn: -1 });
+  const last = useRef({ lap: "", sub: "", order: "", gaps: "", gapAt: 0, ticker: "", card: "", compact: -1, phase: "", names: "", showBoard: -1, photo: -1, picks: "", rows: -1, sign: -1, print: "", printOn: -1, undecided: -1 });
+  /** the board's order this frame (photo.boardOrder) */
+  const ordRef = useRef<number[]>([]);
 
   useEffect(() => {
     const canvas = gl.domElement;
@@ -131,14 +134,16 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
     if (!host) return;
     const e = build(host);
     els.current = e;
-    last.current = { lap: "", sub: "", order: "", gaps: "", gapAt: 0, ticker: "", card: "", compact: -1, phase: "", names: "", showBoard: -1, photo: -1, picks: "", rows: -1, sign: -1, print: "", printOn: -1 };
+    last.current = { lap: "", sub: "", order: "", gaps: "", gapAt: 0, ticker: "", card: "", compact: -1, phase: "", names: "", showBoard: -1, photo: -1, picks: "", rows: -1, sign: -1, print: "", printOn: -1, undecided: -1 };
     return () => {
       e.root.remove();
       els.current = null;
     };
   }, [gl]);
 
-  const compact = size.width < 560 ? 1 : 0;
+  // a phone, either way up: a landscape phone's stage is wide enough for the desktop HUD (~590 px)
+  // but only ~290 px tall, where the desktop rows, card and ticker crowd the picture
+  const compact = size.width < 560 || size.height < 340 ? 1 : 0;
   const dims = useMemo(
     () =>
       compact
@@ -155,6 +160,7 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
     if (!e) return;
     const L = last.current;
     const d = dims;
+    const ord = ordRef.current;
 
     // layout (on mount and when the stage crosses the compact width)
     if (L.compact !== compact) {
@@ -178,11 +184,22 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
       css(e.print, compact ? { left: "calc(50% + 26px)", width: "calc(100% - 68px)", maxWidth: "", height: "66px", bottom: "46px" } : { left: "50%", width: "min(58%, 480px)", maxWidth: "", height: "104px", bottom: "60px" });
       L.print = "";
       css(e.tickerText, { fontSize: `${d.ticker}px` });
-      css(e.ticker, { bottom: compact ? "8px" : "12px", padding: compact ? "4px 10px" : "6px 14px" });
+      // a long ticker line never runs under the stage's mute button (bottom left, 10–54 px in): on a
+      // phone it's centred in the room right of the button (like the print), on a wider stage it
+      // keeps the middle with the same margin both sides
+      css(e.ticker, compact ? { bottom: "8px", padding: "4px 10px", left: "calc(50% + 28px)", maxWidth: "calc(100% - 76px)" } : { bottom: "12px", padding: "6px 14px", left: "50%", maxWidth: "calc(100% - 132px)" });
       css(e.lap, { left: compact ? "8px" : "10px", top: compact ? "8px" : "10px" });
       css(e.board, { right: compact ? "8px" : "10px", top: compact ? "8px" : "10px" });
-      // on a phone the card sits above the ticker, clear of the lap and the board
-      css(e.card, compact ? { fontSize: "11.5px", top: "auto", bottom: "40px", left: "50%", padding: "6px 14px 8px" } : { fontSize: "15px", top: "10px", bottom: "auto", left: "50%", padding: "10px 18px 12px" });
+      // on a phone the card sits above the ticker, clear of the lap and the board; on a wider stage
+      // it sits between them at the top, never wider than the room the board leaves (a long name
+      // shrinks to fit, then ellipsises)
+      const boardW = 8 + d.place + d.chip + d.name + d.gap + 6 * (d.gap ? 3 : 2);
+      css(
+        e.card,
+        compact
+          ? { fontSize: "11.5px", top: "auto", bottom: "40px", left: "50%", padding: "6px 14px 8px", maxWidth: "calc(100% - 24px)", boxSizing: "border-box" }
+          : { fontSize: "15px", top: "10px", bottom: "auto", left: "50%", padding: "10px 18px 12px", maxWidth: `calc(100% - ${2 * (boardW + 22)}px)`, boxSizing: "border-box" },
+      );
     }
 
     const names = f.names;
@@ -245,37 +262,40 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
       L.showBoard = showBoard;
       css(e.board, { opacity: showBoard ? "1" : "0.0" });
     }
-    const orderKey = `${f.order.join(",")}|${rowsShown}|${f.picks.join(",")}`;
+    // a photo, from the line to the judge's call: the runners on the print lead in lane order with
+    // no places, so the board doesn't call it first (photo.boardOrder)
+    const undecided = boardOrder(f.order, n, f.round ? f.photo : null, f.ms, ord);
+    const orderKey = `${ord.join(",")}|${undecided}|${rowsShown}|${f.picks.join(",")}`;
     if (orderKey !== L.order) {
       L.order = orderKey;
       // your runners always, the rest of the rows from the front, in running order
-      const ord = f.order.slice(0, n);
       const mine = ord.filter((lane) => f.picks.includes(lane));
       const shown: number[] = [];
       for (const lane of ord) {
         if (shown.length >= rowsShown) break;
         if (mine.includes(lane) || shown.length + mine.filter((m) => !shown.includes(m)).length < rowsShown) shown.push(lane);
       }
-      f.order.forEach((lane, k) => {
+      ord.forEach((lane, k) => {
         const r = e.rows[lane];
         const slot = shown.indexOf(lane);
         css(r.el, { transform: `translateY(${(slot >= 0 ? slot : rowsShown) * d.rowH}px)`, opacity: slot >= 0 ? "1" : "0" });
-        r.place.textContent = String(k + 1);
-        css(r.name, { color: k === 0 ? "#ffe08a" : "" });
+        r.place.textContent = k < undecided ? "–" : String(k + 1);
+        css(r.name, { color: k === 0 && !undecided ? "#ffe08a" : "" });
       });
     }
-    // a photo holds the WIN until the judge's call
-    const held = !!f.photoNow && f.photoNow.x >= 0 && !f.photoNow.resolved;
-    if (f.round && d.gap && f.t - L.gapAt > 0.14) {
+    // a photo holds the WIN (and every margin on the print) until the judge's call
+    if (f.round && d.gap && (f.t - L.gapAt > 0.14 || undecided !== L.undecided)) {
       L.gapAt = f.t;
+      L.undecided = undecided;
       const st = f.story;
       // once the winner is home every gap is the finish margin (where each was as the winner hit the
       // line): measured against a winner easing up past the post, the gaps of those still running
       // would shrink and jump
       const home = f.place.some((p) => p >= 0);
-      f.order.forEach((lane, k) => {
+      ord.forEach((lane, k) => {
         let g: string;
-        if ((f.place[lane] >= 0 || home) && st) g = f.place[lane] === 0 ? (held ? "PHOTO" : "WIN") : `+${st.behind[lane].toFixed(1)}`;
+        if (k < undecided) g = "PHOTO";
+        else if ((f.place[lane] >= 0 || home) && st) g = f.place[lane] === 0 ? "WIN" : `+${st.behind[lane].toFixed(1)}`;
         else if (k === 0) g = f.started ? "LEAD" : "";
         else g = `+${Math.max(0, (f.s[lead] - f.s[lane]) / LENGTH_M).toFixed(1)}`;
         if (e.rows[lane].gap.textContent !== g) e.rows[lane].gap.textContent = g;
@@ -342,12 +362,13 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
       const key = `${ph.from}|${dev.toFixed(3)}|${call}|${pw}x${phh}`;
       if (key !== L.print && pw > 0 && phh > 0) {
         L.print = key;
+        // the bands in lane order (as the slit camera sees the track), the places stamped only on the call
         drawPhotoPrint(
           e.printCanvas,
           pw,
           phh,
           Math.min(2, window.devicePixelRatio || 1),
-          ph.lanes.map((lane, k) => ({ lane, name: names[lane] ?? "", body: colors[lane]?.body ?? "#6b21a8", accent: colors[lane]?.accent ?? "#facc15", behind: ph.behind[k] })),
+          printBands(ph).map((b) => ({ ...b, name: names[b.lane] ?? "", body: colors[b.lane]?.body ?? "#6b21a8", accent: colors[b.lane]?.accent ?? "#facc15" })),
           dev,
           call,
         );
@@ -355,7 +376,7 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
     }
     const w = f.winner;
     // on a phone the ticker already says it, and the card would sit on the winner's face
-    const cardTxt = !compact && c >= callAt && w >= 0 && f.story ? `${w}|${names[w]}|${f.story.margin.toFixed(2)}` : "";
+    const cardTxt = !compact && c >= callAt && w >= 0 && f.story ? `${w}|${names[w]}|${f.story.margin.toFixed(2)}|${f.won ? 1 : 0}` : "";
     if (cardTxt !== L.card) {
       L.card = cardTxt;
       if (cardTxt && f.story) {
@@ -367,7 +388,7 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
         const line = span(e.card, { display: "flex", alignItems: "center", gap: "8px", justifyContent: "center", marginTop: "4px" });
         const chip = span(line, { display: "inline-grid", placeItems: "center", width: "1.6em", height: "1.6em", borderRadius: "50%", fontFamily: MONO, fontWeight: "800", background: colors[w].accent, color: inkFor(colors[w].accent), border: `2px solid ${colors[w].body}` });
         chip.textContent = String(w + 1);
-        const nm = span(line, { fontSize: "1.5em", fontWeight: "700" });
+        const nm = span(line, { fontSize: names[w].length > 12 ? "1.2em" : "1.5em", fontWeight: "700", minWidth: "0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" });
         nm.textContent = names[w];
         const by = span(e.card, { display: "block", marginTop: "4px", fontSize: "0.8em", opacity: "0.85" });
         by.textContent = `by ${lengthsText(m)}${won ? " · your pick!" : ""}`;

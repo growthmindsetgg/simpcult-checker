@@ -176,6 +176,7 @@
   color: var(--gold-hi);
 }
 .flatRace {
+  --runner: 22px;
   display: grid;
   gap: 8px;
   width: min(820px, 100%);
@@ -186,13 +187,18 @@
   align-items: center;
   gap: 10px;
   font-size: var(--fs-sm);
+  border-radius: 99px;
 }
 .flatLane .flatName {
   font-size: 0.95rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .flatTrack {
   position: relative;
-  height: 26px;
+  height: calc(var(--runner) + 4px);
   border-radius: 99px;
   background:
     repeating-linear-gradient(90deg, transparent 0 calc(12.5% - 1px), rgb(246 220 149 / 0.12) calc(12.5% - 1px) 12.5%),
@@ -201,14 +207,67 @@
 .flatRunner {
   position: absolute;
   top: 2px;
-  width: 22px;
-  height: 22px;
+  width: var(--runner);
+  height: var(--runner);
+  box-sizing: border-box;
   border-radius: 50%;
   border: 2px solid;
 }
 .flatPlace {
   font-family: var(--f-mono);
   color: var(--gold-hi);
+}
+/* your runners (gold) and the card you're looking at while betting (neon), in the flat view */
+.flatLane[data-mine] .flatName,
+.flatFighter[data-mine] .flatName {
+  color: var(--gold-hi);
+  font-weight: 700;
+}
+.flatLane[data-mine] .flatTrack {
+  box-shadow: 0 0 0 1.5px var(--gold-hi);
+}
+.flatLane[data-eyed] .flatTrack {
+  box-shadow: 0 0 0 1.5px var(--neon-hot);
+}
+.flatFighter[data-mine] .flatAvatar {
+  box-shadow:
+    0 0 0 3px var(--gold-hi),
+    inset -8px -10px 20px rgb(0 0 0 / 0.35),
+    0 10px 30px -10px rgb(0 0 0 / 0.7);
+}
+.flatFighter[data-eyed] .flatAvatar {
+  box-shadow:
+    0 0 0 3px var(--neon-hot),
+    inset -8px -10px 20px rgb(0 0 0 / 0.35),
+    0 10px 30px -10px rgb(0 0 0 / 0.7);
+}
+/* a big field (7–10): slim lanes, so ten fit a 375 px phone's stage (about 290 px tall), from the
+   top down, clear of the lap line above and the mute button at the bottom left */
+.flat[data-many] {
+  padding: 28px 12px 10px;
+  place-items: start center;
+}
+.flat[data-many] .flatRace {
+  --runner: 13px;
+  gap: 4px;
+}
+.flat[data-many] .flatLane {
+  grid-template-columns: minmax(0, 92px) 1fr 30px;
+  gap: 8px;
+  font-size: 12px;
+}
+.flat[data-many] .flatLane .flatName {
+  font-size: 0.8rem;
+}
+@media (max-width: 480px) {
+  .flatLane {
+    grid-template-columns: minmax(0, 84px) 1fr 30px;
+    gap: 8px;
+  }
+  /* a phone: the lanes sit above the mute button (bottom left, 44 px tall) */
+  .flat[data-race]:not([data-many]) {
+    padding-bottom: 58px;
+  }
 }
 
 /* ── panel ─────────────────────────────────── */
@@ -349,7 +408,8 @@
 .entrant:disabled {
   cursor: default;
 }
-.entrant:disabled:not([data-picked]):not([data-won]) {
+/* bets closed: the cards dim, bar the winner and the ones you have points on */
+.entrant:disabled:not([data-picked]):not([data-won]):not([data-backed]) {
   opacity: 0.6;
 }
 .swatch {

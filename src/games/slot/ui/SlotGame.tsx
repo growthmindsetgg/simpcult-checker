@@ -9,6 +9,8 @@ import { setDowngradeHold, useQuality } from "@/casino/quality";
 import { ThreeDToggle } from "@/casino/ThreeDToggle";
 import { useDialog } from "@/components/motion";
 import { RoundResult } from "../../shared/RoundResult";
+import { GuestBadge, GuestElsewhere, GuestOffer, GuestUsed, guestBetNote } from "../../shared/GuestTrial";
+import { NoPointsNote, cantCoverMin } from "../../shared/NoPoints";
 import { DomMachine } from "./DomMachine";
 import { Paytable } from "./Paytable";
 import { Fairness } from "./Fairness";
@@ -166,9 +168,21 @@ function Hud({
   onOpen: (d: Drawer) => void;
   on3D: (on: boolean) => void;
 }) {
-  const { status, spinning, bet, canSpin, canAfford, stageReady, controls } = game;
-  const signedOut = status === "signedOut";
+  const { status, spinning, bet, canSpin, canAfford, stageReady, controls, guest } = game;
   const ready = status === "ready";
+  // the guest try (games/shared/guest.ts), for a signed-out visitor or one playing as a guest here:
+  // used (once this page's own spin has had its moment on screen), or under way in another game
+  const guestSide = status === "signedOut" || guest.mode;
+  const guestCard =
+    guestSide && guest.session && (guest.phase === "locked" || (guest.phase === "settled" && !guest.showing)) ? (
+      <GuestUsed session={guest.session} tone="paper" />
+    ) : guestSide && guest.session && guest.phase === "playing" && guest.session.round?.game !== "slot" ? (
+      <GuestElsewhere session={guest.session} tone="paper" />
+    ) : null;
+  // no seat: signed out (the offer), or a guest whose try is used or elsewhere (its card)
+  const signedOut = status === "signedOut" || !!guestCard;
+  // signed in with less than the smallest bet (and no spin out): the reason and the way to the portal, no dead keys
+  const broke = ready && !signedOut && !guest.mode && !spinning && cantCoverMin(game.serverBalance, BET_STEPS[0]);
   const intro = stage && !stageReady;
   // which gate opened the machine: the stage's intro finishing, or the grace timer (a stage that stalled)
   const unlock = !stage ? "dom" : !stageReady ? "locked" : game.introDone ? "intro" : "grace";
@@ -192,24 +206,10 @@ function Hud({
 
       <div className={styles.hudRow} data-seated={!(signedOut || status === "error") || undefined}>
         {/* left: the brass plaque once you're seated; until then the ticket that says why not stands in its place */}
-        {signedOut ? (
-          <Slip
-            stamp="Members only"
-            title="Take a seat, simp."
-            stack
-            action={
-              <>
-                <Link href="/join" className="btn btn-primary">
-                  Sign in
-                </Link>
-                <Link href="/#earn" className="btn btn-ghost btn-on-paper">
-                  How to earn points
-                </Link>
-              </>
-            }
-          >
-            Sign in to play. Spins use SIMP Points you earn by checking in and posting.
-          </Slip>
+        {guestCard ? (
+          guestCard
+        ) : signedOut ? (
+          <GuestOffer tone="paper" title="Take a seat, simp." what="spin" lead="Sign in to play: spins use SIMP Points you earn by checking in and posting." />
         ) : status === "error" ? (
           <Slip
             stamp="Back soon"
@@ -225,7 +225,7 @@ function Hud({
         ) : (
           <div className={styles.plaque}>
             <div className={styles.plaqueCell}>
-              <span className={`t-caps ${styles.engraved}`}>Your points</span>
+              <span className={`t-caps ${styles.engraved}`}>{guest.mode ? "Pretend points" : "Your points"}</span>
               <span className={styles.balance} data-testid="slot-balance">
                 {ready ? fmt(game.balance) : "—"}
               </span>
@@ -243,7 +243,7 @@ function Hud({
 
         {/* centre: bet + the one neon button (only once you're seated) */}
         <div className={styles.console}>
-          {signedOut || status === "error" ? null : (
+          {signedOut || status === "error" || broke ? null : (
             <>
               <div className={styles.bet} role="group" aria-label="points per spin">
                 <button
@@ -305,15 +305,17 @@ function Hud({
         </div>
       </div>
 
+      {/* a guest's one spin: its result is the reels, the counter and then the locked card (pretend, never "again") */}
       <RoundResult
         unit="spin"
-        net={!spinning && game.lastSpin ? game.lastSpin.totalWin - game.lastSpin.bet : null}
+        net={!guest.mode && !spinning && game.lastSpin ? game.lastSpin.totalWin - game.lastSpin.bet : null}
         balance={game.lastSpin?.balance ?? (ready ? game.serverBalance : null)}
         roundKey={game.lastSpin?.spinId}
         againLabel={`Spin again · ${fmt(bet)}`}
         onAgain={() => void game.spin()}
         againDisabled={!canSpin}
-        idle={signedOut || status === "error" ? "" : undefined}
+        againLink={broke ? { href: "/portal", label: "Earn points on the portal" } : null}
+        idle={signedOut || status === "error" || guest.mode ? "" : undefined}
       />
 
       <p className={styles.hint}>
@@ -329,6 +331,14 @@ function Hud({
           </>
         ) : status === "loading" ? (
           "Opening the room…"
+        ) : guest.mode && guest.session && !signedOut ? (
+          // a guest at the machine: the badge, and what pretend points mean, where they spin
+          <span data-guest-note>
+            <GuestBadge session={guest.session} />{" "}
+            {canAfford ? guestBetNote() : `That's more than your ${fmt(game.serverBalance)} pretend points: lower the bet.`}
+          </span>
+        ) : broke ? (
+          <NoPointsNote balance={game.serverBalance} minStake={BET_STEPS[0]} />
         ) : ready && !canAfford ? (
           <>
             Not enough points for this spin. Lower it, or earn more in the{" "}

@@ -2,6 +2,7 @@ import "server-only";
 import { getAddress, parseAbi, type Address } from "viem";
 import { publicClient, erc721Abi, nftBalance } from "@/lib/server/chain";
 import { NFT_ADDRESS } from "@/lib/config";
+import { eligibleMemes, eligibleNfts } from "@/lib/eligible";
 import { MONAD_CARD_ENABLED, POINTS_CONFIG } from "./config";
 import { store } from "./store";
 import { K } from "./keys";
@@ -86,6 +87,79 @@ export async function monadCardBalance(addr: Address | string): Promise<number> 
     args: [owner],
   });
   return Number(b);
+}
+
+/** ERC-721 and ERC-20 share this selector */
+const balanceAbi = parseAbi(["function balanceOf(address owner) view returns (uint256)"]);
+
+/** one balanceOf in the partner check, and the balance that counts as holding the item */
+export type PartnerCall = { label: string; address: Address; min: bigint; tokenId?: bigint };
+
+/**
+ * The listed items other than Simp Cult (src/lib/eligible.ts, in its order) as balanceOf calls:
+ * an NFT counts from 1 (ERC-1155: 1 of any listed token id), a memecoin from `minHolding` whole
+ * tokens in base units, so a dust amount never counts. Simp Cult is left out by address: tokensOf
+ * already reads it from the owner map.
+ */
+export function partnerCalls(): PartnerCall[] {
+  const simp = NFT_ADDRESS.toLowerCase();
+  const out: PartnerCall[] = [];
+  for (const n of eligibleNfts()) {
+    if (!n.address || n.address.toLowerCase() === simp) continue;
+    if (n.standard === "erc1155") {
+      for (const id of n.tokenIds ?? []) out.push({ label: n.name, address: n.address, min: BigInt(1), tokenId: BigInt(id) });
+    } else {
+      out.push({ label: n.name, address: n.address, min: BigInt(1) });
+    }
+  }
+  for (const m of eligibleMemes()) {
+    if (!m.address || m.address.toLowerCase() === simp) continue;
+    const whole = BigInt(Math.ceil(m.minHolding));
+    out.push({ label: `$${m.ticker}`, address: m.address, min: whole * BigInt(10) ** BigInt(m.decimals) });
+  }
+  return out;
+}
+
+export type PartnerRead = {
+  /** labels of the items held at or above their minimum (list order, no repeats) */
+  held: string[];
+  /** reads that failed (a revert, an empty answer, or the RPC itself) */
+  failed: { label: string; address: string; error: string }[];
+};
+
+const errText = (e: unknown) => {
+  const x = e as { shortMessage?: string; message?: string } | undefined;
+  return String(x?.shortMessage ?? x?.message ?? e).split("\n")[0].slice(0, 160);
+};
+
+/**
+ * ONE multicall (Multicall3 `aggregate3`, a single eth_call: `batchSize: 0` keeps viem from
+ * splitting it) over every partner call, allowFailure: a failed item comes back as a failure, a
+ * failed RPC as every item failing. The caller (eligibility.ts) caches and decides.
+ */
+export async function readPartnerHoldings(addr: Address | string, calls: PartnerCall[] = partnerCalls()): Promise<PartnerRead> {
+  if (calls.length === 0) return { held: [], failed: [] };
+  const owner = getAddress(addr);
+  const results = await publicClient.multicall({
+    allowFailure: true,
+    batchSize: 0,
+    contracts: calls.map((c) =>
+      c.tokenId === undefined
+        ? ({ address: c.address, abi: balanceAbi, functionName: "balanceOf", args: [owner] } as const)
+        : ({ address: c.address, abi: erc1155Abi, functionName: "balanceOf", args: [owner, c.tokenId] } as const),
+    ),
+  });
+  const held: string[] = [];
+  const failed: PartnerRead["failed"] = [];
+  calls.forEach((c, i) => {
+    const r = results[i];
+    if (!r || r.status !== "success") {
+      failed.push({ label: c.label, address: c.address, error: errText(r?.error ?? "no result") });
+      return;
+    }
+    if (typeof r.result === "bigint" && r.result >= c.min && !held.includes(c.label)) held.push(c.label);
+  });
+  return { held, failed };
 }
 
 /**

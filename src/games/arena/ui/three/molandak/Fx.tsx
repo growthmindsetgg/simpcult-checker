@@ -39,6 +39,8 @@ const DUST_PERIOD = 620;
 const CLOD_PERIOD = 420;
 const GLITTER = 48;
 const FLASHES = 40;
+/** a photo finish's confetti: this long (s) after the judge's call (the winner's card comes out on the call) */
+const CONFETTI_AFTER_CALL = 0.2;
 const pt = makePoint();
 
 /** a cheap hash → 0..1 */
@@ -263,9 +265,9 @@ export function Fx({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier
       cp.needsUpdate = ca.needsUpdate = cs.needsUpdate = true;
     }
 
-    /* glitter around the winner (only when the player won) */
+    /* glitter around the winner (only when the player won; a photo: from the judge's call, never on the line) */
     const w = f.winner;
-    const glitterOn = f.round && f.won && w >= 0 && f.celebrate > 0.25;
+    const glitterOn = f.round && f.won && w >= 0 && f.fete > 0.25;
     for (let g = 0; g < GLITTER; g++) {
       const k = dustN + g;
       if (!glitterOn) {
@@ -274,7 +276,7 @@ export function Fx({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier
         continue;
       }
       const period = 0.9 + hash(g, 1, 2) * 0.6;
-      const tt = f.celebrate + hash(g, 5, 9) * period;
+      const tt = f.fete + hash(g, 5, 9) * period;
       const cyc = Math.floor(tt / period);
       const age = (tt % period) / period;
       const th = hash(g, cyc, 1) * Math.PI * 2;
@@ -310,8 +312,9 @@ export function Fx({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier
     /* confetti */
     const m = confetti.current;
     if (m) {
-      const on = f.round && f.won && w >= 0 && f.celebrate >= 0;
-      const T = f.celebrate - 1.15;
+      // fired just before the winner's card: 1.15 s after the line, or (a photo) just after the call
+      const on = f.round && f.won && w >= 0 && f.fete >= 0;
+      const T = f.fete - (f.photo ? CONFETTI_AFTER_CALL : 1.15);
       // fired where the winner comes to rest
       let ax = 0;
       let az = 0;

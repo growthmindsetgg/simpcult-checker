@@ -5,6 +5,13 @@ import { LiveBetError } from "@/games/arena/live/core";
 import { localLimit } from "@/lib/server/ratelimit";
 
 export const dynamic = "force-dynamic";
+/**
+ * A backstop under the wallet's bet lock (LIVE_BETS.lockSec = 10 s): the function is stopped before
+ * the lock can expire, so nothing still running here can act after another request took the lock
+ * over. Keep it below lockSec (the core also stops itself at LIVE_BETS.lockBudgetMs, and its stake
+ * writes are fenced by the lock in the store).
+ */
+export const maxDuration = 8;
 
 const noStore = { "cache-control": "no-store" };
 const MAX_BODY = 1_024;

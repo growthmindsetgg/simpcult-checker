@@ -8,6 +8,9 @@ import type { RecentRoulette, RouletteError, RouletteSpinResponse, RouletteState
 import { wheel, type WheelDriver } from "./wheelBridge";
 import { loadMuted, setMuted as persistMuted, sfx, unlock } from "./sound";
 import { toast } from "@/components/Toast";
+import { GUEST_TRIAL, guestCanPlay, guestPhase, guestStore } from "../../shared/guest";
+import { lockGuestAfter, useGuestLock, useGuestSession, useSignedInAs } from "../../shared/useGuest";
+import { guestRoulette } from "./guestRoulette";
 
 /**
  * All of roulette's game logic, with no opinion about how the wheel is drawn. The money path
@@ -143,6 +146,22 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
   const [verification, setVerification] = useState<Verification>("none");
   const [notice, setNotice] = useState<string | null>(null);
 
+  /**
+   * Guest mode (games/shared/guest.ts): the server says signed out and a guest try is started, so
+   * the table runs here (./guestRoulette) for pretend points; nothing is sent. One spin: the try
+   * locks once its result has been on screen (`guestShowing` until then).
+   */
+  const guest = useGuestSession();
+  const guestApi = useMemo(() => guestRoulette(guestStore), []);
+  const guestRef = useRef(false);
+  const [guestMode, setGuestMode] = useState(false);
+  const [guestShowing, setGuestShowing] = useState(false);
+  const guestUnlock = useRef<(() => void) | null>(null);
+  useGuestLock(guest, guestShowing);
+  useEffect(() => () => guestUnlock.current?.(), []);
+  /** a guest whose one spin has been played: the felt takes no more chips */
+  const guestDone = guestMode && guestPhase(guest) !== "ready";
+
   const pick = (set: readonly string[]) => set[lineTurn.current++ % set.length];
   const { driver: stageDriver, ready: stageReady } = useWheelReady();
   const driverNow = useCallback((): WheelDriver => (wheel.ready && wheel.driver ? wheel.driver : (flatDriver.current ?? NOOP)), [flatDriver]);
@@ -172,7 +191,7 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
   }, []);
 
   const loadState = useCallback(async () => {
-    const r = await api<RouletteState>("/api/games/roulette/state");
+    const r = guestRef.current ? await guestApi.state() : await api<RouletteState>("/api/games/roulette/state");
     if (!alive.current) return;
     if (r.ok) {
       setBalance(r.data.balance);
@@ -183,12 +202,31 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
       setStatus("ready");
     } else if (r.status === 401) setStatus("signedOut");
     else setStatus("error");
-  }, []);
+  }, [guestApi]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount
-    void loadState();
+    void loadState(); // fetch on mount
   }, [loadState]);
+
+  // signed out, and a guest try that can still spin here: switch to the local table (no request)
+  useEffect(() => {
+    if (status !== "signedOut" || guestRef.current || !guestCanPlay(guest, "roulette")) return;
+    guestRef.current = true;
+    setGuestMode(true);
+    void loadState();
+  }, [status, guest, loadState]);
+
+  // signed in from this page (the menu's sign-in) after /state said signed out: back to the real
+  // table, guest try or not (real points from here; the guest try stays used or unused as it was)
+  const signedInAs = useSignedInAs();
+  useEffect(() => {
+    if (!signedInAs || (status !== "signedOut" && !guestRef.current)) return;
+    guestRef.current = false;
+    setGuestMode(false);
+    setGuestShowing(false);
+    void loadState();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new sign-in moves it
+  }, [signedInAs]);
 
   useEffect(() => {
     if (status !== "error") return;
@@ -236,6 +274,10 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
 
   const place = (spot: string) => {
     if (locked || !SPOTS.has(spot)) return;
+    if (guestDone) {
+      setNotice("your guest try is used. sign in to keep playing.");
+      return;
+    }
     unlock();
     const room = MAX_TOTAL - total;
     if (room <= 0) {
@@ -286,7 +328,7 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
   };
 
   const rebet = () => {
-    if (locked || !lastLayout) return;
+    if (locked || !lastLayout || guestDone) return;
     const t = layoutTotal(lastLayout);
     if (status === "ready" && t > serverBalance) {
       setNotice("not enough points to repeat the last spin.");
@@ -297,7 +339,7 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
   };
 
   const double = () => {
-    if (locked || total === 0) return;
+    if (locked || total === 0 || guestDone) return;
     if (total * 2 > MAX_TOTAL) return setNotice(`doubled, that’s over the ${fmt(MAX_TOTAL)} table maximum.`);
     if (status === "ready" && total * 2 > serverBalance) return setNotice("not enough points to double.");
     sfx.chip();
@@ -349,12 +391,23 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
 
   const seedValid = CLIENT_SEED_RE.test(clientSeed);
   const canAfford = total <= serverBalance;
-  const canSpin = status === "ready" && !!hash && total >= MIN_TOTAL && total <= MAX_TOTAL && canAfford && seedValid && phase !== "spinning";
+  const canSpin = status === "ready" && !!hash && total >= MIN_TOTAL && total <= MAX_TOTAL && canAfford && seedValid && phase !== "spinning" && !guestDone;
 
   // ── the spin ──────────────────────────────────────────────────────────────
   const spin = async () => {
     if (busy.current || !canSpin || !hash) return;
+    // a guest: storage as it is now (another tab or page may have used the try)
+    if (guestRef.current && guestPhase(guestStore.get()) !== "ready") return;
     busy.current = true;
+    if (guestRef.current) setGuestShowing(true);
+    /** a guest's spin has had its result on screen: lock the try (after the hold) */
+    const guestAfter = (ms: number) => {
+      if (!guestRef.current) return;
+      guestUnlock.current?.();
+      guestUnlock.current = lockGuestAfter(ms + GUEST_TRIAL.resultHoldMs, () => {
+        if (alive.current) setGuestShowing(false);
+      });
+    };
     unlock();
     countCancel.current?.();
     const spunLayout = { ...layout };
@@ -382,7 +435,9 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     const t0 = performance.now();
     setClientSeed(newSeed());
     // `commit` is what was locked in before the spin that settled: the reveal must match it
-    const { r, commit } = await postSpin(bets, seedNow, hash, nonce);
+    const { r, commit } = guestRef.current
+      ? { r: await guestApi.spin(bets, seedNow, hash), commit: { hash: hash.toLowerCase(), nonce } }
+      : await postSpin(bets, seedNow, hash, nonce);
     const tResponse = performance.now();
     if (!alive.current) return;
 
@@ -392,6 +447,7 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
       setBalance(before);
       setPhase("betting");
       busy.current = false;
+      setGuestShowing(false);
       if (r.status === 401) setStatus("signedOut");
       else void loadState();
       if (r.err.code === "insufficient") setSay("out of points. the table will wait. so will we.");
@@ -480,6 +536,7 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
       setSay(`${call} ${pick(nudge ? LINES.breather : LINES.loss)}`);
       sfx.lose();
       settleBalance();
+      guestAfter(0);
       return;
     }
     lossStreak.current = 0;
@@ -490,6 +547,7 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     const ms = reduceMotion ? 0 : big ? 1800 : 700;
     countUp(res.totalWin, ms, settleBalance);
     if (big) setTimeout(() => alive.current && setBanner((b) => (b && b.amount === res.totalWin ? null : b)), ms + 1600);
+    guestAfter(ms + (big ? 1600 : 0));
   };
 
   const spinRef = useRef(spin);
@@ -498,7 +556,10 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
   });
 
   return {
-    status,
+    // signed out with a guest try that can spin here: "loading" for the moment it takes to switch
+    status: status === "signedOut" && guestCanPlay(guest, "roulette") ? ("loading" as const) : status,
+    /** the guest try (games/shared/guest.ts): `mode` the table runs locally; `showing` this page's spin is still on screen */
+    guest: { mode: guestMode, session: guest, phase: guestPhase(guest), showing: guestShowing },
     balance,
     serverBalance,
     hash,
