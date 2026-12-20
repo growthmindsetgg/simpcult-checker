@@ -1,9 +1,11 @@
 # The recorded commentary voice (v0.7)
 
-The owner confirmed **Qwen3-TTS "Aiden"** as the core commentary voice on 2026-12-21. It scored
-best in the voice lab (7.24 on the lab's automatic measures). Every player, on any device, should
-hear the same voice, so the commentary is **pre-recorded** rather than read by the device's own
-speech engine. The device voice stays as the fallback.
+> **Parked, not merged (2026-12-21).** The owner does not want pre-recorded audio: "Aiden" means its
+> American accent and pairing, said live by each device's voices. That shipped in v0.7.0 (branch
+> `v0.7-aiden-live`, see `docs/v0.7/voice.md` on main). This branch keeps the recorded-voice player
+> in case it is ever wanted.
+
+A pre-recorded take on the owner's choice of **Qwen3-TTS "Aiden"** (the voice lab's best, 7.24): every player would hear the same recordings, with the device voice as the fallback. Not what the owner wanted (see the note above).
 
 ## Who says what
 
