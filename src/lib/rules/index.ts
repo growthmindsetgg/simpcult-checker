@@ -23,6 +23,7 @@ import { BET_STEPS as SLOT_STEPS, HOUSE_EDGE as SLOT_EDGE, LINES, LINE_RULES, SC
 import { ARENA_GAMES, BET_STEPS as LIVE_STEPS, CHOG_SPECIALTY_KEYS, CHOG_V3, DERBY_V4, MIN_MULTIPLIER, SPECIALTY_INFO, TARGET_RTP as ARENA_RTP } from "@/games/arena/config";
 import { FIGHT_FORMAT, RACE_FORMAT } from "@/games/arena/engine";
 import { LIVE, LIVE_BETS, LIVE_GAMES, liveScriptVersion, slotAt, type LiveGame } from "@/games/arena/live/schedule";
+import { BOOST, isBoostGame } from "@/games/arena/live/boost";
 import { GUEST_GAMES, GUEST_TRIAL } from "@/games/shared/guest";
 import { eligibleShort } from "@/lib/eligible";
 import { MONAD_CARD_ENABLED, POINTS_CONFIG } from "@/lib/points/config";
@@ -242,6 +243,19 @@ function liveGameStep(game: LiveGame, now: number): RuleStep {
   };
 }
 
+/** the power boost (v0.6, live/boost.ts): the two fights only. Its numbers come from BOOST, so the rules can't drift from it */
+function boostStep(game: LiveGame): RuleStep {
+  const unit = ARENA_GAMES[game].playUnit;
+  return {
+    title: "Power boost",
+    lines: [
+      `Once the ${unit} starts, you can power up a fighter you've bet on. It glows, the crowd goes up and the booth calls it, for everyone watching.`,
+      `A boost costs the bigger of ${pct(BOOST.potShare, 0)} of everything staked on the ${unit} and ${num(BOOST.stakeMultiple)} times your own stake on that fighter. Up to ${num(BOOST.maxPerRound)} a ${unit}, until ${seconds(BOOST.closeBeforeEndMs)} before the end.`,
+      "A boost is for the show. It never changes who wins or what any bet pays: the result was fixed by the fairness seed before the start.",
+    ],
+  };
+}
+
 function liveRules(game: LiveGame, now: number): GameRules {
   const cfg = ARENA_GAMES[game];
   const fight = cfg.kind === "fight";
@@ -274,6 +288,7 @@ function liveRules(game: LiveGame, now: number): GameRules {
           "Some names in the room are the house's regulars, betting house points. Your points only move with your own bets.",
         ],
       },
+      ...(isBoostGame(game) ? [boostStep(game)] : []),
       {
         title: "Fair play: check every round",
         lines: [

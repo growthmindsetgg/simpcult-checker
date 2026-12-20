@@ -156,3 +156,18 @@ describe("rules: who plays for what", () => {
     assert.doesNotMatch(text("slot"), /try back/);
   });
 });
+
+describe("rules: the power boost (v0.6)", () => {
+  it("is explained in both fights, with its numbers from BOOST, and never in the Derby", async () => {
+    const { BOOST } = await import("@/games/arena/live/boost");
+    for (const g of ["chog-fight", "moncock-fight"] as const) {
+      const step = rulesFor(g).steps.find((s) => s.title === "Power boost");
+      assert.ok(step, `${g}: a power boost step`);
+      const t = step.lines.join(" ");
+      assert.ok(t.includes(`${Math.round(BOOST.potShare * 100)}% of everything staked`), t);
+      assert.ok(t.includes(`${BOOST.closeBeforeEndMs / 1000} seconds before the end`), t);
+      assert.match(t, /never changes who wins or what any bet pays/);
+    }
+    assert.equal(rulesFor("molandak-race").steps.some((s) => /boost/i.test(s.title + s.lines.join(" "))), false);
+  });
+});

@@ -32,8 +32,9 @@ import { boostStage } from "./three/boost/store";
 import { showDuration } from "./timeline";
 import { ENTRANCE } from "./three/chog/entrance";
 import { LENGTH_M, S_END, S_START } from "./three/molandak/layout";
-import { boothFor, intensityOfCall } from "./delivery";
-import { MAX_LATE_MS, canSpeak, hasVoice, isVoiceOn, liveFor, onVoiceChange, say, setVoiceOn, speechSupported, stop, voiceName } from "./speech";
+import { boothFor, intensityOfCall, type BoothId } from "./delivery";
+import { MAX_LATE_MS, canSpeak, crewVoiceNames, hasVoice, isVoiceOn, liveFor, onVoiceChange, say, setVoiceOn, speechSupported, stop } from "./speech";
+import { crewOf } from "../commentary/booth";
 import s from "./commentary.module.css";
 
 /** the Derby oval in lengths, so the call's gaps match the HUD board and the winner card */
@@ -65,6 +66,13 @@ const windowAt = (calls: readonly Call[], idx: number): ShownLine[] =>
   calls.slice(Math.max(0, idx - 2), idx + 1).map((c, i, a) => ({ id: idx - (a.length - 1 - i), text: c.text, kind: c.kind, intensity: intensityOfCall(c), voice: c.voice, speaker: c.speaker }));
 /** what the ticker calls a commentator: the first name ("Kat"), the full one in the tooltip */
 const firstName = (speaker: string) => speaker.split(" ")[0];
+/** the voice button's tooltip: who is in the booth and the device voice each of them got */
+function voiceTitle(id: BoothId): string {
+  const crew = crewOf(id);
+  const v = crewVoiceNames(id);
+  const short = (n: string | null) => (n ? n.replace(/^(Microsoft|Google)\s+/, "").replace(/\s+-\s+.*$/, "") : "no voice");
+  return `${crew.pbp.short}: ${short(v.pbp)} · ${crew.colour.short}: ${short(v.colour)}${v.shared ? " (shared, pitched)" : ""}`;
+}
 
 const IDLE: Record<ArenaGameId, string> = {
   "chog-fight": "The commentary starts with the ring walks, just before the bell.",
@@ -330,7 +338,7 @@ function Ticker({ game }: { game: ArenaGameId }) {
           onClick={() => setVoiceOn(voice !== "on")}
           aria-pressed={voice === "on"}
           aria-label={voice === "on" ? "turn the commentator's voice off" : "turn the commentator's voice on"}
-          title={`${booth.name}${voiceName(booth.id) ? `: ${voiceName(booth.id)}` : ""}`}
+          title={voiceTitle(booth.id)}
         >
           <MicIcon off={voice !== "on"} />
           <span>{voice === "on" ? "voice on" : "voice off"}</span>
