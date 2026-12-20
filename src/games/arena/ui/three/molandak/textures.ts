@@ -1,8 +1,8 @@
 /**
  * Molandak Derby textures, drawn in code (no image files): the dirt and the turf, the sky, the
- * saddle cloths and number tags, the tote board, the checkered line, the place medallions, the
- * neon lettering and a soft dot for dust and contact shadows. All small; every creator returns textures the caller owns
- * and disposes.
+ * saddle cloths and number tags, the "YOUR PICK" chevron, the tote board, the checkered line, the
+ * place medallions, the neon lettering, the photo-finish print and a soft dot for dust and contact
+ * shadows. All small; every creator returns textures the caller owns and disposes.
  */
 import { CanvasTexture, LinearFilter, RepeatWrapping, SRGBColorSpace, NoColorSpace } from "three";
 import { loadSignFont } from "@/casino/scene/textures";
@@ -215,18 +215,82 @@ export function tagAtlas(silks: readonly Silks[]) {
   return tex(c);
 }
 
+/* ── your pick ─────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * The "YOUR PICK" chevron that floats over each runner you back (640 × 200: a pill and a pointer
+ * under it, its tip at the bottom centre). The lead pick is solid gold with plum letters; the
+ * others plum with gold letters and a gold edge.
+ */
+export function pickLabel(lead: boolean) {
+  const W = 640;
+  const H = 200;
+  const { c, ctx } = canvas(W, H);
+  const x0 = 18;
+  const x1 = W - 18;
+  const y0 = 12;
+  const y1 = 138;
+  const r = (y1 - y0) / 2;
+  const shape = () => {
+    ctx.beginPath();
+    ctx.moveTo(x0 + r, y0);
+    ctx.lineTo(x1 - r, y0);
+    ctx.arc(x1 - r, y0 + r, r, -Math.PI / 2, Math.PI / 2);
+    ctx.lineTo(W / 2 + 40, y1);
+    ctx.lineTo(W / 2, H - 6);
+    ctx.lineTo(W / 2 - 40, y1);
+    ctx.lineTo(x0 + r, y1);
+    ctx.arc(x0 + r, y0 + r, r, Math.PI / 2, (Math.PI * 3) / 2);
+    ctx.closePath();
+  };
+  // a dark halo so it reads over the floodlit dirt and the sky alike
+  ctx.save();
+  ctx.shadowColor = "rgba(10, 4, 18, 0.85)";
+  ctx.shadowBlur = 14;
+  shape();
+  ctx.fillStyle = "rgba(10, 4, 18, 0.6)";
+  ctx.fill();
+  ctx.restore();
+  shape();
+  if (lead) {
+    const g = ctx.createLinearGradient(0, y0, 0, H);
+    g.addColorStop(0, "#fff0b0");
+    g.addColorStop(0.5, "#ffcf5a");
+    g.addColorStop(1, "#e9a62e");
+    ctx.fillStyle = g;
+  } else ctx.fillStyle = "#2a0f3a";
+  ctx.fill();
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = lead ? "#fff6dc" : "#ffcf6e";
+  ctx.lineJoin = "round";
+  ctx.stroke();
+  const text = "YOUR PICK";
+  let size = 84;
+  ctx.font = NUM_FONT.replace("%", String(size));
+  while (size > 40 && ctx.measureText(text).width > x1 - x0 - 2 * r * 0.55) {
+    size -= 2;
+    ctx.font = NUM_FONT.replace("%", String(size));
+  }
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = lead ? "#2a0f3a" : "#ffd36e";
+  ctx.fillText(text, W / 2, (y0 + y1) / 2 + 4);
+  return { canvas: c, aspect: W / H };
+}
+
 /* ── the tote board ────────────────────────────────────────────────────────────────────── */
 
 /**
- * The infield tote board (1024 × 512): the title, the lap and the running order with each lane's
- * colours. `draw` repaints it (call only when something on it changes).
+ * The infield tote board (1024 × 512): the title, the lap (or PHOTO, lit amber) and the running
+ * order with each lane's colours, in two columns: up to six runners in rows of three, a bigger
+ * field in rows of five. `draw` repaints it (call only when something on it changes).
  */
 export function toteBoard() {
   const W = 1024;
   const H = 512;
   const { c, ctx } = canvas(W, H);
   const t = tex(c);
-  const draw = (title: string, lap: string, rows: { lane: number; name: string; accent: string; body: string }[]) => {
+  const draw = (title: string, lap: string, rows: { lane: number; name: string; accent: string; body: string }[], photo = false) => {
     ctx.fillStyle = "#0b0614";
     ctx.fillRect(0, 0, W, H);
     // LED dot field
@@ -238,22 +302,34 @@ export function toteBoard() {
     ctx.textBaseline = "middle";
     ctx.fillText(title, 36, 56);
     ctx.textAlign = "right";
-    ctx.fillStyle = "#7df3ff";
-    ctx.font = NUM_FONT.replace("%", "54");
-    ctx.fillText(lap, W - 36, 58);
+    if (photo) {
+      // the PHOTO lamp: amber, boxed
+      ctx.font = NUM_FONT.replace("%", "56");
+      const w = ctx.measureText(lap).width + 36;
+      ctx.fillStyle = "#ffb43a";
+      ctx.fillRect(W - 36 - w, 20, w, 76);
+      ctx.fillStyle = "#1a0b24";
+      ctx.fillText(lap, W - 54, 60);
+    } else {
+      ctx.fillStyle = "#7df3ff";
+      ctx.font = NUM_FONT.replace("%", "54");
+      ctx.fillText(lap, W - 36, 58);
+    }
     ctx.fillStyle = "#e9bf5a";
     ctx.fillRect(36, 104, W - 72, 4);
-    const rowH = 93;
-    rows.slice(0, 6).forEach((r, k) => {
-      const col = k < 3 ? 0 : 1;
+    const per = rows.length > 6 ? 5 : 3;
+    const rowH = per === 5 ? 74 : 93;
+    const k0 = per === 5 ? 0.8 : 1;
+    rows.slice(0, per * 2).forEach((r, k) => {
+      const col = k < per ? 0 : 1;
       const x = 48 + col * 490;
-      const yy = 140 + (k % 3) * rowH;
+      const yy = (per === 5 ? 128 : 140) + (k % per) * rowH;
       ctx.textAlign = "left";
       ctx.fillStyle = k === 0 ? "#ffe08a" : "#d9c9f5";
-      ctx.font = NUM_FONT.replace("%", "44");
+      ctx.font = NUM_FONT.replace("%", String(Math.round(44 * k0)));
       ctx.fillText(`${k + 1}`, x, yy + 22);
       ctx.beginPath();
-      ctx.arc(x + 88, yy + 22, 30, 0, Math.PI * 2);
+      ctx.arc(x + 88 * k0 + (per === 5 ? 6 : 0), yy + 22, 30 * k0, 0, Math.PI * 2);
       ctx.fillStyle = r.accent;
       ctx.fill();
       ctx.lineWidth = 5;
@@ -261,16 +337,169 @@ export function toteBoard() {
       ctx.stroke();
       ctx.fillStyle = inkFor(r.accent);
       ctx.textAlign = "center";
-      ctx.font = NUM_FONT.replace("%", "34");
-      ctx.fillText(`${r.lane + 1}`, x + 88, yy + 24);
+      ctx.font = NUM_FONT.replace("%", String(Math.round(34 * k0)));
+      ctx.fillText(`${r.lane + 1}`, x + 88 * k0 + (per === 5 ? 6 : 0), yy + 24);
       ctx.textAlign = "left";
       ctx.fillStyle = "#fbf6ec";
-      ctx.font = `600 46px "Helvetica Neue", Arial, sans-serif`;
-      ctx.fillText(r.name.toUpperCase(), x + 136, yy + 24);
+      ctx.font = `600 ${Math.round(46 * k0)}px "Helvetica Neue", Arial, sans-serif`;
+      ctx.fillText(r.name.toUpperCase(), x + 136 * k0 + (per === 5 ? 10 : 0), yy + 24);
     });
     t.needsUpdate = true;
   };
   return { map: t, draw };
+}
+
+/* ── the photo-finish print ────────────────────────────────────────────────────────────── */
+
+export type PrintRunner = { lane: number; name: string; body: string; accent: string; /** lengths behind the winner at the line */ behind: number };
+
+/**
+ * The photo-finish print (a slit-scan photo of the line, as the judge sees it), drawn into a 2D
+ * canvas `w` × `h` CSS px at `dpr`: one band per runner (the first few home, in finishing order),
+ * each a side-on Molandak in its silks heading right, its nose `behind` lengths short of the
+ * line (a length is about a body), on a sepia print with the scan's fine streaks and the red
+ * finish line. `develop` 0..1 wipes the picture in from the line outward; `call` stamps the
+ * places and the margin once the judge has called it.
+ */
+export function drawPhotoPrint(c: HTMLCanvasElement, w: number, h: number, dpr: number, runners: readonly PrintRunner[], develop: number, call: string | null) {
+  const W = Math.round(w * dpr);
+  const H = Math.round(h * dpr);
+  if (c.width !== W || c.height !== H) {
+    c.width = W;
+    c.height = H;
+  }
+  const ctx = c.getContext("2d")!;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  // the print
+  ctx.fillStyle = "#e9dcc0";
+  ctx.fillRect(0, 0, w, h);
+  const r = rng(Math.round(runners.reduce((a, x) => a + x.lane * 7 + x.behind * 1000, 3)));
+  ctx.globalAlpha = 0.16;
+  for (let x = 0; x < w; x += 2) {
+    ctx.fillStyle = r() < 0.5 ? "#8a7550" : "#fff8e6";
+    ctx.fillRect(x, 0, 1, h);
+  }
+  ctx.globalAlpha = 1;
+  const lineX = w * 0.7;
+  // a length on the print: about a quarter of it, so a short head is a few px and a neck plain
+  const L = Math.min(w * 0.27, 150);
+  const n = runners.length;
+  const top = 6;
+  const band = (h - top - 6) / Math.max(2, n);
+  runners.forEach((ru, k) => {
+    const cy = top + band * (k + 0.55);
+    const nose = lineX - ru.behind * L;
+    const bl = L * 0.82;
+    const bh = Math.min(band * 0.62, bl * 0.42);
+    const bx = nose - bl * 0.6;
+    // legs (a stride, frozen by the scan)
+    ctx.strokeStyle = "#3a2a1c";
+    ctx.lineWidth = Math.max(1.5, bh * 0.12);
+    ctx.lineCap = "round";
+    for (const [dx, a] of [
+      [0.18, 0.5],
+      [0.3, -0.35],
+      [-0.28, 0.4],
+      [-0.4, -0.45],
+    ] as const) {
+      const x = bx + dx * bl;
+      ctx.beginPath();
+      ctx.moveTo(x, cy + bh * 0.2);
+      ctx.lineTo(x + Math.sin(a) * bh * 0.55, cy + bh * 0.2 + Math.cos(a) * bh * 0.55);
+      ctx.stroke();
+    }
+    // quills along the back
+    ctx.fillStyle = "#3b2a33";
+    for (let q = 0; q < 9; q++) {
+      const u = -0.42 + q * 0.085;
+      const x = bx + u * bl;
+      const yb = cy - bh * 0.42 * Math.sqrt(Math.max(0, 1 - (u / 0.5) ** 2));
+      ctx.beginPath();
+      ctx.moveTo(x - bh * 0.1, yb + 2);
+      ctx.lineTo(x - bh * 0.42, yb - bh * 0.34);
+      ctx.lineTo(x + bh * 0.08, yb + 1);
+      ctx.fill();
+    }
+    // the body in its colour, the saddle cloth in the accent with the number
+    ctx.fillStyle = ru.body;
+    ctx.beginPath();
+    ctx.ellipse(bx, cy, bl * 0.5, bh * 0.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // head and snout: the nose is the point on the line
+    ctx.beginPath();
+    ctx.ellipse(nose - bl * 0.17, cy - bh * 0.12, bl * 0.16, bh * 0.36, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(nose - bl * 0.12, cy - bh * 0.3);
+    ctx.lineTo(nose, cy - bh * 0.02);
+    ctx.lineTo(nose - bl * 0.12, cy + bh * 0.12);
+    ctx.fill();
+    ctx.fillStyle = "#1a0b24";
+    ctx.beginPath();
+    ctx.arc(nose - bl * 0.01, cy - bh * 0.03, Math.max(1.2, bh * 0.07), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(nose - bl * 0.2, cy - bh * 0.22, Math.max(1, bh * 0.06), 0, Math.PI * 2);
+    ctx.fill();
+    // ear
+    ctx.fillStyle = ru.body;
+    ctx.beginPath();
+    ctx.ellipse(nose - bl * 0.26, cy - bh * 0.48, bh * 0.1, bh * 0.2, -0.4, 0, Math.PI * 2);
+    ctx.fill();
+    const cw = bl * 0.34;
+    const ch = bh * 0.62;
+    ctx.fillStyle = ru.accent;
+    ctx.fillRect(bx - cw * 0.6, cy - ch * 0.5, cw, ch);
+    ctx.fillStyle = "#e9bf5a";
+    ctx.fillRect(bx - cw * 0.6, cy - ch * 0.5, cw, Math.max(1, ch * 0.1));
+    ctx.fillStyle = inkFor(ru.accent);
+    ctx.font = NUM_FONT.replace("%", String(Math.max(8, Math.round(ch * 0.66))));
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(String(ru.lane + 1), bx - cw * 0.1, cy + 1);
+  });
+  // the sepia wash over everything (it's a print), then the line
+  ctx.globalCompositeOperation = "multiply";
+  ctx.fillStyle = "rgba(220, 196, 150, 0.55)";
+  ctx.fillRect(0, 0, w, h);
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = "#d8203f";
+  ctx.fillRect(lineX - 1, 0, 2, h);
+  // labels: place and name at the left of each band (the places once it's called)
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  const fs = Math.max(9, Math.min(13, band * 0.36));
+  runners.forEach((ru, k) => {
+    const cy = top + band * (k + 0.55);
+    ctx.font = `700 ${fs}px "Helvetica Neue", Arial, sans-serif`;
+    const label = `${call ? `${k + 1}${k === 0 ? "st" : k === 1 ? "nd" : "rd"} · ` : ""}${ru.lane + 1} ${ru.name.toUpperCase()}`;
+    const tw = ctx.measureText(label).width;
+    ctx.fillStyle = call && k === 0 ? "rgba(255, 207, 110, 0.95)" : "rgba(26, 11, 36, 0.78)";
+    ctx.fillRect(4, cy - fs * 0.75, tw + 10, fs * 1.5);
+    ctx.fillStyle = call && k === 0 ? "#2a0f3a" : "#fbf6ec";
+    ctx.fillText(label, 9, cy + 0.5);
+  });
+  // the judge's call, stamped on the right
+  if (call) {
+    ctx.font = `800 ${Math.max(10, Math.min(15, h * 0.16))}px "Helvetica Neue", Arial, sans-serif`;
+    ctx.textAlign = "right";
+    const tw = ctx.measureText(call).width;
+    ctx.fillStyle = "rgba(216, 32, 63, 0.92)";
+    ctx.fillRect(w - tw - 16, h - Math.max(10, h * 0.16) * 1.7 - 4, tw + 12, Math.max(10, h * 0.16) * 1.7);
+    ctx.fillStyle = "#fff";
+    ctx.fillText(call, w - 10, h - Math.max(10, h * 0.16) * 0.85 - 4);
+  }
+  // still developing: the picture comes in from the line outward
+  if (develop < 1) {
+    const reach = develop * Math.max(lineX, w - lineX);
+    ctx.fillStyle = "#1a0b24";
+    ctx.fillRect(0, 0, Math.max(0, lineX - reach), h);
+    ctx.fillRect(lineX + reach, 0, Math.max(0, w - lineX - reach), h);
+    ctx.fillStyle = "rgba(255, 240, 200, 0.9)";
+    ctx.fillRect(lineX - reach - 1, 0, 2, h);
+    ctx.fillRect(lineX + reach - 1, 0, 2, h);
+  }
 }
 
 /* ── line, numbers, medallions ─────────────────────────────────────────────────────────── */

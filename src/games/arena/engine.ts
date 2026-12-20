@@ -763,7 +763,8 @@ export function raceScriptV4(bytes: Uint8Array, winner: number, field: number, s
   const photo = field > 1 && r.u() < DERBY_V4.photo;
   const gaps: number[] = [];
   for (let p = 2; p < field; p++) gaps.push(0.004 + r.u() * 0.016);
-  const gap1 = photo ? 0.0007 + r.u() * 0.0016 : 0.006 + r.u() * 0.014;
+  // a photo: a nose to a short head (≈ 0.03–0.17 m at the line); otherwise ¾ of a length or more
+  const gap1 = photo ? 0.0001 + r.u() * 0.00055 : 0.006 + r.u() * 0.014;
   const behind = gaps.reduce((a, g) => a + g, 0);
   const room = DERBY_V4.maxSpread - gap1;
   const scale = behind > room ? room / behind : 1;

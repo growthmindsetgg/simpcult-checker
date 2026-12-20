@@ -8,9 +8,14 @@
  *
  * Draw calls are kept low by merging (the rails, the gate frame, the stand, the towers) and
  * instancing (posts, poles, crowd, flowers, trees, doors).
+ *
+ * The venue is laid out from layout.ts's oval (the v4 track, 1.5 × the v3 lap). The gate has one
+ * stall per runner in the lineup on stage (2–10, against the inside rail), rebuilt only when the
+ * field size changes; the rest of the venue is built once per quality tier. The crowd's size per
+ * tier stays about what the v3 stand had: the extra length of stand fills thinly.
  */
 import { useFrame } from "@react-three/fiber";
-import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type RefObject } from "react";
 import {
   AdditiveBlending,
   BackSide,
@@ -38,8 +43,9 @@ import {
   type Group,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { arenaShow } from "../../showStore";
 import type { ShowFrame } from "./frame";
-import { BEND_R, FINISH_X, LANES, LAP, LAPS, STRAIGHT, TRACK_W, clamp01, easeOutBack, gateD, lapOf, makePoint, pathAt, rng } from "./layout";
+import { BEND_R, FINISH_X, LANES, LAP, LAPS, MAX_FIELD, STRAIGHT, TRACK_W, clamp01, easeOutBack, lapOf, makePoint, pathAt, rng, stallEdge } from "./layout";
 import { Crowd, type Seat } from "../crowd/crowd";
 import { checkerTexture, dirtTextures, neonText, skyTexture, toteBoard, turfTexture, whenFont } from "./textures";
 
@@ -48,14 +54,35 @@ type Tier = { quality: "high" | "mid"; constrained: boolean };
 const v3 = (x: number, y: number, z: number) => new Vector3(x, y, z);
 const pt = makePoint();
 
-/** the grandstand: along the home straight, outside the outer rail */
-export const STAND = { z0: BEND_R + TRACK_W + 5, step: 0.85, rise: 0.42, rows: 9, halfLen: 15 } as const;
+/** the grandstand: along the home straight (and past both ends of it), outside the outer rail */
+export const STAND = { z0: BEND_R + TRACK_W + 5, step: 0.85, rise: 0.42, rows: 9, halfLen: 21 } as const;
+/** the v3 stand's half-length: this much stand either side of the post is seated as it was; the rest fills thinly */
+const FULL_HALF = 15;
 const GATE_FRONT = FINISH_X - 0.02;
 const GATE_BACK = FINISH_X - 1.18;
-/** stall walls, out from the rail */
-const stallEdge = (k: number) => gateD(0) - 0.35 + k * 0.7;
-/** the tote board, in the infield facing the stand */
-const TOTE = { x: -3.2, z: -1.6, w: 6.4, h: 3.2, y: 1.3 } as const;
+/** the tote board, in the infield facing the stand; the lake beside it */
+const TOTE = { x: -4.8, z: -2.6, w: 8.6, h: 4.3, y: 1.7 } as const;
+const LAKE = { x: 6.6, z: 1.0, rx: 4.8, rz: 2.4 } as const;
+/** the floodlight towers, at the four corners clear of the track and the stand */
+const TOWERS = [
+  [-31, -21],
+  [31, -21],
+  [-31, 23],
+  [31, 23],
+] as const;
+const TOWER_H = 18;
+
+/** the field on stage: the lineup's (2–MAX_FIELD), six until one arrives */
+function useField() {
+  return useSyncExternalStore(
+    arenaShow.subscribe,
+    () => {
+      const l = arenaShow.get().lineup;
+      return l && l.game === "molandak-race" && l.entrants.length >= 1 && l.entrants.length <= MAX_FIELD ? l.entrants.length : LANES;
+    },
+    () => LANES,
+  );
+}
 
 /** bake a transform (and an optional flat vertex colour) into a geometry */
 function bake(g: BufferGeometry, p: Vector3, r: Euler = new Euler(), color?: Color): BufferGeometry {
@@ -96,7 +123,7 @@ class OvalCurve extends Curve<Vector3> {
 }
 
 /** a flat band round the oval between d0 and d1 (u along the track every `tile` m, v across) */
-function band(d0: number, d1: number, y: number, tile: number, n = 320): BufferGeometry {
+function band(d0: number, d1: number, y: number, tile: number, n = 480): BufferGeometry {
   const pos: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
@@ -124,7 +151,7 @@ function band(d0: number, d1: number, y: number, tile: number, n = 320): BufferG
 }
 
 /** a disc filling the infield (inside the rail) */
-function infield(d: number, y: number, n = 160): BufferGeometry {
+function infield(d: number, y: number, n = 220): BufferGeometry {
   const pos: number[] = [0, y, 0];
   const idx: number[] = [];
   for (let i = 0; i <= n; i++) {
@@ -142,18 +169,18 @@ function infield(d: number, y: number, n = 160): BufferGeometry {
   return g;
 }
 
-/** stall numbers for the gate's header: gold on plum, lane 1 on the right as you face the gate */
-function stallNumbers() {
+/** stall numbers for an n-stall gate's header: gold on plum, lane 1 on the right as you face the gate */
+function stallNumbers(n: number) {
   const C = 128;
   const c = document.createElement("canvas");
-  c.width = C * LANES;
+  c.width = C * n;
   c.height = C;
   const ctx = c.getContext("2d")!;
   const draw = () => {
     ctx.fillStyle = "#2a0f3a";
     ctx.fillRect(0, 0, c.width, C);
-    for (let k = 0; k < LANES; k++) {
-      const lane = LANES - 1 - k;
+    for (let k = 0; k < n; k++) {
+      const lane = n - 1 - k;
       ctx.strokeStyle = "#e9bf5a";
       ctx.lineWidth = 4;
       ctx.strokeRect(k * C + 6, 8, C - 12, C - 16);
@@ -171,8 +198,50 @@ function stallNumbers() {
   return t;
 }
 
+/**
+ * The starting gate for an n-stall field (stall 1 on the rail; its frame, pads, header and wheels
+ * merged): rebuilt when the field size changes, never per frame.
+ */
+function gateParts(n: number) {
+  const gw: BufferGeometry[] = [];
+  const gz = (d: number) => BEND_R + d;
+  const gMid = (GATE_FRONT + GATE_BACK) / 2;
+  const gLen = GATE_FRONT - GATE_BACK;
+  for (let k = 0; k <= n; k++) {
+    const z = gz(stallEdge(k));
+    for (const x of [GATE_FRONT, GATE_BACK]) gw.push(bake(new CylinderGeometry(0.045, 0.05, 1.9, 12), v3(x, 0.95, z)));
+    gw.push(bake(new BoxGeometry(gLen, 0.05, 0.06), v3(gMid, 1.25, z)));
+  }
+  const across = stallEdge(n) - stallEdge(0) + 0.2;
+  const acrossMid = gz((stallEdge(0) + stallEdge(n)) / 2);
+  for (const x of [GATE_FRONT, GATE_BACK]) gw.push(bake(new BoxGeometry(0.1, 0.1, across), v3(x, 1.9, acrossMid)));
+  gw.push(bake(new BoxGeometry(gLen + 0.1, 0.05, across), v3(gMid, 1.96, acrossMid)));
+  // wheels at each end, so it reads as a gate that rolls away
+  for (const z of [gz(stallEdge(0)) - 0.12, gz(stallEdge(n)) + 0.12]) for (const x of [GATE_FRONT - 0.1, GATE_BACK + 0.1]) gw.push(bake(new CylinderGeometry(0.22, 0.22, 0.1, 20), v3(x, 0.22, z), new Euler(Math.PI / 2, 0, 0)));
+  const frameGeo = merge(gw);
+  const gp: BufferGeometry[] = [];
+  for (let k = 0; k <= n; k++) gp.push(bake(new BoxGeometry(gLen - 0.1, 0.3, 0.05), v3(gMid, 0.3, gz(stallEdge(k)))));
+  gp.push(bake(new BoxGeometry(0.14, 0.42, across), v3(GATE_FRONT + 0.02, 1.62, acrossMid)));
+  const padGeo = merge(gp);
+  const nums = stallNumbers(n);
+  const numsMat = new MeshStandardMaterial({ map: nums, roughness: 0.4, emissive: new Color("#ffffff"), emissiveMap: nums, emissiveIntensity: 0.35 });
+  // the crown's neon plaque: as wide as the gate allows (a match race's two stalls carry a smaller one)
+  const plaqueW = Math.min(2.6, Math.max(1.5, across * 0.96));
+  return {
+    frameGeo,
+    padGeo,
+    nums,
+    numsMat,
+    across,
+    acrossMid,
+    plaqueW,
+    dispose: () => [frameGeo, padGeo, nums, numsMat].forEach((d) => d.dispose()),
+  };
+}
+
 export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier: Tier; reduced: boolean }) {
   const high = tier.quality === "high";
+  const field = useField();
 
   const res = useMemo(() => {
     const bag: { dispose: () => void }[] = [];
@@ -184,7 +253,7 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     /* sky */
     const sky = keep(skyTexture());
     const skyMat = keep(new MeshBasicMaterial({ map: sky, side: BackSide, fog: false, depthWrite: false }));
-    const skyGeo = keep(new SphereGeometry(140, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.56));
+    const skyGeo = keep(new SphereGeometry(150, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.56));
     const starGeo = keep(new BufferGeometry());
     {
       const r = rng(77);
@@ -193,7 +262,7 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
         const th = r() * Math.PI * 2;
         const y = 0.18 + r() * 0.82;
         const rr = Math.sqrt(1 - y * y);
-        p.push(Math.cos(th) * rr * 130, y * 130, Math.sin(th) * rr * 130);
+        p.push(Math.cos(th) * rr * 140, y * 140, Math.sin(th) * rr * 140);
       }
       starGeo.setAttribute("position", new Float32BufferAttribute(p, 3));
     }
@@ -201,7 +270,7 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
 
     /* ground: turf everywhere, the dirt band on top */
     const turf = keep(turfTexture());
-    turf.repeat.set(60, 60);
+    turf.repeat.set(82, 82);
     const groundMat = keep(new MeshStandardMaterial({ map: turf, roughness: 0.95 }));
     const infieldTurf = keep(turfTexture());
     infieldTurf.repeat.set(1, 1);
@@ -223,17 +292,17 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     /* rails: white, glossy; posts instanced */
     const railGeo = keep(
       merge([
-        new TubeGeometry(new OvalCurve(-0.14, 0.66), 420, 0.04, 8, true),
-        new TubeGeometry(new OvalCurve(-0.14, 0.42), 420, 0.016, 6, true),
-        new TubeGeometry(new OvalCurve(TRACK_W + 0.14, 0.66), 440, 0.04, 8, true),
-        new TubeGeometry(new OvalCurve(TRACK_W + 0.14, 0.42), 440, 0.016, 6, true),
+        new TubeGeometry(new OvalCurve(-0.14, 0.66), 560, 0.04, 8, true),
+        new TubeGeometry(new OvalCurve(-0.14, 0.42), 560, 0.016, 6, true),
+        new TubeGeometry(new OvalCurve(TRACK_W + 0.14, 0.66), 640, 0.04, 8, true),
+        new TubeGeometry(new OvalCurve(TRACK_W + 0.14, 0.42), 640, 0.016, 6, true),
       ]),
     );
     const railMat = keep(new MeshPhysicalMaterial({ color: "#f4f1f7", roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.08 }));
     const postGeo = keep(new CylinderGeometry(0.03, 0.035, 0.66, 8).translate(0, 0.33, 0));
     const posts: Matrix4[] = [];
     for (const d of [-0.14, TRACK_W + 0.14]) {
-      const n = Math.round(LAP / 1.2);
+      const n = Math.round(LAP / 1.5);
       for (let k = 0; k < n; k++) {
         pathAt((k / n) * LAP + 0.3, d, pt);
         posts.push(new Matrix4().makeTranslation(pt.x, 0, pt.z));
@@ -267,31 +336,9 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     const checker = keep(checkerTexture(Math.round(TRACK_W / 0.16)));
     const checkerMat = keep(new MeshStandardMaterial({ map: checker, roughness: 0.7 }));
 
-    /* the starting gate (on the line; moves as one group) */
-    const gw: BufferGeometry[] = [];
-    const gz = (d: number) => BEND_R + d;
-    const gMid = (GATE_FRONT + GATE_BACK) / 2;
-    const gLen = GATE_FRONT - GATE_BACK;
-    for (let k = 0; k <= LANES; k++) {
-      const z = gz(stallEdge(k));
-      for (const x of [GATE_FRONT, GATE_BACK]) gw.push(bake(new CylinderGeometry(0.045, 0.05, 1.9, 12), v3(x, 0.95, z)));
-      gw.push(bake(new BoxGeometry(gLen, 0.05, 0.06), v3(gMid, 1.25, z)));
-    }
-    const across = stallEdge(LANES) - stallEdge(0) + 0.2;
-    const acrossMid = gz((stallEdge(0) + stallEdge(LANES)) / 2);
-    for (const x of [GATE_FRONT, GATE_BACK]) gw.push(bake(new BoxGeometry(0.1, 0.1, across), v3(x, 1.9, acrossMid)));
-    gw.push(bake(new BoxGeometry(gLen + 0.1, 0.05, across), v3(gMid, 1.96, acrossMid)));
-    // wheels at each end, so it reads as a gate that rolls away
-    for (const z of [gz(stallEdge(0)) - 0.12, gz(stallEdge(LANES)) + 0.12]) for (const x of [GATE_FRONT - 0.1, GATE_BACK + 0.1]) gw.push(bake(new CylinderGeometry(0.22, 0.22, 0.1, 20), v3(x, 0.22, z), new Euler(Math.PI / 2, 0, 0)));
-    const gateFrameGeo = keep(merge(gw));
+    /* the starting gate's materials (its geometry follows the field: gateParts) */
     const gateFrameMat = keep(new MeshPhysicalMaterial({ color: "#f5f0fa", roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.06 }));
-    const gp: BufferGeometry[] = [];
-    for (let k = 0; k <= LANES; k++) gp.push(bake(new BoxGeometry(gLen - 0.1, 0.3, 0.05), v3(gMid, 0.3, gz(stallEdge(k)))));
-    gp.push(bake(new BoxGeometry(0.14, 0.42, across), v3(GATE_FRONT + 0.02, 1.62, acrossMid)));
-    const gatePadGeo = keep(merge(gp));
     const gatePadMat = keep(new MeshPhysicalMaterial({ color: "#5b2a86", roughness: 0.5, sheen: 1, sheenRoughness: 0.4, sheenColor: new Color("#d6a8ff"), clearcoat: 0.4 }));
-    const nums = keep(stallNumbers());
-    const numsMat = keep(new MeshStandardMaterial({ map: nums, roughness: 0.4, emissive: new Color("#ffffff"), emissiveMap: nums, emissiveIntensity: 0.35 }));
     const doorGeo = keep(new BoxGeometry(0.035, 0.24, 0.33).translate(0, 0.25, 0.165));
     const doorMat = keep(new MeshPhysicalMaterial({ color: "#7a3fb0", roughness: 0.4, clearcoat: 0.8, clearcoatRoughness: 0.1 }));
 
@@ -314,7 +361,8 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     for (const sx of [-1, 1]) st.push(bake(new BoxGeometry(0.3, 7.4, backZ - STAND.z0 + 0.3), v3(sx * (STAND.halfLen + 0.15), 3.7, (STAND.z0 + backZ) / 2)));
     st.push(bake(new BoxGeometry(L + 1, 0.22, backZ - STAND.z0 + 1.6), v3(0, 7.3, (STAND.z0 + backZ) / 2 - 0.6)));
     st.push(bake(new BoxGeometry(L + 1, 0.9, 0.12), v3(0, 6.85, STAND.z0 - 1.36)));
-    for (let k = 0; k <= 8; k++) st.push(bake(new CylinderGeometry(0.07, 0.08, 7.2, 10), v3(-STAND.halfLen + (k * L) / 8, 3.6, STAND.z0 - 1.1)));
+    const COLS = Math.round(L / 3.75);
+    for (let k = 0; k <= COLS; k++) st.push(bake(new CylinderGeometry(0.07, 0.08, 7.2, 10), v3(-STAND.halfLen + (k * L) / COLS, 3.6, STAND.z0 - 1.1)));
     st.push(bake(new BoxGeometry(L, 0.75, 0.18), v3(0, 0.37, STAND.z0 - 0.1)));
     const standGeo = keep(merge(st));
     // weathered dark steel and concrete, not lacquer
@@ -335,10 +383,16 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     {
       const r = rng(31);
       const keepP = high ? 1 : tier.constrained ? 0.34 : 0.7;
+      // past FULL_HALF from the post the stand thins out (more on the smaller tiers), so the crowd
+      // is about the v3 stand's count per tier however long the stand is
+      const thin = high ? 0.5 : 0.95;
+      const farMax = Math.max(1, STAND.halfLen + Math.abs(FINISH_X) - FULL_HALF);
       for (let k = 0; k < STAND.rows; k++)
         for (let x = -STAND.halfLen + 0.35; x < STAND.halfLen - 0.35; x += 0.5) {
           // the best seats (low, near the post) fill first
-          const want = keepP * (1.25 - (0.45 * k) / (STAND.rows - 1) - 0.25 * Math.min(1, Math.abs(x - FINISH_X) / STAND.halfLen));
+          const off = Math.abs(x - FINISH_X);
+          const far = Math.max(0, off - FULL_HALF) / farMax;
+          const want = keepP * (1.25 - (0.45 * k) / (STAND.rows - 1) - 0.25 * Math.min(1, off / FULL_HALF) - thin * far);
           const jx = (r() - 0.5) * 0.12;
           const sc = 0.92 + r() * 0.16;
           const turn = (r() - 0.5) * 0.4;
@@ -358,7 +412,7 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
       // head-on shots (between the lake and the flower bed, facing the track)
       const pocketN = high ? 42 : tier.constrained ? 14 : 26;
       for (let i = 0; i < pocketN; i++) {
-        const x = FINISH_X - 5.5 + r() * 8.5;
+        const x = FINISH_X - 6.5 + r() * 9.5;
         const z = BEND_R - 2.3 + r() * 0.7;
         seats.push({ x, y: 0, z, yaw: (r() - 0.5) * 0.5 + (FINISH_X - x) * 0.04, scale: 0.92 + r() * 0.16, standing: true });
       }
@@ -368,7 +422,7 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
         seats,
         seed: 5521,
         mix: [0.2, 0.15, 0.65],
-        spill: { pos: [FINISH_X, 9, STAND.z0 - 7], color: "#fff1dc", intensity: 1.9, reach: 11 },
+        spill: { pos: [FINISH_X, 9, STAND.z0 - 7], color: "#fff1dc", intensity: 1.9, reach: 14 },
         ambient: ["#2c3a5c", 0.55],
         rim: ["#5fd2ff", 0.3],
         flags: 0.07,
@@ -377,23 +431,25 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     );
 
     /* infield: the lake, flower beds, the tote board */
-    const lakeGeo = keep(new SphereGeometry(1, 48, 8, 0, Math.PI * 2, 0, 0.12).scale(3.4 / Math.sin(0.12), 0.02, 1.6 / Math.sin(0.12)));
+    const lakeGeo = keep(new SphereGeometry(1, 48, 8, 0, Math.PI * 2, 0, 0.12).scale(LAKE.rx / Math.sin(0.12), 0.02, LAKE.rz / Math.sin(0.12)));
     const lakeMat = keep(new MeshPhysicalMaterial({ color: "#1b0f3a", roughness: 0.05, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.02 }));
     const flowers: { m: Matrix4; c: Color }[] = [];
     {
       const r = rng(12);
       const cols = ["#ff5fa2", "#ffd1e6", "#c084fc", "#fff4d6", "#ff3b6b", "#f0abfc"];
       // a bed along the inside rail of the home straight, and a ring round the lake
-      for (let k = 0; k < 170; k++) {
+      const bed = high ? 240 : 170;
+      for (let k = 0; k < bed; k++) {
         const x = -STRAIGHT / 2 + r() * STRAIGHT;
         const z = BEND_R - 0.75 - r() * 0.55;
         const s = 0.7 + r() * 0.6;
         flowers.push({ m: new Matrix4().compose(v3(x, 0.04 * s, z), new Quaternion(), v3(s, s, s)), c: new Color(cols[Math.floor(r() * cols.length)]) });
       }
-      for (let k = 0; k < 90; k++) {
-        const a = (k / 90) * Math.PI * 2 + r() * 0.05;
+      const ring = high ? 120 : 90;
+      for (let k = 0; k < ring; k++) {
+        const a = (k / ring) * Math.PI * 2 + r() * 0.05;
         const s = 0.7 + r() * 0.5;
-        flowers.push({ m: new Matrix4().compose(v3(4.2 + Math.cos(a) * (3.7 + r() * 0.3), 0.08 * s, 0.8 + Math.sin(a) * (1.9 + r() * 0.2)), new Quaternion(), v3(s, s, s)), c: new Color(cols[Math.floor(r() * cols.length)]) });
+        flowers.push({ m: new Matrix4().compose(v3(LAKE.x + Math.cos(a) * (LAKE.rx + 0.3 + r() * 0.3), 0.08 * s, LAKE.z + Math.sin(a) * (LAKE.rz + 0.3 + r() * 0.2)), new Quaternion(), v3(s, s, s)), c: new Color(cols[Math.floor(r() * cols.length)]) });
       }
     }
     const flowerGeo = keep(new SphereGeometry(0.07, 8, 6).scale(1, 0.7, 1));
@@ -412,22 +468,16 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     /* floodlight towers at the four corners, their lamp banks blazing */
     const tw: BufferGeometry[] = [];
     const lamps: BufferGeometry[] = [];
-    const TOWERS = [
-      [-21, -14],
-      [21, -14],
-      [-21, 15],
-      [21, 15],
-    ] as const;
     for (const [x, z] of TOWERS) {
-      tw.push(bake(new CylinderGeometry(0.16, 0.26, 15, 10), v3(x, 7.5, z)));
+      tw.push(bake(new CylinderGeometry(0.18, 0.3, TOWER_H, 10), v3(x, TOWER_H / 2, z)));
       const yaw = Math.atan2(-x, -z);
-      const head = new Euler(0.35, yaw, 0, "YXZ");
-      tw.push(bake(new BoxGeometry(3.4, 1.8, 0.25), v3(x, 15.2, z), head));
+      const head = new Euler(0.4, yaw, 0, "YXZ");
+      tw.push(bake(new BoxGeometry(3.4, 1.8, 0.25), v3(x, TOWER_H + 0.2, z), head));
       const lampColor = new Color(1.0, 0.95, 0.85).multiplyScalar(6);
       for (let r = 0; r < 3; r++)
         for (let c = 0; c < 5; c++) {
           const off = new Vector3(-1.32 + c * 0.66, -0.55 + r * 0.55, 0.14).applyEuler(head);
-          lamps.push(bake(new CylinderGeometry(0.2, 0.2, 0.05, 12).rotateX(Math.PI / 2), v3(x + off.x, 15.2 + off.y, z + off.z), head, lampColor));
+          lamps.push(bake(new CylinderGeometry(0.2, 0.2, 0.05, 12).rotateX(Math.PI / 2), v3(x + off.x, TOWER_H + 0.2 + off.y, z + off.z), head, lampColor));
         }
     }
     const towerGeo = keep(merge(tw));
@@ -440,10 +490,10 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
       const r = rng(8);
       for (let k = 0; k < 90; k++) {
         const a = (k / 90) * Math.PI * 2 + r() * 0.04;
-        const rad = 36 + r() * 10;
+        const rad = 50 + r() * 12;
         const x = Math.cos(a) * rad * 1.15;
         const z = Math.sin(a) * rad * 0.85;
-        if (z > 12 && Math.abs(x) < 20) continue;
+        if (z > STAND.z0 - 3 && Math.abs(x) < STAND.halfLen + 5) continue;
         const s = 2.4 + r() * 2.2;
         trees.push(new Matrix4().compose(v3(x, s * 1.1, z), new Quaternion(), v3(s, s * 1.15, s)));
       }
@@ -476,14 +526,8 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
       finishGeo,
       finishMat,
       checkerMat,
-      gateFrameGeo,
       gateFrameMat,
-      gatePadGeo,
       gatePadMat,
-      nums,
-      numsMat,
-      across,
-      acrossMid,
       doorGeo,
       doorMat,
       plaque,
@@ -511,13 +555,16 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     };
   }, [high, tier.constrained]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // dev only: the crowd's size on this tier, for checking the phone budget
+    if (process.env.NODE_ENV !== "production") (window as unknown as { __molandakSeats?: number }).__molandakSeats = res.crowd.mesh.count;
+    return () => {
       res.plaque.stop();
       res.bag.forEach((d) => d.dispose());
-    },
-    [res],
-  );
+    };
+  }, [res]);
+  const gate3 = useMemo(() => gateParts(field), [field]);
+  useEffect(() => () => gate3.dispose(), [gate3]);
 
   const postsRef = useRef<InstancedMesh>(null);
   const polesRef = useRef<InstancedMesh>(null);
@@ -570,8 +617,10 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
       g.visible = f.gateSink < 0.999;
     }
     const dm = doors.current;
+    const n = Math.min(field, MAX_FIELD);
     if (dm && (g?.visible ?? true)) {
-      for (let i = 0; i < LANES; i++) {
+      dm.count = n * 2;
+      for (let i = 0; i < n; i++) {
         const open = f.round ? easeOutBack(clamp01(f.gate * 1.2 - i * 0.03), 1.8) : 0;
         const a = 1.75 * open;
         for (const side of [0, 1]) {
@@ -590,22 +639,34 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     crowdFocus.set(f.px[lead] ?? FINISH_X, 0.4, f.pz[lead] ?? BEND_R);
     res.crowd.race(f.round ? f.script : null, f.round ? f.vms : -1, f.t, crowdFocus, reduced);
 
-    // tote board
+    // tote board (PHOTO, lit, until the judge's call)
     const names = f.names;
-    const lapTxt = !f.round ? `${LAPS} LAPS` : f.celebrate >= 0 ? "RESULT" : f.started ? `LAP ${lapOf(leadS)}/${LAPS}` : "AT THE GATE";
-    const key = `${lapTxt}|${f.order.join("")}|${names.join(",")}|${f.colors.map((c) => c.accent).join("")}`;
-    if (key !== toteKey.current && names.length === LANES && f.colors.length === LANES) {
+    const photo = !!f.photoNow && f.photoNow.x >= 0 && !f.photoNow.resolved;
+    const lapTxt = !f.round
+      ? f.n === 2
+        ? `MATCH · ${LAPS} LAPS`
+        : `${LAPS} LAPS`
+      : photo
+        ? "PHOTO"
+        : f.celebrate >= 0
+          ? "RESULT"
+          : f.started
+            ? `LAP ${lapOf(leadS)}/${LAPS}`
+            : "AT THE GATE";
+    const key = `${lapTxt}|${f.order.join(",")}|${names.join(",")}|${f.colors.map((c) => c.accent).join("")}`;
+    if (key !== toteKey.current && names.length >= f.n && f.colors.length >= f.n && f.order.length === f.n) {
       toteKey.current = key;
       res.tote.draw(
         "Molandak Derby",
         lapTxt,
         f.order.map((lane) => ({ lane, name: names[lane], accent: f.colors[lane].accent, body: f.colors[lane].body })),
+        photo,
       );
     }
   });
 
-  const plaqueW = 2.6;
-  const signW = 9;
+  const plaqueW = gate3.plaqueW;
+  const signW = 12;
   const gMid = (GATE_FRONT + GATE_BACK) / 2;
   return (
     <group>
@@ -613,7 +674,7 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
       <mesh geometry={res.skyGeo} material={res.skyMat} renderOrder={-10} />
       <points geometry={res.starGeo} material={res.starMat} renderOrder={-9} />
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]} material={res.groundMat} receiveShadow>
-        <planeGeometry args={[220, 220]} />
+        <planeGeometry args={[300, 300]} />
       </mesh>
       <mesh geometry={res.infieldGeo} material={res.infieldMat} receiveShadow />
       {/* the track */}
@@ -629,16 +690,16 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
       <mesh geometry={res.finishGeo} material={res.finishMat} castShadow={high} />
       {/* the starting gate */}
       <group ref={gate}>
-        <mesh geometry={res.gateFrameGeo} material={res.gateFrameMat} castShadow={high} />
-        <mesh geometry={res.gatePadGeo} material={res.gatePadMat} castShadow={high} />
-        <mesh position={[GATE_FRONT + 0.1, 1.62, res.acrossMid]} rotation={[0, Math.PI / 2, 0]} material={res.numsMat}>
-          <planeGeometry args={[res.across - 0.2, 0.36]} />
+        <mesh geometry={gate3.frameGeo} material={res.gateFrameMat} castShadow={high} />
+        <mesh geometry={gate3.padGeo} material={res.gatePadMat} castShadow={high} />
+        <mesh position={[GATE_FRONT + 0.1, 1.62, gate3.acrossMid]} rotation={[0, Math.PI / 2, 0]} material={gate3.numsMat}>
+          <planeGeometry args={[gate3.across - 0.2, 0.36]} />
         </mesh>
-        <instancedMesh ref={doors} args={[res.doorGeo, res.doorMat, LANES * 2]} frustumCulled={false} castShadow={high} />
-        <mesh position={[gMid, 2.32, res.acrossMid]} rotation={[0, Math.PI / 2, 0]} material={res.plaqueHalo} renderOrder={4}>
+        <instancedMesh ref={doors} args={[res.doorGeo, res.doorMat, MAX_FIELD * 2]} frustumCulled={false} castShadow={high} />
+        <mesh position={[gMid, 2.32, gate3.acrossMid]} rotation={[0, Math.PI / 2, 0]} material={res.plaqueHalo} renderOrder={4}>
           <planeGeometry args={[plaqueW * 1.08, (plaqueW * 1.08) / res.plaque.aspect]} />
         </mesh>
-        <mesh position={[gMid + 0.01, 2.32, res.acrossMid]} rotation={[0, Math.PI / 2, 0]} material={res.plaqueCore} renderOrder={5}>
+        <mesh position={[gMid + 0.01, 2.32, gate3.acrossMid]} rotation={[0, Math.PI / 2, 0]} material={res.plaqueCore} renderOrder={5}>
           <planeGeometry args={[plaqueW, plaqueW / res.plaque.aspect]} />
         </mesh>
       </group>
@@ -653,7 +714,7 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
         <planeGeometry args={[signW, signW / res.plaque.aspect]} />
       </mesh>
       {/* infield */}
-      <mesh geometry={res.lakeGeo} material={res.lakeMat} position={[4.2, -0.012, 0.8]} />
+      <mesh geometry={res.lakeGeo} material={res.lakeMat} position={[LAKE.x, -0.012, LAKE.z]} />
       <instancedMesh ref={flowersRef} args={[res.flowerGeo, res.flowerMat, res.flowers.length]} />
       <mesh geometry={res.toteFrameGeo} material={res.standMat} castShadow={high} />
       <mesh position={[TOTE.x, TOTE.y + TOTE.h / 2, TOTE.z]} material={res.toteMat}>
