@@ -290,7 +290,8 @@ export function toteBoard() {
   const H = 512;
   const { c, ctx } = canvas(W, H);
   const t = tex(c);
-  const draw = (title: string, lap: string, rows: { lane: number; name: string; accent: string; body: string }[], photo = false) => {
+  /** `undecided`: the first rows are the runners in a photo still being judged (no place, nobody lit) */
+  const draw = (title: string, lap: string, rows: { lane: number; name: string; accent: string; body: string }[], photo = false, undecided = 0) => {
     ctx.fillStyle = "#0b0614";
     ctx.fillRect(0, 0, W, H);
     // LED dot field
@@ -325,9 +326,9 @@ export function toteBoard() {
       const x = 48 + col * 490;
       const yy = (per === 5 ? 128 : 140) + (k % per) * rowH;
       ctx.textAlign = "left";
-      ctx.fillStyle = k === 0 ? "#ffe08a" : "#d9c9f5";
+      ctx.fillStyle = k === 0 && !undecided ? "#ffe08a" : "#d9c9f5";
       ctx.font = NUM_FONT.replace("%", String(Math.round(44 * k0)));
-      ctx.fillText(`${k + 1}`, x, yy + 22);
+      ctx.fillText(k < undecided ? "–" : `${k + 1}`, x, yy + 22);
       ctx.beginPath();
       ctx.arc(x + 88 * k0 + (per === 5 ? 6 : 0), yy + 22, 30 * k0, 0, Math.PI * 2);
       ctx.fillStyle = r.accent;
@@ -351,15 +352,25 @@ export function toteBoard() {
 
 /* ── the photo-finish print ────────────────────────────────────────────────────────────── */
 
-export type PrintRunner = { lane: number; name: string; body: string; accent: string; /** lengths behind the winner at the line */ behind: number };
+export type PrintRunner = {
+  lane: number;
+  name: string;
+  body: string;
+  accent: string;
+  /** lengths behind the winner at the line */
+  behind: number;
+  /** its finishing place (0: the winner), stamped only with the call; absent: its band's index */
+  place?: number;
+};
 
 /**
  * The photo-finish print (a slit-scan photo of the line, as the judge sees it), drawn into a 2D
- * canvas `w` × `h` CSS px at `dpr`: one band per runner (the first few home, in finishing order),
- * each a side-on Molandak in its silks heading right, its nose `behind` lengths short of the
- * line (a length is about a body), on a sepia print with the scan's fine streaks and the red
- * finish line. `develop` 0..1 wipes the picture in from the line outward; `call` stamps the
- * places and the margin once the judge has called it.
+ * canvas `w` × `h` CSS px at `dpr`: one band per runner, top to bottom in the order given (the
+ * HUD gives lane order, so the bands don't say who won), each a side-on Molandak in its silks
+ * heading right, its nose `behind` lengths short of the line (a length is about a body), on a
+ * sepia print with the scan's fine streaks and the red finish line. `develop` 0..1 wipes the
+ * picture in from the line outward; `call` stamps each band's place and the margin once the judge
+ * has called it.
  */
 export function drawPhotoPrint(c: HTMLCanvasElement, w: number, h: number, dpr: number, runners: readonly PrintRunner[], develop: number, call: string | null) {
   const W = Math.round(w * dpr);
@@ -472,12 +483,13 @@ export function drawPhotoPrint(c: HTMLCanvasElement, w: number, h: number, dpr: 
   const fs = Math.max(9, Math.min(13, band * 0.36));
   runners.forEach((ru, k) => {
     const cy = top + band * (k + 0.55);
+    const pl = ru.place ?? k;
     ctx.font = `700 ${fs}px "Helvetica Neue", Arial, sans-serif`;
-    const label = `${call ? `${k + 1}${k === 0 ? "st" : k === 1 ? "nd" : "rd"} · ` : ""}${ru.lane + 1} ${ru.name.toUpperCase()}`;
+    const label = `${call ? `${pl + 1}${pl === 0 ? "st" : pl === 1 ? "nd" : pl === 2 ? "rd" : "th"} · ` : ""}${ru.lane + 1} ${ru.name.toUpperCase()}`;
     const tw = ctx.measureText(label).width;
-    ctx.fillStyle = call && k === 0 ? "rgba(255, 207, 110, 0.95)" : "rgba(26, 11, 36, 0.78)";
+    ctx.fillStyle = call && pl === 0 ? "rgba(255, 207, 110, 0.95)" : "rgba(26, 11, 36, 0.78)";
     ctx.fillRect(4, cy - fs * 0.75, tw + 10, fs * 1.5);
-    ctx.fillStyle = call && k === 0 ? "#2a0f3a" : "#fbf6ec";
+    ctx.fillStyle = call && pl === 0 ? "#2a0f3a" : "#fbf6ec";
     ctx.fillText(label, 9, cy + 0.5);
   });
   // the judge's call, stamped on the right

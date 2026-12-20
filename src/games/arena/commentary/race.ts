@@ -4,14 +4,20 @@
  * show's own clock (timeline.raceFrame) at the moment a line is said, so a line is always true on
  * air and never knows the future: the finishing order, the race's shape and the photo flag are
  * only read once the winner has hit the line.
+ *
+ * How hot each line is: COMMENTARY.intensity.race (config.ts), read by each draft at the moment it
+ * is said: the phase of the race then (the first lap, the running, from the final turn), and the
+ * context (locked together, a runaway, the straight). The public facts the call also uses: the
+ * favourite and the outsiders (the lineup's odds). At the line: whether the winner led all the way
+ * and where it was at the bell (the race so far), and the official placings (the script's order).
  */
 import type { Lineup, RaceScript } from "../engine";
 import { RACE, raceFrame, showDuration, type RaceFrame } from "../ui/timeline";
 import { photoPlanOf } from "../ui/three/molandak/photo";
 import { COMMENTARY } from "./config";
-import { lengthsOf, numWord, ordWord, schedule, seedOf, weavePick, type Call, type CallKind, type CommentaryOpts, type Draft, type Slot } from "./core";
+import { fnv, heatOf, lengthsOf, numWord, ordWord, rng, schedule, seedOf, weavePick, type Call, type CallKind, type CommentaryOpts, type Draft, type Intensity, type Slot } from "./core";
 import { lengthsWords, photoLengthsWords } from "./lengths";
-import { RACE_LINES } from "./raceLines";
+import { RACE_LINES, RACE_TIERS } from "./raceLines";
 
 const STEP = 250;
 
@@ -58,6 +64,18 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
   const wc = crossAt(1);
   if (!Number.isFinite(wc)) return [];
 
+  /** the phase of the race in frame f: 0 the first lap, 1 the running, 2 from the final turn */
+  const firstLap = laps >= 2 ? 1 / laps : 1 / 3;
+  const phaseOf = (f: RaceFrame): 0 | 1 | 2 => (lead(f) >= C.turnAt ? 2 : lead(f) < firstLap ? 0 : 1);
+  /** how hot a line from `key` is at frame f (COMMENTARY.intensity.race) */
+  const heat = (key: string, f: RaceFrame): Intensity => heatOf(COMMENTARY.intensity.race, key, phaseOf(f));
+  // the odds (public): the favourite is the single heaviest weight, an outsider well under an even chance
+  const weights = lineup.entrants.slice(0, n).map((e) => e.weight);
+  const total = weights.reduce((a, b) => a + b, 0) || 1;
+  const top = Math.max(...weights);
+  const fav = weights.filter((x) => x === top).length === 1 ? weights.indexOf(top) : -1;
+  const outsider = (lane: number) => weights[lane] !== undefined && weights[lane] / total < C.outsiderShare / n;
+
   const level = C.levelLengths;
   const slots: Slot[] = [];
   const add = (at: number, kind: CallKind, priority: number, defer: number, write: (t: number) => Draft | null, key?: string, keyGap?: number) => {
@@ -65,6 +83,8 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
   };
   /** the pool for a gap between the top two: ".level" when locked together, ".wide" when well clear */
   const shade = (pool: string, g: number) => (g < level && RACE_LINES[`${pool}.level`] ? `${pool}.level` : g >= C.wideLengths && RACE_LINES[`${pool}.wide`] ? `${pool}.wide` : pool);
+  /** a moment's heat key: its pool, or "pool:wide" when a pool with no ".wide" lines fires well clear */
+  const keyOf = (pool: string, g: number) => (g >= C.wideLengths && !pool.endsWith(".wide") ? `${pool}:wide` : pool);
   /** a draft about the top two at t (level → the ".level" pool, well clear → ".wide") */
   const topTwo = (t: number, pool: string, extra: Record<string, string> = {}): Draft | null => {
     const f = fr(t);
@@ -72,11 +92,15 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
     const a = f.positions[0];
     const b = f.positions[1];
     const g = gapL(f, a, b);
-    return { pool: shade(pool, g), vars: { a: name(a), b: name(b), gap: lengthsWords(g), ...extra }, lane: a, other: b, lengths: g };
+    const p = shade(pool, g);
+    return { pool: p, vars: { a: name(a), b: name(b), gap: lengthsWords(g), ...extra }, lane: a, other: b, lengths: g, intensity: heat(keyOf(p, g), f) };
   };
 
   /* ── the off and the early pace ── */
-  add(Math.max(0, t0 - 200), "off", 9, 300, () => (n === 2 ? { pool: "off2", vars: { a: name(0), b: name(1), trip } } : { pool: "off", vars: { n: numWord(n), trip } }));
+  add(Math.max(0, t0 - 200), "off", 9, 300, (t) => {
+    const pool = n === 2 ? "off2" : "off";
+    return { pool, vars: n === 2 ? { a: name(0), b: name(1), trip } : { n: numWord(n), trip }, intensity: heat(pool, fr(t)) };
+  });
   add(t0 + 2600, "early", 5, 2500, (t) => topTwo(t, "early"));
 
   /* ── the running order, now and then (fills the quiet stretches) ── */
@@ -95,7 +119,8 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
         vars.z = name(z);
         vars.gapz = lengthsWords(gapL(f, a, z));
       }
-      return { pool: shade(pool, g), vars, lane: a, other: b, lengths: g };
+      const p = shade(pool, g);
+      return { pool: p, vars, lane: a, other: b, lengths: g, intensity: heat(p, f) };
     });
   }
 
@@ -110,6 +135,8 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
   }
   const holdK = Math.max(1, Math.round(C.leadHoldMs / STEP));
   let shown = S.length > 6 ? S[6].f.positions[0] : 0;
+  /** the runners that have led (a favourite or an outsider taking the lead is news the first time) */
+  const led = new Set<number>([shown]);
   let cand = -1;
   let candK = 0;
   const lastPass = new Array<number>(n).fill(-1e9);
@@ -135,13 +162,18 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
         const x = cand;
         const prev = shown;
         const late = lead(f) >= C.turnAt;
+        // the favourite, or an outsider, hitting the front for the first time
+        const news = led.has(x) ? "" : x === fav ? "lead.fav" : outsider(x) ? "lead.outsider" : "";
+        led.add(x);
         add(ms, "lead", late ? 8 : 7, late ? 900 : 2000, (t) => {
           const g = fr(t);
           if (g.finished.length || g.positions[0] !== x) return null;
           const second = g.positions[1];
           const d = gapL(g, x, second);
-          if (d < level) return { pool: "duel", kind: "duel", vars: { a: name(x), b: name(second) }, lane: x, other: second, lengths: d };
-          return { pool: late ? "lead.late" : "lead", vars: { a: name(x), b: name(prev), gap: lengthsWords(gapL(g, x, prev)) }, lane: x, other: prev, lengths: gapL(g, x, prev) };
+          if (d < level) return { pool: "duel", kind: "duel", vars: { a: name(x), b: name(second) }, lane: x, other: second, lengths: d, intensity: heat("duel", g) };
+          // from the final turn (at the moment it is said) it is a race-winning move
+          const pool = lead(g) >= C.turnAt ? "lead.late" : news || "lead";
+          return { pool, vars: { a: name(x), b: name(prev), gap: lengthsWords(gapL(g, x, prev)) }, lane: x, other: prev, lengths: gapL(g, x, prev), intensity: heat(pool, g) };
         });
         shown = x;
         cand = -1;
@@ -161,7 +193,7 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
         add(ms, "pass", 5, 1000, (t) => {
           const g = fr(t);
           if (g.finished.length || g.positions[q] !== x || rankOf(g, y) <= q) return null;
-          return { pool: "pass", vars: { a: name(x), b: name(y), place: ordWord(q) }, lane: x, other: y, place: q };
+          return { pool: "pass", vars: { a: name(x), b: name(y), place: ordWord(q) }, lane: x, other: y, place: q, intensity: heat("pass", g) };
         }, `pass:${x}`, 3000);
       }
     }
@@ -181,7 +213,8 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
           const g = fr(t);
           const r = rankOf(g, x);
           if (g.finished.length || r <= 0 || r > back - 1) return null;
-          return { pool: fromLast ? "move.last" : "move", vars: { a: name(x), place: ordWord(r) }, lane: x, place: r };
+          const pool = fromLast ? "move.last" : "move";
+          return { pool, vars: { a: name(x), place: ordWord(r) }, lane: x, place: r, intensity: heat(pool, g) };
         }, `move:${x}`, 10000);
       }
     }
@@ -199,7 +232,7 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
             if (h.finished.length || h.positions[0] !== ldr) return null;
             const d = gapL(h, ldr, h.positions[1]);
             if (d < step - 0.5) return null;
-            return { pool: "gap", vars: { a: name(ldr), b: name(h.positions[1]), gap: lengthsWords(d) }, lane: ldr, other: h.positions[1], lengths: d };
+            return { pool: "gap", vars: { a: name(ldr), b: name(h.positions[1]), gap: lengthsWords(d) }, lane: ldr, other: h.positions[1], lengths: d, intensity: heat(keyOf("gap", d), h) };
           });
         }
       }
@@ -217,7 +250,7 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
           if (h.finished.length || h.positions[0] !== ldr || h.positions[1] !== y) return null;
           const d = gapL(h, ldr, y);
           if (d < level) return null;
-          return { pool: "closing", vars: { a: name(y), b: name(ldr), gap: lengthsWords(d) }, lane: y, other: ldr, lengths: d };
+          return { pool: "closing", vars: { a: name(y), b: name(ldr), gap: lengthsWords(d) }, lane: y, other: ldr, lengths: d, intensity: heat("closing", h) };
         });
       }
     }
@@ -234,7 +267,8 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
           if (h.finished.length) return null;
           const d = gapL(h, h.positions[0], h.positions[m]);
           if (d > (n >= 4 ? 1.8 : 1.5)) return null;
-          return { pool: n >= 4 ? "bunch" : "bunch3", vars: { a: name(h.positions[0]), gap: lengthsWords(d) }, lane: h.positions[0], lengths: d };
+          const pool = n >= 4 ? "bunch" : "bunch3";
+          return { pool, vars: { a: name(h.positions[0]), gap: lengthsWords(d) }, lane: h.positions[0], lengths: d, intensity: heat(pool, h) };
         });
       }
     }
@@ -248,7 +282,15 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
         const climbed = S[k - 12].rank[x] - rank[x];
         if (!((closed >= 1.2 * K && gapL(f, ldr, x) <= 5 * K) || (climbed >= 2 && rank[x] <= 3))) continue;
         lastSurge[x] = ms;
-        add(ms, "surge", 7, 800, (t) => (fr(t).finished.length ? null : { pool: "surge", vars: { a: name(x) }, lane: x }), `surge:${x}`, 6000);
+        // in the straight it's the peak; a big field gets "through the field" when it's climbing past them
+        const field = n >= 4 && climbed >= 2;
+        add(ms, "surge", 7, 800, (t) => {
+          const g = fr(t);
+          if (g.finished.length) return null;
+          const r = rankOf(g, x);
+          const pool = lead(g) >= C.homeAt ? "surge.home" : field && r >= 1 ? "surge.field" : "surge";
+          return { pool, vars: { a: name(x), place: ordWord(r) }, lane: x, place: r, intensity: heat(pool, g) };
+        }, `surge:${x}`, 6000);
       }
     }
   }
@@ -266,7 +308,7 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
       add(ms, "fade", 6, 800, (t) => {
         const g = fr(t);
         if (g.finished.length || g.positions[0] === x) return null;
-        return { pool: "fade", vars: { a: name(x), b: name(g.positions[0]) }, lane: x, other: g.positions[0] };
+        return { pool: "fade", vars: { a: name(x), b: name(g.positions[0]) }, lane: x, other: g.positions[0], intensity: heat("fade", g) };
       }, `fade:${x}`, 8000);
     }
   }
@@ -280,7 +322,16 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
     );
   }
   add(first((f) => lead(f) >= C.turnAt), "turn", 6, 1000, (t) => topTwo(t, "turn"));
-  add(first((f) => lead(f) >= C.homeAt), "straight", 6, 900, (t) => topTwo(t, "straight"));
+  add(first((f) => lead(f) >= C.homeAt), "straight", 6, 900, (t) => {
+    const d = topTwo(t, "straight");
+    // the third, when it's in with a shout: the straight's lines naming {c} may be dealt
+    if (d && d.pool === "straight" && n >= 3) {
+      const f = fr(t);
+      const c = f.positions[2];
+      if (gapL(f, f.positions[0], c) <= C.threeLengths) return { ...d, vars: { ...d.vars, c: name(c) } };
+    }
+    return d;
+  });
   // the last strides: who is in front, and whether the second is coming
   add(wc - 3600, "nearLine", 5, 2400, (t) => {
     const d = topTwo(t, "nearLine");
@@ -288,13 +339,15 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
     const before = fr(t - 1000);
     const a = d.lane!;
     const b = d.other!;
-    return gapL(before, a, b) - (d.lengths ?? 0) >= 0.3 * K ? { ...d, pool: "nearLine.closing" } : d;
+    return gapL(before, a, b) - (d.lengths ?? 0) >= 0.3 * K ? { ...d, pool: "nearLine.closing", intensity: heat(keyOf("nearLine.closing", d.lengths ?? 0), fr(t)) } : d;
   });
 
   /* ── the line: only now is the result read ── */
   const atLine = raceFrame(script, wc);
   const w = atLine.finished[0];
-  const second = atLine.positions[1];
+  // the runner-up is the official second (the script's finishing order), never whoever is second
+  // on the line: now and then that one is caught after the line and finishes third
+  const second = script.order.find((l) => l !== w) ?? atLine.positions[1];
   // when the result may be said: a v4 photo freezes on the line and the judge calls it later
   // (molandak/photo.ts), and nobody names the winner before the print does
   const photoPlan = script.photo === true ? photoPlanOf(script, w) : null;
@@ -302,8 +355,19 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
   const printed = photoPlan && photoPlan.lanes[1] === second ? photoPlan.behind[1] : undefined;
   const margin = printed ?? Math.max(0, (1 - atLine.progress[second]) * L);
   const photo = script.photo === true || margin < C.photoLengths;
-  const resultVars = { a: name(w), b: name(second), gap: script.photo === true ? photoLengthsWords(margin) : lengthsWords(margin) };
+  const resultVars: Record<string, string> = { a: name(w), b: name(second), gap: script.photo === true ? photoLengthsWords(margin) : lengthsWords(margin) };
   const result = { lane: w, other: second, lengths: margin, place: 0 };
+  // a photo line never knows the winner: the two in it are named in lane order
+  const photoVars = { x: name(Math.min(w, second)), y: name(Math.max(w, second)) };
+  // the story of the winner's race, from the race so far: from the back half at the bell, or in
+  // front all the way (from the break to the line), an outsider, the favourite
+  const bellAt = laps >= 2 ? first((f) => lead(f) >= (laps - 1) / laps) : Infinity;
+  const atBell = Number.isFinite(bellAt) ? rankOf(raceFrame(script, bellAt), w) : -1;
+  const fromBack = n >= 4 && atBell >= Math.ceil(n / 2);
+  const wire = S.length > 6 && S.slice(6).every((s) => s.f.positions[0] === w);
+  const favLine = w === fav && rng(fnv("line", seed))() < C.favLineShare;
+  const linePool = fromBack ? "line.fromBack" : outsider(w) ? "line.outsider" : wire ? "line.wire" : favLine ? "line.fav" : margin >= 5 ? "line.wide" : "line";
+  const lineVars = fromBack ? { ...resultVars, from: ordWord(atBell) } : resultVars;
   // the result may run a little past the show's tail (COMMENTARY.resultTailMs) rather than be dropped
   const limit = end + Math.max(COMMENTARY.tailMs, COMMENTARY.resultTailMs) * pace;
   const gap = COMMENTARY.gapMs * pace;
@@ -313,7 +377,7 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
     // "it's a photo!" on the line, then the result once it's called: the longest photo line that
     // ends near the call and still leaves room for an average result (else the shortest)
     const results = lengthsOf(RACE_LINES, "result", resultVars);
-    const photos = lengthsOf(RACE_LINES, "photo", resultVars);
+    const photos = lengthsOf(RACE_LINES, "photo", photoVars);
     // (the result must also start while the show is still on)
     const ok = (len: number, res: number) => Math.max(callAt, wc + len * pace + gap) <= end && Math.max(callAt, wc + len * pace + gap) + res * pace <= limit;
     const fitsWith = (res: number) =>
@@ -321,24 +385,25 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
     const photoLen = fitsWith(results[Math.floor(results.length / 2)]) ?? fitsWith(results[results.length - 1]);
     if (photoLen !== undefined) {
       resultAt = Math.max(callAt, wc + photoLen * pace + gap);
-      slots.push({ at: wc, kind: "photo", priority: 10, maxMs: photoLen, write: () => ({ pool: "photo", vars: resultVars, ...result }) });
-      add(resultAt, "result", 10, 1500, () => ({ pool: "result", vars: resultVars, ...result }));
+      slots.push({ at: wc, kind: "photo", priority: 10, maxMs: photoLen, write: (t) => ({ pool: "photo", vars: photoVars, ...result, intensity: heat("photo", fr(t)) }) });
+      add(resultAt, "result", 10, 1500, (t) => ({ pool: "result", vars: resultVars, ...result, intensity: heat("result", fr(t)) }));
     } else {
       // no room for two lines (a short tail, a fast reduced-motion show): one that says both, once
       // it may be said
       resultAt = photoPlan ? callAt : wc;
-      add(resultAt, "result", 10, 600, () => ({ pool: "photoQuick", vars: resultVars, ...result }));
+      add(resultAt, "result", 10, 600, (t) => ({ pool: "photoQuick", vars: resultVars, ...result, intensity: heat("photoQuick", fr(t)) }));
     }
-  } else add(wc, "line", 10, 0, () => ({ pool: margin >= 5 ? "line.wide" : "line", vars: resultVars, ...result }));
+  } else add(wc, "line", 10, 0, (t) => ({ pool: linePool, vars: lineVars, ...result, intensity: heat(linePool, fr(t)) }));
+  // the placings: the official order (the script's), said once they have crossed
   if (n >= 3) {
     add(crossAt(3), "placings", 8, 5000, (t) => {
       const f = fr(t);
       if (f.finished.length < 3) return null;
-      return { pool: "placings", vars: { b: name(f.finished[1]), c: name(f.finished[2]) }, lane: f.finished[1], other: f.finished[2], place: 1 };
+      return { pool: "placings", vars: { b: name(f.finished[1]), c: name(f.finished[2]) }, lane: f.finished[1], other: f.finished[2], place: 1, intensity: heat("placings", f) };
     });
-  } else add(crossAt(2), "placings", 7, 2000, (t) => (fr(t).finished.length < 2 ? null : { pool: "placings.two", vars: { b: name(second) }, lane: second, place: 1 }));
+  } else add(crossAt(2), "placings", 7, 2000, (t) => (fr(t).finished.length < 2 ? null : { pool: "placings.two", vars: { b: name(second) }, lane: second, place: 1, intensity: heat("placings.two", fr(t)) }));
 
-  const calls = schedule(slots, RACE_LINES, seed, end, pace);
+  const calls = schedule(slots, RACE_LINES, seed, end, pace, RACE_TIERS);
 
   /* ── the viewer's pick: a few mentions in the quiet moments, and how it finished ── */
   const pick = opts.pick ?? -1;
@@ -360,21 +425,23 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
       const f = fr(t);
       const r = rankOf(f, pick);
       const g = gapL(f, f.positions[0], pick);
-      if (r === 0) return { pool: "pick.lead", vars: { p }, lane: pick, place: 0 };
+      if (r === 0) return { pool: "pick.lead", vars: { p }, lane: pick, place: 0, intensity: heat("pick.lead", f) };
       const vars = { p, pp: ordWord(r), gap: lengthsWords(g) };
-      if (r <= 2 && g < 3) return { pool: "pick.near", vars, lane: pick, place: r, lengths: g };
-      return { pool: r >= Math.ceil(n * 0.66) ? "pick.back" : "pick.mid", vars, lane: pick, place: r, lengths: g };
+      const pool = r <= 2 && g < 3 ? "pick.near" : r >= Math.ceil(n * 0.66) ? "pick.back" : "pick.mid";
+      return { pool, vars, lane: pick, place: r, lengths: g, intensity: heat(pool, f) };
     },
     {
-      // after the result: in a photo, "your pick has won" mustn't call it first
       // after the result (in a photo, "your pick has won" mustn't call it first), about the best
       // placed of the viewer's selections
       from: Math.max(first((f) => f.finished.includes(best)), resultAt + 1),
       write: (t) => {
-        const r = fr(t).finished.indexOf(best);
+        const f = fr(t);
+        const r = f.finished.indexOf(best);
         if (r < 0) return null;
-        return { pool: r === 0 ? "pick.won" : r <= 2 ? "pick.placed" : "pick.lost", vars: { p: name(best), pp: ordWord(r) }, lane: best, place: r };
+        const pool = r === 0 ? "pick.won" : r <= 2 ? "pick.placed" : "pick.lost";
+        return { pool, vars: { p: name(best), pp: ordWord(r) }, lane: best, place: r, intensity: heat(pool, f) };
       },
     },
+    RACE_TIERS,
   );
 }

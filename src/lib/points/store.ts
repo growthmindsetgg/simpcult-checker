@@ -118,6 +118,12 @@ export interface PointsStore {
   zincrby(key: string, by: number, member: string): Promise<number>;
   smembers(key: string): Promise<string[]>;
   sismember(key: string, member: string): Promise<boolean>;
+  /**
+   * One atomic step: if `refKey` is absent, set it (expiring after `refTtl` s), add 1 to `member`
+   * on the zset `zkey` and keep that zset for `zTtl` s. True when this call counted. A repeat with
+   * the same refKey changes nothing (the weekly board's once-per-round count).
+   */
+  countOnce(a: { refKey: string; refTtl: number; zkey: string; member: string; zTtl: number }): Promise<boolean>;
   readonly persistent: boolean;
 }
 
@@ -177,6 +183,14 @@ if ARGV[11] ~= '' then
   end
 end
 return {1, bal, ''}
+`;
+
+/** KEYS: 1 ref, 2 zset   ARGV: 1 ref ttl, 2 member, 3 zset ttl → 1 counted, 0 already counted */
+const COUNT_ONCE_LUA = `
+if not redis.call('SET', KEYS[1], '1', 'NX', 'EX', tonumber(ARGV[1])) then return 0 end
+redis.call('ZINCRBY', KEYS[2], 1, ARGV[2])
+redis.call('EXPIRE', KEYS[2], tonumber(ARGV[3]))
+return 1
 `;
 
 const asString = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
@@ -321,6 +335,9 @@ export class UpstashStore implements PointsStore {
   }
   async sismember(key: string, member: string) {
     return Number(await this.r.sismember(key, member)) === 1;
+  }
+  async countOnce(a: { refKey: string; refTtl: number; zkey: string; member: string; zTtl: number }) {
+    return Number(await this.r.eval<string[], number>(COUNT_ONCE_LUA, [a.refKey, a.zkey], [String(a.refTtl), a.member, String(a.zTtl)])) === 1;
   }
 }
 
@@ -521,6 +538,15 @@ export class MemoryStore implements PointsStore {
   }
   async sismember(key: string, member: string) {
     return this.read<Set<string>>(key)?.has(member) ?? false;
+  }
+  async countOnce(a: { refKey: string; refTtl: number; zkey: string; member: string; zTtl: number }) {
+    // no await between the check and the writes (atomic, like the Lua)
+    if (this.read(a.refKey) !== undefined) return false;
+    this.write(a.refKey, "1", a.refTtl);
+    const z = this.zset(a.zkey);
+    z.set(a.member, (z.get(a.member) ?? 0) + 1);
+    this.write(a.zkey, z, a.zTtl);
+    return true;
   }
 }
 

@@ -1,0 +1,180 @@
+/* The guest trial's cards (GuestTrial.tsx). Two tones: "paper", a cream pit slip for the solo
+   tables' HUDs (it takes the plaque's place, like their signed-out slip), and "night", for the live
+   room's dark panel. Phones first: everything stacks, keys wrap, 44 px targets. */
+
+.card {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  width: min(520px, 100%);
+  padding: 15px 18px 16px;
+  border-radius: 12px;
+  text-align: left;
+}
+.card[data-tone="paper"] {
+  justify-self: start;
+  color: var(--paper-ink);
+  background: linear-gradient(170deg, var(--paper-hi), var(--paper) 60%, var(--paper-2));
+  box-shadow: 0 20px 24px rgb(12 4 44 / 0.5);
+}
+.card[data-tone="night"] {
+  width: 100%;
+  max-width: none;
+  margin-top: 16px;
+  padding: 16px;
+  color: var(--text);
+  background: rgb(110 84 255 / 0.12);
+  box-shadow: 0 0 0 1px rgb(246 220 149 / 0.22);
+}
+
+.stamp {
+  justify-self: start;
+  padding: 0 8px 2px;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+  font-family: var(--f-display);
+  font-style: italic;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+.card[data-tone="paper"] .stamp {
+  color: var(--stamp);
+}
+.card[data-tone="night"] .stamp {
+  color: var(--neon-hot);
+}
+
+.title {
+  margin: 0;
+  font-family: var(--f-display);
+  font-style: italic;
+  font-weight: 600;
+  font-size: 21px;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.body {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.card[data-tone="paper"] .body {
+  color: var(--paper-ink-2);
+}
+.card[data-tone="night"] .body {
+  color: var(--text-2);
+}
+.result {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-bottom: 4px; /* the keys' skirts */
+}
+
+.form {
+  display: grid;
+  gap: 8px;
+}
+.label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.input {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 16px; /* 16 px: phones don't zoom into the field */
+}
+.card[data-tone="paper"] .input {
+  color: var(--paper-ink);
+  background: #fffaf0;
+  border: 1.5px solid rgb(43 19 32 / 0.35);
+}
+.card[data-tone="night"] .input {
+  color: var(--text);
+  background: rgb(18 5 47 / 0.75);
+  border: 1.5px solid rgb(246 220 149 / 0.3);
+}
+.input:focus-visible {
+  outline: 2px solid var(--neon);
+  outline-offset: 2px;
+}
+.input[aria-invalid="true"] {
+  border-color: var(--paper-bad);
+}
+.card[data-tone="night"] .input[aria-invalid="true"] {
+  border-color: var(--neon);
+}
+.hint {
+  margin: 0;
+  font-size: 12px;
+}
+.error {
+  margin: 0;
+  min-height: 1.2em;
+  font-size: 13px;
+  font-weight: 600;
+}
+.card[data-tone="paper"] .error {
+  color: var(--paper-bad);
+}
+.card[data-tone="night"] .error {
+  color: var(--neon-hot);
+}
+
+.qualifies {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.card[data-tone="paper"] .qualifies {
+  background: rgb(43 19 32 / 0.06);
+}
+.card[data-tone="night"] .qualifies {
+  background: rgb(18 5 47 / 0.55);
+}
+.qualifies strong {
+  font-weight: 700;
+}
+
+/* "guest · name · pretend points": next to the balance, wherever a game shows it */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--lav-ink);
+  background: var(--lav-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 480px) {
+  .card {
+    width: 100%;
+    padding: 14px 14px 15px;
+  }
+  .keys > * {
+    flex: 1 1 auto;
+  }
+}

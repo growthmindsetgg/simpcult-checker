@@ -24,8 +24,15 @@
  * the conductor computes from the show clock each tick (three/crowd/mood.ts), so the sound and the
  * spectators you see move together. No timers outlive `end()`: everything later than "now" is
  * scheduled on the audio clock.
+ *
+ * The commentary booth (ui/speech.ts, tuned in ui/delivery.ts) plays the room under each line: the
+ * crowd ducks under a steady line so it's heard, swells under a takeover and roars under the big
+ * moments (an envelope on top of the mood's level, `boothCue`), with a whoosh, a riser into a peak
+ * and a broadcast sting as its big beat lands (`boothSting`). The PA's synthetic voices give way
+ * while a real commentator has the microphone (`setCommentator`).
  */
 import type { ArenaGameId } from "../config";
+import type { LineCue, StingKind } from "./delivery";
 import { arenaShow } from "./showStore";
 
 export type Venue = "hall" | "pit" | "course";
@@ -161,12 +168,12 @@ export function onMuteChange(f: (m: boolean) => void): () => void {
  * The game whose show has a real English commentator speaking (ui/speech.ts sets it while a voice
  * is live for that show; null when none is). The synthetic PA voices (the ring announcer's
  * walk-out, the race caller) stay quiet for that game's venue so the two don't talk over each
- * other; the crowd, bells, impacts and the referee's count are untouched. Moncock Fight never has
- * one, so its pit always keeps its PA.
+ * other; the crowd, bells, impacts and the referee's count are untouched. Every venue yields the
+ * same way: the hall (Chog Fight), the pit (Moncock Fight) and the course (the Derby).
  */
 let commentatorFor: ArenaGameId | null = null;
 export function setCommentator(g: ArenaGameId | null) {
-  commentatorFor = g && g !== "moncock-fight" ? g : null;
+  commentatorFor = g;
 }
 
 /** a phone or a small device: shorter reverbs, fewer voices */
@@ -557,7 +564,10 @@ type Bed = {
   roarF: BiquadFilterNode[];
   oscs: OscillatorNode[];
   oscGains: GainNode[];
+  /** the crowd's own level (its mood) */
   level: number;
+  /** what it's at with the commentary line's duck or swell on top (lineFxAt) */
+  eff: number;
   timer: number;
   nextStamp: number;
 };
@@ -642,7 +652,7 @@ function ensureBed(): Bed | null {
   br.connect(bg).connect(sum);
   br.start(0, Math.random());
   srcs.push(br, ...oscs);
-  const b: Bed = { venue, srcs, layers, master, tone, roarGain, roarF, oscs, oscGains, level: 0, timer: 0, nextStamp: 0 };
+  const b: Bed = { venue, srcs, layers, master, tone, roarGain, roarF, oscs, oscGains, level: 0, eff: 0, timer: 0, nextStamp: 0 };
   // the room breathes: every beat each layer drifts; claps, whistles, shouts follow the excitement
   b.timer = window.setInterval(() => {
     const cc = live();
@@ -650,14 +660,16 @@ function ensureBed(): Bed | null {
     const t = cc.ac.currentTime;
     const P2 = VENUES[b.venue];
     b.layers.forEach((g, i) => g.gain.setTargetAtTime(P2.bed[i].g * (0.55 + 0.6 * Math.random()), t, 0.35));
+    // the room's bustle follows what it sounds like now (a swell under a big call included)
+    b.eff = effLevel(b, t);
     // the roar voices wander in pitch and drop in and out; the vowel drifts between "ah", "eh" and "ae"
     b.oscs.forEach((o, i) => {
-      o.frequency.setTargetAtTime((120 + Math.random() * 170) * (1 + 0.25 * Math.min(1, b.level)), t, 0.25);
+      o.frequency.setTargetAtTime((120 + Math.random() * 170) * (1 + 0.25 * Math.min(1, b.eff)), t, 0.25);
       b.oscGains[i].gain.setTargetAtTime((Math.random() < 0.8 ? 0.6 : 0.1) / Math.sqrt(b.oscs.length), t, 0.2);
     });
     const vw = [V.a, V.ae, V.e, V.A][Math.floor(Math.random() * 4)];
     b.roarF.forEach((f, j) => f.frequency.setTargetAtTime(vw[j] * 1.08, t, 0.4));
-    const L = b.level;
+    const L = b.eff;
     if (Math.random() < (0.1 + 0.3 * L) * P2.claps) claps(0.05 + Math.random() * 0.2, 2 + Math.floor(Math.random() * (3 + 7 * L)), 0.045 + 0.06 * Math.min(1, L));
     if (L > 0.6 && Math.random() < 0.1 * L * P2.whistle) whistle(Math.random() * 0.25);
     if (Math.random() < P2.shouts * (0.04 + 0.22 * Math.max(0, L - 0.25))) shout(Math.random() * 0.2, 0.7 + 0.6 * Math.min(1, L));
@@ -681,18 +693,48 @@ function ensureBed(): Bed | null {
   return b;
 }
 
+/**
+ * The commentary line's hold on the room (boothCue): the crowd's level is multiplied by `duck`
+ * and has `lift` added, fully from the cue until its hold ends (the gains' own time constants make
+ * the attack), then let go linearly over the release. Audio-clock seconds. Never fed back into the
+ * mood's level: when it ends, the room is wherever the show has taken it.
+ */
+type LineFx = { t0: number; hold: number; release: number; lift: number; duck: number };
+let lineFx: LineFx | null = null;
+
+function lineFxAt(t: number): { lift: number; duck: number } {
+  const f = lineFx;
+  if (!f) return { lift: 0, duck: 1 };
+  const dt = t - f.t0;
+  const k = dt < 0 ? 0 : dt <= f.hold ? 1 : dt < f.hold + f.release ? 1 - (dt - f.hold) / f.release : 0;
+  if (dt >= f.hold + f.release) lineFx = null;
+  return { lift: f.lift * k, duck: 1 - (1 - f.duck) * k };
+}
+
+/** the bed's level at audio time `t`: its mood with the line's duck and swell on top */
+function effLevel(b: Bed, t: number): number {
+  const fx = lineFxAt(t);
+  return Math.max(0, b.level * fx.duck + fx.lift);
+}
+
+/** point the bed's gains at level `eff`, from audio time `t`, with time constant `tc` (s) */
+function aimBed(b: Bed, eff: number, t: number, tc: number) {
+  const P = VENUES[b.venue];
+  b.master.gain.setTargetAtTime(Math.max(0.0001, P.level * Math.min(1.6, eff) + 0.01), t, tc);
+  // an excited crowd is brighter (more voices shouting, fewer talking)
+  b.tone.frequency.setTargetAtTime(P.bright[0] + (P.bright[1] - P.bright[0]) * Math.min(1, eff / 1.2), t, tc + 0.05);
+  b.roarGain.gain.setTargetAtTime(0.55 * Math.max(0, eff - 0.4) ** 1.3, t, tc + 0.05);
+}
+
 /** set the bed's level: `level` 0 (a quiet room) .. 1 (a roar) .. 1.4 (an eruption) */
 function bedLevel(level: number) {
   const b = ensureBed();
   const c = live();
   if (!b || !c) return;
   const t = c.ac.currentTime;
-  const P = VENUES[b.venue];
   b.level = level;
-  b.master.gain.setTargetAtTime(Math.max(0.0001, P.level * Math.min(1.6, level) + 0.01), t, 0.25);
-  // an excited crowd is brighter (more voices shouting, fewer talking)
-  b.tone.frequency.setTargetAtTime(P.bright[0] + (P.bright[1] - P.bright[0]) * Math.min(1, level / 1.2), t, 0.3);
-  b.roarGain.gain.setTargetAtTime(0.55 * Math.max(0, level - 0.4) ** 1.3, t, 0.3);
+  b.eff = effLevel(b, t);
+  aimBed(b, b.eff, t, lineFx ? 0.15 : 0.25);
 }
 
 function stopBed() {
@@ -728,7 +770,7 @@ function pa(at: number, syl: { v: Vowel; on?: Onset; d: number; f: number }[], l
   const c = live();
   if (!c || PA_LEVEL <= 0) return;
   // a real commentator has the microphone (setCommentator)
-  if (commentatorFor && venue !== "pit" && venueOf(commentatorFor) === venue) return;
+  if (commentatorFor && venueOf(commentatorFor) === venue) return;
   const gain = level * PA_LEVEL;
   const ac = c.ac;
   let t = ac.currentTime + at;
@@ -795,6 +837,91 @@ function callerPhrase(at: number, x: number) {
   }));
   // up to ~15 semitones higher by the finish, and a little louder
   pa(at, syl, 0.03 * (1 + 0.4 * x), 112 * 2 ** ((14 * x * x) / 12));
+}
+
+/* ── the booth: the room under the commentary (ui/speech.ts; tuned in ui/delivery.ts) ───────── */
+
+const showMs = () => arenaShow.elapsed();
+
+/**
+ * The room under one commentary line, as it goes on air: the crowd ducks (a steady line, so it's
+ * heard), edges up, swells or roars (an envelope on top of the mood's level that the conductor's
+ * every-tick update keeps), plus a whoosh, a riser into a peak's held breath, and a one-off crowd
+ * rise for a takeover the show has no sound of its own for (a lead change). Silent when muted.
+ */
+export function boothCue(c: LineCue) {
+  const cc = live();
+  if (!cc) return;
+  const t = cc.ac.currentTime;
+  logCue(`booth:${["steady", "lifted", "surge", "peak"][c.intensity]}${c.duck < 1 ? ":duck" : ""}${c.lift > 0 ? `:lift${c.lift}` : ""}${c.swell > 0 ? ":swell" : ""}`, showMs());
+  if (c.duck < 1 || c.lift > 0) {
+    const attack = Math.max(0.03, c.attackMs / 1000);
+    lineFx = { t0: t, hold: attack + c.holdMs / 1000, release: Math.max(0.1, c.releaseMs / 1000), lift: c.lift, duck: c.duck };
+    const b = bed && bed.venue === venue ? bed : null;
+    if (b) {
+      // straight to the line's level (the attack is the gains' time constant), then let go at the
+      // end of the hold even if nothing else updates the room (the ring walks, before the show)
+      for (const p of [b.master.gain, b.tone.frequency, b.roarGain.gain]) p.cancelScheduledValues(t);
+      b.eff = effLevel(b, t);
+      aimBed(b, b.eff, t, attack / 3);
+      aimBed(b, b.level, t + lineFx.hold, lineFx.release / 3);
+    }
+  }
+  // (a line that neither ducks nor lifts leaves the last one's tail to run out)
+  if (c.whoosh) whoosh(0);
+  if (c.riserMs > 0) riser(c.riserMs / 1000);
+  if (c.swell > 0) roar(c.swell);
+}
+
+/** the line on air was cut short or the show stopped: the room lets go of its duck or swell */
+export function boothRelease() {
+  if (!lineFx) return;
+  lineFx = null;
+  const c = live();
+  const b = bed;
+  if (!c || !b) return;
+  const t = c.ac.currentTime;
+  for (const p of [b.master.gain, b.tone.frequency, b.roarGain.gain]) p.cancelScheduledValues(t);
+  b.eff = b.level;
+  aimBed(b, b.level, t, 0.3);
+}
+
+/**
+ * The broadcast sting as a peak line's big beat lands, one per booth: the race caller's bright
+ * "shing" (a TV race graphic), fight night's heavy impact, the boxing booth's tight thump with the
+ * timekeeper's clapper. Dry, not in the venue's room: it's the broadcast, not the building.
+ */
+export function boothSting(kind: StingKind) {
+  const c = live();
+  if (!c) return;
+  logCue(`booth:sting:${kind}`, showMs());
+  if (kind === "impact") {
+    tone(52, 0, 0.9, "sine", 0.5, 28);
+    noise(0, 0.45, 420, 0.7, 0.3, 90, "lowpass");
+    noise(0, 0.05, 2600, 2.2, 0.2);
+    tone(196, 0, 0.16, "square", 0.03, 98);
+    // the hall throws it back
+    noise(0.03, 0.9, 900, 0.8, 0.045, 300, "bandpass", "room", 0.02);
+  } else if (kind === "shing") {
+    tone(72, 0, 0.4, "sine", 0.24, 42);
+    tone(1568, 0, 0.6, "triangle", 0.065, 1610);
+    tone(2349, 0.012, 0.45, "sine", 0.032);
+    noise(0, 0.5, 7000, 0.7, 0.055, 9500, "highpass", "dry", 0.004);
+  } else {
+    tone(84, 0, 0.3, "sine", 0.32, 46);
+    noise(0, 0.05, 1800, 1.4, 0.14);
+    tone(2860, 0.02, 0.28, "sine", 0.026);
+  }
+}
+
+/** a quick sweep of air as a takeover is called */
+function whoosh(at: number) {
+  noise(at, 0.36, 500, 1.1, 0.065, 3200, "bandpass", "dry", 0.14);
+}
+
+/** a rising sweep through a peak's held breath, ending as the voice comes in (`dur` s) */
+function riser(dur: number) {
+  noise(0, dur + 0.05, 900, 0.9, 0.055, 5200, "bandpass", "dry", Math.max(0.01, dur));
 }
 
 /* ── the API ────────────────────────────────────────────────────────────────────────────── */
@@ -947,6 +1074,99 @@ export const sfx = {
     shout(0.3, 1);
     if (venue === "pit") shout(0.55, 1.1);
   },
+  /* ── Chog Fight v3: the wrestling, the pin, the judges (conductor.ts fightCuesV3) ─────── */
+  /** a takedown or a throw hits the mat: the boom of the canvas, the ropes rattling, the room's "ohh" (`power` 0..1) */
+  matSlam(power = 0.7) {
+    const p = Math.max(0.3, Math.min(1, power));
+    tone(64 - 14 * p, 0, 0.55, "sine", 0.55 + 0.3 * p, 30);
+    noise(0, 0.32, 380, 0.7, 0.32 + 0.2 * p, 90, "lowpass");
+    // the ring's boards and the ropes shaking
+    for (let i = 0; i < 4; i++) noise(0.03 + i * 0.045, 0.05, 1100 + i * 180, 3.5, 0.06 * p, undefined, "bandpass", "room");
+    noise(0.02, 0.8, 900, 0.8, 0.04 * p, 260, "bandpass", "room", 0.01);
+    sfx.ohh(0.6 + 0.4 * p);
+  },
+  /** a shot sprawled on and stuffed: a scuffle on the canvas and a few cheers for the defence */
+  stuffed() {
+    noise(0, 0.12, 700, 1.1, 0.2, 260, "lowpass");
+    tone(150, 0, 0.1, "sine", 0.14, 90);
+    claps(0.15, 5, 0.05);
+    shout(0.25, 0.9);
+  },
+  /** up off the ropes: a rush of air and the room rising with the flyer */
+  takeFlight() {
+    whoosh(0);
+    voices({ at: 0.05, dur: 0.9, n: light() ? 6 : 10, f0: [140, 250], glide: 1.25, a: V.o, b: V.a, gain: 0.045, attack: 0.12, release: 0.4, breath: 0.6, formant: 1.08 });
+  },
+  /** a flying move that hits nothing: a body on the canvas and the room wincing */
+  wipeout() {
+    tone(70, 0, 0.4, "sine", 0.45, 34);
+    noise(0, 0.25, 420, 0.8, 0.28, 110, "lowpass");
+    sfx.ooh();
+  },
+  /** one slap of the referee's palm on the canvas (`n` 1..3), the room counting with it, louder each time */
+  pinSlap(n = 1) {
+    const k = Math.max(1, Math.min(3, n)) - 1;
+    noise(0, 0.04, 2200, 1.6, 0.3 + 0.06 * k);
+    tone(150, 0, 0.09, "sine", 0.22, 90);
+    sfx.count(n, k >= 1);
+  },
+  /** a kick-out: the shoulder comes up just in time, the room gasps and roars */
+  kickOut(two = true) {
+    voices({ at: 0, dur: 0.5, n: light() ? 6 : 10, f0: [150, 260], glide: 1.3, a: V.o, b: V.o, gain: 0.05, attack: 0.03, release: 0.25, breath: 0.6, formant: 1.06 });
+    roar(two ? 1.1 : 0.6, 0.2);
+    if (two) stamp(0.25, 0.12);
+  },
+  /** the third slap: the count's last number, the bell rung out, the room erupting (as the KO) */
+  pinFall() {
+    noise(0, 0.05, 2200, 1.6, 0.42);
+    tone(140, 0, 0.12, "sine", 0.3, 80);
+    sfx.count(3, true);
+    bell(0.25, 3, venue === "pit" ? 1420 : 1180);
+    roar(1.5, 0.1);
+    roar(0.9, 1.6);
+    applause(0.5, 4, 0.07);
+  },
+  /** the bell at the end of the last round, rung out; the room on its feet for both */
+  finalBell() {
+    bell(0, 3, venue === "pit" ? 1420 : 1180);
+    roar(0.9, 0.2);
+    applause(0.3, 3, 0.07);
+    whistle(0.7);
+  },
+  /**
+   * Under the judges' cards and the suspense: a low drum roll that builds for `dur` s and stops
+   * dead for the raise (the conductor hushes the crowd bed under it)
+   */
+  drumroll(dur: number) {
+    const d = Math.max(1, Math.min(14, dur));
+    const n = Math.round(d * 9);
+    for (let i = 0; i < n; i++) {
+      const x = i / n;
+      // slow rolls at first, a tight roll at the end; quiet, then up
+      const at = d * (1 - (1 - x) ** 1.35);
+      noise(at, 0.06, 190 + 60 * x, 0.9, 0.04 + 0.1 * x * x, 110, "lowpass");
+      if (i % 3 === 0) tone(62, at, 0.12, "sine", 0.05 + 0.1 * x, 44);
+    }
+  },
+  /** a judge's card read out: one deep drum hit and a murmur */
+  cardThud() {
+    tone(58, 0, 0.5, "sine", 0.4, 36);
+    noise(0, 0.2, 300, 0.8, 0.16, 120, "lowpass");
+    voices({ at: 0.15, dur: 0.8, n: light() ? 5 : 8, f0: [110, 190], glide: 0.95, a: V.er, b: V.U, gain: 0.025, attack: 0.2, release: 0.4, breath: 0.5 });
+  },
+  /** the hand goes up: a brass sting, the room erupting, then a second wave */
+  handRaise() {
+    tone(52, 0, 0.8, "sine", 0.45, 30);
+    for (const [i, f] of [392, 523, 659, 784].entries()) {
+      tone(f, 0.04 + i * 0.05, 0.9, "sawtooth", 0.028, undefined, "room");
+      tone(f * 2, 0.04 + i * 0.05, 0.5, "triangle", 0.02, undefined, "room");
+    }
+    noise(0.05, 0.6, 6500, 0.7, 0.05, 9000, "highpass");
+    roar(1.5, 0.05);
+    roar(1, 1.5);
+    applause(0.4, 4, 0.08);
+    if (venue === "pit") for (let i = 0; i < 4; i++) shout(0.4 + i * 0.3, 1.2);
+  },
   /** a rooster's crow (Moncock): a rising then falling nasal sweep */
   crow() {
     tone(700, 0, 0.18, "sawtooth", 0.05, 1100);
@@ -1019,7 +1239,7 @@ export const sfx = {
 
 export type SoundProbe = {
   log: { at: number; cue: string }[];
-  state: () => { venue: Venue; bed: boolean; level: number; room: Venue | null; ctx: string };
+  state: () => { venue: Venue; bed: boolean; level: number; eff: number; commentator: ArenaGameId | null; room: Venue | null; ctx: string };
   meter: () => { rms: number; peak: number } | null;
 };
 
@@ -1029,7 +1249,7 @@ function devProbe() {
   const buf = new Float32Array(2048);
   w.__arenaSound = {
     log: w.__arenaSound?.log ?? [],
-    state: () => ({ venue, bed: !!bed, level: bed?.level ?? 0, room: ctx?.room?.venue ?? null, ctx: ctx?.ac.state ?? "none" }),
+    state: () => ({ venue, bed: !!bed, level: bed?.level ?? 0, eff: bed?.eff ?? 0, commentator: commentatorFor, room: ctx?.room?.venue ?? null, ctx: ctx?.ac.state ?? "none" }),
     meter: () => {
       const m = ctx?.meter;
       if (!m) return null;
@@ -1049,7 +1269,7 @@ function devProbe() {
 export function logCue(cue: string, at: number) {
   if (!DEV || typeof window === "undefined") return;
   const w = window as Window & { __arenaSound?: SoundProbe };
-  if (!w.__arenaSound) w.__arenaSound = { log: [], state: () => ({ venue, bed: !!bed, level: bed?.level ?? 0, room: null, ctx: ctx?.ac.state ?? "none" }), meter: () => null };
+  if (!w.__arenaSound) w.__arenaSound = { log: [], state: () => ({ venue, bed: !!bed, level: bed?.level ?? 0, eff: bed?.eff ?? 0, commentator: commentatorFor, room: null, ctx: ctx?.ac.state ?? "none" }), meter: () => null };
   const log = w.__arenaSound.log;
   log.push({ at: Math.round(at), cue });
   if (log.length > 400) log.splice(0, log.length - 400);

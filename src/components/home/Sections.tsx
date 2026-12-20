@@ -130,8 +130,8 @@ const POOL_COPY: Record<PoolId, { name: string; body: string }> = {
   monad: {
     name: "Community",
     body: MONAD_CARD_ENABLED
-      ? "Monad Card holders (9%) and active Monad users with 50+ transactions (1%). Say “simp” on X and submit the post. Same split: today’s pot and a season-end bonus."
-      : "Active Monad users with 50+ transactions: say “simp” on X and submit the post. Monad Card holders join when the card opens.",
+      ? "Monad Card holders (9%), and active Monad users with 50+ transactions or holders of a listed NFT or memecoin (1%; the list is on the points page). Say “simp” on X and submit the post. Same split: today’s pot and a season-end bonus."
+      : "Active Monad users with 50+ transactions, and holders of a listed NFT or memecoin (the list is on the points page): say “simp” on X and submit the post. Monad Card holders join when the card opens.",
   },
 };
 

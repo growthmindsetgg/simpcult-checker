@@ -20,12 +20,14 @@ import { verifiedHandle } from "./xhandle";
 import { communityBucket, notEligible, walletProfile } from "./eligibility";
 import { payActivity } from "./activity";
 import { withinLimit } from "./limit";
+import { simpDayTrigger, startSimpDay, undoSimpDay } from "./simpday";
 
 /**
  * Submissions.
  *   x_post      — holders, about Simp Cult → active pool
- *   simp_post   — card holders (→ community 9%) and active Monad users
- *                 (→ community 1%): any post that says "simp"
+ *   simp_post   — card holders (→ community 9%), active Monad users and
+ *                 partner wallets (a listed NFT / memecoin other than Simp
+ *                 Cult) (→ community 1%): any post that says "simp"
  *   alpha       — holders (→ active) and card holders (→ community 9%)
  *   season_post — the final-48h "upcoming season" post, every category.
  *                 Pays nothing itself; it unlocks the season-end 90% share.
@@ -42,7 +44,12 @@ import { withinLimit } from "./limit";
  * back. Alpha still lands in the admin queue.
  *
  * The bucket is fixed at submit time and stored on the submission. Payouts go
- * through `payActivity` (auto-paced, Telegram 3x, 5% wallet cap).
+ * through `payActivity` (auto-paced, Telegram 3x, simp day 2x, 5% wallet cap).
+ * An x_post / simp_post that passes every check above and was posted today
+ * (UTC) switches the wallet's simp day on just before it is paid
+ * (POINTS_CONFIG.simpDaily, simpday.ts), so it counts 2× itself; a refused
+ * payout switches it off again. Admin approvals (alpha, legacy slips) never
+ * switch it on.
  *
  * Daily caps are per wallet AND, for holder kinds, per NFT: each Simp Cult
  * tokenId carries `dailyCap(kind)` submission slots per UTC day, whichever
@@ -80,6 +87,10 @@ export type Submission = {
   // review
   /** points actually paid (after any Telegram multiplier) */
   reward?: number;
+  /** the simp-day factor this payout counted at (only when > 1) */
+  simpDay?: number;
+  /** this post switched the wallet's simp day on */
+  simpDayStarted?: boolean;
   auto?: boolean;
   reviewedBy?: string;
   reviewedAt?: number;
@@ -301,8 +312,8 @@ export async function submit(addr: string, input: SubmitInput): Promise<Submissi
       throw new HttpError(
         403,
         MONAD_CARD_ENABLED
-          ? "Simp posts are for Monad Card holders and active Monad users. Holders use X posts."
-          : "Simp posts are for active Monad users. Holders use X posts.",
+          ? "Simp posts are for community wallets: Monad Card holders, active Monad users and holders of a listed NFT or memecoin. Holders use X posts."
+          : "Simp posts are for community wallets: active Monad users and holders of a listed NFT or memecoin. Holders use X posts.",
         "not_community",
       );
     }
@@ -425,6 +436,8 @@ async function submitPost(
   }
   let giveBack: () => Promise<void> = async () => {};
   let paidOut = false;
+  /** the UTC day this post switched the simp day on (undone if its payout is refused) */
+  let simpDayOn: string | null = null;
   try {
     giveBack = await bumpCap(kind, a, tokens);
     const s: Submission = {
@@ -437,18 +450,31 @@ async function submitPost(
       check: { reachable: true, author: o.authorHandle, keyword: true },
     };
     let paid = 0;
+    let simpDay = 1;
     if (kind === "season_post") {
       await store().set(K.seasonPost(season, a), base.id);
       await store().saddEach(K.seasonPosters(season), [a]);
     } else {
+      // a verified "simp" post from today switches the simp day on, before it's paid: it counts 2× too
+      if (simpDayTrigger(kind, postedAt)) simpDayOn = await startSimpDay(a, { kind, sub: s.id });
       // idempotent on the submission id — a retry can never double-pay
       const r = await payActivity(s.bucket ?? LEGACY_BUCKET[kind], a, defaultReward(kind, season), kind, `sub:${s.id}`, {
         submission: s.id,
       });
       paid = r.entry.amount;
+      simpDay = r.simpDay;
     }
     paidOut = true;
-    const done: Submission = { ...s, status: "approved", reward: paid, auto: true, reviewedBy: "auto", reviewedAt: Date.now() };
+    const done: Submission = {
+      ...s,
+      status: "approved",
+      reward: paid,
+      auto: true,
+      reviewedBy: "auto",
+      reviewedAt: Date.now(),
+      ...(simpDay > 1 ? { simpDay } : {}),
+      ...(simpDayOn ? { simpDayStarted: true } : {}),
+    };
     await save(done);
     // the wallet's slips only: the admin's "reviewed" list is for human calls
     await store().zadd(K.subsUser(a), done.createdAt, done.id);
@@ -459,6 +485,7 @@ async function submitPost(
     if (!paidOut) {
       await store().del(K.tweet(parsed.id));
       await giveBack();
+      if (simpDayOn) await undoSimpDay(a, base.id, simpDayOn).catch(() => {});
       if (kind === "season_post" && (await store().get<string>(K.seasonPost(season, a))) === base.id) {
         await store().del(K.seasonPost(season, a));
       }

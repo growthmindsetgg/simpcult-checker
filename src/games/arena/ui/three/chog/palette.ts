@@ -56,3 +56,25 @@ export const MOUTH = { theta: 1.9 } as const;
 
 /** a fighter's stance offset from the ring centre along the fight line */
 export const STANCE_X = 0.58;
+
+/**
+ * The torso's lathe profile, [radius, height] from the bottom of the hips to the neck (chog space;
+ * the body is then squeezed to 0.9 front to back): a firm waist under the trunks, a deep chest and
+ * square shoulders into a short thick neck. The rig builds the body from it, the wardrobe fits the
+ * singlet to it.
+ */
+export const BODY_PROFILE: readonly (readonly [number, number])[] = [
+  [0, 0.17],
+  [0.09, 0.175],
+  [0.15, 0.2],
+  [0.185, 0.26],
+  [0.196, 0.36],
+  [0.197, 0.46],
+  [0.21, 0.56],
+  [0.222, 0.65],
+  [0.216, 0.73],
+  [0.185, 0.8],
+  [0.13, 0.87],
+  [0.1, 0.92],
+  [0.0, 0.96],
+];

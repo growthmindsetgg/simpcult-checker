@@ -12,9 +12,11 @@
  *    The Baron's gold chain, Thunder Spur's taped spurs, Saber's eyepatch, Dawn Caller's sash,
  *    Ember's sweatband, Gale's earring).
  *  - Chog only: a chog never wears an award (medal, crown, title belt) in the ring. `chog` is drawn
- *    from CHOG_GEAR; `walkout` is what it wears (or carries) down the aisle and hands to its corner
- *    before the bell (a satin robe, a towel, Brick's title belt over the shoulder). The winner's
- *    medal is hung on it only after the result is announced (chog/ringside.ts `awardAt`).
+ *    from CHOG_GEAR; `walkout` is what it wears down the aisle and hands to its corner before the
+ *    bell (a satin robe, a towel, Midnight's hoodie). The title belt over the shoulder is the
+ *    favourite's, whoever that is on the night (chog/world.ts, by the tale of the tape's billing).
+ *    The winner's medal is hung on it only after the result is announced (chog/ringside.ts
+ *    `awardAt`). Its fight kit (trunks, gloves, boots) is chog/outfit.ts.
  *  - `comb`: Moncock's comb height (1 = the stock comb).
  *  - `scale`: the whole fighter, about ±6%.
  *  - `quirk`: the idle and guard stance only (bob amplitude and tempo, a lean, hand height, a head
@@ -26,8 +28,8 @@
 /** what a chog may wear in the ring: fight gear, never an award */
 export const CHOG_GEAR = ["headband", "earrings", "eyepatch", "scarf", "wraps", "collar", "beads", "mouthguard"] as const;
 export type ChogGear = (typeof CHOG_GEAR)[number];
-/** worn or carried on the walk-out only, handed to the corner before the bell */
-export const CHOG_WALKOUT = ["robe", "towel", "beltCarry"] as const;
+/** worn or carried on the walk-out only, handed to the corner before the bell (`beltCarry`: the favourite's title belt, on top of its own) */
+export const CHOG_WALKOUT = ["robe", "towel", "beltCarry", "hoodie"] as const;
 export type ChogWalkout = (typeof CHOG_WALKOUT)[number];
 /** awards: only ever on the winner, and only once the result has been announced */
 export const CHOG_AWARDS = ["medal", "crown", "champBelt"] as const;
@@ -80,9 +82,9 @@ const CHOG_LOOKS: Record<string, Entry> = {
   "chog-iron": { hue: -16, light: -0.07, sat: 0.92, scale: 1.05, chog: "wraps", walkout: "robe", quirk: q(0.7, 0.9, 0.04, 0.08, 0) },
   "chog-velvet": { hue: 7, light: 0.11, sat: 0.95, scale: 0.95, chog: "scarf", walkout: "robe", quirk: q(1.1, 0.95, -0.03, -0.06, -0.06) },
   "chog-spike": { hue: -16, light: 0.08, sat: 1.05, scale: 1.0, chog: "collar", walkout: "robe", quirk: q(1.3, 1.14, 0.02, 0.05, 0.04) },
-  "chog-midnight": { hue: -6, light: -0.13, sat: 0.9, scale: 1.02, chog: "eyepatch", walkout: "robe", quirk: q(0.8, 0.88, 0.05, 0.07, -0.04) },
+  "chog-midnight": { hue: -6, light: -0.13, sat: 0.9, scale: 1.02, chog: "eyepatch", walkout: "hoodie", quirk: q(0.8, 0.88, 0.05, 0.07, -0.04) },
   "chog-sugar": { hue: 21, light: 0.12, sat: 1.12, scale: 0.94, chog: "headband", walkout: "towel", quirk: q(1.35, 1.12, -0.04, -0.08, 0.07) },
-  "chog-brick": { hue: 7, light: -0.09, sat: 1.0, scale: 1.06, chog: "mouthguard", walkout: "beltCarry", quirk: q(0.75, 0.92, 0.06, 0.1, 0) },
+  "chog-brick": { hue: 7, light: -0.09, sat: 1.0, scale: 1.06, chog: "mouthguard", walkout: "robe", quirk: q(0.75, 0.92, 0.06, 0.1, 0) },
   "chog-zen": { hue: 2, light: 0.0, sat: 0.7, scale: 0.98, chog: "beads", walkout: "towel", quirk: q(0.6, 0.85, -0.01, 0, -0.03) },
 };
 
@@ -131,7 +133,7 @@ function hashed(id: string): Look {
     comb: span(0.8, 1.3),
     quirk: q(span(0.7, 1.3), span(0.88, 1.12), span(-0.04, 0.05), span(-0.07, 0.08), span(-0.05, 0.05)),
     // off its own hash, so it never shifts the draws above
-    walkout: hash(`${id}:walkout`) % 2 ? "robe" : "towel",
+    walkout: (["towel", "robe", "hoodie"] as const)[hash(`${id}:walkout`) % 3],
   };
 }
 

@@ -13,10 +13,13 @@
  *   openAt ─── betting (betMs) ─── lockAt ─── the show ─── result (~15 s) ─── closeAt = the game's next openAt
  *
  * Fairness: a round's server seed is HMAC(secret, "<tag>:<game>:<slot>") (server only). Its sha256
- * is public from the moment the round opens and fixes the lineup and odds (engine.lineupFor). The
- * winner and the show use the same commit–reveal as solo rounds (fair.winnerFor / scriptFor) with
- * a public client seed "live-<game>-<slot>" and nonce = slot; the seed is revealed at the lock,
- * when betting has closed, so anyone can re-check the round with fair.verifyRound.
+ * is public from the moment the round opens and fixes the lineup and odds (liveLineup: the game's
+ * engine.lineupFor, or engine.lineupForDerbyV4 for a v4 Derby round). The winner and the show use
+ * the same commit–reveal as solo rounds (fair.winnerFor / scriptFor) with a public client seed
+ * "live-<game>-<slot>" and nonce = slot; the seed is revealed at the lock, when betting has closed,
+ * so anyone can re-check the round with fair.verifyRound: give it the round's `slot` (or just its
+ * live client seed and nonce, which it recognises) and it derives the round's own lineup and the
+ * payout rule of its lock time.
  */
 import { BET_STEPS, type ArenaGameId } from "../config";
 import { lineupFor, lineupForDerbyV4, type Lineup } from "../engine";
@@ -36,7 +39,11 @@ export const LIVE = {
   epoch: Date.UTC(2026, 11, 18, 0, 0, 0),
   /** where in the cycle each game's betting closes and its show starts */
   lockOffsetMs: { "chog-fight": 0, "molandak-race": 123_000, "moncock-fight": 176_000 } satisfies Record<LiveGame, number>,
-  /** the longest each game's show can run (fights are always 110.2 s; a race is ≤ 39.8 s); the sim checks it */
+  /**
+   * the longest each game's show can run (a v2 fight is always 110.2 s; a Chog v3 fight 27–109.2 s,
+   * by how and when it ends; a race is ≤ 39.8 s); the sim checks it. The window stays the same
+   * for a short show: the next betting window opens on the fixed cycle either way.
+   */
   showMaxMs: { "chog-fight": 110_200, "molandak-race": 40_000, "moncock-fight": 110_200 } satisfies Record<LiveGame, number>,
   /** domain separation for the round seed; bump if the derivation ever changes */
   tag: "simp-arena-live:v2",
@@ -56,7 +63,52 @@ export const LIVE = {
    * runs the new code well before the first v4 round opens.
    */
   derbyV4: { at: Date.UTC(2026, 11, 20, 6, 30, 0), lockOffsetMs: 114_000, betMs: 232_000, showMaxMs: 57_500 },
+  /**
+   * The weekly game board's round count (POINTS_CONFIG.gameWeek.minRounds, the rounds tie-break):
+   * a live round locking at or after this moment counts for a wallet once, at settlement, and only
+   * if one of its stakes ran to the result (won or lost). A round whose stakes were all cancelled,
+   * voided or refunded counts nothing, so bet-then-cancel can't reach the minimum at zero risk.
+   * Earlier rounds were counted by their stake-0 debit, as before (so none counts twice). Set to
+   * 13:15 UTC on 2026-12-20 (v0.5.0), about an hour after the deploy that shipped it: the deploy must land
+   * before it (a round's debits run on the new code); move it later if a deploy slips, never earlier
+   * than a deploy. Same moment as config.EXACT_PAYOUT_AT.
+   */
+  roundsCountAt: Date.UTC(2026, 11, 20, 13, 15, 0),
+  /**
+   * Chog Fight v3 (script version 5: KO, pin or decision; 24 s rounds, 5–8 s breaks; CHOG_V3 in
+   * config.ts), for Chog rounds locking at or after `at` (slot `chogV3Slot`); earlier Chog rounds
+   * re-derive the v2 fight they were shown with, and Moncock keeps v2 for good. The show still
+   * fits showMaxMs["chog-fight"] (at most 109.2 s). Set to 13:15 UTC on 2026-12-20 (v0.5.0, a Chog
+   * lock), about an hour after the deploy that shipped it, with the payout and round-count switches;
+   * never earlier than a deploy (a round's show must be derived by the code that shows it), and never
+   * moved once a v5 round has aired.
+   */
+  chogV3: { at: Date.UTC(2026, 11, 20, 13, 15, 0) },
 } as const;
+
+/**
+ * DEV ONLY: the Chog v3 cutover moved by NEXT_PUBLIC_CHOG_V3_AT (ms since 1970, or an ISO date such
+ * as 2026-12-20T09:00:00Z), to try v3 on `next dev` before the real cutover (set it in .env.local
+ * and restart the dev server). Read only when NODE_ENV is "development": a production build
+ * (`next build`/`next start`, every Vercel deploy, previews included), the tests ("test") and a
+ * bare script (unset) always get the real `at`. Next.js inlines both variables into the server and
+ * the browser bundles alike, so both derive the same version.
+ */
+export function chogV3AtFrom(env: { NODE_ENV?: string; NEXT_PUBLIC_CHOG_V3_AT?: string }, at: number = LIVE.chogV3.at): number {
+  if (env.NODE_ENV !== "development") return at;
+  const raw = env.NEXT_PUBLIC_CHOG_V3_AT?.trim();
+  if (!raw) return at;
+  const ms = /^\d+$/.test(raw) ? Number(raw) : Date.parse(raw);
+  return Number.isFinite(ms) ? ms : at;
+}
+/** the env as built (each name written out in full, so Next.js inlines it; `process` may not exist outside Next) */
+function builtEnv(): { NODE_ENV?: string; NEXT_PUBLIC_CHOG_V3_AT?: string } {
+  try {
+    return { NODE_ENV: process.env.NODE_ENV, NEXT_PUBLIC_CHOG_V3_AT: process.env.NEXT_PUBLIC_CHOG_V3_AT };
+  } catch {
+    return {};
+  }
+}
 
 /**
  * Betting on a live round (all three games): up to `maxPicks` different contestants, each topped up
@@ -76,6 +128,12 @@ export const LIVE_BETS = {
   cancelGraceMs: 1_500,
   /** one wallet's bet requests on a round run one at a time (a short lock; a stuck one expires) */
   lockSec: 10,
+  /**
+   * a request stops writing (and asking the ledger) once it has held that lock this long, well
+   * inside lockSec; its writes are also fenced by the lock in the store, and the bet and cancel
+   * routes are killed at maxDuration (8 s): no stake write can land after the request lost the lock
+   */
+  lockBudgetMs: 6_000,
 } as const;
 
 /** the first Derby round on the v4 rules */
@@ -88,9 +146,19 @@ export const lockOffsetOf = (game: LiveGame, slot: number): number => (isDerbyV4
 export const betMsOf = (game: LiveGame, slot: number): number => (isDerbyV4(game, slot) ? LIVE.derbyV4.betMs : LIVE.betMs[game]);
 export const showMaxOf = (game: LiveGame, slot: number): number => (isDerbyV4(game, slot) ? LIVE.derbyV4.showMaxMs : LIVE.showMaxMs[game]);
 
-/** the show generator version for a round (fair.scriptFor's `version`) */
-export const liveScriptVersion = (game: LiveGame, slot: number): 2 | 3 | 4 =>
-  game !== "molandak-race" ? 3 : isDerbyV4(game, slot) ? 4 : slotInfo(game, slot).lockAt < LIVE.raceV3At ? 2 : 3;
+/** the first Chog round (by lock time) of a v3 cutover at `at` */
+export const chogV3SlotFor = (at: number): number => Math.ceil((at - LIVE.epoch - LIVE.lockOffsetMs["chog-fight"]) / LIVE.cycleMs);
+/** the first Chog round on v3 (= chogV3SlotFor(LIVE.chogV3.at), unless a dev build moved it) */
+export const chogV3Slot = chogV3SlotFor(chogV3AtFrom(builtEnv()));
+/** a Chog round on v3 (script version 5) */
+export const isChogV3 = (game: string, slot: number, from: number = chogV3Slot) => game === "chog-fight" && slot >= from;
+
+/**
+ * the show generator version for a round (fair.scriptFor's `version`): Chog v3 is 5 (from
+ * `chogFrom`, the cutover slot; pass chogV3SlotFor(LIVE.chogV3.at) to ignore a dev override)
+ */
+export const liveScriptVersion = (game: LiveGame, slot: number, chogFrom: number = chogV3Slot): 2 | 3 | 4 | 5 =>
+  isChogV3(game, slot, chogFrom) ? 5 : game !== "molandak-race" ? 3 : isDerbyV4(game, slot) ? 4 : slotInfo(game, slot).lockAt < LIVE.raceV3At ? 2 : 3;
 
 /** a live round's lineup and odds, from its public commitment (v4 Derby rounds draw theirs from the v4 stable) */
 export const liveLineup = (game: LiveGame, slot: number, hash: string): Lineup => (isDerbyV4(game, slot) ? lineupForDerbyV4(hash) : lineupFor(game, hash));

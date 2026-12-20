@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BET_STEPS, DEFAULT_BET } from "../config";
 import type { Action } from "../engine";
 import { CLIENT_SEED_RE, randomHex, verifyHand } from "../fair";
@@ -9,6 +9,9 @@ import { sayTotal, type TableView } from "../view";
 import { chipsFor, emitFx, getScene, presentDeal, presentStep, sceneFromView, setScene, T, type TableFx } from "./scene";
 import { loadMuted, setMuted as persistMuted, sfx, unlockAudio } from "./sound";
 import { toast } from "@/components/Toast";
+import { GUEST_TRIAL, guestCanPlay, guestPhase, guestStore } from "../../shared/guest";
+import { lockGuestAfter, useGuestLock, useGuestSession, useSignedInAs } from "../../shared/useGuest";
+import { guestBlackjack } from "./guestBlackjack";
 
 /**
  * All of 21's client logic, with no opinion about how the table is drawn.
@@ -134,6 +137,29 @@ export function useBlackjack() {
   /** the last settled hand's result, for the plaque ("+150", "−50", "push") */
   const [lastNet, setLastNet] = useState<number | null>(null);
 
+  /**
+   * Guest mode (games/shared/guest.ts): the server says signed out and a guest try is started (or
+   * its hand is under way here), so the table runs here (./guestBlackjack) for pretend points;
+   * nothing is sent. One hand, doubles and splits included: the try locks once its result has been
+   * on screen (`guestShowing` until then).
+   */
+  const guest = useGuestSession();
+  const guestApi = useMemo(() => guestBlackjack(guestStore), []);
+  const guestRef = useRef(false);
+  const [guestMode, setGuestMode] = useState(false);
+  const [guestShowing, setGuestShowing] = useState(false);
+  const guestUnlock = useRef<(() => void) | null>(null);
+  useGuestLock(guest, guestShowing);
+  useEffect(() => () => guestUnlock.current?.(), []);
+  /** a guest's hand is over and its result has been on screen for `ms`: lock the try (after the hold) */
+  const guestAfter = (ms: number) => {
+    if (!guestRef.current) return;
+    guestUnlock.current?.();
+    guestUnlock.current = lockGuestAfter(ms + GUEST_TRIAL.resultHoldMs, () => {
+      if (alive.current) setGuestShowing(false);
+    });
+  };
+
   const pick = (set: readonly string[]) => set[lineTurn.current++ % set.length];
   const quick = () => reduceMotionRef.current;
   const reduceMotionRef = useRef(false);
@@ -162,7 +188,7 @@ export function useBlackjack() {
   }, []);
 
   const loadState = useCallback(async () => {
-    const r = await api<BlackjackState>("/api/games/blackjack/state");
+    const r = guestRef.current ? await guestApi.state() : await api<BlackjackState>("/api/games/blackjack/state");
     if (!alive.current) return;
     if (r.ok) {
       setBalance(r.data.balance);
@@ -179,12 +205,35 @@ export function useBlackjack() {
       }
     } else if (r.status === 401) setStatus("signedOut");
     else setStatus("error");
-  }, []);
+  }, [guestApi]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount
-    void loadState();
+    void loadState(); // fetch on mount
   }, [loadState]);
+
+  // signed out, and a guest try that can still deal here (or a guest hand to finish): switch to
+  // the local table (no request); a hand under way comes back as it stood, like the server's
+  useEffect(() => {
+    if (status !== "signedOut" || guestRef.current || !guestCanPlay(guest, "blackjack")) return;
+    guestRef.current = true;
+    /* eslint-disable react-hooks/set-state-in-effect -- entering guest mode once the server has said signed out */
+    setGuestMode(true);
+    if (guestPhase(guest) === "playing") setGuestShowing(true);
+    void loadState();
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [status, guest, loadState]);
+
+  // signed in from this page (the menu's sign-in) after /state said signed out: back to the real
+  // table, guest try or not (real points from here; the guest try stays used or unused as it was)
+  const signedInAs = useSignedInAs();
+  useEffect(() => {
+    if (!signedInAs || (status !== "signedOut" && !guestRef.current)) return;
+    guestRef.current = false;
+    setGuestMode(false);
+    setGuestShowing(false);
+    void loadState();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new sign-in moves it
+  }, [signedInAs]);
 
   useEffect(() => {
     if (status !== "error") return;
@@ -263,12 +312,15 @@ export function useBlackjack() {
     else if (v.fx === "push") sfx.push();
     else if (t.hands.every((h) => h.total > 21)) sfx.bust();
     else sfx.lose();
-    if (v.net > 0 && (v.fx === "blackjack" || v.net >= t.bet * 2)) {
+    const bannered = v.net > 0 && (v.fx === "blackjack" || v.net >= t.bet * 2);
+    if (bannered) {
       const key = Date.now();
       setBanner({ title: v.fx === "blackjack" ? "blackjack" : "the table pays", amount: v.net, key });
       // only clear this banner: a quick next hand may already show its own
       setTimeout(() => alive.current && setBanner((b) => (b?.key === key ? null : b)), 3200);
     }
+    // a guest's hand: its result is on the table now; the try locks once it has been seen
+    guestAfter(bannered ? 3200 : 0);
     if (h.serverSeed && h.actions) {
       setRecent((prev) =>
         [
@@ -322,13 +374,18 @@ export function useBlackjack() {
 
   const canAfford = serverBalance >= bet;
   const seedValid = CLIENT_SEED_RE.test(clientSeed);
-  const canDeal = status === "ready" && !busy && !live && !!hash && nonce !== null && canAfford && seedValid;
+  /** a guest's one hand is still to come */
+  const guestReady = !guestMode || guestPhase(guest) === "ready";
+  const canDeal = status === "ready" && !busy && !live && !!hash && nonce !== null && canAfford && seedValid && guestReady;
 
   // ── deal ──────────────────────────────────────────────────────────────────
   const deal = async () => {
     if (busyRef.current || !canDeal || !hash || nonce === null) return;
+    // a guest: storage as it is now (another tab or page may have used the try)
+    if (guestRef.current && guestPhase(guestStore.get()) !== "ready") return;
     busyRef.current = true;
     setBusy(true);
+    if (guestRef.current) setGuestShowing(true);
     // whatever happens (a thrown error, a remount mid-hand), the table never stays locked
     let failed = false;
     try {
@@ -341,10 +398,13 @@ export function useBlackjack() {
       const seedNow = clientSeed;
       setClientSeed(newSeed());
       let sentNonce = nonce;
-      let r = await send<HandResponse>("/api/games/blackjack/deal", { bet, clientSeed: seedNow, serverSeedHash: hash, nonce });
+      // a guest's hand is dealt here, by the local table (nothing sent)
+      const dealOn = (seed: string, h: string, n: number) =>
+        guestRef.current ? guestApi.deal(bet, seed, h, n) : send<HandResponse>("/api/games/blackjack/deal", { bet, clientSeed: seed, serverSeedHash: h, nonce: n });
+      let r = await dealOn(seedNow, hash, nonce);
       if (!r.ok && r.err.code === "stale-commit" && r.err.serverSeedHash && typeof r.err.nonce === "number") {
         sentNonce = r.err.nonce;
-        r = await send<HandResponse>("/api/games/blackjack/deal", { bet, clientSeed: newSeed(), serverSeedHash: r.err.serverSeedHash, nonce: r.err.nonce });
+        r = await dealOn(newSeed(), r.err.serverSeedHash, r.err.nonce);
       }
       if (!alive.current) return;
       if (!r.ok) {
@@ -358,6 +418,7 @@ export function useBlackjack() {
           setSay(LINES.idle);
           toast.bad("that hand didn’t deal", r.err.error);
         }
+        if (r.err.code !== "hand-live") setGuestShowing(false);
         busyRef.current = false;
         setBusy(false);
         return;
@@ -400,11 +461,15 @@ export function useBlackjack() {
     }
     busyRef.current = true;
     setBusy(true);
+    // a guest's hand on this page: its result is shown here, so the try locks after it (not before)
+    if (guestRef.current) setGuestShowing(true);
     let failed = false;
     try {
       unlockAudio();
       if (cost) setBalance(serverBalance - cost);
-      const r = await send<HandResponse>("/api/games/blackjack/action", { handId: hand.handId, seq: hand.table.seq, action });
+      const r = guestRef.current
+        ? await guestApi.action(hand.handId, hand.table.seq, action)
+        : await send<HandResponse>("/api/games/blackjack/action", { handId: hand.handId, seq: hand.table.seq, action });
       if (!alive.current) return;
       if (!r.ok) {
         setBalance(serverBalance);
@@ -443,7 +508,10 @@ export function useBlackjack() {
   const doubleCost = live ? hand!.table.hands[hand!.table.active]?.bet ?? 0 : 0;
 
   return {
-    status,
+    // signed out with a guest try that can play here: "loading" for the moment it takes to switch
+    status: status === "signedOut" && guestCanPlay(guest, "blackjack") ? ("loading" as const) : status,
+    /** the guest try (games/shared/guest.ts): `mode` the table runs locally; `showing` this page's hand is still on screen */
+    guest: { mode: guestMode, session: guest, phase: guestPhase(guest), showing: guestShowing },
     balance,
     serverBalance,
     bet,

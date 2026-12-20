@@ -173,7 +173,7 @@ export function JoinFlow() {
             n={2}
             step={step}
             title={tg.data && !tg.data.holder ? "Add your X" : "Add Telegram"}
-            note={tg.data && !tg.data.holder ? "For Monad users and card holders" : "Optional, 3× points"}
+            note={tg.data && !tg.data.holder ? "For Monad users, card and list holders" : "Optional, 3× points"}
             summary={link ? <>@{link.handle} · 3× on</> : skipped ? "Done" : null}
           >
             {tg.isLoading ? (
@@ -849,7 +849,13 @@ function XHandleForm({ onDone, onSkip }: { onDone: () => void; onSkip: () => voi
       }}
     >
       <p className="text-sm leading-relaxed text-dim">
-        Part of the Monad community onchain, or hold a Monad card? Add your X (Twitter) username. No Telegram needed.
+        Part of the Monad community onchain (50+ transactions), holding a Monad card, or holding one of the listed NFTs or
+        memecoins (the list is on the{" "}
+        <Link href="/portal" className="link">
+          points page
+        </Link>
+        )? Add your X (Twitter) username. No Telegram
+        needed.
       </p>
       <label htmlFor={`${ids}-x`} className="t-label block">
         X username

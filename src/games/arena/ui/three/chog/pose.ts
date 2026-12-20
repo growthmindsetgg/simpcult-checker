@@ -15,6 +15,7 @@ import type { BlowKind } from "../../../engine";
 import { FIGHT, fightFrame, type FightFrame, type FightPlan, type TimedEvent } from "../../timeline";
 import { stagingAt, type Staging } from "../fight/director";
 import { staminaAt } from "../fight/stamina";
+import { staminaV3 } from "./v3";
 import { EXPR, type Expression } from "./textures";
 
 export type Arm = { pitch: number; inward: number; spread: number; reach: number };
@@ -87,8 +88,8 @@ export const smooth = (a: number, b: number, x: number) => {
   const t = clamp01((x - a) / (b - a));
   return t * t * (3 - 2 * t);
 };
-const inOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-const outCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+export const inOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+export const outCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 
 /* ── idle stances ─────────────────────────────────────────────────────────────────────────── */
 
@@ -193,7 +194,7 @@ export const powerOf = (e: { kind: BlowKind; dmg?: number; power?: number; down?
   return Math.min(1.3, Math.max(0.4, base) + (e.down || e.ko ? 0.25 : 0));
 };
 
-function attack(o: Pose, b: Blow, w: number, p: number) {
+export function attack(o: Pose, b: Blow, w: number, p: number) {
   const ant = inOut(clamp01(w / 0.3));
   const s = Math.pow(clamp01((w - 0.3) / (HIT_AT - 0.3)), 1.6);
   const rec = inOut(clamp01((w - HIT_AT) / 0.5));
@@ -273,7 +274,7 @@ function attack(o: Pose, b: Blow, w: number, p: number) {
  * knockback, eyes shut, the hurt face. `final`: the last blow, which never recovers (the KO
  * fall picks up from here).
  */
-function react(o: Pose, b: Blow, w: number, p: number, final: boolean, fatigue = 0) {
+export function react(o: Pose, b: Blow, w: number, p: number, final: boolean, fatigue = 0) {
   if (w < HIT_AT) {
     // sees it coming too late: the eyes go wide and the gloves start up, not in time
     const read = smooth(0.18, HIT_AT, w);
@@ -341,7 +342,7 @@ function react(o: Pose, b: Blow, w: number, p: number, final: boolean, fatigue =
 /* ── the other beats ──────────────────────────────────────────────────────────────────────── */
 
 /** the guard tightens: gloves together in front of the face, chin tucked; a shove on contact */
-function block(o: Pose, w: number, p: number) {
+export function block(o: Pose, w: number, p: number) {
   const up = smooth(0.12, 0.38, w) * (1 - smooth(0.7, 0.98, w));
   o.aN.pitch += up * (-2.3 - o.aN.pitch);
   o.aF.pitch += up * (-2.4 - o.aF.pitch);
@@ -361,7 +362,7 @@ function block(o: Pose, w: number, p: number) {
 }
 
 /** a slip: bob under a hook, sway off a jab or a kick; the smug look */
-function dodge(o: Pose, kind: BlowKind, w: number, side: number) {
+export function dodge(o: Pose, kind: BlowKind, w: number, side: number) {
   const k = smooth(HIT_AT - 0.22, HIT_AT - 0.02, w) * (1 - smooth(HIT_AT + 0.14, 0.92, w));
   if (kind === "hook" || kind === "slam") {
     o.sq -= 0.13 * k;
@@ -442,7 +443,7 @@ function taunt(o: Pose, u: number, t: number) {
 }
 
 /** on the canvas (a knockdown or the KO): flat on the back, turned toward the camera */
-function floored(o: Pose, amount: number, t: number) {
+export function floored(o: Pose, amount: number, t: number) {
   const a = amount;
   o.fall += (1.38 - o.fall) * a;
   o.fallYaw += (0.75 - o.fallYaw) * a;
@@ -506,7 +507,8 @@ const flo = new Pose();
 export function showPoses(out: [Pose, Pose], plan: FightPlan, winner: number, ms: number, t: number, pick: number, settle = false, quirks: readonly [Quirk, Quirk] = [NO_QUIRK, NO_QUIRK]): ShowSample {
   const f = fightFrame(plan.script, Math.max(0, ms));
   const st = stagingAt(plan, f, ms);
-  const sample: ShowSample = { frame: f, stage: st, ev: st.ev, w: 0, stamina: staminaAt(plan, ms) };
+  // v3 (Chog Fight v3): the wrestling and the dives cost gas too (chog/v3.ts); v2 as it always was
+  const sample: ShowSample = { frame: f, stage: st, ev: st.ev, w: 0, stamina: plan.v3 ? staminaV3(plan, ms) : staminaAt(plan, ms) };
   const fat: [number, number] = [0, 0];
   for (const s of [0, 1] as const) fat[s] = clamp01(Math.max(st.tired[s] * 0.7, (0.85 - sample.stamina[s]) / 0.75));
 
@@ -665,7 +667,7 @@ function koPoses(out: [Pose, Pose], plan: FightPlan, f: FightFrame, winner: numb
 }
 
 /** the KO drop, from the contact on: over backwards, a bounce on landing, out cold */
-function koFall(L: Pose, fromHit: number, t: number) {
+export function koFall(L: Pose, fromHit: number, t: number) {
   const fallT = clamp01(fromHit / 900);
   floored(L, fallT * fallT, t);
   const landAt = 900;

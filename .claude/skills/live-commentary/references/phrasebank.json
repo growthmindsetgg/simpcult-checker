@@ -1,0 +1,6870 @@
+{
+ "_about": {
+  "what": "Commentary lines for the simp arena live games, by game and pool. Each line: text with {placeholders} and the tier (heat) it is written for.",
+  "tiers": {
+   "0": "steady: informative, normal run of play",
+   "1": "lifted: something is building",
+   "2": "surge: a takeover, a big move or shot",
+   "3": "peak: finish, photo, knockdown, KO, result"
+  },
+  "pools": "The keys of molandak-race / chog-fight / chog-walkout / moncock-fight are EXACTLY the engine's pool keys (raceLines.ts, fightLines.ts, walkout.ts; Moncock mirrors fightLines.ts) with the engine's placeholders, so each list can replace the pool's templates as-is (map to .text).",
+  "newPools": "_newPools holds NEW pools (and their lines) the engine does not request yet: each lists the facts it needs and when it should fire. Never dealt until wired.",
+  "shots": "_shots: blow vocabulary (SHOTS / KIND_WORD, as in fightLines.ts) for Moncock's boxing booth, plus optional extra Chog phrases, and Chog Fight v3's MOVES ({move}: takedowns, throws and flying moves by kind).",
+  "docs": ".claude/skills/live-commentary/SKILL.md and references/intensity-map.md"
+ },
+ "molandak-race": {
+  "off": [
+   {
+    "text": "And they're off in the Molandak Derby!",
+    "tier": 2
+   },
+   {
+    "text": "They're away! A clean break, all {n} of them.",
+    "tier": 2
+   },
+   {
+    "text": "The gates spring open, and the Derby is on!",
+    "tier": 2
+   },
+   {
+    "text": "Off they go! {N} sets of tiny feet hit the track.",
+    "tier": 2
+   },
+   {
+    "text": "And they're racing! {Trip} between them and glory.",
+    "tier": 2
+   },
+   {
+    "text": "They're off! {N} runners, {trip}, one prize.",
+    "tier": 2
+   },
+   {
+    "text": "Gates open! Here comes the charge to the first bend!",
+    "tier": 2
+   },
+   {
+    "text": "They're away, and what a roar from the crowd!",
+    "tier": 2
+   },
+   {
+    "text": "And they're off! Elbows out, little legs pumping!",
+    "tier": 2
+   },
+   {
+    "text": "They jump, and the Molandak Derby is under way!",
+    "tier": 2
+   },
+   {
+    "text": "And off they scamper! {N} in the field, {trip} to run.",
+    "tier": 2
+   },
+   {
+    "text": "There they go. {N} hopefuls, {trip}, one trophy.",
+    "tier": 1
+   }
+  ],
+  "off2": [
+   {
+    "text": "And they're off! A match race, {a} against {b}.",
+    "tier": 2
+   },
+   {
+    "text": "Two runners, one prize, and they're away!",
+    "tier": 2
+   },
+   {
+    "text": "They're off! {a} and {b}, {trip}, nowhere to hide.",
+    "tier": 2
+   },
+   {
+    "text": "The gates open on a duel: {a} versus {b}!",
+    "tier": 2
+   },
+   {
+    "text": "They're off in a straight shoot-out, {a} against {b}!",
+    "tier": 2
+   },
+   {
+    "text": "And they're away! {Trip}, two runners, and no hiding place.",
+    "tier": 2
+   },
+   {
+    "text": "Off they go! {a} and {b}, and only one prize!",
+    "tier": 2
+   },
+   {
+    "text": "Just the two of them, {a} and {b}, and they're away.",
+    "tier": 1
+   }
+  ],
+  "early": [
+   {
+    "text": "{a} pings the start and goes straight to the front.",
+    "tier": 1
+   },
+   {
+    "text": "Quickest away is {a}, with {b} slotting in second.",
+    "tier": 1
+   },
+   {
+    "text": "{a} wants it and takes it, {b} tucked in behind.",
+    "tier": 1
+   },
+   {
+    "text": "It's {a} who shows the early speed, {b} on the shoulder.",
+    "tier": 0
+   },
+   {
+    "text": "{a} flies out and sets the tempo, {b} next.",
+    "tier": 1
+   },
+   {
+    "text": "{a} takes up the running, {b} happy to follow.",
+    "tier": 0
+   },
+   {
+    "text": "Lightning start by {a}, already {gap} up on {b}.",
+    "tier": 1
+   },
+   {
+    "text": "{a} goes to the front early. {b} settles second.",
+    "tier": 0
+   },
+   {
+    "text": "Early leader: {a}. {b} is the nearest pursuer.",
+    "tier": 0
+   },
+   {
+    "text": "{a} grabs the lead with {b} in hot pursuit.",
+    "tier": 1
+   },
+   {
+    "text": "{a} breaks smartest and leads by {gap} from {b}.",
+    "tier": 0
+   },
+   {
+    "text": "Out like a cork from a bottle, {a}! {b} chases.",
+    "tier": 1
+   }
+  ],
+  "early.level": [
+   {
+    "text": "{a} and {b} come out together, nothing to split them.",
+    "tier": 1
+   },
+   {
+    "text": "A dead-level break: {a} and {b} share it.",
+    "tier": 1
+   },
+   {
+    "text": "{a} and {b} disputing the early lead, stride for stride.",
+    "tier": 1
+   },
+   {
+    "text": "No early leader! {a} and {b} side by side.",
+    "tier": 1
+   },
+   {
+    "text": "{a} and {b} go off in lockstep.",
+    "tier": 0
+   },
+   {
+    "text": "Two in a line at the front early, {a} and {b}.",
+    "tier": 0
+   },
+   {
+    "text": "{a} and {b} both want it, and neither gives in.",
+    "tier": 1
+   }
+  ],
+  "order": [
+   {
+    "text": "{a} leads by {gap} from {b}, then {c}. {z} brings up the rear.",
+    "tier": 0
+   },
+   {
+    "text": "Front to back: {a}, {b}, {c}, and {z} last of all.",
+    "tier": 0
+   },
+   {
+    "text": "{a} heads them, {b} second, {c} third. {z} is last.",
+    "tier": 0
+   },
+   {
+    "text": "{a} still leads, {b} tracking, {c} in third. {z} at the back.",
+    "tier": 0
+   },
+   {
+    "text": "Here's how they run: {a} by {gap}, then {b}, then {c}.",
+    "tier": 0
+   },
+   {
+    "text": "{a} sets the pace, {b} on the heels, {c} handy in third.",
+    "tier": 0
+   },
+   {
+    "text": "{a} in front by {gap}. {b} and {c} lead the chase.",
+    "tier": 0
+   },
+   {
+    "text": "{a} the pacemaker, {b} poised second, {c} third, {z} out the back.",
+    "tier": 0
+   },
+   {
+    "text": "{a} is bowling along in front, {b} and {c} next up.",
+    "tier": 0
+   },
+   {
+    "text": "Leading, {a}. Second, {b}. Third, {c}. Last of all, {z}.",
+    "tier": 0
+   },
+   {
+    "text": "{a} leads them along, {b} and {c} sitting pretty. {z} has work to do.",
+    "tier": 0
+   },
+   {
+    "text": "{a} out in front, {gap} clear, with {b} and {c} in pursuit.",
+    "tier": 0
+   },
+   {
+    "text": "{z} is the back marker, {gapz} behind the leader {a}.",
+    "tier": 0
+   },
+   {
+    "text": "{a} still in charge, but {b} and {c} are lurking.",
+    "tier": 1
+   }
+  ],
+  "order.wide": [
+   {
+    "text": "{a} is {gap} clear! {b} heads the rest, {c} third.",
+    "tier": 0
+   },
+   {
+    "text": "{a} is all alone in front, {gap} up on {b}.",
+    "tier": 0
+   },
+   {
+    "text": "{a} has {gap} in the bank. {b} heads the chasing pack, then {c}.",
+    "tier": 0
+   },
+   {
+    "text": "A big gap: {a}, then daylight, then {b} and {c}.",
+    "tier": 0
+   },
+   {
+    "text": "{a} is miles clear! {b} and {c} lead the chase, {z} last.",
+    "tier": 1
+   },
+   {
+    "text": "{a} by {gap}. The rest are in a different postcode!",
+    "tier": 1
+   },
+   {
+    "text": "{a} streets ahead, {gap} up on {b}. {z} is last.",
+    "tier": 0
+   },
+   {
+    "text": "{a} is {gap} to the good, with {b} and {c} the nearest pursuers.",
+    "tier": 0
+   }
+  ],
+  "order.level": [
+   {
+    "text": "{a} and {b} together at the head of affairs, {c} next.",
+    "tier": 0
+   },
+   {
+    "text": "Nothing between {a} and {b} up front. {c} sits third, {z} last.",
+    "tier": 0
+   },
+   {
+    "text": "{a} and {b} upsides at the top, {c} in behind.",
+    "tier": 0
+   },
+   {
+    "text": "Side by side up front, {a} and {b}, then {c}.",
+    "tier": 0
+   },
+   {
+    "text": "{a} and {b} share the pace, {c} third, {z} at the back.",
+    "tier": 0
+   },
+   {
+    "text": "Two in a line at the front, {a} and {b}, with {c} poised.",
+    "tier": 1
+   }
+  ],
+  "order3": [
+   {
+    "text": "{a} leads by {gap}, {b} second, {c} last of the three.",
+    "tier": 0
+   },
+   {
+    "text": "{a} in front, {b} next, {c} bringing up the rear.",
+    "tier": 0
+   },
+   {
+    "text": "{a} sets the pace from {b}, with {c} sitting last.",
+    "tier": 0
+   },
+   {
+    "text": "{a} by {gap} from {b}, {c} {gapz} back.",
+    "tier": 0
+   },
+   {
+    "text": "Three runners: {a} at the head, {b} tracking, {c} waiting.",
+    "tier": 0
+   },
+   {
+    "text": "{a} leads the three, {b} on the heels, {c} in behind.",
+    "tier": 0
+   },
+   {
+    "text": "{a} out front, {b} sitting on the shoulder, {c} biding time.",
+    "tier": 1
+   }
+  ],
+  "order3.wide": [
+   {
+    "text": "{a} is {gap} clear, with {b} and {c} a long way back.",
+    "tier": 0
+   },
+   {
+    "text": "{a} well clear of {b}, and {c} is last.",
+    "tier": 0
+   },
+   {
+    "text": "{a} is all alone up front, {b} and {c} with plenty to find.",
+    "tier": 0
+   },
+   {
+    "text": "{a} has opened up {gap} on {b}, {c} last.",
+    "tier": 0
+   },
+   {
+    "text": "A big lead for {a}, then {b}, then {c}.",
+    "tier": 0
+   },
+   {
+    "text": "{a} is streets clear! {b} and {c} need to get busy.",
+    "tier": 1
+   }
+  ],
+  "order3.level": [
+   {
+    "text": "{a} and {b} together in front, {c} sits last.",
+    "tier": 0
+   },
+   {
+    "text": "Nothing between {a} and {b}, with {c} {gapz} back.",
+    "tier": 0
+   },
+   {
+    "text": "{a} and {b} side by side, {c} biding time at the back.",
+    "tier": 0
+   },
+   {
+    "text": "{a} and {b} locked together, {c} watching on.",
+    "tier": 0
+   },
+   {
+    "text": "A two-way scrap up front, {a} and {b}. {c} waits.",
+    "tier": 1
+   },
+   {
+    "text": "{a} and {b} upsides, {c} tucked in behind them.",
+    "tier": 0
+   }
+  ],
+  "order2": [
+   {
+    "text": "{a} leads {b} by {gap}.",
+    "tier": 0
+   },
+   {
+    "text": "{a} in front, {b} {gap} back and watching every stride.",
+    "tier": 0
+   },
+   {
+    "text": "{b} sits {gap} behind {a}, waiting to pounce.",
+    "tier": 0
+   },
+   {
+    "text": "{a} making the running, {b} {gap} adrift.",
+    "tier": 0
+   },
+   {
+    "text": "{a} by {gap}, {b} content to stalk.",
+    "tier": 0
+   },
+   {
+    "text": "{a} dictating, {b} biding time {gap} back.",
+    "tier": 0
+   },
+   {
+    "text": "It's {a} by {gap}. {b} is in no hurry.",
+    "tier": 0
+   }
+  ],
+  "order2.wide": [
+   {
+    "text": "{a} has {b} {gap} adrift.",
+    "tier": 0
+   },
+   {
+    "text": "{a} well clear, {gap} up on {b}.",
+    "tier": 0
+   },
+   {
+    "text": "{b} has a lot to find, {gap} behind {a}.",
+    "tier": 1
+   },
+   {
+    "text": "{a} is all alone in front, {b} {gap} back.",
+    "tier": 0
+   },
+   {
+    "text": "A big lead for {a}, {gap} over {b}.",
+    "tier": 0
+   },
+   {
+    "text": "{a} is {gap} clear. {b} needs to get busy!",
+    "tier": 1
+   }
+  ],
+  "order2.level": [
+   {
+    "text": "{a} and {b} side by side, nothing in it.",
+    "tier": 0
+   },
+   {
+    "text": "Stride for stride, {a} and {b}.",
+    "tier": 0
+   },
+   {
+    "text": "{a} and {b} locked together, neither giving an inch.",
+    "tier": 0
+   },
+   {
+    "text": "Upsides the whole way, {a} and {b}.",
+    "tier": 0
+   },
+   {
+    "text": "{a} and {b}, eyeball to eyeball.",
+    "tier": 1
+   },
+   {
+    "text": "Nothing to choose between {a} and {b} so far.",
+    "tier": 0
+   }
+  ],
+  "lead": [
+   {
+    "text": "{a} hits the front!",
+    "tier": 2
+   },
+   {
+    "text": "And {a} swoops past {b} into the lead!",
+    "tier": 2
+   },
+   {
+    "text": "Change at the top! {a} takes over from {b}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} goes on, and {b} is headed.",
+    "tier": 1
+   },
+   {
+    "text": "Here's {a}, and {a} leads!",
+    "tier": 2
+   },
+   {
+    "text": "{a} sweeps by {b}! New leader!",
+    "tier": 2
+   },
+   {
+    "text": "{a} takes it up now, {gap} up on {b}.",
+    "tier": 1
+   },
+   {
+    "text": "{b} is collared! {a} in front!",
+    "tier": 2
+   },
+   {
+    "text": "And now it's {a}! {a} has the lead!",
+    "tier": 2
+   },
+   {
+    "text": "{a} pounces, and {b} has lost the lead!",
+    "tier": 2
+   },
+   {
+    "text": "{a} edges ahead of {b} and leads.",
+    "tier": 1
+   },
+   {
+    "text": "Look out, {a} has taken charge!",
+    "tier": 2
+   },
+   {
+    "text": "{a} storms to the front, {b} swallowed up!",
+    "tier": 2
+   },
+   {
+    "text": "A new leader, and it's {a}, {gap} up on {b}.",
+    "tier": 1
+   }
+  ],
+  "lead.late": [
+   {
+    "text": "{a} goes past! {a} leads!",
+    "tier": 3
+   },
+   {
+    "text": "And {a} grabs the lead from {b}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} gets on top of {b}!",
+    "tier": 2
+   },
+   {
+    "text": "{a}! {a} goes to the front!",
+    "tier": 3
+   },
+   {
+    "text": "Now {a} leads! {b} is caught!",
+    "tier": 3
+   },
+   {
+    "text": "{a} has collared {b}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} is past {b}! In front!",
+    "tier": 3
+   },
+   {
+    "text": "{a} nails {b} and goes on!",
+    "tier": 2
+   },
+   {
+    "text": "Here comes {a}… and {a} leads!",
+    "tier": 3
+   },
+   {
+    "text": "{b} is swallowed up! {a} in front!",
+    "tier": 3
+   },
+   {
+    "text": "{a} wrestles the lead from {b}!",
+    "tier": 2
+   },
+   {
+    "text": "Big moment! {a} takes over!",
+    "tier": 3
+   }
+  ],
+  "duel": [
+   {
+    "text": "{a} and {b}, locked together!",
+    "tier": 2
+   },
+   {
+    "text": "Nothing between {a} and {b}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} and {b}, stride for stride, neither yielding!",
+    "tier": 2
+   },
+   {
+    "text": "It's a duel! {a} and {b} going at it!",
+    "tier": 2
+   },
+   {
+    "text": "{a} and {b}! Eyeball to eyeball!",
+    "tier": 3
+   },
+   {
+    "text": "Couldn't split {a} and {b} with a ruler!",
+    "tier": 2
+   },
+   {
+    "text": "Head to head, {a} and {b}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} and {b}, neck and neck!",
+    "tier": 3
+   },
+   {
+    "text": "{a} says yes, {b} says no! Side by side!",
+    "tier": 2
+   },
+   {
+    "text": "Toe to toe up front, {a} and {b}!",
+    "tier": 2
+   },
+   {
+    "text": "Neither {a} nor {b} will give an inch!",
+    "tier": 2
+   },
+   {
+    "text": "It's {a}! No, it's {b}! They're level!",
+    "tier": 3
+   }
+  ],
+  "pass": [
+   {
+    "text": "{a} slips past {b} into {place}.",
+    "tier": 1
+   },
+   {
+    "text": "{a} goes by {b}, up to {place}.",
+    "tier": 1
+   },
+   {
+    "text": "{a} picks off {b} for {place}.",
+    "tier": 1
+   },
+   {
+    "text": "And {a} takes {place} from {b}.",
+    "tier": 1
+   },
+   {
+    "text": "Into {place} goes {a}! {b} is demoted.",
+    "tier": 1
+   },
+   {
+    "text": "Neat move from {a}, past {b} for {place}.",
+    "tier": 1
+   },
+   {
+    "text": "{a} eases by {b}, {place} now.",
+    "tier": 1
+   },
+   {
+    "text": "There goes {b}! {a} takes {place}!",
+    "tier": 1
+   },
+   {
+    "text": "Up goes {a} to {place}, and {b} drops a spot.",
+    "tier": 1
+   },
+   {
+    "text": "{a} squeezes past {b}. That's {place}.",
+    "tier": 1
+   },
+   {
+    "text": "{a} pounces on {b} and grabs {place}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} moves into {place}, and {b} can't hold on.",
+    "tier": 1
+   }
+  ],
+  "move": [
+   {
+    "text": "And here comes {a} from the back!",
+    "tier": 2
+   },
+   {
+    "text": "Look at {a}! Up from the rear into {place}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} is flying through the field, {place} now!",
+    "tier": 2
+   },
+   {
+    "text": "{a} has woken up, and charges into {place}!",
+    "tier": 2
+   },
+   {
+    "text": "Here's {a}, picking them off one by one!",
+    "tier": 2
+   },
+   {
+    "text": "{a} is eating up the ground, all the way to {place}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} is making steady ground from the back, up to {place}.",
+    "tier": 1
+   },
+   {
+    "text": "Don't forget {a}! Storming through to {place}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} carves through them and into {place}!",
+    "tier": 2
+   },
+   {
+    "text": "Big move from {a}, now {place}.",
+    "tier": 1
+   },
+   {
+    "text": "Watch {a} go! From the back to {place} in a flash!",
+    "tier": 2
+   },
+   {
+    "text": "{a} is on the march! Into {place}!",
+    "tier": 2
+   },
+   {
+    "text": "Out of nowhere, {a}! Up into {place}!",
+    "tier": 2
+   }
+  ],
+  "move.last": [
+   {
+    "text": "{a} was dead last, and now {a} is {place}!",
+    "tier": 2
+   },
+   {
+    "text": "From last to {place}! What a move by {a}!",
+    "tier": 2
+   },
+   {
+    "text": "From the very back, {a} is {place}!",
+    "tier": 2
+   },
+   {
+    "text": "Last a moment ago, {a} is up to {place}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} has passed the whole back half! {Place} now!",
+    "tier": 2
+   },
+   {
+    "text": "Remember {a} at the back? {a} is {place} now!",
+    "tier": 2
+   }
+  ],
+  "gap": [
+   {
+    "text": "{a} is opening up! {Gap} clear now.",
+    "tier": 1
+   },
+   {
+    "text": "{a} kicks on, {gap} to the good.",
+    "tier": 1
+   },
+   {
+    "text": "Daylight! {a} leads by {gap}.",
+    "tier": 1
+   },
+   {
+    "text": "{a} turns the screw, {gap} clear of {b}.",
+    "tier": 1
+   },
+   {
+    "text": "And {a} stretches the advantage to {gap}.",
+    "tier": 0
+   },
+   {
+    "text": "Pulling away now! {a} is {gap} clear of {b}.",
+    "tier": 1
+   },
+   {
+    "text": "{a} is getting away from {b}! {Gap} now!",
+    "tier": 2
+   },
+   {
+    "text": "{b} is {gap} down on {a} and losing touch.",
+    "tier": 1
+   },
+   {
+    "text": "{a} has stolen {gap} on {b}!",
+    "tier": 1
+   },
+   {
+    "text": "The margin grows, {a} by {gap} now!",
+    "tier": 0
+   },
+   {
+    "text": "Gone clear! {a} has {gap} in the bank.",
+    "tier": 1
+   },
+   {
+    "text": "It's one-way traffic for {a}, {gap} up.",
+    "tier": 1
+   },
+   {
+    "text": "{a} has gone! {Gap} clear and still going!",
+    "tier": 2
+   }
+  ],
+  "closing": [
+   {
+    "text": "{a} is closing on {b}, only {gap} in it now.",
+    "tier": 1
+   },
+   {
+    "text": "The lead is shrinking. {a} is coming for {b}!",
+    "tier": 1
+   },
+   {
+    "text": "{a} reels {b} in, just {gap} between them.",
+    "tier": 1
+   },
+   {
+    "text": "Here comes {a}, eating into the lead!",
+    "tier": 2
+   },
+   {
+    "text": "Chasing hard! {a} is {gap} behind {b}.",
+    "tier": 1
+   },
+   {
+    "text": "{b} still leads, but {a} is {gap} away and closing.",
+    "tier": 1
+   },
+   {
+    "text": "The gap is coming down. {a} is {gap} off {b}.",
+    "tier": 1
+   },
+   {
+    "text": "{b} can hear {a} coming! {Gap} now!",
+    "tier": 2
+   },
+   {
+    "text": "Stride by stride, {a} is gaining, {gap} the margin.",
+    "tier": 1
+   },
+   {
+    "text": "{a} has {b} in sight, {gap} to find!",
+    "tier": 2
+   },
+   {
+    "text": "{a} is hunting {b} down, {gap} to make up.",
+    "tier": 1
+   },
+   {
+    "text": "{a} is chipping away, {gap} behind {b}.",
+    "tier": 0
+   }
+  ],
+  "bunch": [
+   {
+    "text": "Only {gap} covers the first four!",
+    "tier": 1
+   },
+   {
+    "text": "Tight as a drum up front, four of them inside {gap}!",
+    "tier": 1
+   },
+   {
+    "text": "{a} leads, but the first four are separated by {gap}.",
+    "tier": 1
+   },
+   {
+    "text": "A blanket would cover the first four!",
+    "tier": 1
+   },
+   {
+    "text": "What a scrum at the top, four runners within {gap}!",
+    "tier": 1
+   },
+   {
+    "text": "It's congested up front, the leading four in a heap.",
+    "tier": 0
+   },
+   {
+    "text": "{a} is in front, just about, with four in a line!",
+    "tier": 1
+   },
+   {
+    "text": "Four of them knotted together, {gap} the spread!",
+    "tier": 1
+   }
+  ],
+  "bunch3": [
+   {
+    "text": "All three in a line, only {gap} between them!",
+    "tier": 1
+   },
+   {
+    "text": "Nothing to choose between all three!",
+    "tier": 1
+   },
+   {
+    "text": "Three across the track, {gap} covers the lot!",
+    "tier": 1
+   },
+   {
+    "text": "{a} leads, but all three are within {gap}!",
+    "tier": 1
+   },
+   {
+    "text": "Nothing in it! All three knotted together!",
+    "tier": 1
+   },
+   {
+    "text": "It's a three-way tangle up front, {gap} the spread!",
+    "tier": 1
+   }
+  ],
+  "lap": [
+   {
+    "text": "Lap {lap}, and {a} leads by {gap} from {b}.",
+    "tier": 1
+   },
+   {
+    "text": "Into lap {lap}: {a} in front, {b} second.",
+    "tier": 0
+   },
+   {
+    "text": "That's lap {done} done, and {a} is still in charge.",
+    "tier": 0
+   },
+   {
+    "text": "They start lap {lap}, {a} by {gap}, {b} in pursuit.",
+    "tier": 1
+   },
+   {
+    "text": "{Done} down, {togo} to go, and {a} leads the way!",
+    "tier": 1
+   },
+   {
+    "text": "Past the post for lap {lap}, {a} heads {b}.",
+    "tier": 0
+   },
+   {
+    "text": "Lap {lap} of {laps}, and it's {a} from {b}.",
+    "tier": 1
+   },
+   {
+    "text": "{a} leads them into lap {lap}, {gap} up on {b}.",
+    "tier": 0
+   },
+   {
+    "text": "Round they go, lap {lap}, {a} leading, {b} the nearest.",
+    "tier": 1
+   },
+   {
+    "text": "{a} takes them through lap {done}, {gap} ahead of {b}.",
+    "tier": 0
+   },
+   {
+    "text": "Lap {lap} now, and {b} is {gap} behind {a}.",
+    "tier": 1
+   }
+  ],
+  "lap.level": [
+   {
+    "text": "Lap {lap}, and {a} and {b} are inseparable.",
+    "tier": 1
+   },
+   {
+    "text": "Into lap {lap}, {a} and {b} side by side.",
+    "tier": 1
+   },
+   {
+    "text": "{Done} down, {togo} to go, {a} and {b} level.",
+    "tier": 1
+   },
+   {
+    "text": "They start lap {lap} with {a} and {b} locked together.",
+    "tier": 1
+   },
+   {
+    "text": "Lap {lap} of {laps}, and nothing splits {a} and {b}.",
+    "tier": 1
+   },
+   {
+    "text": "Lap {done} done, {a} and {b} joined at the hip.",
+    "tier": 1
+   }
+  ],
+  "bell": [
+   {
+    "text": "There's the bell! Final lap, {a} by {gap}!",
+    "tier": 2
+   },
+   {
+    "text": "The bell rings! One lap left, {a} in front!",
+    "tier": 2
+   },
+   {
+    "text": "Final lap! {a} leads, {b} is {gap} behind!",
+    "tier": 2
+   },
+   {
+    "text": "Bell lap, and it's {a} from {b}!",
+    "tier": 2
+   },
+   {
+    "text": "Here's the bell! {a} leads them into the last lap!",
+    "tier": 2
+   },
+   {
+    "text": "One more lap! {a} by {gap}, {b} second!",
+    "tier": 2
+   },
+   {
+    "text": "The bell! Last time round, {a} has the lead!",
+    "tier": 2
+   },
+   {
+    "text": "Last lap now, and {a} is {gap} in front!",
+    "tier": 2
+   },
+   {
+    "text": "One lap to go, and {a} is the one to catch!",
+    "tier": 2
+   },
+   {
+    "text": "Ding! Final lap! {a} by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "There goes the bell, and {a} still leads! {b} is next!",
+    "tier": 2
+   },
+   {
+    "text": "The last lap! {a} in front, {b} in pursuit!",
+    "tier": 2
+   }
+  ],
+  "bell.level": [
+   {
+    "text": "The bell rings, and {a} and {b} are locked together!",
+    "tier": 2
+   },
+   {
+    "text": "Final lap! Nothing between {a} and {b}!",
+    "tier": 2
+   },
+   {
+    "text": "One to go! {a} and {b}, neck and neck!",
+    "tier": 3
+   },
+   {
+    "text": "Bell lap, side by side, {a} and {b}!",
+    "tier": 2
+   },
+   {
+    "text": "There's the bell, and {a} and {b} can't be split!",
+    "tier": 2
+   },
+   {
+    "text": "Last lap! {a} and {b}, joined at the hip!",
+    "tier": 3
+   }
+  ],
+  "turn": [
+   {
+    "text": "Round the final turn, {a} leads by {gap}!",
+    "tier": 2
+   },
+   {
+    "text": "Into the last bend, {a} in front, {b} chasing!",
+    "tier": 2
+   },
+   {
+    "text": "They sweep round the home turn, {a} by {gap}!",
+    "tier": 2
+   },
+   {
+    "text": "Final bend! {a} leads, {b} poised!",
+    "tier": 2
+   },
+   {
+    "text": "{a} leads them round the last turn!",
+    "tier": 2
+   },
+   {
+    "text": "On the final turn, {a} has {gap} on {b}!",
+    "tier": 2
+   },
+   {
+    "text": "Here's the turn for home, and {a} is in front!",
+    "tier": 2
+   },
+   {
+    "text": "Into the final bend they go, {a} from {b}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} swings round the turn {gap} up, {b} winding up!",
+    "tier": 2
+   },
+   {
+    "text": "The last bend, and {a} still has {b} at bay.",
+    "tier": 1
+   }
+  ],
+  "turn.wide": [
+   {
+    "text": "{a} turns for home {gap} clear!",
+    "tier": 2
+   },
+   {
+    "text": "Into the last bend, {a} well clear of {b}.",
+    "tier": 1
+   },
+   {
+    "text": "Round the final turn, and {a} is miles clear!",
+    "tier": 1
+   },
+   {
+    "text": "Final turn, {a} by {gap}, {b} has it all to do!",
+    "tier": 2
+   },
+   {
+    "text": "{a} rounds the last bend with {gap} in hand.",
+    "tier": 1
+   },
+   {
+    "text": "{a} is clear at the turn, {b} needs a miracle!",
+    "tier": 2
+   }
+  ],
+  "turn.level": [
+   {
+    "text": "Into the final turn, {a} and {b} together!",
+    "tier": 2
+   },
+   {
+    "text": "Round the last bend, {a} and {b} side by side!",
+    "tier": 2
+   },
+   {
+    "text": "Final turn! Can't split {a} and {b}!",
+    "tier": 3
+   },
+   {
+    "text": "{a} and {b} take the bend as one!",
+    "tier": 2
+   },
+   {
+    "text": "The final turn, {a} and {b} locked in battle!",
+    "tier": 2
+   },
+   {
+    "text": "{a} and {b} together! This will be close!",
+    "tier": 3
+   }
+  ],
+  "straight": [
+   {
+    "text": "Into the home straight! {a} leads!",
+    "tier": 2
+   },
+   {
+    "text": "They straighten for home, {a} by {gap}!",
+    "tier": 2
+   },
+   {
+    "text": "Home straight! {a} in front, {b} chasing!",
+    "tier": 2
+   },
+   {
+    "text": "Here they come for home! {a} by {gap}!",
+    "tier": 2
+   },
+   {
+    "text": "Into the straight, {a} has {gap} on {b}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} kicks for home, {gap} up!",
+    "tier": 2
+   },
+   {
+    "text": "Home straight! It's {a}, then {b}!",
+    "tier": 3
+   },
+   {
+    "text": "Up the straight they come, {a} in front!",
+    "tier": 2
+   },
+   {
+    "text": "They turn for home, and {a} is in front by {gap}!",
+    "tier": 2
+   },
+   {
+    "text": "The run to the line! {a} leads, {b} giving chase!",
+    "tier": 2
+   },
+   {
+    "text": "Here's the straight! {a}! {b}! Everything on the line!",
+    "tier": 3
+   },
+   {
+    "text": "Into the straight, and {a} has {b} to beat!",
+    "tier": 2
+   }
+  ],
+  "straight.wide": [
+   {
+    "text": "Home straight! {a} is well clear!",
+    "tier": 2
+   },
+   {
+    "text": "Into the straight, {a} {gap} clear!",
+    "tier": 2
+   },
+   {
+    "text": "{a} {gap} up as they turn for home!",
+    "tier": 2
+   },
+   {
+    "text": "Up the straight, and {a} has a big lead!",
+    "tier": 1
+   },
+   {
+    "text": "{a} comes into the straight with {gap} in hand!",
+    "tier": 1
+   },
+   {
+    "text": "Home straight, and {a} only has to keep going!",
+    "tier": 1
+   },
+   {
+    "text": "They turn in, and {a} is a street ahead!",
+    "tier": 2
+   }
+  ],
+  "straight.level": [
+   {
+    "text": "Into the straight, {a} and {b} together!",
+    "tier": 3
+   },
+   {
+    "text": "Home straight! {a} and {b} side by side!",
+    "tier": 3
+   },
+   {
+    "text": "They straighten up, nothing between {a} and {b}!",
+    "tier": 3
+   },
+   {
+    "text": "Here they come, {a} and {b} locked together!",
+    "tier": 3
+   },
+   {
+    "text": "Into the straight, upsides! {a}! {b}!",
+    "tier": 3
+   },
+   {
+    "text": "Together into the straight, {a} and {b}! Hold on!",
+    "tier": 2
+   }
+  ],
+  "surge": [
+   {
+    "text": "{a} is flying late!",
+    "tier": 2
+   },
+   {
+    "text": "Here comes {a}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} is finishing like a train!",
+    "tier": 2
+   },
+   {
+    "text": "And here comes… {a}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} has found another gear!",
+    "tier": 2
+   },
+   {
+    "text": "Listen to the crowd! {a} is motoring now!",
+    "tier": 2
+   },
+   {
+    "text": "Look at {a} go!",
+    "tier": 2
+   },
+   {
+    "text": "Watch this! {a} is closing fast!",
+    "tier": 2
+   },
+   {
+    "text": "{a} has the turbo on!",
+    "tier": 2
+   },
+   {
+    "text": "{a} picks up and absolutely flies!",
+    "tier": 2
+   },
+   {
+    "text": "{a} is coming with a big run!",
+    "tier": 2
+   },
+   {
+    "text": "{a}! {a} is storming home!",
+    "tier": 3
+   },
+   {
+    "text": "Here's {a}, with a burst of pace!",
+    "tier": 2
+   },
+   {
+    "text": "What a late run from {a}!",
+    "tier": 2
+   }
+  ],
+  "fade": [
+   {
+    "text": "{a} is tiring!",
+    "tier": 1
+   },
+   {
+    "text": "Oh dear, {a} has run out of puff!",
+    "tier": 1
+   },
+   {
+    "text": "{a} is starting to struggle!",
+    "tier": 1
+   },
+   {
+    "text": "Weakening now! {a} can't hold this pace!",
+    "tier": 1
+   },
+   {
+    "text": "The crowd groans! The tank is empty for {a}.",
+    "tier": 1
+   },
+   {
+    "text": "{a} can't go with {b}!",
+    "tier": 1
+   },
+   {
+    "text": "Nothing left to give! {a} is fading fast.",
+    "tier": 1
+   },
+   {
+    "text": "{b} has burned off {a}!",
+    "tier": 1
+   },
+   {
+    "text": "{a} is treading water now!",
+    "tier": 1
+   },
+   {
+    "text": "Going backwards! {a} is spent!",
+    "tier": 1
+   },
+   {
+    "text": "{a}'s legs have gone!",
+    "tier": 1
+   },
+   {
+    "text": "That's the end of the challenge from {a}.",
+    "tier": 1
+   }
+  ],
+  "nearLine": [
+   {
+    "text": "{a} by {gap}, the line is coming!",
+    "tier": 3
+   },
+   {
+    "text": "{a} still in front!",
+    "tier": 3
+   },
+   {
+    "text": "{a}, with {b} next!",
+    "tier": 3
+   },
+   {
+    "text": "{a} leads by {gap}! Here's the post!",
+    "tier": 3
+   },
+   {
+    "text": "{a} {gap} up, {b} the nearest!",
+    "tier": 2
+   },
+   {
+    "text": "A few strides left! {a} in front!",
+    "tier": 3
+   },
+   {
+    "text": "{a} in front! {b} in pursuit! The line!",
+    "tier": 3
+   },
+   {
+    "text": "{a}! Just {gap}! Here's the line!",
+    "tier": 3
+   },
+   {
+    "text": "The crowd roars! {a} is nearly there!",
+    "tier": 2
+   },
+   {
+    "text": "{a} leads! {b} chasing! The line!",
+    "tier": 3
+   }
+  ],
+  "nearLine.closing": [
+   {
+    "text": "{b} closing on {a}!",
+    "tier": 3
+   },
+   {
+    "text": "Here comes {b} at {a}!",
+    "tier": 3
+   },
+   {
+    "text": "{b} is eating into the lead!",
+    "tier": 3
+   },
+   {
+    "text": "{a} in front, but {b} is coming!",
+    "tier": 3
+   },
+   {
+    "text": "{b} chasing {a} all the way!",
+    "tier": 3
+   },
+   {
+    "text": "{b} with every stride! {a} hanging on!",
+    "tier": 3
+   },
+   {
+    "text": "{a} desperately holding {b}!",
+    "tier": 3
+   },
+   {
+    "text": "{b} is flying at {a}! Can {a} last?",
+    "tier": 3
+   }
+  ],
+  "nearLine.level": [
+   {
+    "text": "{a} and {b} together, it's desperately close!",
+    "tier": 3
+   },
+   {
+    "text": "{a} and {b}, nothing in it!",
+    "tier": 3
+   },
+   {
+    "text": "Neck and neck, {a} and {b}, here's the line!",
+    "tier": 3
+   },
+   {
+    "text": "Can't split them, {a} and {b}!",
+    "tier": 3
+   },
+   {
+    "text": "{a}! {b}! Together!",
+    "tier": 3
+   },
+   {
+    "text": "{a} and {b}, all the way to the line!",
+    "tier": 3
+   }
+  ],
+  "photo": [
+   {
+    "text": "Photo!",
+    "tier": 3
+   },
+   {
+    "text": "It's a photo!",
+    "tier": 3
+   },
+   {
+    "text": "Photo finish!",
+    "tier": 3
+   },
+   {
+    "text": "Too close to call! Photo!",
+    "tier": 3
+   },
+   {
+    "text": "Who got it? It's a photo!",
+    "tier": 3
+   },
+   {
+    "text": "They hit the line together! Photo!",
+    "tier": 3
+   },
+   {
+    "text": "Desperately close! We need the photo!",
+    "tier": 3
+   },
+   {
+    "text": "Nothing in it! It's a photo finish!",
+    "tier": 3
+   },
+   {
+    "text": "On the line together! It's a photograph!",
+    "tier": 3
+   },
+   {
+    "text": "My word! That's a photo!",
+    "tier": 3
+   },
+   {
+    "text": "I can't split them! Photo!",
+    "tier": 3
+   },
+   {
+    "text": "Together at the post! Photo finish!",
+    "tier": 3
+   },
+   {
+    "text": "Oh, that is tight! Photo!",
+    "tier": 3
+   },
+   {
+    "text": "Bobbing together on the line! Photo!",
+    "tier": 3
+   }
+  ],
+  "result": [
+   {
+    "text": "It's {a}, by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "{a} gets it, by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "The verdict: {a}, by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "It goes to {a}, by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "{a} has it, by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "The photo says {a}, by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "And the judge says… {a}! By {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "{a} by {gap}! Heartbreak for {b}!",
+    "tier": 3
+   },
+   {
+    "text": "Given to {a}, by just {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "{a} wins the photo by {gap}! What a race!",
+    "tier": 3
+   },
+   {
+    "text": "{a} by {gap}. So cruel on {b}!",
+    "tier": 2
+   },
+   {
+    "text": "It's {a}! {a} has nicked it by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "The print is in… {a}, by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "{a} got the bob, by {gap}!",
+    "tier": 3
+   }
+  ],
+  "photoQuick": [
+   {
+    "text": "Photo! {a} by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "It's a photo… and {a} has it, by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "Photo finish, and it's {a}, by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "A photo on the line… {a} by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "Photo! And {a} just gets it, by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "Too close for the eye! Photo says {a}, by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "It's a photo! {a} edges {b}, by {gap}!",
+    "tier": 3
+   }
+  ],
+  "line": [
+   {
+    "text": "{a} wins it, by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "And it's {a}! {a} by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "{a} crosses the line first, {gap} clear!",
+    "tier": 3
+   },
+   {
+    "text": "{a} has won the Molandak Derby, by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "{a} takes it! {Gap} the margin!",
+    "tier": 3
+   },
+   {
+    "text": "First past the post, {a}, by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "{a} gets there! {Gap} back to {b}!",
+    "tier": 3
+   },
+   {
+    "text": "It's {a}! Home by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "The crowd goes wild! {a} by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "What a run! {a} wins by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "{a} lands the Derby, by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "{a} holds on, by {gap}! {b} so brave!",
+    "tier": 3
+   },
+   {
+    "text": "{a}! {a} is the winner, by {gap}!",
+    "tier": 3
+   }
+  ],
+  "line.wide": [
+   {
+    "text": "Easy! {a}, by {gap}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} wins easily, {gap} clear!",
+    "tier": 2
+   },
+   {
+    "text": "{a} storms home by {gap}! A runaway!",
+    "tier": 3
+   },
+   {
+    "text": "{a} wins by {gap}, a class apart!",
+    "tier": 2
+   },
+   {
+    "text": "A demolition job! {a}, by {gap}!",
+    "tier": 3
+   },
+   {
+    "text": "{a} romps home, {gap} in front!",
+    "tier": 2
+   },
+   {
+    "text": "{a} hacks up, by {gap}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} could have stopped for a snack! By {gap}!",
+    "tier": 2
+   }
+  ],
+  "placings": [
+   {
+    "text": "{b} runs on for second, {c} takes third.",
+    "tier": 1
+   },
+   {
+    "text": "Second is {b}, third {c}.",
+    "tier": 0
+   },
+   {
+    "text": "{b} fills the runner-up spot, {c} completes the frame.",
+    "tier": 1
+   },
+   {
+    "text": "Behind the winner, {b} second and {c} third.",
+    "tier": 1
+   },
+   {
+    "text": "{b} is second, with {c} back in third.",
+    "tier": 0
+   },
+   {
+    "text": "A fine second for {b}, {c} hangs on for third.",
+    "tier": 1
+   },
+   {
+    "text": "{b} chased bravely for second, {c} third.",
+    "tier": 1
+   },
+   {
+    "text": "In the places: {b} second, {c} third.",
+    "tier": 0
+   },
+   {
+    "text": "{b} grabs second, {c} pinches third.",
+    "tier": 1
+   },
+   {
+    "text": "{b} the runner-up, {c} third.",
+    "tier": 0
+   }
+  ],
+  "placings.two": [
+   {
+    "text": "{b} runs a brave race in second.",
+    "tier": 1
+   },
+   {
+    "text": "{b} gave it everything, but has to settle for second.",
+    "tier": 1
+   },
+   {
+    "text": "Hard luck on {b}, second best today.",
+    "tier": 0
+   },
+   {
+    "text": "{b} pushed all the way and finishes second.",
+    "tier": 1
+   },
+   {
+    "text": "No disgrace for {b}, a gallant second.",
+    "tier": 0
+   },
+   {
+    "text": "{b} made a race of it. Second for {b}.",
+    "tier": 1
+   }
+  ],
+  "pick.lead": [
+   {
+    "text": "And that's your pick, {p}, out in front!",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} is leading them!",
+    "tier": 1
+   },
+   {
+    "text": "{p} leads! That's your pick!",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} is the one to catch!",
+    "tier": 1
+   },
+   {
+    "text": "Look at that, your pick {p} in front!",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} is setting the pace!",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} is in front. Keep it there!",
+    "tier": 1
+   }
+  ],
+  "pick.near": [
+   {
+    "text": "Your pick {p} is right there in {pp}.",
+    "tier": 1
+   },
+   {
+    "text": "Keep an eye on your pick {p}, {pp} and travelling well.",
+    "tier": 1
+   },
+   {
+    "text": "{p}, your pick, is handy in {pp}.",
+    "tier": 0
+   },
+   {
+    "text": "Your pick {p} sits {pp}, just {gap} off the lead.",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} is {pp} and in the thick of it!",
+    "tier": 1
+   },
+   {
+    "text": "{p} is {pp}. That's your pick, and it's in this!",
+    "tier": 1
+   }
+  ],
+  "pick.mid": [
+   {
+    "text": "Your pick {p} is {pp}, {gap} off the lead.",
+    "tier": 0
+   },
+   {
+    "text": "{p}, your pick, sits {pp} with work to do.",
+    "tier": 0
+   },
+   {
+    "text": "Your pick {p} is in {pp}, biding time.",
+    "tier": 0
+   },
+   {
+    "text": "Your pick {p}, {pp} for now, {gap} back.",
+    "tier": 0
+   },
+   {
+    "text": "{p} is {pp}. Your pick still has time.",
+    "tier": 0
+   },
+   {
+    "text": "Your pick {p} is {pp}. Time to make a move, {p}!",
+    "tier": 1
+   }
+  ],
+  "pick.back": [
+   {
+    "text": "Your pick {p} is {pp}, plenty still to do.",
+    "tier": 0
+   },
+   {
+    "text": "{p}, your pick, is back in {pp}, needing a big run.",
+    "tier": 0
+   },
+   {
+    "text": "Your pick {p} sits {pp}, {gap} off the pace.",
+    "tier": 0
+   },
+   {
+    "text": "Come on, {p}! Your pick is {pp}.",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} is {pp}. Time to wake up, {p}!",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} has a mountain to climb from {pp}.",
+    "tier": 0
+   }
+  ],
+  "pick.won": [
+   {
+    "text": "And your pick {p} has done it!",
+    "tier": 2
+   },
+   {
+    "text": "Your pick {p} wins! Great call!",
+    "tier": 2
+   },
+   {
+    "text": "That's a winner for you with {p}!",
+    "tier": 2
+   },
+   {
+    "text": "Yes! Your pick {p}!",
+    "tier": 2
+   },
+   {
+    "text": "Your pick {p}, first past the post!",
+    "tier": 2
+   },
+   {
+    "text": "{p} wins, and so do you!",
+    "tier": 2
+   }
+  ],
+  "pick.placed": [
+   {
+    "text": "Your pick {p} ran a fine race to finish {pp}.",
+    "tier": 1
+   },
+   {
+    "text": "{p}, your pick, finishes {pp}. Well run.",
+    "tier": 0
+   },
+   {
+    "text": "Your pick {p} comes home {pp}.",
+    "tier": 0
+   },
+   {
+    "text": "{p}, your pick, home in {pp}. Not bad at all.",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} grabs {pp}. Close!",
+    "tier": 1
+   },
+   {
+    "text": "{p} finishes {pp}. Your pick gave it a real go.",
+    "tier": 0
+   }
+  ],
+  "pick.lost": [
+   {
+    "text": "Your pick {p} finished {pp}. Better luck next race.",
+    "tier": 0
+   },
+   {
+    "text": "Not your day: your pick {p} came home {pp}.",
+    "tier": 0
+   },
+   {
+    "text": "Your pick {p} came home {pp}.",
+    "tier": 0
+   },
+   {
+    "text": "{p}, your pick, finishes {pp}. Next time.",
+    "tier": 0
+   },
+   {
+    "text": "Your pick {p} ends up {pp}. Plenty more races to come.",
+    "tier": 0
+   },
+   {
+    "text": "{p} finishes {pp}. Shake it off, new race soon.",
+    "tier": 0
+   }
+  ]
+ },
+ "chog-fight": {
+  "intro": [
+   {
+    "text": "{red} versus {blue}! Main event!",
+    "tier": 2
+   },
+   {
+    "text": "Main event time: {red} against {blue}!",
+    "tier": 2
+   },
+   {
+    "text": "{red} against {blue}! Here we go!",
+    "tier": 2
+   },
+   {
+    "text": "Here they are: {red} and {blue}!",
+    "tier": 2
+   },
+   {
+    "text": "{red} and {blue}, face to face!",
+    "tier": 2
+   },
+   {
+    "text": "{red} meets {blue}! Listen to this!",
+    "tier": 2
+   },
+   {
+    "text": "Stage set! {red} against {blue}!",
+    "tier": 2
+   },
+   {
+    "text": "{red} and {blue}, eyes locked!",
+    "tier": 2
+   },
+   {
+    "text": "Lights hot! {red} against {blue}!",
+    "tier": 2
+   },
+   {
+    "text": "{red} in red, {blue} in blue!",
+    "tier": 2
+   },
+   {
+    "text": "{red} versus {blue}! The arena rises!",
+    "tier": 2
+   },
+   {
+    "text": "Tonight: {red} against {blue}!",
+    "tier": 2
+   },
+   {
+    "text": "Red corner, {red}! Blue corner, {blue}!",
+    "tier": 2
+   }
+  ],
+  "intro.fav": [
+   {
+    "text": "{fav} comes in as the favourite, but {dog} has come to fight.",
+    "tier": 1
+   },
+   {
+    "text": "{dog} is the underdog tonight, and {fav} is the one to beat.",
+    "tier": 1
+   },
+   {
+    "text": "The odds favour {fav}. {dog} did not come here to lose.",
+    "tier": 1
+   },
+   {
+    "text": "{fav} is expected to take this. {dog} has other ideas.",
+    "tier": 1
+   },
+   {
+    "text": "{fav} is the favourite, {dog} is the danger.",
+    "tier": 1
+   },
+   {
+    "text": "Everyone says {fav}. {dog} says otherwise!",
+    "tier": 1
+   },
+   {
+    "text": "{dog} is the live underdog, {fav} the hot favourite.",
+    "tier": 1
+   }
+  ],
+  "round.first": [
+   {
+    "text": "Round one! Here we go!",
+    "tier": 2
+   },
+   {
+    "text": "There's the bell! Round one is on!",
+    "tier": 2
+   },
+   {
+    "text": "The opening bell! Let the fireworks begin!",
+    "tier": 2
+   },
+   {
+    "text": "Round one, and the crowd is on its feet!",
+    "tier": 2
+   },
+   {
+    "text": "Ding ding! Round one!",
+    "tier": 2
+   },
+   {
+    "text": "Touch gloves, and we are under way!",
+    "tier": 2
+   },
+   {
+    "text": "Round one! Hands up, chins down!",
+    "tier": 2
+   },
+   {
+    "text": "Here's the bell, and here comes the action!",
+    "tier": 2
+   },
+   {
+    "text": "The bell! Round one, let's see what they've got!",
+    "tier": 2
+   },
+   {
+    "text": "And we are live! Round one!",
+    "tier": 2
+   },
+   {
+    "text": "Round one! Buckle up!",
+    "tier": 2
+   }
+  ],
+  "round.mid": [
+   {
+    "text": "Round {round}! Back to work!",
+    "tier": 1
+   },
+   {
+    "text": "The bell for round {round}!",
+    "tier": 1
+   },
+   {
+    "text": "Here we go, round {round}!",
+    "tier": 1
+   },
+   {
+    "text": "Round {round} is under way!",
+    "tier": 1
+   },
+   {
+    "text": "Out they come for round {round}!",
+    "tier": 1
+   },
+   {
+    "text": "Seconds out, round {round}!",
+    "tier": 1
+   },
+   {
+    "text": "Round {round}, and the stakes just went up!",
+    "tier": 1
+   },
+   {
+    "text": "Back at it! Round {round}!",
+    "tier": 1
+   },
+   {
+    "text": "Round {round}! Fresh legs, fresh plans!",
+    "tier": 1
+   },
+   {
+    "text": "The bell goes for round {round}, and so do they!",
+    "tier": 1
+   }
+  ],
+  "round.last": [
+   {
+    "text": "Final round! Everything on the line!",
+    "tier": 2
+   },
+   {
+    "text": "The last round! It's now or never!",
+    "tier": 2
+   },
+   {
+    "text": "Here's the bell for the final round!",
+    "tier": 2
+   },
+   {
+    "text": "Final round! Leave it all in the ring!",
+    "tier": 2
+   },
+   {
+    "text": "Last round! Somebody has to make it happen!",
+    "tier": 2
+   },
+   {
+    "text": "Round {round}, the final round! This is where legends are made!",
+    "tier": 2
+   },
+   {
+    "text": "The final round! No tomorrow, no excuses!",
+    "tier": 2
+   },
+   {
+    "text": "Last round! Empty the tank!",
+    "tier": 2
+   },
+   {
+    "text": "Round {round}! The last chapter starts now!",
+    "tier": 2
+   },
+   {
+    "text": "This is it! The final round!",
+    "tier": 2
+   }
+  ],
+  "feel": [
+   {
+    "text": "A breather, both circling.",
+    "tier": 0
+   },
+   {
+    "text": "Both fighters circling, looking for an opening.",
+    "tier": 0
+   },
+   {
+    "text": "Plenty of feints, nobody committing.",
+    "tier": 0
+   },
+   {
+    "text": "{a} takes the centre of the ring.",
+    "tier": 0
+   },
+   {
+    "text": "{a} is stalking, {b} moving well.",
+    "tier": 0
+   },
+   {
+    "text": "Cagey stuff. The crowd wants someone to let go.",
+    "tier": 0
+   },
+   {
+    "text": "{a} prowling, {b} waiting for the moment.",
+    "tier": 0
+   },
+   {
+    "text": "A chess match in here right now.",
+    "tier": 0
+   },
+   {
+    "text": "{a} pumps the feints, and {b} isn't biting.",
+    "tier": 0
+   },
+   {
+    "text": "Both looking for the big one, neither finding the opening.",
+    "tier": 0
+   },
+   {
+    "text": "{b} on the move, {a} following.",
+    "tier": 0
+   },
+   {
+    "text": "The calm before the storm, maybe.",
+    "tier": 0
+   }
+  ],
+  "big": [
+   {
+    "text": "Big shot from {a}!",
+    "tier": 2
+   },
+   {
+    "text": "Oh! {a} lands {shot}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} connects with {shot}, and {b} felt that!",
+    "tier": 2
+   },
+   {
+    "text": "What a shot! {Shot} from {a}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} cracks {b} with {shot}!",
+    "tier": 2
+   },
+   {
+    "text": "Bang! {Shot} from {a}!",
+    "tier": 2
+   },
+   {
+    "text": "Ooh, the crowd felt that! {b} eats {shot}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} rocks {b} with {shot}!",
+    "tier": 2
+   },
+   {
+    "text": "Oh my! {Shot} right on the button from {a}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} plants {shot} on {b}! The crowd erupts!",
+    "tier": 2
+   },
+   {
+    "text": "Unbelievable! {Shot} from {a}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} uncorks {shot}! {b} is rattled!",
+    "tier": 2
+   },
+   {
+    "text": "Crack! {a} with {shot}!",
+    "tier": 2
+   },
+   {
+    "text": "Huge! {a} lands {shot} flush!",
+    "tier": 2
+   }
+  ],
+  "combo": [
+   {
+    "text": "{a} unloads! {N} shots, all landing!",
+    "tier": 2
+   },
+   {
+    "text": "{N}-piece combination from {a}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} lets the hands go, {n} clean shots!",
+    "tier": 2
+   },
+   {
+    "text": "Combination! {a} lands {n} in a row!",
+    "tier": 2
+   },
+   {
+    "text": "{a} opens up on {b}, {n} shots!",
+    "tier": 2
+   },
+   {
+    "text": "Nice combination from {a}, {n} shots land.",
+    "tier": 1
+   },
+   {
+    "text": "{a} strings {n} together! {b} covers up!",
+    "tier": 2
+   },
+   {
+    "text": "Quick hands! {a} with a {n}-shot burst.",
+    "tier": 1
+   },
+   {
+    "text": "A flurry! {N} from {a}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} empties the arsenal, {n} strikes landed!",
+    "tier": 2
+   },
+   {
+    "text": "Lightning hands from {a}! {N} shots!",
+    "tier": 2
+   },
+   {
+    "text": "Tidy little burst there, {n} from {a}.",
+    "tier": 1
+   },
+   {
+    "text": "{a} is teeing off! {N} shots on {b}!",
+    "tier": 2
+   }
+  ],
+  "land": [
+   {
+    "text": "{a} lands {shot}.",
+    "tier": 0
+   },
+   {
+    "text": "Nice {kind} from {a}.",
+    "tier": 0
+   },
+   {
+    "text": "{a} finds a home for {shot}.",
+    "tier": 0
+   },
+   {
+    "text": "{a} sneaks in {shot}.",
+    "tier": 0
+   },
+   {
+    "text": "{Shot} gets through for {a}.",
+    "tier": 0
+   },
+   {
+    "text": "In goes {shot} from {a}.",
+    "tier": 0
+   },
+   {
+    "text": "{b} takes {shot} from {a}.",
+    "tier": 0
+   },
+   {
+    "text": "Tidy {kind} from {a}, right on target.",
+    "tier": 0
+   },
+   {
+    "text": "There's {shot} from {a}, and the crowd likes it.",
+    "tier": 0
+   },
+   {
+    "text": "Good work from {a}, {shot} on the mark.",
+    "tier": 0
+   },
+   {
+    "text": "{a} chips away with {shot}.",
+    "tier": 0
+   },
+   {
+    "text": "{b} walks onto {shot}.",
+    "tier": 0
+   }
+  ],
+  "slip": [
+   {
+    "text": "Lovely head movement! {a} slips the {kind}.",
+    "tier": 0
+   },
+   {
+    "text": "{b} swings, and {a} isn't there!",
+    "tier": 1
+   },
+   {
+    "text": "Great reflexes! {a} rolls under it!",
+    "tier": 1
+   },
+   {
+    "text": "{b} misses, and {a} makes it look easy.",
+    "tier": 0
+   },
+   {
+    "text": "Not there! {a} sways away from the {kind}.",
+    "tier": 0
+   },
+   {
+    "text": "Too slick! {a} slips it.",
+    "tier": 1
+   },
+   {
+    "text": "{a} ducks under the {kind}, and {b} hits air.",
+    "tier": 0
+   },
+   {
+    "text": "{a} is as slippery as soap tonight!",
+    "tier": 1
+   },
+   {
+    "text": "{b} fires the {kind}, and {a} is long gone.",
+    "tier": 0
+   },
+   {
+    "text": "What reflexes from {a}! {b} finds nothing!",
+    "tier": 1
+   },
+   {
+    "text": "Whoosh! The {kind} sails right past {a}.",
+    "tier": 0
+   }
+  ],
+  "whiff": [
+   {
+    "text": "{a} swings and misses with the {kind}!",
+    "tier": 1
+   },
+   {
+    "text": "Big {kind} from {a}, but it hits fresh air!",
+    "tier": 1
+   },
+   {
+    "text": "{a} loads up, and whiffs!",
+    "tier": 1
+   },
+   {
+    "text": "Nothing there! The {kind} from {a} hits thin air.",
+    "tier": 0
+   },
+   {
+    "text": "Wild {kind} from {a}, nowhere near!",
+    "tier": 1
+   },
+   {
+    "text": "Ooh, {a} misses with the big one!",
+    "tier": 1
+   },
+   {
+    "text": "Way too much on it! {a} overcommits and misses.",
+    "tier": 0
+   },
+   {
+    "text": "{a} swings for the fences and connects with nothing!",
+    "tier": 1
+   },
+   {
+    "text": "That {kind} from {a} would have ended it. It missed!",
+    "tier": 1
+   },
+   {
+    "text": "By a mile! {a} misses with the {kind}.",
+    "tier": 0
+   },
+   {
+    "text": "{b} watches the {kind} from {a} sail past.",
+    "tier": 0
+   }
+  ],
+  "block": [
+   {
+    "text": "Blocked! {b} gets nothing for that {kind}.",
+    "tier": 0
+   },
+   {
+    "text": "{b} throws the {kind}, {a} takes it on the arms.",
+    "tier": 0
+   },
+   {
+    "text": "Good guard from {a}, nothing gets through.",
+    "tier": 0
+   },
+   {
+    "text": "{a} catches the {kind} on the gloves.",
+    "tier": 0
+   },
+   {
+    "text": "Up go the gloves, and {a} blocks it.",
+    "tier": 0
+   },
+   {
+    "text": "{b} tries the {kind}, and {a} is ready for it.",
+    "tier": 0
+   },
+   {
+    "text": "{a} takes the {kind} on the forearms. No damage.",
+    "tier": 0
+   },
+   {
+    "text": "Smart defence from {a}, the {kind} is smothered.",
+    "tier": 0
+   },
+   {
+    "text": "{a} sees the {kind} coming a mile off.",
+    "tier": 0
+   }
+  ],
+  "clinch": [
+   {
+    "text": "{a} ties {b} up in the clinch.",
+    "tier": 0
+   },
+   {
+    "text": "Into the clinch they go.",
+    "tier": 0
+   },
+   {
+    "text": "{a} grabs hold, and the referee is watching.",
+    "tier": 0
+   },
+   {
+    "text": "They're tangled up in the clinch.",
+    "tier": 0
+   },
+   {
+    "text": "{a} smothers the work.",
+    "tier": 0
+   },
+   {
+    "text": "Clinch, and the referee wants them working.",
+    "tier": 0
+   },
+   {
+    "text": "{a} holds on, {b} trying to break free.",
+    "tier": 0
+   },
+   {
+    "text": "{a} wraps {b} up. Breather time.",
+    "tier": 0
+   },
+   {
+    "text": "{a} hugs it out. Smart, or desperate?",
+    "tier": 0
+   },
+   {
+    "text": "A bear hug from {a}! The referee is not impressed.",
+    "tier": 0
+   }
+  ],
+  "clinch.long": [
+   {
+    "text": "Long clinch, and the crowd is booing!",
+    "tier": 1
+   },
+   {
+    "text": "The crowd doesn't like this, too much holding!",
+    "tier": 1
+   },
+   {
+    "text": "Break it up, says the crowd!",
+    "tier": 0
+   },
+   {
+    "text": "Still in the clinch, and the boos ring out!",
+    "tier": 1
+   },
+   {
+    "text": "The fans want fireworks, not a slow dance!",
+    "tier": 1
+   },
+   {
+    "text": "Somebody tell them it's a fight, not a hug-a-thon!",
+    "tier": 0
+   }
+  ],
+  "taunt": [
+   {
+    "text": "{a} is showboating! Hands down, playing to the crowd!",
+    "tier": 1
+   },
+   {
+    "text": "Look at {a}, waving {b} in!",
+    "tier": 1
+   },
+   {
+    "text": "{a} is enjoying this, a little dance for the fans!",
+    "tier": 1
+   },
+   {
+    "text": "Oh, the confidence! {a} is taunting {b}!",
+    "tier": 1
+   },
+   {
+    "text": "Oh, {a} is having fun now!",
+    "tier": 1
+   },
+   {
+    "text": "{a} sticks the chin out! Come on then!",
+    "tier": 1
+   },
+   {
+    "text": "{a} does a shimmy! The crowd loves it!",
+    "tier": 1
+   },
+   {
+    "text": "The swagger on {a}! Unreal!",
+    "tier": 1
+   },
+   {
+    "text": "{a} beckons {b} forward! Pure theatre!",
+    "tier": 1
+   },
+   {
+    "text": "A little flex for the fans from {a}! They love it!",
+    "tier": 1
+   },
+   {
+    "text": "{a} is putting on a show for the cameras!",
+    "tier": 1
+   }
+  ],
+  "control": [
+   {
+    "text": "{a} is taking over this fight!",
+    "tier": 2
+   },
+   {
+    "text": "This is all {a} right now!",
+    "tier": 2
+   },
+   {
+    "text": "{a} has found the range, and {b} needs answers!",
+    "tier": 2
+   },
+   {
+    "text": "Momentum swinging to {a}!",
+    "tier": 2
+   },
+   {
+    "text": "Forward, forward, forward! {a} is walking {b} down!",
+    "tier": 2
+   },
+   {
+    "text": "The tide is turning! {a} is in charge!",
+    "tier": 2
+   },
+   {
+    "text": "{a} has seized control, and the crowd knows it!",
+    "tier": 2
+   },
+   {
+    "text": "{a} dictating the pace, {b} on the back foot.",
+    "tier": 1
+   },
+   {
+    "text": "Look at this! {a} is in the zone!",
+    "tier": 2
+   },
+   {
+    "text": "Here comes the storm! {a} is pouring it on!",
+    "tier": 2
+   },
+   {
+    "text": "{a} has {b} on the run!",
+    "tier": 2
+   },
+   {
+    "text": "Listen to this crowd! {a} is taking every exchange!",
+    "tier": 1
+   },
+   {
+    "text": "{a} senses it! The pressure is relentless!",
+    "tier": 2
+   },
+   {
+    "text": "{a} owns this ring right now!",
+    "tier": 2
+   }
+  ],
+  "hurt": [
+   {
+    "text": "{a} is hurt!",
+    "tier": 2
+   },
+   {
+    "text": "{a} is in real trouble here!",
+    "tier": 2
+   },
+   {
+    "text": "{a} is wobbling, and {b} senses it!",
+    "tier": 2
+   },
+   {
+    "text": "Rubber legs! {a} is in all sorts of trouble!",
+    "tier": 2
+   },
+   {
+    "text": "{a} looks shaky! Can {a} hold on?",
+    "tier": 2
+   },
+   {
+    "text": "The place is on its feet! {a} is in survival mode!",
+    "tier": 2
+   },
+   {
+    "text": "{a} needs to weather this storm!",
+    "tier": 2
+   },
+   {
+    "text": "The legs are going on {a}! {b} is hunting!",
+    "tier": 2
+   },
+   {
+    "text": "{b} has {a} hurt! Here comes the onslaught!",
+    "tier": 2
+   },
+   {
+    "text": "{a} is holding on for dear life!",
+    "tier": 2
+   },
+   {
+    "text": "That one shook {a} to the boots!",
+    "tier": 2
+   },
+   {
+    "text": "Oh, that hurt! {a} is seeing stars!",
+    "tier": 2
+   }
+  ],
+  "stats": [
+   {
+    "text": "Listen to this crowd! {La} landed for {a}, {lb} for {b}.",
+    "tier": 0
+   },
+   {
+    "text": "Look at this pace! {a} on {la}, {b} on {lb}.",
+    "tier": 0
+   },
+   {
+    "text": "Count them up: {la} for {a}, {lb} for {b}. Plenty to shout about!",
+    "tier": 0
+   },
+   {
+    "text": "Here's the count! {a} has landed {la}, {b} {lb}.",
+    "tier": 0
+   },
+   {
+    "text": "{a} on {la}, {b} on {lb}, and this crowd wants more!",
+    "tier": 0
+   },
+   {
+    "text": "Strikes landed? {La} for {a}, {lb} for {b}. What a show!",
+    "tier": 0
+   },
+   {
+    "text": "Still plenty of fight left! {La} for {a}, {lb} for {b}.",
+    "tier": 0
+   },
+   {
+    "text": "This crowd is loving it! {La} strikes for {a}, {lb} for {b}.",
+    "tier": 0
+   }
+  ],
+  "tenSecs": [
+   {
+    "text": "Ten seconds left in the round!",
+    "tier": 1
+   },
+   {
+    "text": "Ten seconds to go in round {round}!",
+    "tier": 1
+   },
+   {
+    "text": "Final ten seconds of the round, finish strong!",
+    "tier": 1
+   },
+   {
+    "text": "Ten seconds! Big finish to the round, please!",
+    "tier": 1
+   },
+   {
+    "text": "Into the last ten seconds of round {round}!",
+    "tier": 1
+   },
+   {
+    "text": "Ten seconds! Steal the round!",
+    "tier": 1
+   },
+   {
+    "text": "Ten to go! Somebody make a statement!",
+    "tier": 1
+   },
+   {
+    "text": "There's the clapper! Ten seconds!",
+    "tier": 1
+   }
+  ],
+  "down": [
+   {
+    "text": "Down goes {b}! {Shot} from {a}!",
+    "tier": 3
+   },
+   {
+    "text": "{b} is down! What {shot} from {a}!",
+    "tier": 3
+   },
+   {
+    "text": "{a} drops {b} with {shot}!",
+    "tier": 3
+   },
+   {
+    "text": "{b} hits the canvas! {a} with {shot}!",
+    "tier": 3
+   },
+   {
+    "text": "Knockdown! {a} puts {b} on the floor!",
+    "tier": 3
+   },
+   {
+    "text": "{a} floors {b}! The count is on!",
+    "tier": 3
+   },
+   {
+    "text": "Timber! {b} is down!",
+    "tier": 3
+   },
+   {
+    "text": "{b} is down! The place explodes!",
+    "tier": 3
+   },
+   {
+    "text": "Oh! {Shot}, and {b} is on the deck!",
+    "tier": 3
+   },
+   {
+    "text": "Down! {b} is down! {a} did that!",
+    "tier": 3
+   },
+   {
+    "text": "{a} sends {b} crashing down!",
+    "tier": 3
+   },
+   {
+    "text": "{b} is down! Unbelievable!",
+    "tier": 3
+   }
+  ],
+  "up": [
+   {
+    "text": "What a recovery! {a} is up at {count}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} beats the count! Up at {count}!",
+    "tier": 2
+   },
+   {
+    "text": "Up at {count}, and {a} is still in this!",
+    "tier": 2
+   },
+   {
+    "text": "{a} gets up at {count}! What heart!",
+    "tier": 2
+   },
+   {
+    "text": "{a} rises at {count}! We go again!",
+    "tier": 2
+   },
+   {
+    "text": "Back up at {count}! {a} is tough as nails!",
+    "tier": 2
+   },
+   {
+    "text": "On the feet at {count}! {a} fights on!",
+    "tier": 2
+   },
+   {
+    "text": "{a} shakes it off! Up at {count}!",
+    "tier": 2
+   },
+   {
+    "text": "Up at {count}! {a} refuses to stay down!",
+    "tier": 2
+   },
+   {
+    "text": "At {count}, {a} is back on the feet!",
+    "tier": 2
+   },
+   {
+    "text": "{a} hauls up at {count}! This crowd is going crazy!",
+    "tier": 2
+   },
+   {
+    "text": "Up at {count}!",
+    "tier": 2
+   },
+   {
+    "text": "{a}, up at {count}!",
+    "tier": 2
+   }
+  ],
+  "roundEnd.kd": [
+   {
+    "text": "Bell! {a} dropped {b}. Big round!",
+    "tier": 2
+   },
+   {
+    "text": "Round {round}! The knockdown makes it {a}'s.",
+    "tier": 1
+   },
+   {
+    "text": "Bell! {a} had {b} on the floor!",
+    "tier": 1
+   },
+   {
+    "text": "Round {round} to {a}, knockdown and all.",
+    "tier": 1
+   },
+   {
+    "text": "Bell! A knockdown round for {a}.",
+    "tier": 1
+   },
+   {
+    "text": "Round {round} to {a}, with a knockdown!",
+    "tier": 1
+   },
+   {
+    "text": "Bell! {a}'s round, {b} was down.",
+    "tier": 1
+   },
+   {
+    "text": "Bell! What a round for {a}!",
+    "tier": 2
+   }
+  ],
+  "roundEnd.big": [
+   {
+    "text": "Round {round}, and that was all {a}.",
+    "tier": 1
+   },
+   {
+    "text": "Bell! {a}'s round, {la} to {lb}!",
+    "tier": 1
+   },
+   {
+    "text": "That's round {round}, a clear one for {a}.",
+    "tier": 1
+   },
+   {
+    "text": "Bell! {a} won that round big.",
+    "tier": 1
+   },
+   {
+    "text": "Round {round} to {a}, no doubt about it.",
+    "tier": 1
+   },
+   {
+    "text": "Bell! All {a}! What a round!",
+    "tier": 1
+   },
+   {
+    "text": "Bell! A big round for {a}.",
+    "tier": 1
+   },
+   {
+    "text": "Bell! {a} put on a show.",
+    "tier": 1
+   }
+  ],
+  "roundEnd.edge": [
+   {
+    "text": "End of round {round}. {a} edged it.",
+    "tier": 0
+   },
+   {
+    "text": "Bell! Close, but {a} did more.",
+    "tier": 0
+   },
+   {
+    "text": "Close! Just {a}'s round, {la} to {lb}.",
+    "tier": 0
+   },
+   {
+    "text": "Round {round} over. {a} nicked that one.",
+    "tier": 0
+   },
+   {
+    "text": "The bell sounds, a slight edge to {a}.",
+    "tier": 0
+   },
+   {
+    "text": "Bell! Just {a}'s round.",
+    "tier": 0
+   },
+   {
+    "text": "Bell! A close one, {a} edges it.",
+    "tier": 1
+   }
+  ],
+  "roundEnd.even": [
+   {
+    "text": "Round {round}, and it's hard to split them.",
+    "tier": 0
+   },
+   {
+    "text": "That's the bell! An even round, honours shared.",
+    "tier": 0
+   },
+   {
+    "text": "Round {round} done, too close to call.",
+    "tier": 0
+   },
+   {
+    "text": "Bell! Nothing between them in that round.",
+    "tier": 0
+   },
+   {
+    "text": "End of round {round}, and they're level.",
+    "tier": 0
+   },
+   {
+    "text": "Bell! Even stuff, and what a round!",
+    "tier": 0
+   },
+   {
+    "text": "Bell! Too close to call!",
+    "tier": 1
+   }
+  ],
+  "ko": [
+   {
+    "text": "{b} is down!",
+    "tier": 3
+   },
+   {
+    "text": "Down goes {b}!",
+    "tier": 3
+   },
+   {
+    "text": "{b} drops!",
+    "tier": 3
+   },
+   {
+    "text": "Flat on the canvas!",
+    "tier": 3
+   },
+   {
+    "text": "{b} crumbles!",
+    "tier": 3
+   },
+   {
+    "text": "{b} is down! Can {b} beat the count?",
+    "tier": 3
+   },
+   {
+    "text": "Oh! {a} drops {b}! This could be it!",
+    "tier": 3
+   },
+   {
+    "text": "{a} lands {shot}! {b} goes down hard!",
+    "tier": 3
+   },
+   {
+    "text": "Bang! {Shot}! {b} is on the canvas!",
+    "tier": 3
+   },
+   {
+    "text": "{a} uncorks {shot}! {b} crashes down!",
+    "tier": 3
+   },
+   {
+    "text": "Down goes {b}, and {b} is not moving!",
+    "tier": 3
+   },
+   {
+    "text": "{Shot}! Down goes {b}! The count is on!",
+    "tier": 3
+   }
+  ],
+  "winner": [
+   {
+    "text": "It's all over! {a} wins by knockout!",
+    "tier": 3
+   },
+   {
+    "text": "Ten! That's it! {a} has knocked out {b}!",
+    "tier": 3
+   },
+   {
+    "text": "{b} can't beat the count! {a} wins it!",
+    "tier": 3
+   },
+   {
+    "text": "The referee waves it off! {a} is the winner!",
+    "tier": 3
+   },
+   {
+    "text": "And it's over! Knockout victory for {a}!",
+    "tier": 3
+   },
+   {
+    "text": "Ten, and out! {a} wins it in round {round}!",
+    "tier": 3
+   },
+   {
+    "text": "That's the end! {a} by knockout!",
+    "tier": 3
+   },
+   {
+    "text": "{a} wins! What a finish!",
+    "tier": 3
+   },
+   {
+    "text": "Counted out! {a} takes it!",
+    "tier": 3
+   },
+   {
+    "text": "It's over! {a} stops {b} in round {round}!",
+    "tier": 3
+   },
+   {
+    "text": "Ten! {a}! Unbelievable scenes!",
+    "tier": 3
+   },
+   {
+    "text": "{a} has done it! Knockout in round {round}!",
+    "tier": 3
+   },
+   {
+    "text": "Ten! Lights out for {b}! {a} wins!",
+    "tier": 3
+   }
+  ],
+  "replay": [
+   {
+    "text": "Let's see that again!",
+    "tier": 1
+   },
+   {
+    "text": "Here's the replay!",
+    "tier": 1
+   },
+   {
+    "text": "Watch that again, right on the button!",
+    "tier": 1
+   },
+   {
+    "text": "One more look at {shot} from {a}.",
+    "tier": 1
+   },
+   {
+    "text": "In slow motion: {shot}, flush.",
+    "tier": 1
+   },
+   {
+    "text": "Look at the timing from {a}. Perfect.",
+    "tier": 1
+   },
+   {
+    "text": "Replay! Watch the legs go on {b}!",
+    "tier": 1
+   },
+   {
+    "text": "There it is, {shot}, the fight-ender.",
+    "tier": 1
+   },
+   {
+    "text": "Slow it down: {a} sets it up and lets {shot} fly.",
+    "tier": 1
+   },
+   {
+    "text": "From this angle, {shot} looks even bigger!",
+    "tier": 1
+   }
+  ],
+  "verdict.comeback": [
+   {
+    "text": "{a} came off the canvas to win!",
+    "tier": 2
+   },
+   {
+    "text": "Knocked down earlier, and {a} came back to win!",
+    "tier": 2
+   },
+   {
+    "text": "What a comeback from {a}! Down, never out!",
+    "tier": 2
+   },
+   {
+    "text": "{a} was down, and {a} wins it!",
+    "tier": 2
+   },
+   {
+    "text": "Up off the floor to win! That's {a}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} refused to lose! Canvas to the win!",
+    "tier": 2
+   }
+  ],
+  "verdict.dominant": [
+   {
+    "text": "What a performance from {a}! {La} to {lb}!",
+    "tier": 1
+   },
+   {
+    "text": "{b} never got going. All {a}.",
+    "tier": 1
+   },
+   {
+    "text": "Total control from {a}, start to finish.",
+    "tier": 1
+   },
+   {
+    "text": "{a} made that look easy. {la} to {lb}!",
+    "tier": 2
+   },
+   {
+    "text": "A masterclass from {a}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} ran the show from the opening bell.",
+    "tier": 1
+   }
+  ],
+  "verdict.war": [
+   {
+    "text": "What a war! {a} survives it!",
+    "tier": 2
+   },
+   {
+    "text": "Both down, and {a} had the last word!",
+    "tier": 2
+   },
+   {
+    "text": "A classic! {a} wins a back-and-forth battle.",
+    "tier": 2
+   },
+   {
+    "text": "Fight of the night! {a} survives a slugfest!",
+    "tier": 2
+   },
+   {
+    "text": "Give them both a raise! {a} wins!",
+    "tier": 2
+   },
+   {
+    "text": "Down, up, down again! {a} wins the madness!",
+    "tier": 2
+   }
+  ],
+  "verdict": [
+   {
+    "text": "Job done for {a}! {La} strikes landed!",
+    "tier": 1
+   },
+   {
+    "text": "{a} wins, and the crowd is up!",
+    "tier": 2
+   },
+   {
+    "text": "Hands raised! {a} is victorious!",
+    "tier": 2
+   },
+   {
+    "text": "{a} wins, and what a performance!",
+    "tier": 2
+   },
+   {
+    "text": "Statement made! {a} wins!",
+    "tier": 2
+   },
+   {
+    "text": "{a} does the business tonight!",
+    "tier": 1
+   }
+  ],
+  "pick.ahead": [
+   {
+    "text": "Your pick {p} is ahead on the numbers, {pl} landed to {ol}.",
+    "tier": 1
+   },
+   {
+    "text": "Good signs for your pick {p}, out-landing {b} {pl} to {ol}.",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} is doing the better work so far.",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} is looking sharp!",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} is in the driving seat!",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} is bossing it!",
+    "tier": 1
+   }
+  ],
+  "pick.behind": [
+   {
+    "text": "Your pick {p} is behind, {pl} to {ol}. Time to turn it on.",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} needs more output, {pl} to {ol} right now.",
+    "tier": 1
+   },
+   {
+    "text": "Come on, {p}! Your pick has some catching up to do.",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} needs a big moment.",
+    "tier": 1
+   },
+   {
+    "text": "Dig in, {p}! Your pick is behind.",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} is in a hole. Fight back, {p}!",
+    "tier": 1
+   }
+  ],
+  "pick.level": [
+   {
+    "text": "Your pick {p} is right in this, {pl} landed to {ol}.",
+    "tier": 1
+   },
+   {
+    "text": "Dead level so far for your pick {p}.",
+    "tier": 0
+   },
+   {
+    "text": "Your pick {p} is hanging tough.",
+    "tier": 1
+   },
+   {
+    "text": "Nothing in it for your pick {p} and {b}.",
+    "tier": 0
+   },
+   {
+    "text": "Your pick {p} is matching {b} shot for shot.",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p}, {pl} to {ol}. Anyone's fight!",
+    "tier": 1
+   }
+  ],
+  "pick.won": [
+   {
+    "text": "Your pick {p} wins it! Great call!",
+    "tier": 2
+   },
+   {
+    "text": "That's a winning ticket! {p} did it for you!",
+    "tier": 2
+   },
+   {
+    "text": "Your pick {p} gets the win!",
+    "tier": 2
+   },
+   {
+    "text": "Cash it in! Your pick {p} wins!",
+    "tier": 2
+   },
+   {
+    "text": "Your pick {p} delivers!",
+    "tier": 2
+   },
+   {
+    "text": "Yes! Your pick {p} is the last one standing!",
+    "tier": 2
+   }
+  ],
+  "pick.lost": [
+   {
+    "text": "Not your night, your pick {p} came up short.",
+    "tier": 0
+   },
+   {
+    "text": "Your pick {p} gave it everything.",
+    "tier": 0
+   },
+   {
+    "text": "Hard luck, your pick {p} was stopped.",
+    "tier": 0
+   },
+   {
+    "text": "Your pick {p} fought bravely. Next fight!",
+    "tier": 0
+   },
+   {
+    "text": "Your pick {p} goes down swinging.",
+    "tier": 1
+   },
+   {
+    "text": "Tough one. Your pick {p} could not finish the job.",
+    "tier": 0
+   }
+  ]
+ },
+ "chog-walkout": {
+  "open": [
+   {
+    "text": "Ladies and gentlemen, it's fight night!",
+    "tier": 2
+   },
+   {
+    "text": "The lights go down… it's fight night!",
+    "tier": 2
+   },
+   {
+    "text": "House lights down. Here we go!",
+    "tier": 1
+   },
+   {
+    "text": "Fight night! Listen to this crowd!",
+    "tier": 2
+   },
+   {
+    "text": "The arena goes dark… here we go!",
+    "tier": 2
+   },
+   {
+    "text": "Fight night is here!",
+    "tier": 2
+   },
+   {
+    "text": "Lights out. The arena holds its breath.",
+    "tier": 1
+   },
+   {
+    "text": "Darkness, and a roar! Fight night!",
+    "tier": 2
+   },
+   {
+    "text": "Here we go! Main event next!",
+    "tier": 2
+   },
+   {
+    "text": "Listen to that! Fight night!",
+    "tier": 2
+   }
+  ],
+  "red": [
+   {
+    "text": "In the red corner, {red}!",
+    "tier": 2
+   },
+   {
+    "text": "Out of the tunnel, {red}!",
+    "tier": 2
+   },
+   {
+    "text": "Here comes {red}, red corner!",
+    "tier": 2
+   },
+   {
+    "text": "First to the ring, {red}!",
+    "tier": 2
+   },
+   {
+    "text": "Making the walk first, {red}!",
+    "tier": 2
+   },
+   {
+    "text": "From the red corner, {red}!",
+    "tier": 2
+   },
+   {
+    "text": "What a noise for {red}!",
+    "tier": 2
+   },
+   {
+    "text": "Red corner: {red}!",
+    "tier": 2
+   }
+  ],
+  "blue": [
+   {
+    "text": "And in the blue corner, {blue}!",
+    "tier": 2
+   },
+   {
+    "text": "Now the blue corner. Here's {blue}!",
+    "tier": 2
+   },
+   {
+    "text": "Here comes {blue}, blue corner!",
+    "tier": 2
+   },
+   {
+    "text": "Walking out second, {blue}!",
+    "tier": 2
+   },
+   {
+    "text": "And now, {blue}!",
+    "tier": 2
+   },
+   {
+    "text": "The roof lifts for {blue}!",
+    "tier": 2
+   },
+   {
+    "text": "The blue corner, and here's {blue}!",
+    "tier": 2
+   },
+   {
+    "text": "Through the tunnel, {blue}!",
+    "tier": 2
+   }
+  ],
+  "fav": [
+   {
+    "text": "{A} comes in as the favourite.",
+    "tier": 1
+   },
+   {
+    "text": "All eyes on {a}, the favourite.",
+    "tier": 1
+   },
+   {
+    "text": "{A}, the favourite, looks loose.",
+    "tier": 1
+   },
+   {
+    "text": "The favourite, {a}, means business.",
+    "tier": 1
+   },
+   {
+    "text": "{A} carries the favourite's tag.",
+    "tier": 1
+   },
+   {
+    "text": "Big favourite, big pressure: {a}.",
+    "tier": 1
+   },
+   {
+    "text": "The money is on {a}.",
+    "tier": 1
+   }
+  ],
+  "dog": [
+   {
+    "text": "{A}, the underdog, fears nothing.",
+    "tier": 1
+   },
+   {
+    "text": "The underdog, {a}, looks relaxed.",
+    "tier": 1
+   },
+   {
+    "text": "{A}, the outsider, loves it.",
+    "tier": 1
+   },
+   {
+    "text": "{A}, the outsider, looks dangerous.",
+    "tier": 1
+   },
+   {
+    "text": "The crowd loves an underdog like {a}!",
+    "tier": 1
+   },
+   {
+    "text": "{A} came to spoil the party.",
+    "tier": 1
+   }
+  ],
+  "even": [
+   {
+    "text": "{A} and {b}, dead level.",
+    "tier": 1
+   },
+   {
+    "text": "Nothing between these two on paper.",
+    "tier": 1
+   },
+   {
+    "text": "This one could go either way.",
+    "tier": 1
+   },
+   {
+    "text": "A coin toss, on paper.",
+    "tier": 0
+   },
+   {
+    "text": "Can't split {a} and {b}.",
+    "tier": 1
+   },
+   {
+    "text": "Too close to call, this one.",
+    "tier": 1
+   }
+  ],
+  "tape": [
+   {
+    "text": "On the tape, {fav} is favoured, {dog} the underdog!",
+    "tier": 2
+   },
+   {
+    "text": "{Fav} on paper, {dog} with a puncher's chance!",
+    "tier": 2
+   },
+   {
+    "text": "{Fav} is favoured, but {dog} came to fight!",
+    "tier": 2
+   },
+   {
+    "text": "The money's on {fav}. Can {dog} upset it?",
+    "tier": 2
+   },
+   {
+    "text": "Everyone expects {fav}. {Dog} expects a fight!",
+    "tier": 2
+   },
+   {
+    "text": "{Fav} the favourite, {dog} the danger. Lights up!",
+    "tier": 2
+   },
+   {
+    "text": "{Fav} the favourite, {dog} the dark horse!",
+    "tier": 2
+   },
+   {
+    "text": "{Fav} has the odds, {dog} has the nerve.",
+    "tier": 1
+   }
+  ],
+  "tapeEven": [
+   {
+    "text": "The tale of the tape says this is dead even!",
+    "tier": 2
+   },
+   {
+    "text": "Look at the numbers. Nothing splits them!",
+    "tier": 1
+   },
+   {
+    "text": "Level in the betting. This one's a coin toss.",
+    "tier": 1
+   },
+   {
+    "text": "Evenly matched, and the lights are coming up!",
+    "tier": 2
+   },
+   {
+    "text": "Fifty-fifty on paper. Somebody has to blink.",
+    "tier": 2
+   },
+   {
+    "text": "Nothing between them. This could be a classic!",
+    "tier": 2
+   }
+  ],
+  "pick": [
+   {
+    "text": "There's your pick, {a}, into the ring!",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {a} is through the ropes!",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {a} climbs in!",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {a} soaks up the cheers!",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {a} is in the house!",
+    "tier": 1
+   },
+   {
+    "text": "Up the steps goes your pick, {a}!",
+    "tier": 1
+   }
+  ]
+ },
+ "moncock-fight": {
+  "intro": [
+   {
+    "text": "{red} against {blue}. Three rounds.",
+    "tier": 1
+   },
+   {
+    "text": "Red corner, {red}. Blue corner, {blue}.",
+    "tier": 1
+   },
+   {
+    "text": "{red} versus {blue}, in the pit.",
+    "tier": 1
+   },
+   {
+    "text": "Our main event: {red} versus {blue}.",
+    "tier": 1
+   },
+   {
+    "text": "{red} in the red, {blue} in the blue.",
+    "tier": 1
+   },
+   {
+    "text": "Styles clash: {red} and {blue}.",
+    "tier": 1
+   },
+   {
+    "text": "A roaring pit for {red} and {blue}!",
+    "tier": 2
+   },
+   {
+    "text": "Instructions given to {red} and {blue}.",
+    "tier": 1
+   },
+   {
+    "text": "Two fighters: {red} and {blue}.",
+    "tier": 1
+   },
+   {
+    "text": "{red} and {blue} touch gloves.",
+    "tier": 1
+   }
+  ],
+  "intro.fav": [
+   {
+    "text": "{fav} is the favourite, but {dog} has the tools to trouble anyone.",
+    "tier": 0
+   },
+   {
+    "text": "The betting likes {fav}. {dog} will need to get inside.",
+    "tier": 0
+   },
+   {
+    "text": "{fav} comes in favoured. {dog} has to make this ugly.",
+    "tier": 0
+   },
+   {
+    "text": "{dog} is the underdog, with a puncher's chance.",
+    "tier": 1
+   },
+   {
+    "text": "{fav} is expected to box and move. {dog} has to cut off the pit.",
+    "tier": 0
+   },
+   {
+    "text": "The money says {fav}. {dog} has other plans.",
+    "tier": 0
+   }
+  ],
+  "round.first": [
+   {
+    "text": "Round one. Here we go.",
+    "tier": 1
+   },
+   {
+    "text": "There's the opening bell.",
+    "tier": 1
+   },
+   {
+    "text": "And we're under way. Round one.",
+    "tier": 1
+   },
+   {
+    "text": "Round one. Let's see who claims the centre.",
+    "tier": 1
+   },
+   {
+    "text": "Seconds out. Round one.",
+    "tier": 1
+   },
+   {
+    "text": "Opening round. Patience will be a virtue here.",
+    "tier": 1
+   },
+   {
+    "text": "The bell sounds for round one.",
+    "tier": 1
+   },
+   {
+    "text": "Round one is under way. Feeling-out time.",
+    "tier": 1
+   },
+   {
+    "text": "Round one, and the pit holds its breath.",
+    "tier": 1
+   },
+   {
+    "text": "Here we go, round one of three.",
+    "tier": 1
+   }
+  ],
+  "round.mid": [
+   {
+    "text": "Round {round}.",
+    "tier": 1
+   },
+   {
+    "text": "Seconds out, round {round}.",
+    "tier": 1
+   },
+   {
+    "text": "Round {round} is under way.",
+    "tier": 0
+   },
+   {
+    "text": "The bell for round {round}. Time for adjustments.",
+    "tier": 1
+   },
+   {
+    "text": "Back to the centre for round {round}.",
+    "tier": 1
+   },
+   {
+    "text": "Round {round}, and the pace should pick up now.",
+    "tier": 1
+   },
+   {
+    "text": "Here's round {round}. The middle round, often the pivotal one.",
+    "tier": 1
+   },
+   {
+    "text": "Round {round} begins. Plenty still to fight for.",
+    "tier": 0
+   },
+   {
+    "text": "The bell goes, round {round}.",
+    "tier": 0
+   },
+   {
+    "text": "Round {round}. Let's see what the corners said.",
+    "tier": 1
+   }
+  ],
+  "round.last": [
+   {
+    "text": "The third and final round! This is where it's decided!",
+    "tier": 2
+   },
+   {
+    "text": "Final round! Everything they have left, now!",
+    "tier": 2
+   },
+   {
+    "text": "Here's the bell for the last round.",
+    "tier": 1
+   },
+   {
+    "text": "Round {round}, the final round! Dig deep!",
+    "tier": 2
+   },
+   {
+    "text": "Last round. Who wants it more?",
+    "tier": 2
+   },
+   {
+    "text": "The final round! One of these two has to take it!",
+    "tier": 2
+   },
+   {
+    "text": "Round {round}! No tomorrow!",
+    "tier": 2
+   },
+   {
+    "text": "Final round in the pit! Hearts and lungs now!",
+    "tier": 2
+   },
+   {
+    "text": "The last round. The championship round.",
+    "tier": 1
+   },
+   {
+    "text": "Here we go, the final round, and it's wide open!",
+    "tier": 2
+   }
+  ],
+  "feel": [
+   {
+    "text": "Both measuring the distance.",
+    "tier": 0
+   },
+   {
+    "text": "{a} takes the centre of the pit.",
+    "tier": 0
+   },
+   {
+    "text": "{a} feints, and {b} doesn't bite.",
+    "tier": 0
+   },
+   {
+    "text": "Patient work. Neither wants to over-commit.",
+    "tier": 0
+   },
+   {
+    "text": "{a} is cutting off the pit, {b} circling away.",
+    "tier": 0
+   },
+   {
+    "text": "Good footwork from {b}, staying out of range.",
+    "tier": 0
+   },
+   {
+    "text": "{a} is controlling the distance here.",
+    "tier": 0
+   },
+   {
+    "text": "This is a chess match at the moment.",
+    "tier": 0
+   },
+   {
+    "text": "{b} is happy to counter. {a} has to lead.",
+    "tier": 0
+   },
+   {
+    "text": "A tactical spell, lots of feints.",
+    "tier": 0
+   },
+   {
+    "text": "{a} walking forward, {b} on the back foot.",
+    "tier": 0
+   },
+   {
+    "text": "Both fighters looking for the counter.",
+    "tier": 0
+   }
+  ],
+  "big": [
+   {
+    "text": "Good shot! {Shot} from {a}.",
+    "tier": 2
+   },
+   {
+    "text": "Oh, {shot} from {a}! That landed clean!",
+    "tier": 2
+   },
+   {
+    "text": "{a} lands {shot}, and {b} felt that one!",
+    "tier": 2
+   },
+   {
+    "text": "Beautiful! {Shot} from {a}, right down the middle!",
+    "tier": 2
+   },
+   {
+    "text": "{a} times {b} with {shot}!",
+    "tier": 2
+   },
+   {
+    "text": "That's a statement shot from {a}!",
+    "tier": 2
+   },
+   {
+    "text": "{b} walked straight onto {shot}!",
+    "tier": 2
+   },
+   {
+    "text": "Crisp! {Shot} from {a}, and the head snaps back!",
+    "tier": 2
+   },
+   {
+    "text": "{a} sits down on {shot}!",
+    "tier": 2
+   },
+   {
+    "text": "Flush! {a} with {shot}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} catches {b} coming in with {shot}!",
+    "tier": 2
+   },
+   {
+    "text": "What a punch from {a}! {Shot}, perfectly timed!",
+    "tier": 2
+   },
+   {
+    "text": "{Shot}! {a} has some pop in those gloves.",
+    "tier": 1
+   },
+   {
+    "text": "Ooh! {b} will feel that one tomorrow. {Shot} from {a}!",
+    "tier": 2
+   }
+  ],
+  "combo": [
+   {
+    "text": "{a} with a {n}-punch combination.",
+    "tier": 1
+   },
+   {
+    "text": "Lovely combination from {a}, {n} clean shots!",
+    "tier": 2
+   },
+   {
+    "text": "{a} puts {n} together, and they all land!",
+    "tier": 2
+   },
+   {
+    "text": "{N} unanswered from {a}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} works a {n}-punch combination. Textbook.",
+    "tier": 1
+   },
+   {
+    "text": "{a} lets the hands go, {n} in a row!",
+    "tier": 2
+   },
+   {
+    "text": "Combination punching from {a}, {n} landed.",
+    "tier": 1
+   },
+   {
+    "text": "{a} goes to work! {N} shots, beautifully thrown!",
+    "tier": 2
+   },
+   {
+    "text": "Hands in bunches from {a}! {N} landed!",
+    "tier": 2
+   },
+   {
+    "text": "{a} finishes with a flourish, {n} shots in all.",
+    "tier": 1
+   },
+   {
+    "text": "That's sharp combination work from {a}, {n} landed.",
+    "tier": 1
+   },
+   {
+    "text": "{a} doubles down! {N} shots, and {b} has no answer!",
+    "tier": 2
+   }
+  ],
+  "land": [
+   {
+    "text": "{a} lands {shot}.",
+    "tier": 0
+   },
+   {
+    "text": "Nice {kind} from {a}.",
+    "tier": 0
+   },
+   {
+    "text": "{a} scores with {shot}.",
+    "tier": 0
+   },
+   {
+    "text": "Good {kind} by {a}. That will catch the judges' eye.",
+    "tier": 0
+   },
+   {
+    "text": "{a} finds the target with {shot}.",
+    "tier": 0
+   },
+   {
+    "text": "{Shot} gets through for {a}.",
+    "tier": 0
+   },
+   {
+    "text": "{b} takes {shot}.",
+    "tier": 0
+   },
+   {
+    "text": "Clean {kind} from {a}.",
+    "tier": 0
+   },
+   {
+    "text": "{a} keeps it simple. {Shot}, and out.",
+    "tier": 0
+   },
+   {
+    "text": "Point scored: {shot} from {a}.",
+    "tier": 0
+   },
+   {
+    "text": "Neat work. {a} lands {shot} and moves.",
+    "tier": 0
+   },
+   {
+    "text": "{a} touches {b} with {shot}.",
+    "tier": 0
+   }
+  ],
+  "slip": [
+   {
+    "text": "{a} slips the {kind}. Lovely head movement.",
+    "tier": 0
+   },
+   {
+    "text": "{b} throws, and {a} isn't there.",
+    "tier": 0
+   },
+   {
+    "text": "{a} rolls under the {kind}.",
+    "tier": 0
+   },
+   {
+    "text": "Good defence from {a}, {b} hits nothing.",
+    "tier": 0
+   },
+   {
+    "text": "{a} makes {b} miss.",
+    "tier": 0
+   },
+   {
+    "text": "{a} sways out of range of the {kind}.",
+    "tier": 0
+   },
+   {
+    "text": "{a} pulls back from the {kind}, and {b} falls short.",
+    "tier": 0
+   },
+   {
+    "text": "Sharp reflexes from {a}. Slips it.",
+    "tier": 1
+   },
+   {
+    "text": "That's educated defence from {a}.",
+    "tier": 0
+   },
+   {
+    "text": "Read it all the way! {a} slips the {kind} with ease.",
+    "tier": 0
+   }
+  ],
+  "whiff": [
+   {
+    "text": "Missed! The {kind} from {a} finds nothing.",
+    "tier": 0
+   },
+   {
+    "text": "{a} loads up on the {kind} and misses.",
+    "tier": 0
+   },
+   {
+    "text": "Big {kind} from {a}, and nothing there.",
+    "tier": 0
+   },
+   {
+    "text": "{a} overreaches with the {kind}. Off balance.",
+    "tier": 0
+   },
+   {
+    "text": "{a} telegraphs the {kind}, and {b} sees it coming.",
+    "tier": 0
+   },
+   {
+    "text": "Wild {kind} from {a}, and well wide.",
+    "tier": 0
+   },
+   {
+    "text": "Badly missed by {a}, and that costs energy.",
+    "tier": 0
+   },
+   {
+    "text": "{a} swings and misses. Careless!",
+    "tier": 1
+   },
+   {
+    "text": "{a} is reaching with the {kind}, missing by a distance.",
+    "tier": 0
+   },
+   {
+    "text": "{b} reads the {kind}, and {a} hits nothing but air.",
+    "tier": 0
+   },
+   {
+    "text": "Short again! {a} lunges with the {kind} and misses.",
+    "tier": 0
+   }
+  ],
+  "block": [
+   {
+    "text": "Blocked. {b} gets nothing off the {kind}.",
+    "tier": 0
+   },
+   {
+    "text": "{a} takes the {kind} on the gloves.",
+    "tier": 0
+   },
+   {
+    "text": "{b} throws the {kind}, and {a} blocks it.",
+    "tier": 0
+   },
+   {
+    "text": "Tight guard from {a}. Nothing through.",
+    "tier": 0
+   },
+   {
+    "text": "{a} picks off the {kind} with the gloves.",
+    "tier": 0
+   },
+   {
+    "text": "Good defence. {a} catches it on the arms.",
+    "tier": 0
+   },
+   {
+    "text": "{a} sees the {kind} early and covers up.",
+    "tier": 0
+   },
+   {
+    "text": "{a} rolls with the {kind}. Very little damage.",
+    "tier": 0
+   }
+  ],
+  "clinch": [
+   {
+    "text": "{a} ties up {b}.",
+    "tier": 0
+   },
+   {
+    "text": "They clinch. The referee is in quickly.",
+    "tier": 0
+   },
+   {
+    "text": "{a} holds. Smart, buying a few seconds.",
+    "tier": 0
+   },
+   {
+    "text": "In close, and {a} smothers the work.",
+    "tier": 0
+   },
+   {
+    "text": "{a} clinches, and the referee calls break.",
+    "tier": 0
+   },
+   {
+    "text": "{a} leans on {b} in the clinch, making {b} carry the weight.",
+    "tier": 0
+   },
+   {
+    "text": "Clinch. {a} spoiling the rhythm.",
+    "tier": 0
+   },
+   {
+    "text": "{a} grabs and holds. The referee steps in.",
+    "tier": 0
+   },
+   {
+    "text": "{a} ties up the arms. The referee waits.",
+    "tier": 0
+   },
+   {
+    "text": "Chest to chest, {a} doing the holding.",
+    "tier": 0
+   }
+  ],
+  "clinch.long": [
+   {
+    "text": "Too much holding, and the crowd lets them know.",
+    "tier": 0
+   },
+   {
+    "text": "Long clinch, and the boos start.",
+    "tier": 1
+   },
+   {
+    "text": "The referee wants them working. So does the crowd.",
+    "tier": 0
+   },
+   {
+    "text": "Break! The pit is getting restless.",
+    "tier": 1
+   },
+   {
+    "text": "Lots of holding here. Not pretty.",
+    "tier": 0
+   },
+   {
+    "text": "This clinch goes on and on. The fans are not happy.",
+    "tier": 0
+   }
+  ],
+  "taunt": [
+   {
+    "text": "Head back, and {a} crows!",
+    "tier": 1
+   },
+   {
+    "text": "{a} crows at {b}! Supreme confidence.",
+    "tier": 1
+   },
+   {
+    "text": "{a} puffs out the chest and crows to the crowd!",
+    "tier": 1
+   },
+   {
+    "text": "A crow from {a}! The pit loves it!",
+    "tier": 1
+   },
+   {
+    "text": "Showboating now from {a}! Risky against {b}.",
+    "tier": 1
+   },
+   {
+    "text": "{a} drops the hands and crows. Bold.",
+    "tier": 1
+   },
+   {
+    "text": "Look at the strut! {a} crowing across the pit!",
+    "tier": 1
+   },
+   {
+    "text": "Listen to that! {a} crows, a message to {b}!",
+    "tier": 1
+   },
+   {
+    "text": "{a} flaps the wings and crows! Pure theatre.",
+    "tier": 1
+   },
+   {
+    "text": "{a} crows at the crowd. {b} is not amused.",
+    "tier": 1
+   }
+  ],
+  "control": [
+   {
+    "text": "Here we go! {a} is taking control of this fight!",
+    "tier": 2
+   },
+   {
+    "text": "The pit can feel it. {a} is taking the exchanges now.",
+    "tier": 1
+   },
+   {
+    "text": "Ring generalship from {a}! {b} is following, not leading.",
+    "tier": 2
+   },
+   {
+    "text": "{a} has found the range! {b} has no answer yet!",
+    "tier": 2
+   },
+   {
+    "text": "{a} is dictating everything now, distance and pace.",
+    "tier": 1
+   },
+   {
+    "text": "Momentum with {a}! {b} needs to change something!",
+    "tier": 2
+   },
+   {
+    "text": "Beautiful boxing from {a}! {b} can't get set!",
+    "tier": 2
+   },
+   {
+    "text": "{a} is in command. {b} is on the back foot.",
+    "tier": 1
+   },
+   {
+    "text": "{a} has taken over! The jab, the power, the lot!",
+    "tier": 2
+   },
+   {
+    "text": "This is a shift. {a} is in charge now!",
+    "tier": 2
+   },
+   {
+    "text": "{a} is putting rounds in the bank here.",
+    "tier": 1
+   },
+   {
+    "text": "{a} is walking {b} down! Hands flying!",
+    "tier": 2
+   },
+   {
+    "text": "{a} has solved the puzzle! {b} is in trouble!",
+    "tier": 2
+   }
+  ],
+  "hurt": [
+   {
+    "text": "{a} is hurt!",
+    "tier": 2
+   },
+   {
+    "text": "The legs have gone on {a}! {b} senses it!",
+    "tier": 2
+   },
+   {
+    "text": "{a} is in trouble! Needs to hold!",
+    "tier": 2
+   },
+   {
+    "text": "{a} is wobbled! Can {a} survive this?",
+    "tier": 2
+   },
+   {
+    "text": "{a} is on unsteady legs, and {b} is coming!",
+    "tier": 2
+   },
+   {
+    "text": "That hurt {a}! The legs dipped!",
+    "tier": 2
+   },
+   {
+    "text": "{a} is hanging on, {b} chasing the finish!",
+    "tier": 2
+   },
+   {
+    "text": "{a} is badly shaken! The referee is watching closely!",
+    "tier": 2
+   },
+   {
+    "text": "The pit is up! {a} is trying to clear the head!",
+    "tier": 2
+   },
+   {
+    "text": "Big trouble for {a}! {b} is pressing!",
+    "tier": 2
+   }
+  ],
+  "stats": [
+   {
+    "text": "Loud in the pit! {La} landed for {a}, {lb} for {b}.",
+    "tier": 0
+   },
+   {
+    "text": "The judges will have noted this. {a} has landed {la}, {b} {lb}.",
+    "tier": 0
+   },
+   {
+    "text": "The pit is loving this. {La} landed for {a}, {lb} for {b}.",
+    "tier": 0
+   },
+   {
+    "text": "{a} on {la}, {b} on {lb}, and the pit wants more.",
+    "tier": 0
+   },
+   {
+    "text": "On our count, {la} clean punches for {a}, {lb} for {b}.",
+    "tier": 0
+   },
+   {
+    "text": "Listen to the pit! {a} has landed {la}, {b} {lb}.",
+    "tier": 0
+   },
+   {
+    "text": "Plenty to talk about. {a} {la} landed, {b} {lb}.",
+    "tier": 0
+   },
+   {
+    "text": "What a pace! {La} clean punches for {a}, {lb} for {b}.",
+    "tier": 0
+   }
+  ],
+  "tenSecs": [
+   {
+    "text": "Ten seconds left in round {round}.",
+    "tier": 0
+   },
+   {
+    "text": "There's the ten-second warning.",
+    "tier": 0
+   },
+   {
+    "text": "Ten seconds. A late flurry could steal the round.",
+    "tier": 1
+   },
+   {
+    "text": "Into the last ten seconds of the round.",
+    "tier": 0
+   },
+   {
+    "text": "Ten seconds to go. Close the round strong.",
+    "tier": 1
+   },
+   {
+    "text": "Ten seconds. The judges remember the last thing they see.",
+    "tier": 1
+   }
+  ],
+  "down": [
+   {
+    "text": "Down goes {b}! {Shot} from {a}!",
+    "tier": 3
+   },
+   {
+    "text": "{b} is down! {a} with {shot}!",
+    "tier": 3
+   },
+   {
+    "text": "Knockdown! {a} drops {b}!",
+    "tier": 3
+   },
+   {
+    "text": "{a} puts {b} on the sand!",
+    "tier": 3
+   },
+   {
+    "text": "{b} is on the floor! What a shot!",
+    "tier": 3
+   },
+   {
+    "text": "{Shot}, and {b} goes down!",
+    "tier": 3
+   },
+   {
+    "text": "Down! {b} is down! {a} to a neutral corner!",
+    "tier": 3
+   },
+   {
+    "text": "{a} floors {b}! Huge swing on the cards!",
+    "tier": 3
+   },
+   {
+    "text": "Oh! {b} is down, and the pit erupts!",
+    "tier": 3
+   },
+   {
+    "text": "{a} lands {shot}, and {b} sits down!",
+    "tier": 3
+   },
+   {
+    "text": "Knockdown! {b} touched down from {shot}!",
+    "tier": 3
+   }
+  ],
+  "up": [
+   {
+    "text": "{a} is up at {count}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} beats the count! Up at {count}!",
+    "tier": 2
+   },
+   {
+    "text": "Up at {count}! The referee takes a good look.",
+    "tier": 2
+   },
+   {
+    "text": "{a} rises at {count}. Can {a} see out the round?",
+    "tier": 2
+   },
+   {
+    "text": "Up at {count}, and {a} nods to the referee! Fight on!",
+    "tier": 2
+   },
+   {
+    "text": "On the feet at {count}! {a} is brave!",
+    "tier": 2
+   },
+   {
+    "text": "{a} gets up at {count}! But the legs look heavy.",
+    "tier": 2
+   },
+   {
+    "text": "Up at {count}! {a} wants to fight on!",
+    "tier": 2
+   },
+   {
+    "text": "{a} is up at {count}, and we go again!",
+    "tier": 2
+   },
+   {
+    "text": "At {count}, {a} is back up!",
+    "tier": 2
+   },
+   {
+    "text": "{a}, up at {count}!",
+    "tier": 2
+   },
+   {
+    "text": "Up at {count}!",
+    "tier": 2
+   }
+  ],
+  "roundEnd.kd": [
+   {
+    "text": "Bell. A ten-eight round for {a}.",
+    "tier": 1
+   },
+   {
+    "text": "Round {round}. The knockdown makes it {a}'s.",
+    "tier": 1
+   },
+   {
+    "text": "Bell. {a}'s round. {b} was down.",
+    "tier": 1
+   },
+   {
+    "text": "A big round for {a}, with a knockdown.",
+    "tier": 1
+   },
+   {
+    "text": "A clear round for {a}, knockdown included.",
+    "tier": 1
+   },
+   {
+    "text": "Bell. {a}'s round, and a two-point swing.",
+    "tier": 1
+   },
+   {
+    "text": "Round {round} to {a}. The knockdown seals it.",
+    "tier": 1
+   }
+  ],
+  "roundEnd.big": [
+   {
+    "text": "Bell. A clear round for {a}.",
+    "tier": 1
+   },
+   {
+    "text": "That round was all {a}.",
+    "tier": 1
+   },
+   {
+    "text": "Round {round} to {a}, no argument.",
+    "tier": 1
+   },
+   {
+    "text": "Big round for {a}, {la} landed to {lb}.",
+    "tier": 0
+   },
+   {
+    "text": "Bell. {a} won that round comfortably.",
+    "tier": 1
+   },
+   {
+    "text": "A dominant round for {a}.",
+    "tier": 1
+   },
+   {
+    "text": "Bell. A wide round for {a}.",
+    "tier": 0
+   }
+  ],
+  "roundEnd.edge": [
+   {
+    "text": "Bell. Close, but {a} edged it.",
+    "tier": 0
+   },
+   {
+    "text": "Slightly {a}'s round, I think.",
+    "tier": 0
+   },
+   {
+    "text": "Round {round} to {a}, but only just.",
+    "tier": 0
+   },
+   {
+    "text": "Bell. {a} nicked it, cleaner work.",
+    "tier": 0
+   },
+   {
+    "text": "Close round. The cleaner shots were {a}'s.",
+    "tier": 0
+   },
+   {
+    "text": "Bell. I'd give it to {a}, narrowly.",
+    "tier": 0
+   },
+   {
+    "text": "A swing round, leaning {a}.",
+    "tier": 0
+   }
+  ],
+  "roundEnd.even": [
+   {
+    "text": "Bell. That's a hard round to score.",
+    "tier": 0
+   },
+   {
+    "text": "End of round {round}, too close to call.",
+    "tier": 0
+   },
+   {
+    "text": "Bell. Could go either way on the cards.",
+    "tier": 0
+   },
+   {
+    "text": "Round {round} done. Even, to my eye.",
+    "tier": 0
+   },
+   {
+    "text": "A swing round. The judges will be split.",
+    "tier": 0
+   },
+   {
+    "text": "Bell. Honours even in round {round}.",
+    "tier": 0
+   },
+   {
+    "text": "That's the round. Nothing between them.",
+    "tier": 0
+   }
+  ],
+  "ko": [
+   {
+    "text": "Down goes {b}!",
+    "tier": 3
+   },
+   {
+    "text": "{b} is down!",
+    "tier": 3
+   },
+   {
+    "text": "{b} crumples!",
+    "tier": 3
+   },
+   {
+    "text": "Flat on the sand!",
+    "tier": 3
+   },
+   {
+    "text": "Down! {b}! Down!",
+    "tier": 3
+   },
+   {
+    "text": "{b} is down, and this looks serious!",
+    "tier": 3
+   },
+   {
+    "text": "{Shot}! {b} goes down hard!",
+    "tier": 3
+   },
+   {
+    "text": "{a} lands {shot}! {b} is flat on the sand!",
+    "tier": 3
+   },
+   {
+    "text": "Oh! {b} is down! The count begins!",
+    "tier": 3
+   },
+   {
+    "text": "What a shot! {b} is down!",
+    "tier": 3
+   },
+   {
+    "text": "{b} drops! Can {b} beat the count?",
+    "tier": 3
+   },
+   {
+    "text": "{a} with {shot}, and {b} is in big trouble!",
+    "tier": 3
+   }
+  ],
+  "winner": [
+   {
+    "text": "That's it! {a} by knockout, round {round}!",
+    "tier": 3
+   },
+   {
+    "text": "Ten! It's over! {a} wins by knockout!",
+    "tier": 3
+   },
+   {
+    "text": "{b} can't beat the count! {a} is the winner!",
+    "tier": 3
+   },
+   {
+    "text": "The referee counts ten! {a} by knockout!",
+    "tier": 3
+   },
+   {
+    "text": "It's all over in round {round}! {a} stops {b}!",
+    "tier": 3
+   },
+   {
+    "text": "Ten, and out! {a} wins it!",
+    "tier": 3
+   },
+   {
+    "text": "And that's the fight! {a} by knockout!",
+    "tier": 3
+   },
+   {
+    "text": "Counted out! {a} has done it!",
+    "tier": 3
+   },
+   {
+    "text": "{a} wins! What a finish in round {round}!",
+    "tier": 3
+   },
+   {
+    "text": "It's over! A knockout win for {a}!",
+    "tier": 3
+   },
+   {
+    "text": "The count reaches ten! {a} takes it!",
+    "tier": 3
+   }
+  ],
+  "replay": [
+   {
+    "text": "Let's look at that again.",
+    "tier": 1
+   },
+   {
+    "text": "Here's the replay. Watch the setup.",
+    "tier": 1
+   },
+   {
+    "text": "Watch {a} set that up. Then {shot}.",
+    "tier": 1
+   },
+   {
+    "text": "In slow motion: {shot}, right on the button.",
+    "tier": 1
+   },
+   {
+    "text": "Look at the timing. {a} was waiting for that.",
+    "tier": 0
+   },
+   {
+    "text": "The replay shows it: {b} never saw {shot} coming.",
+    "tier": 1
+   },
+   {
+    "text": "Watch {b} drop the guard, and {a} lets {shot} go.",
+    "tier": 1
+   },
+   {
+    "text": "That's the punch. {Shot}, perfectly placed.",
+    "tier": 0
+   }
+  ],
+  "verdict.comeback": [
+   {
+    "text": "Up off the floor, {a} wins it.",
+    "tier": 1
+   },
+   {
+    "text": "What a comeback from {a}! Down, then dominant.",
+    "tier": 2
+   },
+   {
+    "text": "Knocked down early, and {a} came back to win.",
+    "tier": 1
+   },
+   {
+    "text": "Off the sand to win. Heart from {a}.",
+    "tier": 1
+   },
+   {
+    "text": "{a} weathered the storm and found the finish.",
+    "tier": 1
+   },
+   {
+    "text": "From the floor to the knockout! Remarkable, {a}!",
+    "tier": 2
+   }
+  ],
+  "verdict.dominant": [
+   {
+    "text": "A masterclass from {a}! {La} landed to {lb}.",
+    "tier": 1
+   },
+   {
+    "text": "{a} controlled it from the opening bell.",
+    "tier": 1
+   },
+   {
+    "text": "Too good tonight! {La} to {lb} for {a}.",
+    "tier": 1
+   },
+   {
+    "text": "A dominant display from {a}.",
+    "tier": 1
+   },
+   {
+    "text": "Clinical. {a} gave {b} nothing.",
+    "tier": 1
+   },
+   {
+    "text": "{a} out-boxed {b} at every turn.",
+    "tier": 1
+   }
+  ],
+  "verdict.war": [
+   {
+    "text": "Both down, and {a} came through!",
+    "tier": 2
+   },
+   {
+    "text": "A war in the pit! {a} wins it!",
+    "tier": 2
+   },
+   {
+    "text": "Both tasted sand, and {a} had the final say!",
+    "tier": 2
+   },
+   {
+    "text": "A proper slugfest, and {a} survived it.",
+    "tier": 1
+   },
+   {
+    "text": "Toe to toe for three rounds. {a} prevails.",
+    "tier": 1
+   },
+   {
+    "text": "What a fight! The pit salutes {a}!",
+    "tier": 2
+   }
+  ],
+  "verdict": [
+   {
+    "text": "{a} gets the win, on {la} clean punches!",
+    "tier": 1
+   },
+   {
+    "text": "{a} wins, and deservedly so.",
+    "tier": 1
+   },
+   {
+    "text": "A fine performance from {a}.",
+    "tier": 1
+   },
+   {
+    "text": "Hands raised! The pit roars for {a}!",
+    "tier": 1
+   },
+   {
+    "text": "{a} did the business tonight.",
+    "tier": 1
+   },
+   {
+    "text": "Job done for {a}.",
+    "tier": 1
+   }
+  ],
+  "pick.ahead": [
+   {
+    "text": "Your pick {p} is ahead on the punch stats, {pl} to {ol}.",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} is doing the cleaner work.",
+    "tier": 1
+   },
+   {
+    "text": "Good signs for your pick {p}, out-landing {b}.",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} is boxing well.",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} is in control of the distance.",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p}, {pl} landed to {ol}. Looking good.",
+    "tier": 1
+   }
+  ],
+  "pick.behind": [
+   {
+    "text": "Your pick {p} is behind, {pl} landed to {ol}.",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} needs to let the hands go.",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} is being out-worked by {b}.",
+    "tier": 1
+   },
+   {
+    "text": "Come on, {p}! Your pick needs a big round.",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} has to close the distance.",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} trails, {pl} to {ol}. Time for adjustments.",
+    "tier": 1
+   }
+  ],
+  "pick.level": [
+   {
+    "text": "Your pick {p} is level, {pl} landed to {ol}.",
+    "tier": 0
+   },
+   {
+    "text": "Close fight for your pick {p}.",
+    "tier": 0
+   },
+   {
+    "text": "Your pick {p} is matching {b} punch for punch.",
+    "tier": 1
+   },
+   {
+    "text": "Your pick {p} is right in this one.",
+    "tier": 1
+   },
+   {
+    "text": "Nothing in it for your pick {p} so far.",
+    "tier": 0
+   },
+   {
+    "text": "Your pick {p}, {pl} to {ol}. All to fight for.",
+    "tier": 1
+   }
+  ],
+  "pick.won": [
+   {
+    "text": "Your pick {p} wins it! Great call!",
+    "tier": 2
+   },
+   {
+    "text": "Your pick {p} gets the win.",
+    "tier": 2
+   },
+   {
+    "text": "That's a winner for you, {p}!",
+    "tier": 2
+   },
+   {
+    "text": "Your pick {p} is the last one standing!",
+    "tier": 2
+   },
+   {
+    "text": "Your pick {p} delivers!",
+    "tier": 2
+   },
+   {
+    "text": "Well read! Your pick {p} wins!",
+    "tier": 2
+   }
+  ],
+  "pick.lost": [
+   {
+    "text": "Not your night. Your pick {p} came up short.",
+    "tier": 0
+   },
+   {
+    "text": "Your pick {p} gave it everything.",
+    "tier": 0
+   },
+   {
+    "text": "Hard luck. Your pick {p} was stopped.",
+    "tier": 0
+   },
+   {
+    "text": "Your pick {p} fought bravely.",
+    "tier": 0
+   },
+   {
+    "text": "Your pick {p} lost this one.",
+    "tier": 0
+   },
+   {
+    "text": "Your pick {p} went out on the shield.",
+    "tier": 0
+   }
+  ]
+ },
+ "_newPools": {
+  "molandak-race": {
+   "surge.home": {
+    "needs": [
+     "a"
+    ],
+    "fires": "a surge slot when the leader is past COMMENTARY.race.homeAt (the home straight); deliver at peak",
+    "lines": [
+     {
+      "text": "{a}! {a} is flying!",
+      "tier": 3
+     },
+     {
+      "text": "And here comes {a}! Late, late, late!",
+      "tier": 3
+     },
+     {
+      "text": "{a} is charging! Can {a} get there?",
+      "tier": 3
+     },
+     {
+      "text": "Here's {a}! What a burst!",
+      "tier": 3
+     },
+     {
+      "text": "{a} is coming like a steam train!",
+      "tier": 3
+     },
+     {
+      "text": "Look out! {a} is flying home!",
+      "tier": 3
+     },
+     {
+      "text": "{a}! Out of the clouds!",
+      "tier": 3
+     }
+    ]
+   },
+   "surge.field": {
+    "needs": [
+     "a",
+     "place"
+    ],
+    "fires": "a surge slot in a field of 4+ when the runner has climbed 2+ places in the last 3 s ({place} = its place now)",
+    "lines": [
+     {
+      "text": "{a} is scything through the field, {place} now!",
+      "tier": 2
+     },
+     {
+      "text": "{a} is passing them like they're standing still!",
+      "tier": 2
+     },
+     {
+      "text": "{a} is weaving through traffic, into {place}!",
+      "tier": 2
+     },
+     {
+      "text": "{a} is picking them off, up to {place}!",
+      "tier": 2
+     },
+     {
+      "text": "Here's {a}, through the gaps and into {place}!",
+      "tier": 2
+     },
+     {
+      "text": "{a} is tearing through the field!",
+      "tier": 2
+     }
+    ]
+   },
+   "lead.fav": {
+    "needs": [
+     "a",
+     "b",
+     "gap"
+    ],
+    "fires": "a lead change where {a} is the betting favourite (lineup: highest weight)",
+    "lines": [
+     {
+      "text": "The favourite {a} hits the front!",
+      "tier": 2
+     },
+     {
+      "text": "{a}, the favourite, takes over!",
+      "tier": 2
+     },
+     {
+      "text": "And the favourite, {a}, goes to the front!",
+      "tier": 2
+     },
+     {
+      "text": "There goes the favourite, {a}, into the lead!",
+      "tier": 2
+     },
+     {
+      "text": "The favourite {a} is in charge now, {gap} up on {b}.",
+      "tier": 1
+     },
+     {
+      "text": "The market got it right so far! {a} leads!",
+      "tier": 2
+     }
+    ]
+   },
+   "lead.outsider": {
+    "needs": [
+     "a",
+     "b"
+    ],
+    "fires": "a lead change where {a} went in below an even share (an outsider)",
+    "lines": [
+     {
+      "text": "Outsider alert! {a} hits the front!",
+      "tier": 2
+     },
+     {
+      "text": "The long shot {a} is in front!",
+      "tier": 2
+     },
+     {
+      "text": "Nobody gave {a} a chance, and {a} leads!",
+      "tier": 2
+     },
+     {
+      "text": "{a}, at a big price, takes the lead!",
+      "tier": 2
+     },
+     {
+      "text": "Upset brewing! {a} goes to the front!",
+      "tier": 2
+     },
+     {
+      "text": "Who saw that coming? {a} leads!",
+      "tier": 2
+     }
+    ]
+   },
+   "line.wire": {
+    "needs": [
+     "a",
+     "b",
+     "gap"
+    ],
+    "fires": "the line, when the winner led at every lap marker (read only at the line)",
+    "lines": [
+     {
+      "text": "{a} made every yard, and wins by {gap}!",
+      "tier": 3
+     },
+     {
+      "text": "Wire to wire! {a}, by {gap}!",
+      "tier": 3
+     },
+     {
+      "text": "{a} led from the gates to the line, {gap}!",
+      "tier": 3
+     },
+     {
+      "text": "A front-running masterclass! {a} by {gap}!",
+      "tier": 3
+     },
+     {
+      "text": "Never headed! {a} wins by {gap}!",
+      "tier": 3
+     },
+     {
+      "text": "{a} set the pace and never let go, by {gap}!",
+      "tier": 3
+     }
+    ]
+   },
+   "line.fromBack": {
+    "needs": [
+     "a",
+     "gap",
+     "from"
+    ],
+    "fires": "the line, when the winner was in the back half at the bell ({from} = its place at the bell, read at the line)",
+    "lines": [
+     {
+      "text": "{a} was {from} at the bell, and wins by {gap}!",
+      "tier": 3
+     },
+     {
+      "text": "From {from} at the bell to first! {a} by {gap}!",
+      "tier": 3
+     },
+     {
+      "text": "What a comeback! {a} came from {from}, by {gap}!",
+      "tier": 3
+     },
+     {
+      "text": "{a} came from the clouds! By {gap}!",
+      "tier": 3
+     },
+     {
+      "text": "{From} at the bell, and {a} still won it, by {gap}!",
+      "tier": 3
+     },
+     {
+      "text": "Unbelievable! {a} from {from} to first, by {gap}!",
+      "tier": 3
+     }
+    ]
+   },
+   "line.fav": {
+    "needs": [
+     "a",
+     "gap"
+    ],
+    "fires": "the line, when the favourite wins",
+    "lines": [
+     {
+      "text": "The favourite obliges! {a} by {gap}!",
+      "tier": 3
+     },
+     {
+      "text": "{a} justifies the faith, by {gap}!",
+      "tier": 3
+     },
+     {
+      "text": "No upset here! {a}, by {gap}!",
+      "tier": 3
+     },
+     {
+      "text": "The favourite delivers! {a} wins by {gap}!",
+      "tier": 3
+     },
+     {
+      "text": "Just as the market said: {a}, by {gap}!",
+      "tier": 3
+     },
+     {
+      "text": "{a} answers every question, by {gap}!",
+      "tier": 3
+     }
+    ]
+   },
+   "line.outsider": {
+    "needs": [
+     "a",
+     "gap"
+    ],
+    "fires": "the line, when an outsider wins",
+    "lines": [
+     {
+      "text": "Upset! {a} wins by {gap}!",
+      "tier": 3
+     },
+     {
+      "text": "A shock result! {a}, by {gap}!",
+      "tier": 3
+     },
+     {
+      "text": "The long shot comes in! {a} by {gap}!",
+      "tier": 3
+     },
+     {
+      "text": "Tear up the form book! {a} by {gap}!",
+      "tier": 3
+     },
+     {
+      "text": "{a} at a big price, and {a} wins by {gap}!",
+      "tier": 3
+     },
+     {
+      "text": "Nobody saw that coming! {a} by {gap}!",
+      "tier": 3
+     }
+    ]
+   },
+   "photo.named": {
+    "needs": [
+     "x",
+     "y"
+    ],
+    "fires": "the photo slot, with {x} and {y} the two in the photo in LANE order (never winner first: {a} is always the winner)",
+    "lines": [
+     {
+      "text": "{x} and {y} cross as one! Photo!",
+      "tier": 3
+     },
+     {
+      "text": "{x} on one side, {y} on the other! It's a photo!",
+      "tier": 3
+     },
+     {
+      "text": "{x} and {y} together! Photo finish!",
+      "tier": 3
+     },
+     {
+      "text": "Photo! Was it {x} or {y}?",
+      "tier": 3
+     },
+     {
+      "text": "{x} or {y}? We need the photo!",
+      "tier": 3
+     },
+     {
+      "text": "{x} and {y} flash past together! Photo!",
+      "tier": 3
+     }
+    ]
+   },
+   "straight.three": {
+    "needs": [
+     "a",
+     "b",
+     "c",
+     "gap"
+    ],
+    "fires": "the straight slot in a field of 3+, with {c} third",
+    "lines": [
+     {
+      "text": "Into the straight! {a}, {b}, {c}, all in with a shout!",
+      "tier": 2
+     },
+     {
+      "text": "Home straight! {a} from {b}, and {c} is coming too!",
+      "tier": 2
+     },
+     {
+      "text": "They turn for home, {a}, then {b}, then {c}!",
+      "tier": 2
+     },
+     {
+      "text": "Up the straight, {a} leads, {b} and {c} in pursuit!",
+      "tier": 2
+     },
+     {
+      "text": "Three of them in it! {a}, {b}, {c}!",
+      "tier": 3
+     },
+     {
+      "text": "Into the straight, {a} by {gap}, {b} and {c} next!",
+      "tier": 2
+     }
+    ]
+   }
+  },
+  "chog-fight": {
+   "down.again": {
+    "needs": [
+     "a",
+     "b",
+     "shot",
+     "downs"
+    ],
+    "fires": "a knockdown of a fighter who has been down before ({downs} = \"second\", \"third\")",
+    "lines": [
+     {
+      "text": "{b} is down for the {downs} time!",
+      "tier": 3
+     },
+     {
+      "text": "Down again! That's the {downs} knockdown for {b}!",
+      "tier": 3
+     },
+     {
+      "text": "{a} drops {b} a {downs} time!",
+      "tier": 3
+     },
+     {
+      "text": "{b} is down again! {Shot} from {a}!",
+      "tier": 3
+     },
+     {
+      "text": "Again! {b} hits the canvas for the {downs} time!",
+      "tier": 3
+     },
+     {
+      "text": "{b} goes down again! The referee is looking hard at this!",
+      "tier": 3
+     }
+    ]
+   },
+   "control.still": {
+    "needs": [
+     "a",
+     "b"
+    ],
+    "fires": "a control slot for the same fighter as the last control call (deliver a tier lower)",
+    "lines": [
+     {
+      "text": "{a} is still bossing this.",
+      "tier": 1
+     },
+     {
+      "text": "Still all {a} out there.",
+      "tier": 1
+     },
+     {
+      "text": "{a} keeps the pressure on.",
+      "tier": 1
+     },
+     {
+      "text": "No let-up from {a}.",
+      "tier": 1
+     },
+     {
+      "text": "{a} is relentless, {b} still searching for answers.",
+      "tier": 1
+     },
+     {
+      "text": "{a} is in cruise control now.",
+      "tier": 1
+     }
+    ]
+   },
+   "feel.early": {
+    "needs": [
+     "a",
+     "b"
+    ],
+    "fires": "a feel slot in round one (the feeling-out lines; the base pool stays round-neutral)",
+    "lines": [
+     {
+      "text": "They're feeling each other out.",
+      "tier": 0
+     },
+     {
+      "text": "Early days. Both reading the other.",
+      "tier": 0
+     },
+     {
+      "text": "Plenty of respect in the opening exchanges.",
+      "tier": 0
+     },
+     {
+      "text": "{a} probing early, {b} patient.",
+      "tier": 0
+     },
+     {
+      "text": "Nobody wants to make the first mistake.",
+      "tier": 0
+     },
+     {
+      "text": "Feeling-out process, the crowd getting restless.",
+      "tier": 0
+     }
+    ]
+   },
+   "feel.late": {
+    "needs": [
+     "a",
+     "b"
+    ],
+    "fires": "a feel slot in rounds two and three, or after a knockdown (tired, resetting)",
+    "lines": [
+     {
+      "text": "Both taking a breather.",
+      "tier": 0
+     },
+     {
+      "text": "A moment to reset after all that.",
+      "tier": 0
+     },
+     {
+      "text": "They circle, both breathing hard.",
+      "tier": 0
+     },
+     {
+      "text": "{a} buying time, {b} stalking.",
+      "tier": 0
+     },
+     {
+      "text": "The calm before another storm.",
+      "tier": 1
+     },
+     {
+      "text": "Both fighters regrouping, nobody in a hurry.",
+      "tier": 0
+     }
+    ]
+   },
+   "takedown": {
+    "needs": [
+     "a",
+     "b",
+     "move"
+    ],
+    "fires": "v3: a takedown or throw lands, at the slam ({move} = MOVES phrase with its article; {a} the one taking it down)",
+    "lines": [
+     {
+      "text": "{a} takes {b} down with {move}.",
+      "tier": 1
+     },
+     {
+      "text": "{Move} from {a}, and {b} is on the mat.",
+      "tier": 1
+     },
+     {
+      "text": "{a} gets {b} down to the mat.",
+      "tier": 1
+     },
+     {
+      "text": "{a} drags {b} down.",
+      "tier": 1
+     },
+     {
+      "text": "{Move}! {a} plants {b}!",
+      "tier": 2
+     },
+     {
+      "text": "{a} with {move}! What a throw!",
+      "tier": 2
+     },
+     {
+      "text": "Huge! {Move} from {a}!",
+      "tier": 2
+     },
+     {
+      "text": "Timber! {b} hits the mat hard!",
+      "tier": 2
+     },
+     {
+      "text": "{Move}! The whole ring shakes!",
+      "tier": 2
+     },
+     {
+      "text": "Wow! {a} puts {b} on the mat!",
+      "tier": 2
+     }
+    ]
+   },
+   "takedown.cover": {
+    "needs": [
+     "a",
+     "b",
+     "move"
+    ],
+    "fires": "v3: a takedown or throw lands and the cover comes straight after (said at the slam, instead of `takedown`; the same pool before a kick-out and before the three, so no spoiler; keep some to 3-4 words: before a kick-out at two there's ~1.5 s)",
+    "lines": [
+     {
+      "text": "{Move} from {a}, and the cover!",
+      "tier": 2
+     },
+     {
+      "text": "{a} hits {move} and makes the cover!",
+      "tier": 2
+     },
+     {
+      "text": "{Move}! {a} covers!",
+      "tier": 2
+     },
+     {
+      "text": "{a} plants {b} and goes for the pin!",
+      "tier": 2
+     },
+     {
+      "text": "{Move}, and {a} hooks the leg!",
+      "tier": 2
+     },
+     {
+      "text": "{a} puts {b} down and dives on top!",
+      "tier": 2
+     },
+     {
+      "text": "{Move}! Now the cover!",
+      "tier": 2
+     },
+     {
+      "text": "{Move} by {a}! Pin attempt!",
+      "tier": 2
+     },
+     {
+      "text": "Straight to the pin!",
+      "tier": 2
+     },
+     {
+      "text": "Pin attempt now!",
+      "tier": 2
+     },
+     {
+      "text": "{Move}! Cover!",
+      "tier": 2
+     },
+     {
+      "text": "Straight into the cover!",
+      "tier": 2
+     }
+    ]
+   },
+   "stuffed": {
+    "needs": [
+     "a",
+     "b"
+    ],
+    "fires": "v3: a takedown attempt stuffed ({a} = the one sprawling, {b} = the one who shot)",
+    "lines": [
+     {
+      "text": "{a} stuffs the takedown!",
+      "tier": 1
+     },
+     {
+      "text": "{b} shoots, and {a} sprawls!",
+      "tier": 1
+     },
+     {
+      "text": "No chance! {a} stuffs it!",
+      "tier": 1
+     },
+     {
+      "text": "Takedown stuffed by {a}.",
+      "tier": 1
+     },
+     {
+      "text": "{b} goes for the legs. {a} says no.",
+      "tier": 1
+     },
+     {
+      "text": "{a} reads the shot and stuffs it.",
+      "tier": 1
+     },
+     {
+      "text": "Great sprawl from {a}!",
+      "tier": 1
+     }
+    ]
+   },
+   "ground": {
+    "needs": [
+     "a",
+     "b"
+    ],
+    "fires": "v3: ground-and-pound after a takedown ({a} on top)",
+    "lines": [
+     {
+      "text": "Shots raining down from {a}!",
+      "tier": 1
+     },
+     {
+      "text": "Ground and pound from {a}!",
+      "tier": 1
+     },
+     {
+      "text": "From the top, {a} goes to work.",
+      "tier": 1
+     },
+     {
+      "text": "{b} covers up on the mat!",
+      "tier": 1
+     },
+     {
+      "text": "{a} pounds away from the top!",
+      "tier": 1
+     },
+     {
+      "text": "Heavy shots on the ground from {a}!",
+      "tier": 1
+     },
+     {
+      "text": "{a} is all over {b} down there!",
+      "tier": 1
+     }
+    ]
+   },
+   "flying": {
+    "needs": [
+     "a",
+     "b",
+     "move"
+    ],
+    "fires": "v3: a flying move lands (not a knockdown or the KO: those use down / ko with {shot} = the move)",
+    "lines": [
+     {
+      "text": "{a} takes flight! {Move}!",
+      "tier": 2
+     },
+     {
+      "text": "Airborne! {Move} from {a}!",
+      "tier": 2
+     },
+     {
+      "text": "{Move}! {a} flies in!",
+      "tier": 2
+     },
+     {
+      "text": "{a} leaps! {Move} lands flush!",
+      "tier": 2
+     },
+     {
+      "text": "What athleticism! {Move} from {a}!",
+      "tier": 2
+     },
+     {
+      "text": "Up and over! {a} crashes onto {b}!",
+      "tier": 2
+     },
+     {
+      "text": "{a} launches! Right on target!",
+      "tier": 2
+     }
+    ]
+   },
+   "flying.cover": {
+    "needs": [
+     "a",
+     "b",
+     "move"
+    ],
+    "fires": "v3: a flying move lands and the cover comes straight after (instead of `flying`; the same pool either way)",
+    "lines": [
+     {
+      "text": "{a} flies in with {move}, and covers!",
+      "tier": 2
+     },
+     {
+      "text": "{Move}! {a} lands it and makes the cover!",
+      "tier": 2
+     },
+     {
+      "text": "{a} lands {move}! Cover!",
+      "tier": 2
+     },
+     {
+      "text": "{Move} lands! {a} goes for the pin!",
+      "tier": 2
+     },
+     {
+      "text": "{a} connects with {move}, and the cover!",
+      "tier": 2
+     },
+     {
+      "text": "What a flight! {a} covers!",
+      "tier": 2
+     },
+     {
+      "text": "{Move}! And the cover is on!",
+      "tier": 2
+     },
+     {
+      "text": "Lands it! Cover!",
+      "tier": 2
+     },
+     {
+      "text": "Lands and covers!",
+      "tier": 2
+     },
+     {
+      "text": "On target! Cover!",
+      "tier": 2
+     },
+     {
+      "text": "{Move}, then the cover!",
+      "tier": 2
+     }
+    ]
+   },
+   "flying.miss": {
+    "needs": [
+     "a",
+     "b"
+    ],
+    "fires": "v3: a flying move misses or is dodged: the wipeout ({a} = the flyer)",
+    "lines": [
+     {
+      "text": "{a} flies and hits nothing but canvas!",
+      "tier": 1
+     },
+     {
+      "text": "Wipeout! {a} misses big!",
+      "tier": 1
+     },
+     {
+      "text": "{a} leaps, and {b} steps aside!",
+      "tier": 1
+     },
+     {
+      "text": "Nobody home! {a} crashes to the mat!",
+      "tier": 1
+     },
+     {
+      "text": "{a} takes flight and finds only air!",
+      "tier": 1
+     },
+     {
+      "text": "{b} moves, and {a} eats the canvas!",
+      "tier": 1
+     }
+    ]
+   },
+   "cover": {
+    "needs": [
+     "a",
+     "b"
+    ],
+    "fires": "v3: the cover as the referee drops; must end before the kick-out or the three, the same pool either way (no spoiler); keep to 2-4 words",
+    "lines": [
+     {
+      "text": "{a} covers!",
+      "tier": 2
+     },
+     {
+      "text": "Cover by {a}!",
+      "tier": 2
+     },
+     {
+      "text": "The cover!",
+      "tier": 2
+     },
+     {
+      "text": "{a} hooks a leg!",
+      "tier": 2
+     },
+     {
+      "text": "Pin attempt!",
+      "tier": 2
+     },
+     {
+      "text": "Here's the cover!",
+      "tier": 2
+     },
+     {
+      "text": "{a} drops on top!",
+      "tier": 2
+     }
+    ]
+   },
+   "nearFall": {
+    "needs": [
+     "a",
+     "b"
+    ],
+    "fires": "v3: a kick-out at two ({a} = the one kicking out)",
+    "lines": [
+     {
+      "text": "Kick-out at two! {a} survives!",
+      "tier": 3
+     },
+     {
+      "text": "Two… and {a} kicks out!",
+      "tier": 3
+     },
+     {
+      "text": "So close! {a} kicks out at two!",
+      "tier": 3
+     },
+     {
+      "text": "{a} gets a shoulder up! Two only!",
+      "tier": 3
+     },
+     {
+      "text": "Not yet! {a} kicks out!",
+      "tier": 3
+     },
+     {
+      "text": "Out at two! {a} refuses to stay down!",
+      "tier": 3
+     },
+     {
+      "text": "{a} kicks out! The crowd can't believe it!",
+      "tier": 3
+     },
+     {
+      "text": "Two! {a} is still alive!",
+      "tier": 3
+     }
+    ]
+   },
+   "nearFall.one": {
+    "needs": [
+     "a",
+     "b"
+    ],
+    "fires": "v3: a kick-out at one ({a} = the one kicking out)",
+    "lines": [
+     {
+      "text": "Out at one! {a} wants no part of that!",
+      "tier": 2
+     },
+     {
+      "text": "One, and {a} is out!",
+      "tier": 2
+     },
+     {
+      "text": "Only a one count! {a} bursts out!",
+      "tier": 2
+     },
+     {
+      "text": "{a} kicks out at one!",
+      "tier": 2
+     },
+     {
+      "text": "Easy kick-out for {a}!",
+      "tier": 2
+     },
+     {
+      "text": "One! {a} powers out!",
+      "tier": 2
+     }
+    ]
+   },
+   "pin": {
+    "needs": [
+     "a",
+     "b"
+    ],
+    "fires": "v3: the third slap of the pin that ends the fight ({a} = the winner); priority 10",
+    "lines": [
+     {
+      "text": "Three! {a} pins {b}!",
+      "tier": 3
+     },
+     {
+      "text": "One, two, three! It's over!",
+      "tier": 3
+     },
+     {
+      "text": "Three! {b} is pinned!",
+      "tier": 3
+     },
+     {
+      "text": "That's three! {a} gets the pin!",
+      "tier": 3
+     },
+     {
+      "text": "{b} can't kick out! Three!",
+      "tier": 3
+     },
+     {
+      "text": "Three count! {a} has done it!",
+      "tier": 3
+     },
+     {
+      "text": "Three! {a} keeps {b} down!",
+      "tier": 3
+     },
+     {
+      "text": "Three! It's all over! {a} pins {b}!",
+      "tier": 3
+     }
+    ]
+   },
+   "winner.pin": {
+    "needs": [
+     "a",
+     "b",
+     "round"
+    ],
+    "fires": "v3: the winner by pinfall, 2.3 s after the pin's hold ends",
+    "lines": [
+     {
+      "text": "{a} wins by pinfall!",
+      "tier": 3
+     },
+     {
+      "text": "Pinfall victory for {a}!",
+      "tier": 3
+     },
+     {
+      "text": "{a} pins {b} in round {round}! What a win!",
+      "tier": 3
+     },
+     {
+      "text": "It's over! {a} wins it on the mat!",
+      "tier": 3
+     },
+     {
+      "text": "The referee counts three! {a} is the winner!",
+      "tier": 3
+     },
+     {
+      "text": "{a} gets the three count and the win!",
+      "tier": 3
+     },
+     {
+      "text": "Pinned in round {round}! {a} wins!",
+      "tier": 3
+     },
+     {
+      "text": "{a} wins! {b} could not kick out!",
+      "tier": 3
+     }
+    ]
+   },
+   "distance": {
+    "needs": [],
+    "fires": "v3: the final bell of a decision (no names: nothing about who)",
+    "lines": [
+     {
+      "text": "Final bell! To the judges!",
+      "tier": 2
+     },
+     {
+      "text": "The distance! Judges decide!",
+      "tier": 2
+     },
+     {
+      "text": "That's the bell! Scorecards!",
+      "tier": 2
+     },
+     {
+      "text": "Time! It goes the distance!",
+      "tier": 2
+     },
+     {
+      "text": "The bell! Both still standing!",
+      "tier": 2
+     },
+     {
+      "text": "It's going to the cards!",
+      "tier": 2
+     },
+     {
+      "text": "Bell! The judges have it!",
+      "tier": 2
+     }
+    ]
+   },
+   "judges": {
+    "needs": [],
+    "fires": "v3: the cards come out (no names)",
+    "lines": [
+     {
+      "text": "Here are the cards.",
+      "tier": 1
+     },
+     {
+      "text": "The judges' scores are in.",
+      "tier": 1
+     },
+     {
+      "text": "Let's go to the scorecards.",
+      "tier": 1
+     },
+     {
+      "text": "Here come the scores.",
+      "tier": 1
+     },
+     {
+      "text": "The cards are in.",
+      "tier": 1
+     },
+     {
+      "text": "Here's how they scored it.",
+      "tier": 1
+     }
+    ]
+   },
+   "scorecard": {
+    "needs": [
+     "score"
+    ],
+    "fires": "v3: judge one's and two's cards ({score} = high score first in words, \"twenty-nine, twenty-eight\"; never whose); ~1.6 s max",
+    "lines": [
+     {
+      "text": "That's {score}.",
+      "tier": 1
+     },
+     {
+      "text": "It's {score}.",
+      "tier": 1
+     },
+     {
+      "text": "Card reads {score}.",
+      "tier": 1
+     },
+     {
+      "text": "It reads {score}.",
+      "tier": 1
+     },
+     {
+      "text": "Judge says {score}.",
+      "tier": 1
+     },
+     {
+      "text": "Scored {score}.",
+      "tier": 1
+     },
+     {
+      "text": "{Score} there.",
+      "tier": 1
+     }
+    ]
+   },
+   "scorecard.last": {
+    "needs": [
+     "score"
+    ],
+    "fires": "v3: the third (deciding) card, read as scorecard",
+    "lines": [
+     {
+      "text": "Final card: {score}!",
+      "tier": 2
+     },
+     {
+      "text": "Last card… {score}!",
+      "tier": 2
+     },
+     {
+      "text": "The last one: {score}!",
+      "tier": 2
+     },
+     {
+      "text": "Third card: {score}!",
+      "tier": 2
+     },
+     {
+      "text": "And the third: {score}!",
+      "tier": 2
+     },
+     {
+      "text": "Finally, {score}!",
+      "tier": 2
+     },
+     {
+      "text": "Card three… {score}!",
+      "tier": 2
+     }
+    ]
+   },
+   "suspense": {
+    "needs": [],
+    "fires": "v3: before the hand raise of a unanimous decision: no names and never winner/wins/won/victory",
+    "lines": [
+     {
+      "text": "By unanimous decision…",
+      "tier": 2
+     },
+     {
+      "text": "All three judges agree…",
+      "tier": 2
+     },
+     {
+      "text": "Unanimous! It goes to…",
+      "tier": 2
+     },
+     {
+      "text": "The judges all agree… and it's…",
+      "tier": 2
+     },
+     {
+      "text": "A clear decision… for…",
+      "tier": 2
+     },
+     {
+      "text": "Unanimous decision… for…",
+      "tier": 2
+     },
+     {
+      "text": "Three cards, one call…",
+      "tier": 2
+     }
+    ]
+   },
+   "suspense.split": {
+    "needs": [],
+    "fires": "v3: as suspense, for a split decision",
+    "lines": [
+     {
+      "text": "We have a split decision!",
+      "tier": 2
+     },
+     {
+      "text": "A split decision… for…",
+      "tier": 2
+     },
+     {
+      "text": "Split decision! Whose hand goes up?",
+      "tier": 2
+     },
+     {
+      "text": "Split decision… and it's…",
+      "tier": 2
+     },
+     {
+      "text": "Two judges to one…",
+      "tier": 2
+     },
+     {
+      "text": "By split decision…",
+      "tier": 2
+     },
+     {
+      "text": "It's a split! For…",
+      "tier": 2
+     }
+    ]
+   },
+   "raise": {
+    "needs": [
+     "a",
+     "b"
+    ],
+    "fires": "v3: the hand raise, a unanimous decision ({a} = the winner); priority 10, the decision's last base line",
+    "lines": [
+     {
+      "text": "{a}! {a} gets the decision!",
+      "tier": 3
+     },
+     {
+      "text": "And the hand goes up for {a}!",
+      "tier": 3
+     },
+     {
+      "text": "It's {a}! {a} wins on the cards!",
+      "tier": 3
+     },
+     {
+      "text": "{a} gets the nod from the judges!",
+      "tier": 3
+     },
+     {
+      "text": "The judges pick {a}! What a fight!",
+      "tier": 3
+     },
+     {
+      "text": "{a} wins it on the scorecards!",
+      "tier": 3
+     },
+     {
+      "text": "Hand raised! {a} takes the decision!",
+      "tier": 3
+     },
+     {
+      "text": "{a}! Three rounds, and {a} gets it done!",
+      "tier": 3
+     }
+    ]
+   },
+   "raise.split": {
+    "needs": [
+     "a",
+     "b"
+    ],
+    "fires": "v3: the hand raise, a split decision",
+    "lines": [
+     {
+      "text": "{a}! {a} takes the split decision!",
+      "tier": 3
+     },
+     {
+      "text": "Split decision to {a}! What a fight!",
+      "tier": 3
+     },
+     {
+      "text": "{a} edges it on the cards!",
+      "tier": 3
+     },
+     {
+      "text": "Two judges say {a}! {a} wins it!",
+      "tier": 3
+     },
+     {
+      "text": "{a} gets the split decision!",
+      "tier": 3
+     },
+     {
+      "text": "By the narrowest margin… {a}!",
+      "tier": 3
+     },
+     {
+      "text": "{a} squeaks it! Split decision!",
+      "tier": 3
+     }
+    ]
+   }
+  },
+  "chog-walkout": {
+   "form": {
+    "needs": [
+     "a",
+     "streak"
+    ],
+    "fires": "a billing slot when the fighter has a run of 3+ wins in the form guide (live/form.ts FormEntry.streak; {streak} like \"four straight wins\")",
+    "lines": [
+     {
+      "text": "{A} comes in on {streak}.",
+      "tier": 1
+     },
+     {
+      "text": "{A}, riding {streak}.",
+      "tier": 1
+     },
+     {
+      "text": "{A} arrives hot, {streak}.",
+      "tier": 1
+     },
+     {
+      "text": "Momentum is with {a}, {streak}.",
+      "tier": 1
+     },
+     {
+      "text": "{A} has {streak}, and wants more.",
+      "tier": 1
+     },
+     {
+      "text": "{A} is on {streak}. Can it go on?",
+      "tier": 1
+     }
+    ]
+   }
+  },
+  "moncock-fight": {
+   "card": {
+    "needs": [
+     "a",
+     "b",
+     "score"
+    ],
+    "fires": "early in rounds two and three (or in the silence after the round-end line): the booth's own card from the round-end calls so far ({score} like \"one round to none\", \"two rounds to none\")",
+    "lines": [
+     {
+      "text": "On my card, {a} leads {score}.",
+      "tier": 0
+     },
+     {
+      "text": "I have it {score} for {a}.",
+      "tier": 0
+     },
+     {
+      "text": "Unofficially, {a} is up {score}.",
+      "tier": 0
+     },
+     {
+      "text": "{a} leads {score} on our card. {b} needs this round.",
+      "tier": 1
+     },
+     {
+      "text": "Our scorecard: {a}, {score}.",
+      "tier": 0
+     },
+     {
+      "text": "{b} is down {score} on my card. Time to gamble.",
+      "tier": 1
+     }
+    ]
+   },
+   "card.level": {
+    "needs": [
+     "score"
+    ],
+    "fires": "as card, when the booth's card is level ({score} like \"one round apiece\", \"level\")",
+    "lines": [
+     {
+      "text": "On my card, it's {score}.",
+      "tier": 0
+     },
+     {
+      "text": "I have it all square, {score}.",
+      "tier": 0
+     },
+     {
+      "text": "Level on our card, {score}. Everything to fight for.",
+      "tier": 1
+     },
+     {
+      "text": "It's even on the unofficial card.",
+      "tier": 0
+     },
+     {
+      "text": "Too close to separate on my card.",
+      "tier": 0
+     },
+     {
+      "text": "All square on my card. Somebody has to take over.",
+      "tier": 1
+     }
+    ]
+   },
+   "down.again": {
+    "needs": [
+     "a",
+     "b",
+     "shot",
+     "downs"
+    ],
+    "fires": "a knockdown of a fighter who has been down before ({downs} = \"second\", \"third\")",
+    "lines": [
+     {
+      "text": "{b} is down for the {downs} time!",
+      "tier": 3
+     },
+     {
+      "text": "Down again! That's the {downs} knockdown for {b}!",
+      "tier": 3
+     },
+     {
+      "text": "{a} drops {b} a {downs} time!",
+      "tier": 3
+     },
+     {
+      "text": "{b} is down again! {Shot} from {a}!",
+      "tier": 3
+     },
+     {
+      "text": "Again! {b} is on the sand for the {downs} time!",
+      "tier": 3
+     },
+     {
+      "text": "{b} goes down again! The referee is looking hard at this!",
+      "tier": 3
+     }
+    ]
+   },
+   "jab": {
+    "needs": [
+     "a",
+     "b",
+     "nj"
+    ],
+    "fires": "when a fighter lands a third jab within 10 s ({nj} = jabs landed by {a} this round, in words)",
+    "lines": [
+     {
+      "text": "The jab is working for {a}.",
+      "tier": 0
+     },
+     {
+      "text": "Pop, pop, pop! {a} has landed {nj} jabs this round.",
+      "tier": 0
+     },
+     {
+      "text": "That's {nj} jabs for {a}. {b} can't get past it.",
+      "tier": 0
+     },
+     {
+      "text": "The jab of {a} is in the face of {b} all round.",
+      "tier": 0
+     },
+     {
+      "text": "The jab, the jab, the jab! {a} is running this fight off it.",
+      "tier": 1
+     },
+     {
+      "text": "{a} is piling up jabs. The judges love that.",
+      "tier": 0
+     }
+    ]
+   },
+   "body": {
+    "needs": [
+     "a",
+     "b",
+     "shot"
+    ],
+    "fires": "a landed strike to the body (needs a per-strike target fact: head or body)",
+    "lines": [
+     {
+      "text": "{a} digs {shot} to the body!",
+      "tier": 1
+     },
+     {
+      "text": "Downstairs! {a} goes to the body.",
+      "tier": 1
+     },
+     {
+      "text": "{a} invests in the body. That pays off late.",
+      "tier": 0
+     },
+     {
+      "text": "To the body from {a}, and {b} winces.",
+      "tier": 1
+     },
+     {
+      "text": "Body work from {a}! That slows a fighter down.",
+      "tier": 1
+     },
+     {
+      "text": "{a} rips {shot} into the ribs!",
+      "tier": 2
+     }
+    ]
+   },
+   "rail": {
+    "needs": [
+     "a",
+     "b"
+    ],
+    "fires": "{a} has {b} pinned on the brass rail of the pit (needs a position fact from the scene)",
+    "lines": [
+     {
+      "text": "{a} has {b} pinned on the rail!",
+      "tier": 1
+     },
+     {
+      "text": "{b} is stuck on the brass! {a} lets the hands go!",
+      "tier": 2
+     },
+     {
+      "text": "{b} needs to get off the rail, now!",
+      "tier": 1
+     },
+     {
+      "text": "{a} walks {b} onto the rail.",
+      "tier": 0
+     },
+     {
+      "text": "{b} slides along the rail, {a} cutting off the escape.",
+      "tier": 1
+     },
+     {
+      "text": "Good footwork from {b}, spinning off the rail.",
+      "tier": 0
+     }
+    ]
+   },
+   "accuracy": {
+    "needs": [
+     "a",
+     "b",
+     "pa"
+    ],
+    "fires": "in a quiet spell, once a fighter has thrown 10+ ({pa} = landed / thrown as words, \"sixty percent\")",
+    "lines": [
+     {
+      "text": "{Pa} of everything {a} throws is landing. Sharp, sharp work.",
+      "tier": 0
+     },
+     {
+      "text": "What accuracy from {a}! {Pa} on target.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is throwing less but landing {pa}.",
+      "tier": 0
+     },
+     {
+      "text": "Efficient from {a}, {pa} on target. The judges will like that.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is landing at {pa}. That's sharp.",
+      "tier": 0
+     },
+     {
+      "text": "That's the difference right there: {a} landing {pa}.",
+      "tier": 0
+     }
+    ]
+   },
+   "count": {
+    "needs": [
+     "a",
+     "b"
+    ],
+    "fires": "about 1.2 s into a knockdown that is NOT the knockout, before the \"up\" line ({a} = the one down)",
+    "lines": [
+     {
+      "text": "{a} on one knee, taking the count!",
+      "tier": 2
+     },
+     {
+      "text": "{a} is listening to the count!",
+      "tier": 2
+     },
+     {
+      "text": "The referee is counting over {a}!",
+      "tier": 2
+     },
+     {
+      "text": "{a} looks to the corner. The count goes on!",
+      "tier": 2
+     },
+     {
+      "text": "{a} needs to use the count here.",
+      "tier": 1
+     },
+     {
+      "text": "{a} is trying to beat this count!",
+      "tier": 2
+     },
+     {
+      "text": "Taking the count!",
+      "tier": 2
+     },
+     {
+      "text": "The referee counts!",
+      "tier": 2
+     },
+     {
+      "text": "The count is on!",
+      "tier": 2
+     },
+     {
+      "text": "{a} takes the count!",
+      "tier": 2
+     },
+     {
+      "text": "Count's on!",
+      "tier": 2
+     },
+     {
+      "text": "Counting now!",
+      "tier": 2
+     },
+     {
+      "text": "Referee counting!",
+      "tier": 2
+     }
+    ]
+   },
+   "decision": {
+    "needs": [
+     "a",
+     "b",
+     "cards"
+    ],
+    "fires": "ONLY if the engine ever ends a fight on points (today every fight ends by KO in round three); {cards} like \"on all three cards\"",
+    "lines": [
+     {
+      "text": "We go to the scorecards… and it's {a}!",
+      "tier": 3
+     },
+     {
+      "text": "The judges have spoken: {a}, {cards}!",
+      "tier": 3
+     },
+     {
+      "text": "{a} wins the decision, {cards}.",
+      "tier": 3
+     },
+     {
+      "text": "It's a points win for {a}, {cards}.",
+      "tier": 3
+     },
+     {
+      "text": "After three hard rounds, the verdict is {a}!",
+      "tier": 3
+     },
+     {
+      "text": "{a} takes it on the cards, {cards}!",
+      "tier": 3
+     }
+    ]
+   },
+   "feel.early": {
+    "needs": [
+     "a",
+     "b"
+    ],
+    "fires": "a feel slot in round one (the feeling-out lines; the base pool stays round-neutral)",
+    "lines": [
+     {
+      "text": "Feeling-out process in the opening minute.",
+      "tier": 0
+     },
+     {
+      "text": "Both establishing range early.",
+      "tier": 0
+     },
+     {
+      "text": "{a} showing the jab, {b} reading it.",
+      "tier": 0
+     },
+     {
+      "text": "Early days. Nobody wants to over-commit.",
+      "tier": 0
+     },
+     {
+      "text": "Patient start from both corners.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is first to claim the centre.",
+      "tier": 0
+     }
+    ]
+   },
+   "feel.late": {
+    "needs": [
+     "a",
+     "b"
+    ],
+    "fires": "a feel slot in rounds two and three, or after a knockdown (tired, resetting)",
+    "lines": [
+     {
+      "text": "Both fighters taking a breath.",
+      "tier": 0
+     },
+     {
+      "text": "A lull. Both corners will want more urgency.",
+      "tier": 0
+     },
+     {
+      "text": "{a} resetting, {b} following.",
+      "tier": 0
+     },
+     {
+      "text": "They circle. The pace has dropped.",
+      "tier": 0
+     },
+     {
+      "text": "Tired legs now, both looking for one big shot.",
+      "tier": 0
+     },
+     {
+      "text": "A quiet spell, but not for long.",
+      "tier": 1
+     }
+    ]
+   }
+  }
+ },
+ "_shots": {
+  "moncock-fight": {
+   "SHOTS": {
+    "jab": [
+     "a crisp jab",
+     "a stiff jab",
+     "a long jab",
+     "a snapping jab",
+     "a jab down the middle",
+     "a lead jab"
+    ],
+    "hook": [
+     "a short hook",
+     "a whipping hook",
+     "a compact hook",
+     "a chopping hook",
+     "a looping hook",
+     "a hook around the guard"
+    ],
+    "kick": [
+     "a leaping kick",
+     "a flying kick",
+     "a hopping kick",
+     "a jumping kick",
+     "a scything kick"
+    ],
+    "slam": [
+     "a leaping overhand",
+     "a flying overhand",
+     "an overhand from the air",
+     "a double-gloved hammer",
+     "a crashing overhand"
+    ]
+   },
+   "KIND_WORD": {
+    "jab": "jab",
+    "hook": "hook",
+    "kick": "kick",
+    "slam": "overhand"
+   }
+  },
+  "chog-fight": {
+   "SHOTS": {
+    "jab": [
+     "a lightning jab",
+     "a laser jab"
+    ],
+    "hook": [
+     "a monster hook",
+     "a wrecking-ball hook"
+    ],
+    "kick": [
+     "a booming kick",
+     "a whipping kick"
+    ],
+    "slam": [
+     "a sledgehammer smash",
+     "a two-fisted hammer"
+    ]
+   },
+   "KIND_WORD": {},
+   "MOVES": {
+    "double-leg": [
+     "a double-leg",
+     "a double-leg takedown",
+     "a driving double-leg"
+    ],
+    "suplex": [
+     "a suplex",
+     "a big suplex",
+     "a belly-to-belly suplex"
+    ],
+    "slam": [
+     "a body slam",
+     "a huge slam",
+     "a pick-up slam"
+    ],
+    "clothesline": [
+     "a clothesline",
+     "a running clothesline",
+     "a big clothesline"
+    ],
+    "spear": [
+     "a spear",
+     "a running spear",
+     "a thudding spear"
+    ],
+    "elbow": [
+     "a flying elbow",
+     "an elbow off the top"
+    ],
+    "crossbody": [
+     "a crossbody",
+     "a flying crossbody"
+    ],
+    "knee": [
+     "a flying knee",
+     "a jumping knee"
+    ]
+   }
+  }
+ }
+}

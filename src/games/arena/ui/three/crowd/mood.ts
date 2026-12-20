@@ -155,7 +155,8 @@ export function fightMood(p: FightPlan, ms: number, o: CrowdMood = newMood()): C
     o.stand = 0.08 + 0.25 * decay(b, 1200);
     o.arms = 0.15 * decay(b, 900);
     // the next round's card: a buzz of anticipation
-    o.lean = 0.25 * sm(FIGHT.breakMs - FIGHT.cardMs, FIGHT.breakMs, b);
+    const len = p.breakMs?.[r - 1] ?? FIGHT.breakMs; // this break's own length (Chog v3: 5-8 s)
+    o.lean = 0.25 * sm(len - FIGHT.cardMs, len, b);
     return finish(o);
   }
 

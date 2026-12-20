@@ -8,7 +8,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { startTransition, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ARENA_GAMES, BET_STEPS, TARGET_RTP, type ArenaGameId } from "../config";
-import type { Lineup } from "../engine";
+import { settle, type Lineup } from "../engine";
 import type { ArenaRound } from "../types";
 import { RoundResult } from "../../shared/RoundResult";
 import { useRouletteTier } from "@/games/roulette/ui/tier";
@@ -191,7 +191,7 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
         <div className={s.panel}>
           <div className={s.lineupHead}>
             <h2>{g.phase === "betting" ? verbs.pick : "the lineup"}</h2>
-            <span className={s.hint}>odds are set before you bet · every pick returns {Math.round(TARGET_RTP * 1000) / 10}%</span>
+            <span className={s.hint}>odds are set before you bet · every pick returns {Math.round(TARGET_RTP * 1000) / 10}% (paid in whole points, rounded down)</span>
           </div>
           <div className={s.lineup} data-kind={cfg.kind} role="radiogroup" aria-label="Contestants">
             {(g.lineup?.entrants ?? []).map((e, i) => {
@@ -276,7 +276,7 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
                 : `${verbs.lost}. ${g.last.lineup.entrants[g.last.winner]?.name} won.`
               : g.phase === "showing"
                 ? "no more bets."
-                : (g.message ?? (g.pick >= 0 && g.lineup ? `a win pays ${fmt(Math.floor(g.stake * g.lineup.entrants[g.pick].multiplier))}.` : "pick who you back, then your stake."))}
+                : (g.message ?? (g.pick >= 0 && g.lineup ? `a win pays ${fmt(settle(g.lineup, g.pick, g.stake, g.pick).win)}.` : "pick who you back, then your stake."))}
           </p>
 
           <details className={s.fold} open={showFair} onToggle={(e) => setShowFair((e.target as HTMLDetailsElement).open)}>

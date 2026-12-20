@@ -1,0 +1,300 @@
+/**
+ * The commentary booth's delivery (ui/delivery.ts): the tone map per game and intensity, the beat
+ * splitter, the beat roles, the cut-in rules, the crowd under each line, the voice choice per booth,
+ * and the time budget (a line's delivery never runs past the room the scheduler gave it).
+ */
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { describe, it } from "node:test";
+import { ARENA_GAME_IDS, type ArenaGameId } from "../config";
+import { COMMENTARY } from "../commentary/config";
+import type { Call, Intensity } from "../commentary/core";
+import { speakMs } from "../commentary/core";
+import { fightCalls } from "../commentary/fight";
+import { raceCalls } from "../commentary/race";
+import { walkoutCalls } from "../commentary/walkout";
+import { fightScript, lineupFor, raceScriptV3 } from "../engine";
+import { BOOTH_ORDER, DELIVERY, boothFor, crowdCue, cutsIn, intensityOfCall, pickVoices, planLine, plannedMs, rolesOf, splitBeats, tierFor, voiceScore, type VoiceLike } from "../ui/delivery";
+
+const TIERS: Intensity[] = [0, 1, 2, 3];
+const norm = (s: string) => s.trim().replace(/\s+/g, " ");
+
+describe("the tone map", () => {
+  it("gives each live game its own booth, with its own tag", () => {
+    const ids = ARENA_GAME_IDS.map((g) => boothFor(g).id);
+    assert.deepEqual(ids.slice().sort(), ["boxing", "fightNight", "race"]);
+    assert.equal(boothFor("molandak-race").id, "race");
+    assert.equal(boothFor("chog-fight").id, "fightNight");
+    assert.equal(boothFor("moncock-fight").id, "boxing");
+    assert.equal(new Set(ARENA_GAME_IDS.map((g) => boothFor(g).tag)).size, 3);
+  });
+
+  it("rises with intensity in every booth: faster, higher, at least as loud; steady below full voice", () => {
+    for (const g of ARENA_GAME_IDS) {
+      const t = TIERS.map((i) => tierFor(g, i));
+      for (let i = 1; i < 4; i++) {
+        assert.ok(t[i].rate > t[i - 1].rate, `${g}: rate ${i}`);
+        assert.ok(t[i].pitch > t[i - 1].pitch, `${g}: pitch ${i}`);
+        assert.ok(t[i].volume >= t[i - 1].volume, `${g}: volume ${i}`);
+        assert.ok(t[i].crowd.lift >= t[i - 1].crowd.lift, `${g}: lift ${i}`);
+      }
+      assert.ok(t[0].volume < 1 && t[2].volume === 1 && t[3].volume === 1, `${g}: steady sits below full voice`);
+      // steady and lifted: one even read; surge and peak: in beats
+      assert.deepEqual(t.map((x) => x.split), [false, false, true, true], g);
+      // only a steady line ducks the room; only a peak has the held breath and the sting
+      assert.ok(t[0].crowd.duck < 1 && t.slice(1).every((x) => x.crowd.duck === 1), `${g}: duck`);
+      assert.ok(t[3].preBeatMs > 0 && t.slice(0, 3).every((x) => x.preBeatMs === 0), `${g}: pre-beat`);
+      assert.ok(t[3].sting !== null && t.slice(0, 3).every((x) => x.sting === null), `${g}: sting`);
+      // the Web Speech ranges, and never a dawdle (the time budget)
+      for (const x of t) assert.ok(x.rate >= 1.02 && x.rate <= 1.4 && x.pitch > 0.5 && x.pitch < 1.6 && x.volume > 0 && x.volume <= 1, `${g}: in range`);
+    }
+  });
+
+  it("makes the booths sound different from each other even on one shared voice", () => {
+    for (const i of TIERS) {
+      const p = ARENA_GAME_IDS.map((g) => tierFor(g, i).pitch);
+      const r = ARENA_GAME_IDS.map((g) => tierFor(g, i).rate);
+      const distinct = ARENA_GAME_IDS.filter((_, k) => ARENA_GAME_IDS.some((__, j) => j !== k && p[j] === p[k] && r[j] === r[k]));
+      assert.equal(distinct.length, 0, `tier ${i}: two booths with the same pitch and pace`);
+    }
+    // the fight-night announcer has the widest range: lowest when quiet, highest at the peak
+    const range = (g: ArenaGameId) => tierFor(g, 3).pitch - tierFor(g, 0).pitch;
+    assert.ok(range("chog-fight") > range("molandak-race") && range("chog-fight") > range("moncock-fight"));
+    assert.ok(tierFor("chog-fight", 0).pitch < tierFor("molandak-race", 0).pitch);
+  });
+
+  it("falls back on the priority when a line carries no intensity", () => {
+    assert.equal(intensityOfCall({ priority: 10 }), 3);
+    assert.equal(intensityOfCall({ priority: 7 }), 2);
+    assert.equal(intensityOfCall({ priority: 5 }), 1);
+    assert.equal(intensityOfCall({ priority: 2 }), 0);
+    assert.equal(intensityOfCall({ priority: 2, intensity: 3 }), 3);
+  });
+});
+
+describe("beats", () => {
+  it("splits at the natural breaks, keeping the punctuation with its beat", () => {
+    assert.deepEqual(splitBeats("And here comes… Comet!"), ["And here comes…", "Comet!"]);
+    assert.deepEqual(splitBeats("And here comes... Comet!"), ["And here comes...", "Comet!"]);
+    assert.deepEqual(splitBeats("Comet goes past Nova! Comet leads!"), ["Comet goes past Nova!", "Comet leads!"]);
+    assert.deepEqual(splitBeats("Too close to call! Photo!"), ["Too close to call!", "Photo!"]);
+    assert.deepEqual(splitBeats("Can he hold on? He can!"), ["Can he hold on?", "He can!"]);
+    assert.deepEqual(splitBeats("A right hand — and he's down!"), ["A right hand —", "and he's down!"]);
+    assert.deepEqual(splitBeats("Away they go! Six runners, three laps. Here we go!"), ["Away they go!", "Six runners, three laps. Here we go!"]);
+  });
+
+  it("leaves a line with no break, a dot or a decimal alone", () => {
+    for (const t of ["Comet leads by two lengths.", "Nova is 1.5 lengths back, St. Elmo third.", "Comet leads!", "Photo!", "…"]) assert.deepEqual(splitBeats(t), [t]);
+    assert.deepEqual(splitBeats("   "), []);
+    assert.deepEqual(splitBeats("Comet! Nova!", 1), ["Comet! Nova!"]);
+  });
+
+  it("never splits off a beat with no words", () => {
+    assert.deepEqual(splitBeats("… And here comes Comet!"), ["… And here comes Comet!"]);
+    assert.deepEqual(splitBeats("Here he comes! !!"), ["Here he comes! !!"]);
+  });
+
+  it("loses nothing and adds nothing, on any line (generated)", () => {
+    const words = ["Comet", "Nova", "leads", "and", "here", "comes", "the", "favourite", "down", "goes", "it", "photo", "St.", "1.5", "lengths"];
+    const marks = ["", "", "", ",", "!", "?", "…", "...", " —", "!!", "?!", "."];
+    for (let n = 0; n < 4000; n++) {
+      const h = createHash("sha256").update(`beats:${n}`).digest();
+      const parts: string[] = [];
+      for (let k = 0; k < 3 + (h[0] % 9); k++) parts.push(words[h[k + 1] % words.length] + marks[h[k + 12] % marks.length]);
+      const text = parts.join(" ");
+      const beats = splitBeats(text);
+      assert.ok(beats.length >= 1 && beats.length <= DELIVERY.maxBeats, text);
+      assert.ok(beats.every((b) => b.length > 0 && /\p{L}|\p{N}/u.test(b)) || beats.length === 1, `empty beat in ${JSON.stringify(beats)}`);
+      assert.equal(norm(beats.join(" ")), norm(text));
+    }
+  });
+
+  it("holds back the setup, hits the payoff, settles after a shout", () => {
+    assert.deepEqual(rolesOf(["And here comes…", "Comet!"]), ["build", "punch"]);
+    assert.deepEqual(rolesOf(["And they're off!", "Six runners, three laps."]), ["punch", "settle"]);
+    assert.deepEqual(rolesOf(["Comet goes past!", "Comet leads!"]), ["punch", "punch"]);
+    assert.deepEqual(rolesOf(["Can he hold on?", "He can!"]), ["plain", "punch"]);
+    assert.deepEqual(rolesOf(["Comet leads!"]), ["plain"]);
+  });
+
+  it("says the payoff faster, higher and louder than the setup", () => {
+    for (const g of ARENA_GAME_IDS) {
+      const p = planLine(g, { text: "And here comes… Comet!", priority: 9, intensity: 3 });
+      assert.equal(p.beats.length, 2);
+      const [a, b] = p.beats;
+      assert.ok(b.rate > a.rate && b.pitch > a.pitch && b.volume > a.volume, g);
+      assert.equal(p.emphasis, 1, "the sting lands on the payoff");
+      assert.ok(p.preBeatMs > 0 && p.gapMs > 0);
+      const off = planLine(g, { text: "And they're off! Six runners, three laps.", priority: 9, intensity: 2 });
+      assert.equal(off.emphasis, 0, "the sting would land on the shout");
+      assert.ok(off.beats[0].pitch > off.beats[1].pitch, "the facts after the shout come down");
+    }
+  });
+
+  it("says a surge or a peak in one breath when its beats wouldn't fit the room it has", () => {
+    for (const g of ARENA_GAME_IDS) {
+      const text = "Comet goes past Nova! Comet leads!";
+      const roomy = planLine(g, { text, priority: 9, intensity: 3, hold: speakMs(text) });
+      assert.equal(roomy.beats.length, 2, g);
+      const tight = planLine(g, { text, priority: 9, intensity: 3, hold: speakMs(text) * 0.75 });
+      assert.equal(tight.beats.length, 1, g);
+      assert.equal(tight.beats[0].text, text);
+      assert.equal(tight.beats[0].rate, tierFor(g, 3).rate, "still at the peak's pace");
+      // the engine's own dead air between utterances is in the budget
+      assert.ok(roomy.estMs >= roomy.preBeatMs + roomy.beats[0].estMs + roomy.beats[1].estMs + roomy.gapMs + DELIVERY.utteranceGapMs);
+    }
+  });
+
+  it("says a steady or lifted line in one breath, a surge or a peak in beats", () => {
+    for (const g of ARENA_GAME_IDS)
+      for (const i of TIERS) {
+        const p = planLine(g, { text: "Comet goes past Nova! Comet leads!", priority: 6, intensity: i });
+        assert.equal(p.beats.length, i >= 2 ? 2 : 1, `${g} tier ${i}`);
+        assert.equal(p.intensity, i);
+        for (const b of p.beats) assert.ok(b.rate > 0.5 && b.rate <= 2 && b.pitch >= 0 && b.pitch <= 2 && b.volume >= 0 && b.volume <= 1);
+      }
+  });
+});
+
+describe("the time budget", () => {
+  const bytesOf = (tag: string, i: number) => new Uint8Array(createHash("sha256").update(`delivery-test:${tag}:${i}`).digest());
+  const hashOf = (i: number) => createHash("sha256").update(`delivery-walk:${i}`).digest("hex");
+  const slack = COMMENTARY.gapMs / 2;
+  const fits = (g: ArenaGameId, c: Call) => {
+    const ms = plannedMs(g, c);
+    assert.ok(ms <= c.hold + slack, `${g} [${c.intensity}] "${c.text}": ${ms} ms said vs ${c.hold} ms held`);
+  };
+
+  it("every tier of every booth fits a line in its hold (synthetic lines)", () => {
+    const lines = ["Comet leads.", "Comet leads, Nova second, Orbit third, the rest well back.", "And here comes… Comet!", "Comet goes past Nova! Comet leads!", "Too close to call! Photo!", "A right hand — and he's down!", "And they're off! Six runners, three laps, one prize."];
+    for (const g of ARENA_GAME_IDS)
+      for (const i of TIERS)
+        for (const text of lines) {
+          const hold = speakMs(text);
+          fits(g, { at: 0, text, kind: "lead", priority: 5, intensity: i, hold });
+        }
+  });
+
+  it("every line of real shows fits its hold, in its own booth", () => {
+    for (let i = 0; i < 30; i++) {
+      const race = raceScriptV3(bytesOf("race", i), i % 6, 6);
+      const rl = lineupFor("molandak-race", hashOf(i));
+      for (const c of raceCalls(race, rl, { pick: i % 6 })) fits("molandak-race", c);
+      const fight = fightScript(bytesOf("fight", i), i % 2);
+      for (const g of ["chog-fight", "moncock-fight"] as const) for (const c of fightCalls(fight, lineupFor(g, hashOf(i)), { pick: i % 2 })) fits(g, c);
+      for (const c of walkoutCalls(lineupFor("chog-fight", hashOf(i)))) fits("chog-fight", c);
+    }
+  });
+});
+
+describe("cut-ins", () => {
+  const L = (intensity: Intensity, priority = 5) => ({ intensity, priority });
+
+  it("never lets a steady or lifted line cut in", () => {
+    for (const b of TIERS) {
+      assert.equal(cutsIn(L(0, 9), L(b, 1)), false);
+      assert.equal(cutsIn(L(1, 9), L(b, 1)), false);
+    }
+  });
+
+  it("lets a surge cut off a steady or lifted line, and a peak anything below a peak", () => {
+    assert.equal(cutsIn(L(2), L(0)), true);
+    assert.equal(cutsIn(L(2), L(1)), true);
+    assert.equal(cutsIn(L(2, 6), L(2, 6)), false);
+    assert.equal(cutsIn(L(2), L(3)), false);
+    for (const b of [0, 1, 2] as Intensity[]) assert.equal(cutsIn(L(3, 9), L(b, 8)), true);
+    assert.equal(cutsIn(L(3, 9), L(3, 9)), false);
+  });
+
+  it("within a tier, only a line well more important cuts in; the result always gets on", () => {
+    assert.equal(cutsIn(L(2, 8), L(2, 6)), true);
+    assert.equal(cutsIn(L(2, 7), L(2, 6)), false);
+    assert.equal(cutsIn(L(3, 10), L(3, 9)), true);
+    assert.equal(cutsIn({ priority: 10, intensity: 2 }, L(3, 9)), true);
+  });
+
+  it("lets a line in its last moment finish, but not one running over", () => {
+    assert.equal(cutsIn(L(3, 9), L(0, 2), DELIVERY.graceMs - 1), false);
+    assert.equal(cutsIn(L(3, 9), L(0, 2), DELIVERY.graceMs + 1), true);
+    assert.equal(cutsIn(L(3, 9), L(0, 2), -400), true);
+    assert.equal(cutsIn({ priority: 10, intensity: 3 }, L(0, 2), 100), false);
+  });
+});
+
+describe("the crowd under the line", () => {
+  it("ducks under a steady line that's being said, swells under a surge, roars under a peak", () => {
+    for (const g of ARENA_GAME_IDS) {
+      const c = TIERS.map((i) => crowdCue(g, i, { voice: true, lineMs: 2000 }));
+      assert.ok(c[0].duck < 1 && c[0].lift === 0 && !c[0].whoosh && c[0].riserMs === 0, `${g}: steady`);
+      assert.ok(c[2].lift > c[1].lift && c[2].duck === 1, `${g}: surge`);
+      assert.ok(c[3].lift > c[2].lift && c[3].riserMs > 0, `${g}: peak`);
+      assert.equal(c[3].swell, 0, `${g}: the conductor's own roar carries the KO and the finish`);
+      for (const x of c) assert.ok(x.holdMs >= 0 && x.holdMs <= 2000);
+    }
+    // a booth's surges get their own crowd rise where the show has no sound of its own for them (a lead change)
+    assert.ok(crowdCue("molandak-race", 2, { voice: true, lineMs: 1500 }).swell > 0);
+  });
+
+  it("with text only, makes no room for a voice that isn't there", () => {
+    for (const g of ARENA_GAME_IDS)
+      for (const i of TIERS) {
+        const c = crowdCue(g, i, { voice: false, lineMs: 1800 });
+        assert.equal(c.duck, 1);
+        assert.equal(c.riserMs, 0);
+      }
+  });
+});
+
+describe("the voices", () => {
+  const v = (name: string, lang: string, isDefault = false): VoiceLike => ({ name, lang, default: isDefault });
+  // what Edge on Windows lists (a part of it)
+  const EDGE = [
+    v("Microsoft David - English (United States)", "en-US", true),
+    v("Microsoft Zira - English (United States)", "en-US"),
+    v("Microsoft George - English (United Kingdom)", "en-GB"),
+    v("Microsoft Libby Online (Natural) - English (United Kingdom)", "en-GB"),
+    v("Microsoft Ryan Online (Natural) - English (United Kingdom)", "en-GB"),
+    v("Microsoft Sonia Online (Natural) - English (United Kingdom)", "en-GB"),
+    v("Microsoft Aria Online (Natural) - English (United States)", "en-US"),
+    v("Microsoft Guy Online (Natural) - English (United States)", "en-US"),
+    v("Microsoft Christopher Online (Natural) - English (United States)", "en-US"),
+    v("Microsoft William Online (Natural) - English (Australia)", "en-AU"),
+    v("Microsoft Natasha Online (Natural) - English (Australia)", "en-AU"),
+    v("Microsoft Conrad Online (Natural) - German (Germany)", "de-DE"),
+  ];
+  // Chrome on Windows
+  const CHROME = [v("Microsoft David - English (United States)", "en-US", true), v("Microsoft Zira - English (United States)", "en-US"), v("Google US English", "en-US"), v("Google UK English Female", "en-GB"), v("Google UK English Male", "en-GB"), v("Google Deutsch", "de-DE")];
+  // a Mac
+  const MAC = [v("Samantha", "en-US", true), v("Daniel", "en-GB"), v("Karen", "en-AU"), v("Albert", "en-US"), v("Zarvox", "en-US"), v("Bad News", "en-US"), v("Thomas", "fr-FR"), v("Alex", "en-US")];
+
+  it("gives each booth its own voice, matched to its accent, natural voices first", () => {
+    const e = pickVoices(EDGE);
+    assert.match(e.race!.name, /Ryan/);
+    assert.match(e.fightNight!.name, /Guy|Christopher/);
+    assert.match(e.boxing!.name, /William/);
+    const c = pickVoices(CHROME);
+    assert.equal(c.race!.name, "Google UK English Male");
+    assert.equal(new Set(Object.values(c)).size, 3, "three different voices");
+    const m = pickVoices(MAC);
+    assert.equal(m.race!.name, "Daniel");
+    assert.equal(m.fightNight!.name, "Alex");
+    assert.equal(m.boxing!.name, "Karen");
+  });
+
+  it("never picks a novelty voice or another language; shares the only voice there is", () => {
+    for (const list of [EDGE, CHROME, MAC]) for (const id of BOOTH_ORDER) assert.ok(!/Albert|Zarvox|Bad News|Conrad|Deutsch|Thomas$/.test(pickVoices(list)[id]!.name));
+    const one = pickVoices([v("Microsoft Zira - English (United States)", "en-US"), v("Google Deutsch", "de-DE")]);
+    assert.equal(one.race!.name, one.fightNight!.name);
+    assert.equal(one.boxing!.name, one.race!.name);
+    const none = pickVoices([v("Google Deutsch", "de-DE"), v("Zarvox", "en-US")]);
+    assert.deepEqual(none, { race: null, fightNight: null, boxing: null });
+    assert.equal(voiceScore(v("Fred", "en-US"), DELIVERY.booths.race), -Infinity);
+    assert.ok(voiceScore(v("Alfred", "en_GB"), DELIVERY.booths.race) > 0, "only the whole name counts as a novelty voice");
+  });
+
+  it("keeps a natural voice another booth has over a robotic free one", () => {
+    const p = pickVoices([v("Microsoft Ryan Online (Natural) - English (United Kingdom)", "en-GB"), v("Microsoft David - English (United States)", "en-US")]);
+    assert.match(p.race!.name, /Ryan/);
+    assert.match(p.fightNight!.name, /Ryan/);
+  });
+});

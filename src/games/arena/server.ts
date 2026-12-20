@@ -158,7 +158,9 @@ function arena(game: ArenaGameId) {
       throw new ArenaPlayError(503, { code: "server", error: "points are unavailable right now. try again.", serverSeedHash: null });
     }
     const winner = await winnerFor(game, commit.lineup, commit.serverSeed, clientSeed, commit.nonce);
-    const outcome = settle(commit.lineup, pick, stake, winner);
+    // priced by the rule in force when the round was played (run.at, the same on every retry), which
+    // is also the record's `at`: a verifier passes it to fair.verifyRound
+    const outcome = settle(commit.lineup, pick, stake, winner, run.at);
     const script = await scriptFor(game, commit.lineup, winner, commit.serverSeed, clientSeed, commit.nonce);
     let creditPending = false;
     let creditFinal = false;
@@ -182,7 +184,7 @@ function arena(game: ArenaGameId) {
     const record: ArenaRound = {
       roundId,
       game,
-      at: Date.now(),
+      at: run.at,
       lineup: commit.lineup,
       pick,
       stake,

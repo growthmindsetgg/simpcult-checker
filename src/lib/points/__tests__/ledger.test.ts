@@ -6,8 +6,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { beforeEach, describe, it } from "node:test";
-import { MemoryStore } from "../store";
-import { PointsError, credit, debit, getBalance, ledger } from "../ledger";
+import { MemoryStore, store } from "../store";
+import { K } from "../keys";
+import { PointsError, countGameRound, credit, debit, gameWeekId, getBalance, ledger } from "../ledger";
+import { liveRoundsPlayed, roundsPlayed, type RoundEntry } from "../rounds";
 
 let n = 0;
 /** a fresh, valid address per test (the store is shared within this file) */
@@ -101,5 +103,64 @@ describe("points ledger: house transfers", () => {
     await assert.rejects(credit(a, 10, "", "ok-ref"), (e) => code(e) === "invalid_ref");
     assert.equal(await getBalance(a), 0);
     assert.equal((await ledger(a)).length, 0);
+  });
+});
+
+describe("points ledger: rounds played on the weekly game board", () => {
+  const rounds = async (a: string, at = Date.now()) => (await store().zscore(K.gameWeekRounds(gameWeekId(at)), a)) ?? 0;
+
+  it("a game's bet debit counts a round, unless the game counts its rounds itself (countRound: false)", async () => {
+    const a = addr();
+    await credit(a, 1_000, "seed", "seed-r1");
+    await debit(a, 10, "game:slot:bet", "spin-r1");
+    assert.equal(await rounds(a), 1);
+    await debit(a, 10, "game:arena:bet", "live-chog-fight-900", { countRound: false });
+    assert.equal(await rounds(a), 1, "the live arena counts at settlement instead");
+    await debit(a, 10, "game:arena:add", "live-chog-fight-900:1");
+    assert.equal(await rounds(a), 1, "a top-up never counts");
+    await credit(a, 10, "game:arena:cancel", "live-chog-fight-900:cancel");
+    assert.equal(await rounds(a), 1, "a credit never counts");
+  });
+
+  it("countGameRound counts once per (wallet, round), in the UTC week of `at`", async () => {
+    const a = addr();
+    assert.equal(await countGameRound(a, "live-chog-fight-901"), true);
+    assert.equal(await countGameRound(a, "live-chog-fight-901"), false, "a settlement retry counts nothing more");
+    assert.equal(await countGameRound(a.toUpperCase().replace("0X", "0x"), "live-chog-fight-901"), false, "case-insensitive");
+    assert.equal(await rounds(a), 1);
+    assert.equal(await countGameRound(a, "live-moncock-fight-901"), true);
+    assert.equal(await rounds(a), 2);
+    const lastWeek = Date.now() - 7 * 86_400_000;
+    assert.equal(await countGameRound(a, "live-chog-fight-1", lastWeek), true);
+    assert.equal(await rounds(a, lastWeek), 1, "counted in its own week");
+    assert.equal(await rounds(a), 2, "not this one");
+    assert.equal(await getBalance(a), 0, "no points move");
+    await assert.rejects(countGameRound(a, ""), (e) => code(e) === "invalid_ref");
+    await assert.rejects(countGameRound("0x123", "live-chog-fight-2"), (e) => code(e) === "invalid_address");
+  });
+});
+
+describe("rounds played, read back from a ledger (the backfill's rule)", () => {
+  let t = 1_000;
+  const e = (refId: string, amount: number, reason: string, ts = t++): RoundEntry => ({ refId, amount, reason, ts });
+  const R = "live-chog-fight-950";
+
+  it("a live round counts once if any of its stakes stood; bet then cancel, void or refund counts nothing", () => {
+    assert.deepEqual(liveRoundsPlayed([e(R, -100, "game:chog-fight:bet"), e(`${R}:cancel`, 100, "game:chog-fight:cancel")], 0), [], "bet then cancel");
+    assert.deepEqual(liveRoundsPlayed([e(R, -100, "game:chog-fight:bet"), e(`${R}:void`, 100, "game:chog-fight:void")], 0), []);
+    assert.deepEqual(liveRoundsPlayed([e(R, -100, "game:chog-fight:bet"), e(`${R}:refund`, 100, "game:chog-fight:refund")], 0), []);
+    assert.deepEqual(liveRoundsPlayed([e(R, -100, "game:chog-fight:bet")], 0), [R], "settled (or still waiting): counts");
+    assert.deepEqual(liveRoundsPlayed([e(R, -100, "game:chog-fight:bet"), e(R, 180, "game:chog-fight:win")], 0), [R], "a win credit is no hand-back");
+    const two = [e(R, -100, "game:chog-fight:bet"), e(`${R}:cancel`, 100, "game:chog-fight:cancel"), e(`${R}:1`, -50, "game:chog-fight:add"), e(`${R}:2`, -50, "game:chog-fight:add")];
+    assert.deepEqual(liveRoundsPlayed(two, 0), [R], "stake 0 cancelled, stake 1 stood: one round");
+    assert.equal(roundsPlayed(two, 0), 1, "never one per stake");
+    assert.deepEqual(liveRoundsPlayed([...two, e(`${R}:1:cancel`, 50, "game:chog-fight:cancel"), e(`${R}:2:refund`, 50, "game:chog-fight:refund")], 0), [], "all handed back");
+  });
+
+  it("solo games count each bet debit; `since` keeps rounds whose first stake came at or after it", () => {
+    const entries = [e("spin-1", -10, "game:slot:bet", 100), e("spin-1", 25, "game:slot:win", 101), e("spin-2", -10, "game:slot:bet", 200), e(R, -100, "game:chog-fight:bet", 150), e(`${R}:1`, -50, "game:chog-fight:add", 250), e("x", 500, "checkin", 300)];
+    assert.equal(roundsPlayed(entries, 0), 3);
+    assert.equal(roundsPlayed(entries, 151), 1, "spin-2 only: the live round began before `since`");
+    assert.deepEqual(liveRoundsPlayed(entries, 150), [R]);
   });
 });

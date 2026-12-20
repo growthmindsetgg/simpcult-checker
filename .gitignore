@@ -50,7 +50,9 @@ contracts/lib/
 # local scratch
 /Claude outputs/
 /screenshots/
-/.claude/
+# local Claude settings stay out; the project's skills (e.g. live-commentary) are versioned
+/.claude/*
+!/.claude/skills/
 
 .vercel
 .env*

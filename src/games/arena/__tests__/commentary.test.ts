@@ -9,10 +9,12 @@ import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 import { ARENA_GAMES, DERBY_V4_ROSTER } from "../config";
 import { fightScript, fightScriptV1, lineupFor, lineupForDerbyV4, raceScriptV3, raceScriptV4, type Lineup, type RaceScript } from "../engine";
-import { COMMENTARY, callsFor, fightCalls, lengthsWords, raceCalls, type Call } from "../commentary";
+import { COMMENTARY, COMMENTARY_GAMES, callsFor, fightCalls, hasCommentary, lengthsWords, raceCalls, type Call } from "../commentary";
 import { RACE_LINES } from "../commentary/raceLines";
-import { FIGHT_LINES, SHOTS } from "../commentary/fightLines";
-import { fightPlan, raceFrame, showDuration } from "../ui/timeline";
+import { FIGHT_LINES, KIND_WORD, SHOTS } from "../commentary/fightLines";
+import { BOXING_KIND_WORD, BOXING_LINES, BOXING_SHOTS } from "../commentary/boxingLines";
+import { WALKOUT_LINES } from "../commentary/walkoutLines";
+import { fightPlan, RACE, raceFrame, showDuration } from "../ui/timeline";
 import { eventAt, eventText, storyOf } from "../ui/three/molandak/story";
 import { photoPlanOf } from "../ui/three/molandak/photo";
 import { raceCues } from "../ui/conductor";
@@ -39,6 +41,19 @@ const FIGHTS = Array.from({ length: 160 }, (_, i) => {
   const lu = lineupFor("chog-fight", hexOf(`commentary-fight:${i}`));
   return { s: fightScript(bytesOf(`commentary-fight-script:${i}`), i % 2), lu, winner: i % 2 };
 });
+const MONCOCK = Array.from({ length: 120 }, (_, i) => {
+  const lu = lineupFor("moncock-fight", hexOf(`commentary-moncock:${i}`));
+  return { s: fightScript(bytesOf(`commentary-moncock-script:${i}`), i % 2), lu, winner: i % 2 };
+});
+
+/** a template as a pattern matching the lines dealt from it */
+const patterns = new Map<string, RegExp>();
+const patternOf = (t: string): RegExp => {
+  let re = patterns.get(t);
+  if (!re) patterns.set(t, (re = new RegExp(`^${t.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{[A-Za-z]+\}/g, "(.+?)")}$`)));
+  return re;
+};
+const dealtFrom = (text: string, templates: readonly string[] = []) => templates.some((t) => patternOf(t).test(text));
 
 /** the first ms (to 1 ms) a lane crosses, straight from raceFrame */
 function crossMs(s: RaceScript, k = 1): number {
@@ -289,6 +304,59 @@ describe("commentary: the Derby race call", () => {
       assert.ok(Math.abs(storyOf(r.s, r.winner).margin - res.lengths!) < 0.02, `${storyOf(r.s, r.winner).margin} vs ${res.lengths}`);
     }
   });
+
+  it("names the official runner-up (the finishing order), even when another is second on the line and caught after it", () => {
+    // races where whoever is second as the winner crosses finishes third (found by scanning 40k races)
+    let caught = 0;
+    for (const i of [10023, 13086, 19867, 22508, 25621, 35314]) {
+      const r = v4Race(i);
+      const second = r.s.order[1];
+      if (raceFrame(r.s, crossMs(r.s)).positions[1] !== second) caught++;
+      const calls = raceCalls(r.s, r.lu);
+      const res = calls.find((c) => c.kind === "line" || c.kind === "result")!;
+      assert.equal(res.other, second, `race ${i}: the runner-up is ${r.lu.entrants[res.other!].name}, officially ${r.lu.entrants[second].name}`);
+      assert.ok(Math.abs(res.lengths! - (1 - raceFrame(r.s, crossMs(r.s)).progress[second]) * L) < 0.02, `race ${i}: margin to the official second`);
+      for (const c of calls.filter((x) => x.kind === "placings")) assert.ok(c.text.includes(r.lu.entrants[second].name), `race ${i}: "${c.text}"`);
+    }
+    assert.ok(caught >= 3, `only ${caught} of the seeds still have a runner-up caught after the line: find new ones`);
+  });
+
+  it("tells the winner's story only when it's true: led all the way, from the back at the bell, the favourite, an outsider", () => {
+    const seen = new Set<string>();
+    for (const [i, r] of V4.entries()) {
+      const calls = raceCalls(r.s, r.lu);
+      const line = calls.find((c) => c.kind === "line");
+      if (!line) continue;
+      seen.add(line.pool!);
+      const w = r.s.order[0];
+      const n = r.s.order.length;
+      const laps = r.s.laps ?? 1;
+      const wc = crossMs(r.s);
+      const lead = (ms: number) => Math.max(...raceFrame(r.s, ms).progress);
+      const weights = r.lu.entrants.map((e) => e.weight);
+      const total = weights.reduce((a, b) => a + b, 0);
+      if (line.pool === "line.wire") {
+        for (let t = RACE.introMs + 1500; t < wc; t += 250) assert.equal(raceFrame(r.s, t).positions[0], w, `race ${i}: "${line.text}" but ${r.lu.entrants[raceFrame(r.s, t).positions[0]].name} led at ${t}`);
+      }
+      if (line.pool === "line.fromBack") {
+        let lo = 0;
+        let hi = wc;
+        for (let k = 0; k < 40; k++) {
+          const mid = (lo + hi) / 2;
+          if (lead(mid) >= (laps - 1) / laps) hi = mid;
+          else lo = mid;
+        }
+        const at = raceFrame(r.s, hi).positions.indexOf(w);
+        assert.ok(n >= 4 && laps >= 2 && at >= Math.ceil(n / 2), `race ${i}: "${line.text}" from ${at + 1}th of ${n}`);
+      }
+      if (line.pool === "line.fav") assert.equal(Math.max(...weights), weights[w], `race ${i}: "${line.text}"`);
+      if (line.pool === "line.outsider") assert.ok(weights[w] / total < COMMENTARY.race.outsiderShare / n, `race ${i}: "${line.text}"`);
+      // a photo's own line names the two in it, never the winner alone
+      const photo = calls.find((c) => c.kind === "photo");
+      if (photo && photo.text.includes(r.lu.entrants[w].name)) assert.ok(photo.text.includes(r.lu.entrants[r.s.order[1]].name), `race ${i}: "${photo.text}" names only the winner`);
+    }
+    for (const k of ["line", "line.wire", "line.fromBack", "line.outsider"]) assert.ok(seen.has(k), `no ${k} call in ${V4.length} races`);
+  });
 });
 
 describe("commentary: the Chog Fight call", () => {
@@ -391,13 +459,135 @@ describe("commentary: the Chog Fight call", () => {
   });
 });
 
+describe("commentary: the Moncock Fight call (the boxing booth)", () => {
+  it("is on: Moncock Fight gets the fight engine's call in the boxing booth, true to the fight", () => {
+    assert.ok(hasCommentary("moncock-fight") && COMMENTARY_GAMES.includes("moncock-fight"));
+    for (const [i, f] of MONCOCK.entries()) {
+      const p = fightPlan(f.s);
+      const calls = callsFor("moncock-fight", f.s, f.lu);
+      assertWellFormed(calls, p.total, `moncock ${i}`);
+      // the booth follows the lineup's game: fightCalls on a Moncock lineup is the boxing booth
+      assert.deepEqual(fightCalls(f.s, f.lu), calls);
+      assert.deepEqual(fightCalls(f.s, f.lu, { booth: "boxing" }), calls);
+      const names = f.lu.entrants.map((e) => e.name);
+      const w = f.winner;
+      for (const c of calls) {
+        if (c.at < p.koHit) {
+          assert.ok(!["ko", "winner", "verdict", "replay"].includes(c.kind), `moncock ${i}: ${c.kind} before the KO`);
+          assert.ok(!NO_WIN.test(c.text), `moncock ${i}: "${c.text}" at ${c.at} before the KO at ${p.koHit}`);
+        }
+        if (c.kind === "down") {
+          const e = p.events.find((x) => x.k === "strike" && x.down && Math.abs(x.hit - c.at) <= 400);
+          assert.ok(e && e.k === "strike" && e.by === c.lane, `moncock ${i}: "${c.text}": no knockdown by ${names[c.lane!]}`);
+        }
+        if (c.kind === "up" || c.kind === "count") {
+          // the count over the one who is down, before it rises; the rising with the right number
+          const e = p.events.find((x) => x.k === "down" && (c.kind === "up" ? c.at >= x.end - 700 && c.at <= x.end + 900 : c.at >= x.start && c.at < x.end - 700));
+          assert.ok(e && e.k === "down" && e.by === c.lane, `moncock ${i}: "${c.text}" at ${c.at}`);
+          if (c.kind === "up") assert.ok(c.text.includes(["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"][e.count]), `moncock ${i}: "${c.text}"`);
+        }
+      }
+      const ko = calls.filter((c) => c.kind === "ko");
+      assert.equal(ko.length, 1, `moncock ${i}: ${ko.length} KO calls`);
+      assert.equal(ko[0].lane, w);
+      const win = calls.filter((c) => c.kind === "winner");
+      assert.equal(win.length, 1, `moncock ${i}: ${win.length} winner calls`);
+      assert.ok(win[0].lane === w && win[0].text.includes(names[w]) && win[0].at >= p.koStart + 3000, `moncock ${i}: "${win[0].text}"`);
+      // no ring walk: the call opens with the introductions at the bell of the show
+      assert.equal(calls[0].kind, "intro");
+      assert.equal(calls[0].at, 0);
+      assert.equal(calls.filter((c) => c.kind === "roundEnd").length, p.roundStart.length - 1, `moncock ${i}: round summaries`);
+    }
+  });
+
+  it("speaks only the boxing booth's lines: no Chog line or punch word, no ring walk, no 'Down goes'", () => {
+    const boxingShots = new Set(Object.values(BOXING_SHOTS).flat());
+    const chogOnly = Object.values(SHOTS).flat().filter((s) => !boxingShots.has(s));
+    const walk = Object.values(WALKOUT_LINES).flat();
+    let lines = 0;
+    for (const [i, f] of MONCOCK.entries()) {
+      for (const c of fightCalls(f.s, f.lu, { pick: i % 2 })) {
+        lines++;
+        assert.ok(c.pool && dealtFrom(c.text, BOXING_LINES[c.pool]), `moncock ${i}: "${c.text}" is not a boxing line (${c.pool})`);
+        assert.ok(!dealtFrom(c.text, walk), `moncock ${i}: "${c.text}" is a ring-walk line`);
+        assert.ok(!/down goes/i.test(c.text), `moncock ${i}: "${c.text}"`);
+        for (const s of chogOnly) assert.ok(!c.text.toLowerCase().includes(s.toLowerCase()), `moncock ${i}: "${c.text}" uses Chog's "${s}"`);
+      }
+    }
+    assert.ok(lines >= MONCOCK.length * 15, `${lines} lines`);
+    // and the other way round: Chog's call is Chog's own lines
+    for (const [i, f] of FIGHTS.slice(0, 60).entries()) {
+      for (const c of fightCalls(f.s, f.lu, { pick: i % 2 })) assert.ok(c.pool && dealtFrom(c.text, FIGHT_LINES[c.pool]), `fight ${i}: "${c.text}" is not a Chog line (${c.pool})`);
+      assert.deepEqual(callsFor("chog-fight", f.s, f.lu), fightCalls(f.s, f.lu));
+    }
+  });
+
+  it("is deterministic, varied, and the pick only adds its own lines", () => {
+    const openers = new Map<string, number>();
+    for (const f of MONCOCK) {
+      const a = fightCalls(f.s, f.lu);
+      assert.deepEqual(fightCalls(f.s, f.lu), a);
+      openers.set(a[0].text, (openers.get(a[0].text) ?? 0) + 1);
+      for (const pick of [0, 1]) assert.deepEqual(fightCalls(f.s, f.lu, { pick }).filter((c) => c.kind !== "pick"), a);
+      const t = a.map((c) => c.text);
+      assert.equal(new Set(t).size, t.length, `repeated line in a fight: ${t.join(" | ")}`);
+    }
+    const top = Math.max(...openers.values()) / MONCOCK.length;
+    assert.ok(top <= 0.2, `the commonest opening line is used in ${(top * 100).toFixed(0)}% of fights`);
+  });
+
+  it("keeps its own card from its own round calls, and counts the knockdowns", () => {
+    let cards = 0;
+    let again = 0;
+    for (const [i, f] of [...MONCOCK, ...FIGHTS.slice(0, 60).map((x) => ({ ...x, lu: { ...x.lu, game: "moncock-fight" as const } }))].entries()) {
+      const p = fightPlan(f.s);
+      const calls = fightCalls(f.s, f.lu);
+      for (const c of calls.filter((x) => x.kind === "card")) {
+        cards++;
+        const r = p.roundStart.findIndex((t, k) => c.at >= t && c.at < p.roundEnd[k]);
+        assert.ok(r >= 1, `moncock ${i}: the card in round ${r + 1}`);
+        // the rounds as the booth's bells called them (a "hard round to score" is nobody's)
+        const won = [0, 0];
+        for (const e of calls.filter((x) => x.kind === "roundEnd" && x.at < c.at)) if (e.pool !== "roundEnd.even") won[e.lane!]++;
+        if (won[0] === won[1]) assert.equal(c.pool, "card.level", `moncock ${i}: "${c.text}" with the card ${won.join("-")}`);
+        else {
+          const a = won[0] > won[1] ? 0 : 1;
+          assert.ok(c.pool === "card" && c.lane === a, `moncock ${i}: "${c.text}" with the card ${won.join("-")}`);
+          assert.ok(c.text.includes(`${["", "one", "two"][won[a]]} round`), `moncock ${i}: "${c.text}" with the card ${won.join("-")}`);
+        }
+      }
+      for (const c of calls.filter((x) => x.kind === "down")) {
+        // the knockdown this call is about (said at the blow, or a little after), and the ones before it
+        const blow = p.events.filter((x) => x.k === "strike" && x.down && x.by === c.lane && x.hit <= c.at && x.hit >= c.at - 400).pop()!;
+        const before = p.events.filter((x) => x.k === "strike" && x.down && x.by === c.lane && x.hit < blow.hit).length;
+        assert.equal(c.pool, before ? "down.again" : "down", `moncock ${i}: "${c.text}" after ${before} knockdowns`);
+        if (before) {
+          again++;
+          assert.ok(c.text.includes(["second", "third", "fourth"][before - 1]) || /again/i.test(c.text), `moncock ${i}: "${c.text}"`);
+        }
+      }
+    }
+    assert.ok(cards >= 60 && again >= 3, `${cards} card lines, ${again} repeat knockdowns`);
+  });
+});
+
+/** every template of every booth */
+const BANKS = { race: RACE_LINES, fightNight: FIGHT_LINES, boxing: BOXING_LINES, walkout: WALKOUT_LINES } as const;
+const TEMPLATES = Object.entries(BANKS).flatMap(([booth, P]) => Object.entries(P).flatMap(([pool, ls]) => ls.map((t) => ({ booth, pool, t }))));
+
 describe("commentary: the writing", () => {
   it("never uses a contestant's name as an ordinary word (Bolt, Rocket, Drift, Brick, Spike, Sugar Rush…)", () => {
     const words = new Set<string>();
     for (const g of Object.values(ARENA_GAMES)) for (const c of g.roster) for (const w of c.name.split(/\s+/)) words.add(w.toLowerCase());
     for (const c of DERBY_V4_ROSTER) for (const w of c.name.split(/\s+/)) words.add(w.toLowerCase());
     words.delete("the");
-    const templates = [...Object.values(RACE_LINES).flat(), ...Object.values(FIGHT_LINES).flat(), ...Object.values(SHOTS).flat()];
+    const templates = [
+      ...TEMPLATES.map((x) => x.t),
+      ...Object.values(SHOTS).flat(),
+      ...Object.values(BOXING_SHOTS).flat(),
+      ...Object.values(KIND_WORD),
+      ...Object.values(BOXING_KIND_WORD),
+    ];
     for (const t of templates) {
       const plain = t.replace(/\{[A-Za-z]+\}/g, " ").toLowerCase();
       for (const w of words) {
@@ -407,13 +597,45 @@ describe("commentary: the writing", () => {
     }
   });
 
-  it("has plenty of lines for the frequent moments", () => {
-    for (const k of ["off", "lead", "duel", "pass", "move", "gap", "surge", "line", "bell", "order", "straight"]) assert.ok(RACE_LINES[k].length >= 8, `race ${k}: ${RACE_LINES[k].length}`);
-    for (const k of ["intro", "big", "combo", "land", "down", "up", "ko", "winner", "control", "slip", "feel"]) assert.ok(FIGHT_LINES[k].length >= 8, `fight ${k}: ${FIGHT_LINES[k].length}`);
+  it("follows the house rules in every line of every booth: no pronouns, no 'bot', no borrowed catchphrases, clear and short", () => {
+    const longest = (xs: readonly string[]) => xs.reduce((a, b) => (b.length > a.length ? b : a), "");
+    const raceNames = [...DERBY_V4_ROSTER, ...ARENA_GAMES["molandak-race"].roster].map((c) => c.name);
+    const gaps = Array.from({ length: 600 }, (_, k) => lengthsWords(k * 0.05));
+    for (const { booth, pool, t } of TEMPLATES) {
+      const where = `${booth} ${pool}: "${t}"`;
+      assert.ok(!/\b(he|him|his|himself|she|her|hers|herself)\b/i.test(t), `${where} has a pronoun`);
+      assert.ok(!/\b(bots?|ai|cpu|computers?|robots?)\b/i.test(t), `${where}`);
+      assert.ok(!/let'?s get (it on|ready)|ready to rumble|it'?s time!|showtime|bah gawd|booyah/i.test(t), `${where} borrows a catchphrase`);
+      if (booth === "boxing") assert.ok(!/down goes/i.test(t), `${where} echoes a famous call`);
+      // filled with the longest values it could get
+      // the longest names there are, a different one for each runner or fighter the line names
+      const names = [...new Set(booth === "race" ? raceNames : ARENA_GAMES[booth === "boxing" ? "moncock-fight" : "chog-fight"].roster.map((c) => c.name))].sort((a, b) => b.length - a.length);
+      const who = new Map<string, string>();
+      const shot = longest(Object.values(booth === "boxing" ? BOXING_SHOTS : SHOTS).flat());
+      const v: Record<string, string> = {
+        gap: longest(gaps), gapz: longest(gaps), shot, kind: "hammer fist", trip: "three laps", score: "two rounds to none", pa: "seventy percent",
+        place: "seventh", pp: "seventh", from: "seventh", downs: "second", n: "seven", lap: "three", laps: "three", done: "three", togo: "three",
+        round: "three", count: "eight", nj: "three", la: "12", lb: "12", pl: "12", ol: "12",
+      };
+      const filled = t.replace(/\{([A-Za-z]+)\}/g, (_, k: string) => {
+        const key = k.toLowerCase();
+        const x = v[key] ?? who.get(key) ?? (who.set(key, names[who.size] ?? names[0]), who.get(key)!);
+        return k[0] === k[0].toUpperCase() ? x[0].toUpperCase() + x.slice(1) : x;
+      });
+      assert.ok(/^[A-Za-z0-9 ,.!?'’:…\-]+$/.test(filled), `${where}: odd characters`);
+      assert.ok(/^[A-Z0-9]/.test(filled) && /[.!?…]$/.test(filled), `${where}: starts or ends badly`);
+      // (the dealer skips a filled line over maxChars, so a rare worst case only drops that line: the
+      // real shows above are checked at 100)
+      assert.ok(filled.length <= COMMENTARY.maxChars + 5, `${where}: ${filled.length} characters filled ("${filled}")`);
+    }
   });
 
-  it("has no commentary for Moncock Fight", () => {
-    const lu = lineupFor("moncock-fight", hexOf("moncock"));
-    assert.deepEqual(callsFor("moncock-fight", fightScript(bytesOf("moncock"), 0), lu), []);
+  it("has plenty of lines for the frequent moments", () => {
+    for (const k of ["off", "lead", "duel", "pass", "move", "gap", "surge", "line", "bell", "order", "straight"]) assert.ok(RACE_LINES[k].length >= 8, `race ${k}: ${RACE_LINES[k].length}`);
+    for (const k of ["intro", "big", "combo", "land", "down", "up", "ko", "winner", "control", "slip", "feel"]) {
+      assert.ok(FIGHT_LINES[k].length >= 8, `fight ${k}: ${FIGHT_LINES[k].length}`);
+      assert.ok(BOXING_LINES[k].length >= 8, `boxing ${k}: ${BOXING_LINES[k].length}`);
+    }
+    for (const { booth, pool } of TEMPLATES) assert.ok(BANKS[booth as keyof typeof BANKS][pool].length >= 5, `${booth} ${pool}: a rare pool still needs five lines`);
   });
 });

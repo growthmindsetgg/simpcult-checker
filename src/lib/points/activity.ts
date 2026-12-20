@@ -4,20 +4,27 @@ import { emit, PointsError, type Receipt } from "./ledger";
 import { isForfeited } from "./forfeit";
 import { syncPublicName, telegramStanding } from "./telegram";
 import { isShareBucket, quote, recordActivity } from "./pace";
+import { simpDayFactor } from "./simpday";
 
 /**
  * Activity payouts (check-ins, X / simp posts, alpha), auto-paced.
  *
  * weight units = base reward (the reward table, season-scaled) × Telegram
- * multiplier, read at payout time and rounded to whole units: 3× when bound
- * today; once the bot runs, 3× shown / 1.5× hidden / 0.5× unproven or none
- * (telegram.ts). The cut is applied here only, once, as weight: day shares
- * and season-end shares follow from it, so pool accounting is unchanged. The wallet gets the
- * day's instant amount for those units right away (pace.ts) and the units
- * count toward that day's split at UTC day close. The instant amount goes
- * through the atomic instant-cap check like any emission.
- * Welcome bonuses and admin grants call `emit` directly: flat, never paced,
- * never multiplied.
+ * multiplier × simp-day factor, read at payout time and rounded to whole
+ * units. Telegram: 3× when bound today; once the bot runs, 3× shown / 1.5×
+ * hidden / 0.5× unproven or none (telegram.ts). Simp day: 2× for the rest of
+ * the UTC day once the wallet's verified "simp" post switched it on
+ * (simpday.ts, POINTS_CONFIG.simpDaily); the two multiply. Both are applied
+ * here only, once, as weight: day shares and season-end shares follow from it,
+ * so pool accounting is unchanged. The wallet gets the day's instant amount
+ * for those units right away (pace.ts) and the units count toward that day's
+ * split at UTC day close. The instant amount goes through the atomic
+ * instant-cap check like any emission.
+ * Ledger meta: `multiplier` is the Telegram factor (the portal prints it as
+ * "N× Telegram"); `simpDay` (only when > 1) marks a simp-day payout.
+ * Welcome bonuses, admin grants, the weekly game board and the holding drop
+ * call `emit` / `emitSeasonEnd` directly, and games move points with
+ * credit / debit: flat, never paced, never multiplied.
  */
 export async function payActivity(
   bucket: BucketId,
@@ -26,23 +33,23 @@ export async function payActivity(
   reason: string,
   refId: string,
   meta: Record<string, unknown> = {},
-): Promise<Receipt & { multiplier: number; units: number }> {
+): Promise<Receipt & { multiplier: number; units: number; simpDay: number }> {
   if (await isForfeited(address)) {
     throw new PointsError("forfeited", "this wallet's points were forfeited. ask an admin if you think that's wrong.");
   }
-  const st = await telegramStanding(address);
+  const [st, simpDay] = await Promise.all([telegramStanding(address), simpDayFactor(address)]);
   await syncPublicName(address, st);
   const multiplier = st.multiplier;
-  const units = Math.max(1, Math.round(base * multiplier));
+  const units = Math.max(1, Math.round(base * multiplier * simpDay));
+  const marks = { base, multiplier, ...(simpDay > 1 ? { simpDay } : {}) };
   if (!isShareBucket(bucket)) {
-    const r = await emit(bucket, address, units, reason, refId, { ...meta, base, multiplier });
-    return { ...r, multiplier, units };
+    const r = await emit(bucket, address, units, reason, refId, { ...meta, ...marks });
+    return { ...r, multiplier, units, simpDay: r.duplicate ? Number(r.entry.meta?.simpDay ?? 1) : simpDay };
   }
   const q = await quote(bucket, units, address);
   const r = await emit(bucket, address, q.instant, reason, refId, {
     ...meta,
-    base,
-    multiplier,
+    ...marks,
     units,
     day: q.day.day,
     ...(q.throttled ? { throttled: true } : {}),
@@ -55,5 +62,10 @@ export async function payActivity(
       console.error("[points] recordActivity failed after payout", (e as Error)?.message ?? e),
     );
   }
-  return { ...r, multiplier, units: r.duplicate ? Number(r.entry.meta?.units ?? units) : units };
+  return {
+    ...r,
+    multiplier,
+    units: r.duplicate ? Number(r.entry.meta?.units ?? units) : units,
+    simpDay: r.duplicate ? Number(r.entry.meta?.simpDay ?? 1) : simpDay,
+  };
 }

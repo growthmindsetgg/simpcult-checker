@@ -42,7 +42,7 @@ import type { Contestant } from "../../../config";
 import { arenaShow } from "../../showStore";
 import { LEG_LEN, bodyGeometry, clothGeometry, legGeometry, quillGeometry, quillLayout, quillMaterial, bodyMaterial, racerLook, type BodyUniforms, type QuillUniforms } from "./character";
 import type { ShowFrame } from "./frame";
-import { MAX_FIELD, RACER_SCALE, S_START, clamp01, easeOutBack, markDirty, rng, setValue, smooth } from "./layout";
+import { MAX_FIELD, RACER_SCALE, S_START, capOnScreen, clamp01, easeOutBack, markDirty, rng, setValue, smooth } from "./layout";
 import { clothAtlas, pickLabel, placeAtlas, softDot, tagAtlas } from "./textures";
 
 /** the body centre's height above the track, standing */
@@ -54,6 +54,8 @@ const ROSES = 26;
 const PICKS = 3;
 /** the chevron's height on screen: this share of the stage's height, in px bounds (the lead pick; the others 80%) */
 const CHEVRON = { share: 0.13, minPx: 36, maxPx: 66, other: 0.8, maxWorld: 3.2 } as const;
+/** the place medallions and number tags: at most this share of the view's height (the winner's a bit more); gone when nearer than layout.BILLBOARD_NEAR */
+const BADGE_SCREEN = { share: 0.12, winner: 0.15 } as const;
 /** a lane past the lineup (never seen: it is hidden) */
 const NO_SILKS = { body: "#3b2a4a", accent: "#6b5a7a" };
 
@@ -321,6 +323,9 @@ export function Racers({ frame, entrants: fallback, tier, reduced }: { frame: Re
       p: new Vector3(),
       s: new Vector3(),
       e: new Vector3(),
+      /** the camera's heading this frame, and scratch for a point relative to the camera (never reused for anything else) */
+      dir: new Vector3(),
+      rel: new Vector3(),
       up: new Vector3(0, 1, 0),
       one: new Vector3(1, 1, 1),
       c: new Color(),
@@ -348,6 +353,11 @@ export function Racers({ frame, entrants: fallback, tier, reduced }: { frame: Re
     const calm = reduced ? 0.4 : 1;
     const camQ = state.camera.quaternion;
     const n = f.n;
+    // the camera's lens and heading, for keeping billboards a sane size on screen (depth along the view)
+    const view = state.camera as PerspectiveCamera;
+    const tanHalf = Math.tan(((view.fov ?? 30) * Math.PI) / 360);
+    view.getWorldDirection(tmp.dir);
+    const depthOf = (p: Vector3) => tmp.rel.copy(p).sub(view.position).dot(tmp.dir);
     for (let i = 0; i < MAX_FIELD; i++) {
       const root = roots.current[i];
       const body = bodies.current[i];
@@ -433,8 +443,9 @@ export function Racers({ frame, entrants: fallback, tier, reduced }: { frame: Re
           by += 0.008 * Math.sin(after * 15) * smooth(0.6, 1.2, after);
           yaw += -0.45 * smooth(1.0, 2.2, after);
         }
-        // the winner: turns to the stands, hops, spins, puffs; roses drop over its shoulders
-        if (i === f.winner && f.vcelebrate >= 0) {
+        // the winner: turns to the stands, hops, spins, puffs; roses drop over its shoulders (a
+        // photo: not until the judge's call, so its quills don't give it away on the line)
+        if (i === f.winner && f.vcelebrate >= 0 && f.called) {
           const c = f.vcelebrate;
           const turn = smooth(0.6, 1.6, c);
           yaw += -1.05 * turn;
@@ -531,19 +542,23 @@ export function Racers({ frame, entrants: fallback, tier, reduced }: { frame: Re
           const a = clamp01(since / 420);
           // the winner's medallion bows out once the winner's card is up (the HUD says it)
           const bow = pl === 0 ? 1 - smooth(1.2, 1.5, f.photo && f.photoNow ? (f.ms - f.photo.resolve) / 1000 + 0.2 : f.celebrate) : 1;
-          const s = 0.4 * easeOutBack(a) * (pl === 0 ? 1.3 : 1) * bow;
           tmp.p.set(f.px[i], (BODY_Y + 0.55 + (pl === 0 ? 0.1 : 0)) * RACER_SCALE + 0.02 * Math.sin(t * 2 + i), f.pz[i]);
-          tmp.s.set(s, s, s);
-          badges.current.setMatrixAt(i, tmp.m.compose(tmp.p, camQ, tmp.s));
+          // a runner passing close to the camera (the winner's close-up) keeps a modest disc on screen
+          const s = capOnScreen(0.4 * easeOutBack(a) * (pl === 0 ? 1.3 : 1) * bow, depthOf(tmp.p), tanHalf, pl === 0 ? BADGE_SCREEN.winner : BADGE_SCREEN.share);
+          if (s <= 0.001) badges.current.setMatrixAt(i, tmp.zero);
+          else {
+            tmp.s.set(s, s, s);
+            badges.current.setMatrixAt(i, tmp.m.compose(tmp.p, camQ, tmp.s));
+          }
           cellAttr.setX(i, pl);
         } else badges.current.setMatrixAt(i, tmp.zero);
       }
       if (tags.current) {
         const out = done && !held ? clamp01(since / 200) : 0;
-        const s = 0.25 * (1 - out);
+        tmp.p.set(f.px[i], (BODY_Y + 0.5) * RACER_SCALE + Math.max(0, by - BODY_Y), f.pz[i]);
+        const s = capOnScreen(0.25 * (1 - out), depthOf(tmp.p), tanHalf, BADGE_SCREEN.share);
         if (s <= 0.001) tags.current.setMatrixAt(i, tmp.zero);
         else {
-          tmp.p.set(f.px[i], (BODY_Y + 0.5) * RACER_SCALE + Math.max(0, by - BODY_Y), f.pz[i]);
           tmp.s.set(s, s, s);
           tags.current.setMatrixAt(i, tmp.m.compose(tmp.p, camQ, tmp.s));
         }
@@ -579,8 +594,7 @@ export function Racers({ frame, entrants: fallback, tier, reduced }: { frame: Re
     }
     // your runners: a ring on the track and a "YOUR PICK" chevron overhead, kept a readable size
     // on screen (the lead pick bigger), over everything
-    const cam = state.camera as PerspectiveCamera;
-    const tanHalf = Math.tan(((cam.fov ?? 30) * Math.PI) / 360);
+    const cam = view;
     const viewH = state.size.height;
     const px = Math.min(CHEVRON.maxPx, Math.max(CHEVRON.minPx, viewH * CHEVRON.share));
     cam.getWorldDirection(tmp.e);

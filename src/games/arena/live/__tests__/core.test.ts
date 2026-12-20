@@ -16,7 +16,7 @@ import type { LiveBetRecord } from "../types";
 const SECRET = "test-live-secret-test-live-secret";
 const seedOf = (game: LiveGame, slot: number) => createHmac("sha256", SECRET).update(`${LIVE.tag}:${game}:${slot}`).digest("hex");
 
-type Ledger = { bal: Map<string, number>; refs: Set<string>; fail: number; debits: number; failCredit: number };
+type Ledger = { bal: Map<string, number>; refs: Set<string>; fail: number; debits: number; failCredit: number; counted: string[]; failCount: number; stake0Counts: boolean[] };
 
 function rig(start: number, opts: { hsetDelayMs?: number } = {}) {
   let now = start;
@@ -32,14 +32,16 @@ function rig(start: number, opts: { hsetDelayMs?: number } = {}) {
       };
     },
   });
-  const ledger: Ledger = { bal: new Map(), refs: new Set(), fail: 0, debits: 0, failCredit: 0 };
+  const ledger: Ledger = { bal: new Map(), refs: new Set(), fail: 0, debits: 0, failCredit: 0, counted: [], failCount: 0, stake0Counts: [] };
   const seeded: { game: LiveGame; slot: number; at: number }[] = [];
   class Insufficient extends Error {}
   const deps: LiveDeps = {
     kv,
     points: {
-      async debit(address, amount, _reason, refId) {
+      async debit(address, amount, reason, refId, opts) {
         ledger.debits++;
+        // would the ledger count a played round for this debit (a `:bet` debit not told otherwise)?
+        if (reason.endsWith(":bet")) ledger.stake0Counts.push(opts?.countRound !== false);
         if (ledger.fail > 0) {
           ledger.fail--;
           throw new Error("simulated redis timeout");
@@ -67,6 +69,15 @@ function rig(start: number, opts: { hsetDelayMs?: number } = {}) {
         return ledger.bal.get(address) ?? 0;
       },
       isInsufficient: (e) => e instanceof Insufficient,
+      async countRound(address, refId) {
+        if (ledger.failCount > 0) {
+          ledger.failCount--;
+          throw new Error("simulated redis timeout");
+        }
+        const key = `n:${address}:${refId}`;
+        if (!ledger.refs.has(key)) ledger.counted.push(refId);
+        ledger.refs.add(key);
+      },
     },
     async seed(game, slot) {
       seeded.push({ game, slot, at: now });
@@ -290,7 +301,7 @@ describe("live arena core: several picks, top-ups and cancels", () => {
     await r.arena.placeBet(ADDR, B(loser, 500, "req-lose-aa", hash));
     r.setNow(info.lockAt + 70_000);
     const done = await r.arena.settleSlot(game, slot);
-    const expect = settle(rr.lineup, rr.winner, 100, rr.winner).win + settle(rr.lineup, rr.winner, 250, rr.winner).win;
+    const expect = settle(rr.lineup, rr.winner, 100, rr.winner, info.lockAt).win + settle(rr.lineup, rr.winner, 250, rr.winner, info.lockAt).win;
     assert.equal(r.ledger.bal.get(ADDR), 10_000 - 850 + expect);
     const row = done!.payouts.find((p) => !p.bot);
     assert.deepEqual([row?.pick, row?.stake, row?.win], [rr.winner, 350, expect], "the payout list shows your two stakes on the winner as one row");
@@ -313,8 +324,71 @@ describe("live arena core: several picks, top-ups and cancels", () => {
     assert.equal(more.bet.n, 1, "the next stake is number 1");
     r.setNow(info.lockAt + 70_000);
     await r.arena.settleSlot(game, slot);
-    const want = settle(rr.lineup, rr.winner, 100, rr.winner).win + settle(rr.lineup, rr.winner, 50, rr.winner).win;
+    const want = settle(rr.lineup, rr.winner, 100, rr.winner, info.lockAt).win + settle(rr.lineup, rr.winner, 50, rr.winner, info.lockAt).win;
     assert.equal(r.ledger.bal.get(ADDR), 9_850 + want);
     assert.equal((await r.kv.hget<LiveBetRecord>(`live:${game}:bets:${slot}`, ADDR))?.status, "settled");
+  });
+});
+
+describe("live arena core: the weekly board counts a round once it was played", () => {
+  const game: LiveGame = "chog-fight";
+  const B = (slot: number, pick: number, stake: number, req: string, hash: string) => ({ game, slot, pick, stake, serverSeedHash: hash, req });
+  /** a round locking after LIVE.roundsCountAt: settlement counts it */
+  const after = slotAt(game, LIVE.roundsCountAt) + 3;
+  /** one locking before it: its stake-0 debit counted it, as before */
+  const before = slotAt(game, LIVE.roundsCountAt) - 3;
+  async function open(slot: number) {
+    const info = slotInfo(game, slot);
+    const r = rig(info.openAt + 20_000);
+    r.ledger.bal.set(ADDR, 10_000);
+    const pub = await r.arena.publicState(game, { sweep: false });
+    return { r, info, hash: pub.serverSeedHash };
+  }
+
+  it("a bet then a cancel is not a round played; a stake run to the result is, once, however often settlement runs", async () => {
+    assert.ok(slotInfo(game, after).lockAt >= LIVE.roundsCountAt && slotInfo(game, before).lockAt < LIVE.roundsCountAt);
+    const { r, info, hash } = await open(after);
+    const t = r.getNow();
+    const a = await r.arena.placeBet(ADDR, B(after, 0, 100, "req-count-a", hash));
+    r.setNow(t + 1_000);
+    assert.equal((await r.arena.cancelBet(ADDR, { game, slot: after, n: a.bet.n })).bet.status, "cancelled");
+    r.setNow(info.closeAt);
+    assert.ok(await r.arena.settleSlot(game, after));
+    assert.deepEqual(r.ledger.counted, [], "bet then cancel: no round counted");
+
+    const next = after + 1;
+    const n = slotInfo(game, next);
+    r.setNow(n.openAt + 20_000);
+    const pub = await r.arena.publicState(game, { sweep: false });
+    const b = await r.arena.placeBet(ADDR, B(next, 0, 100, "req-count-b", pub.serverSeedHash));
+    r.setNow(n.openAt + 21_000);
+    await r.arena.cancelBet(ADDR, { game, slot: next, n: b.bet.n });
+    await r.arena.placeBet(ADDR, B(next, 1, 50, "req-count-c", pub.serverSeedHash)); // a second stake, and it stands
+    r.setNow(n.closeAt);
+    assert.ok(await r.arena.settleSlot(game, next));
+    await r.arena.settleSlot(game, next);
+    assert.deepEqual(r.ledger.counted, [liveRoundId(game, next)], "one stake stood: the round counts, once");
+    assert.deepEqual(r.ledger.stake0Counts, [false, false], "no stake-0 debit counted a round itself");
+  });
+
+  it("a count that fails keeps the round's settlement open, and the retry counts it", async () => {
+    const { r, info, hash } = await open(after);
+    await r.arena.placeBet(ADDR, B(after, 0, 100, "req-count-f", hash));
+    r.setNow(info.closeAt);
+    r.ledger.failCount = 1;
+    assert.equal(await r.arena.settleSlot(game, after), null, "not done: the count is retried");
+    assert.deepEqual(r.ledger.counted, []);
+    assert.ok(await r.arena.settleSlot(game, after));
+    assert.deepEqual(r.ledger.counted, [liveRoundId(game, after)]);
+    assert.equal(r.ledger.bal.get(ADDR), 10_000 - 100 + ((await r.kv.hget<LiveBetRecord>(`live:${game}:bets:${after}`, `${ADDR}#0`))?.win ?? 0), "paid once");
+  });
+
+  it("a round locking before the cutover is counted by its stake-0 debit, as before, and settlement counts nothing", async () => {
+    const { r, info, hash } = await open(before);
+    await r.arena.placeBet(ADDR, B(before, 0, 100, "req-count-old", hash));
+    r.setNow(info.closeAt);
+    assert.ok(await r.arena.settleSlot(game, before));
+    assert.deepEqual(r.ledger.counted, []);
+    assert.deepEqual(r.ledger.stake0Counts, [true], "the debit counted it");
   });
 });

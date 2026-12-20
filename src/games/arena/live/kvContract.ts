@@ -1,6 +1,8 @@
 /**
  * The KV contract the live arena relies on: its hash commands (hsetnx, hset, hget, hgetall, hdel,
- * expire) and the plain ones (setnx with TTL, set, get, del), in the sequences the live core uses.
+ * expire), the plain ones (setnx with TTL, set, get, del) and the lock-fenced ones (delIf,
+ * hwriteIf: a bet request's writes land only while it still holds its lock), in the sequences the
+ * live core uses.
  * The in-memory store (which the sims and route tests run on) is the reference; a real store must
  * give the same answer at every step. Run by the sim (`run.mjs --kv`) and, once per deployment,
  * by /api/games/arena/live/selfcheck against production's store.
@@ -11,6 +13,8 @@ import type { KV } from "../../../lib/server/store";
 
 type Step = { name: string; run: (kv: KV, p: string) => Promise<unknown> };
 
+/** a bet lock in the bets hash's cluster slot (its hash tag is the hash's own key), as the live core names it */
+const lockOf = (p: string) => `{${p}bets}:lock`;
 const bet = (status: string, stake = 50) => ({ slot: 999999, game: "chog-fight", hash: "ab".repeat(32), pick: 1, stake, at: 1766000000000, status, win: 0 });
 
 export const KV_STEPS: Step[] = [
@@ -31,6 +35,18 @@ export const KV_STEPS: Step[] = [
   { name: "settlement lock: a second taker is refused", run: (kv, p) => kv.setnx(`${p}settling`, { by: "other" }, 30) },
   { name: "done record round-trip", run: async (kv, p) => (await kv.set(`${p}done`, { slot: 999999, winner: 1, payouts: [{ who: "0xaaa", win: 117 }] }, 120), kv.get(`${p}done`)) },
   { name: "the lock released is takeable again", run: async (kv, p) => (await kv.del(`${p}settling`), kv.setnx(`${p}settling`, { by: "again" }, 30)) },
+  // a bet lock named with the hash as its hash tag (same cluster slot), and writes fenced by it
+  { name: "bet lock: setnx with a token", run: (kv, p) => kv.setnx(lockOf(p), "tok-a", 30) },
+  { name: "fenced hsetnx holding the lock: written", run: (kv, p) => kv.hwriteIf(lockOf(p), "tok-a", `${p}bets`, "0xccc", bet("placing"), { nx: true }) },
+  { name: "fenced hsetnx on a field that exists", run: (kv, p) => kv.hwriteIf(lockOf(p), "tok-a", `${p}bets`, "0xccc", bet("placing", 999), { nx: true }) },
+  { name: "fenced hset holding the lock (placing → placed)", run: async (kv, p) => [await kv.hwriteIf(lockOf(p), "tok-a", `${p}bets`, "0xccc", bet("placed")), await kv.hget(`${p}bets`, "0xccc")] },
+  { name: "a fenced write with another token is refused", run: async (kv, p) => [await kv.hwriteIf(lockOf(p), "tok-b", `${p}bets`, "0xccc", bet("cancelled")), await kv.hget(`${p}bets`, "0xccc")] },
+  { name: "delIf with another token keeps the lock", run: async (kv, p) => [await kv.delIf(lockOf(p), "tok-b"), await kv.get(lockOf(p))] },
+  { name: "fenced string and number values read back like hset's", run: async (kv, p) => [await kv.hwriteIf(lockOf(p), "tok-a", `${p}misc`, "s2", "0x00ff"), await kv.hwriteIf(lockOf(p), "tok-a", `${p}misc`, "n2", 7), await kv.hgetall(`${p}misc`)] },
+  { name: "fenced delete holding the lock", run: async (kv, p) => [await kv.hwriteIf(lockOf(p), "tok-a", `${p}bets`, "0xccc", null), await kv.hget(`${p}bets`, "0xccc")] },
+  { name: "delIf with the holder's token releases it", run: (kv, p) => kv.delIf(lockOf(p), "tok-a") },
+  { name: "a fenced write after the release is refused", run: async (kv, p) => [await kv.hwriteIf(lockOf(p), "tok-a", `${p}bets`, "0xddd", bet("placing"), { nx: true }), await kv.hget(`${p}bets`, "0xddd")] },
+  { name: "delIf on a missing key", run: (kv, p) => kv.delIf(lockOf(p), "tok-a") },
 ];
 
 /** what the live core expects at given steps (checked on the reference store) */
@@ -49,6 +65,17 @@ export const KV_EXPECT: [number, unknown][] = [
   [13, true],
   [14, false],
   [16, true],
+  [17, true],
+  [18, "ok"],
+  [19, "exists"],
+  [20, ["ok", bet("placed")]],
+  [21, ["lost", bet("placed")]],
+  [22, [false, "tok-a"]],
+  [23, ["ok", "ok", { n: 42, s: "0x00ff", s2: "0x00ff", n2: 7 }]],
+  [24, ["ok", null]],
+  [25, true],
+  [26, ["lost", null]],
+  [27, false],
 ];
 
 const KEYS = ["bets", "misc", "settling", "done"];
@@ -60,7 +87,7 @@ export async function runKvSteps(kv: KV, prefix: string): Promise<unknown[]> {
   try {
     for (const s of KV_STEPS) out.push(await s.run(kv, prefix));
   } finally {
-    for (const k of KEYS) await kv.del(`${prefix}${k}`).catch(() => {});
+    for (const k of [...KEYS.map((k) => `${prefix}${k}`), lockOf(prefix)]) await kv.del(k).catch(() => {});
   }
   return out;
 }

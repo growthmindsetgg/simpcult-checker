@@ -12,7 +12,10 @@ import { forfeitedSet } from "./forfeit";
  * those will be 100000, 50k, 25k and 10k 10k top 5 gets extra points").
  *
  * The board is net game profit for the UTC week (Monday 00:00 → Monday 00:00),
- * written atomically with every game bet/win (ledger.ts → gweek:<week>).
+ * written atomically with every game bet/win (ledger.ts → gweek:<week>), and
+ * rounds played (gweekn:<week>): a game's bet debit, or for the live arena one
+ * count per round at settlement, only if a stake ran to the result
+ * (ledger.countGameRound; a bet-then-cancel round counts nothing).
  * After the week ends, the first request that runs `closeDueGameWeeks` pays
  * the top 5 that qualify (see POINTS_CONFIG.gameWeek): a plan is fixed once
  * (SET NX), then each prize is an `emit` with refId gweek:<week>:<address>,

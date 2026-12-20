@@ -1929,3 +1929,114 @@ a.refusalHint {
   color: inherit;
   overflow-wrap: anywhere;
 }
+
+/* ── "What counts": the eligibility list (src/lib/eligible.ts), on the dark panels ── */
+.todayNoteP {
+  margin: 0;
+}
+.counts {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--d-line);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--d-text);
+}
+.countsHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0;
+}
+.countsAsOf {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--d-mute);
+}
+.countsRow {
+  display: grid;
+  gap: 2px;
+}
+.countsK {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--d-dim);
+}
+.countsList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.countsList li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+}
+.countsList small {
+  font-size: 12px;
+  color: var(--d-mute);
+}
+.countsLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--d-gold-hi);
+  text-decoration: underline;
+  text-decoration-color: rgb(217 168 69 / 0.45);
+  text-underline-offset: 0.2em;
+}
+.countsNote {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--d-mute);
+  text-wrap: pretty;
+}
+
+/* ── simp day (POINTS_CONFIG.simpDaily): the badge while it's on, the hint on the post quest ── */
+.simpBadge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 10px 14px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--d-text);
+  background: rgba(41, 19, 58, 0.72);
+  border: 1px solid var(--d-gold);
+  border-radius: var(--key-radius-sm, 6px);
+}
+.simpBadge b {
+  font-family: var(--mono);
+  font-weight: 800;
+  color: var(--d-gold-hi);
+}
+.simpBadge > span:not(.simpBadgeNote) {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.simpBadgeNote {
+  flex-basis: 100%;
+  font-size: 13px;
+  color: var(--d-dim);
+}
+.simpHint {
+  margin: 0;
+  padding-left: 10px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--d-paper-ink-2);
+  border-left: 2px solid var(--d-gold);
+  text-wrap: pretty;
+}
+.simpHint b {
+  color: var(--d-paper-ink);
+}

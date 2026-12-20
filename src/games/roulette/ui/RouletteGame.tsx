@@ -16,6 +16,8 @@ import type { WheelDriver } from "./wheelBridge";
 import { devCount } from "./devCount";
 import styles from "./roulette.module.css";
 import { RoundResult } from "../../shared/RoundResult";
+import { GuestBadge, GuestElsewhere, GuestOffer, GuestUsed, guestBetNote } from "../../shared/GuestTrial";
+import { NoPointsNote, cantCoverMin } from "../../shared/NoPoints";
 
 /**
  * Roulette's client surface. First paint (server-rendered): the felt board, the HUD and the flat
@@ -136,7 +138,7 @@ export function RouletteGame() {
 
         <div className={styles.rail}>
           <Marquee game={game} />
-          <Actions game={game} className={styles.railActions} />
+          {isBroke(game) ? null : <Actions game={game} className={styles.railActions} />}
           <div className={styles.railKeys}>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDrawer("rules")}>
               Rules
@@ -219,31 +221,37 @@ function Marquee({ game }: { game: RouletteGameApi }) {
 
 // ── HUD ─────────────────────────────────────────────────────────────────────
 
+/** signed in with less than the smallest spin, wheel at rest: the reason and the way to the portal, no dead keys */
+const isBroke = (game: RouletteGameApi) =>
+  game.status === "ready" && !game.guest.mode && game.phase !== "spinning" && cantCoverMin(game.serverBalance, MIN_TOTAL);
+
 function Hud({ game }: { game: RouletteGameApi }) {
   devCount("Hud");
-  const { status, phase, total } = game;
+  const { status, phase, total, guest } = game;
   const spinning = phase === "spinning";
   const ready = status === "ready";
 
+  // the guest try (games/shared/guest.ts), for a signed-out visitor or one playing as a guest here:
+  // used (once this page's own spin has had its moment on screen), under way elsewhere, or offered
+  const guestSide = status === "signedOut" || guest.mode;
+  if (guestSide && guest.session && (guest.phase === "locked" || (guest.phase === "settled" && !guest.showing))) {
+    return (
+      <div className={styles.hud}>
+        <GuestUsed session={guest.session} tone="paper" />
+      </div>
+    );
+  }
+  if (guestSide && guest.session && guest.phase === "playing" && guest.session.round?.game !== "roulette") {
+    return (
+      <div className={styles.hud}>
+        <GuestElsewhere session={guest.session} tone="paper" />
+      </div>
+    );
+  }
   if (status === "signedOut") {
     return (
       <div className={styles.hud}>
-        <Slip
-          stamp="Members only"
-          title="Take a seat, simp."
-          action={
-            <>
-              <Link href="/join" className="btn btn-primary">
-                Sign in
-              </Link>
-              <Link href="/#earn" className="btn btn-ghost btn-on-paper">
-                How to earn points
-              </Link>
-            </>
-          }
-        >
-          Sign in to play. Spins use SIMP Points you earn by checking in and posting.
-        </Slip>
+        <GuestOffer tone="paper" title="Take a seat, simp." what="spin" lead="Sign in to play: spins use SIMP Points you earn by checking in and posting." />
       </div>
     );
   }
@@ -265,20 +273,27 @@ function Hud({ game }: { game: RouletteGameApi }) {
     );
   }
 
-  const hint =
-    status === "loading"
-      ? "Opening the table…"
-      : ready && total > game.serverBalance
-        ? "More on the felt than you have. Take some chips back."
-        : total === 0
-          ? `Tap the felt to place a chip. ${fmt(MIN_TOTAL)}–${fmt(MAX_TOTAL)} points a spin.`
-          : null;
+  const broke = isBroke(game);
+  const hint: ReactNode =
+    status === "loading" ? (
+      "Opening the table…"
+    ) : broke ? (
+      <NoPointsNote balance={game.serverBalance} minStake={MIN_TOTAL} />
+    ) : ready && total > game.serverBalance ? (
+      guest.mode ? (
+        `More on the felt than your ${fmt(game.serverBalance)} pretend points. Take some chips back.`
+      ) : (
+        "More on the felt than you have. Take some chips back."
+      )
+    ) : guest.mode && guest.session ? null : total === 0 ? (
+      `Tap the felt to place a chip. ${fmt(MIN_TOTAL)}–${fmt(MAX_TOTAL)} points a spin.`
+    ) : null;
 
   return (
     <div className={styles.hud} data-spinning={spinning || undefined}>
       <div className={styles.plaque}>
         <div className={styles.plaqueCell}>
-          <span className={`t-caps ${styles.engraved}`}>Your points</span>
+          <span className={`t-caps ${styles.engraved}`}>{guest.mode ? "Pretend points" : "Your points"}</span>
           <span className={styles.balance} data-testid="rl-balance">
             {ready ? fmt(game.balance) : "—"}
           </span>
@@ -299,61 +314,76 @@ function Hud({ game }: { game: RouletteGameApi }) {
         </div>
       </div>
 
-      <div className={styles.console}>
-        <div className={styles.rack} role="radiogroup" aria-label="chip value">
-          {CHIPS.map((c) => (
-            <button
-              key={c}
-              type="button"
-              role="radio"
-              aria-checked={game.chip === c}
-              aria-label={`${fmt(c)} point chip`}
-              className={styles.rackChip}
-              data-tone={chipTone(c)}
-              onClick={() => game.setChip(c)}
-              onKeyDown={(e) => {
-                const i = CHIPS.indexOf(c as (typeof CHIPS)[number]);
-                const next = e.key === "ArrowRight" || e.key === "ArrowDown" ? i + 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? i - 1 : null;
-                if (next === null) return;
-                e.preventDefault();
-                const n = CHIPS[(next + CHIPS.length) % CHIPS.length];
-                game.setChip(n);
-                (e.currentTarget.parentElement?.children[(next + CHIPS.length) % CHIPS.length] as HTMLElement | undefined)?.focus();
-              }}
-              tabIndex={game.chip === c ? 0 : -1}
-            >
-              <span className={styles.chipFace}>{chipText(c)}</span>
-            </button>
-          ))}
+      {broke ? null : (
+        <div className={styles.console}>
+          <div className={styles.rack} role="radiogroup" aria-label="chip value">
+            {CHIPS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                role="radio"
+                aria-checked={game.chip === c}
+                aria-label={`${fmt(c)} point chip`}
+                className={styles.rackChip}
+                data-tone={chipTone(c)}
+                onClick={() => game.setChip(c)}
+                onKeyDown={(e) => {
+                  const i = CHIPS.indexOf(c as (typeof CHIPS)[number]);
+                  const next = e.key === "ArrowRight" || e.key === "ArrowDown" ? i + 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? i - 1 : null;
+                  if (next === null) return;
+                  e.preventDefault();
+                  const n = CHIPS[(next + CHIPS.length) % CHIPS.length];
+                  game.setChip(n);
+                  (e.currentTarget.parentElement?.children[(next + CHIPS.length) % CHIPS.length] as HTMLElement | undefined)?.focus();
+                }}
+                tabIndex={game.chip === c ? 0 : -1}
+              >
+                <span className={styles.chipFace}>{chipText(c)}</span>
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className={`btn btn-primary btn-xl ${styles.spin}`}
+            onClick={() => void game.spin()}
+            disabled={!game.canSpin && !spinning}
+            aria-busy={spinning}
+            aria-disabled={spinning || !game.canSpin}
+            aria-keyshortcuts="Space"
+            data-testid="rl-spin"
+          >
+            Spin
+          </button>
         </div>
-        <button
-          type="button"
-          className={`btn btn-primary btn-xl ${styles.spin}`}
-          onClick={() => void game.spin()}
-          disabled={!game.canSpin && !spinning}
-          aria-busy={spinning}
-          aria-disabled={spinning || !game.canSpin}
-          aria-keyshortcuts="Space"
-          data-testid="rl-spin"
-        >
-          Spin
-        </button>
-      </div>
+      )}
 
-      <Actions game={game} className={styles.hudActions} />
+      {broke ? null : <Actions game={game} className={styles.hudActions} />}
 
+      {/* a guest's one spin: its result is the wheel, the counter and then the locked card (pretend, never "again") */}
       <RoundResult
         unit="spin"
-        net={game.phase === "result" && game.result ? game.result.totalWin - game.result.total : null}
+        net={!guest.mode && game.phase === "result" && game.result ? game.result.totalWin - game.result.total : null}
         balance={ready ? game.serverBalance : null}
         roundKey={game.result?.spinId}
         againLabel={`Spin again · ${fmt(total)}`}
         onAgain={() => void game.spin()}
         againDisabled={!game.canSpin}
+        againLink={broke ? { href: "/portal", label: "Earn points on the portal" } : null}
+        idle={guest.mode ? "" : undefined}
         offOnPhone
       />
 
-      <p className={styles.hint}>{hint ?? <span data-howto>Spin when ready. Space works too.</span>}</p>
+      <p className={styles.hint}>
+        {hint ??
+          (guest.mode && guest.session ? (
+            // a guest at the table: the badge, and what pretend points mean, where they bet
+            <span data-guest-note>
+              <GuestBadge session={guest.session} /> {guestBetNote()}
+            </span>
+          ) : (
+            <span data-howto>Spin when ready. Space works too.</span>
+          ))}
+      </p>
     </div>
   );
 }
@@ -363,6 +393,8 @@ function Actions({ game, className }: { game: RouletteGameApi; className: string
   const spinning = game.phase === "spinning";
   const total = game.total;
   if (game.status !== "ready" && game.status !== "loading") return null;
+  // a guest's one spin has been played: nothing left to arrange on the felt
+  if (game.guest.mode && game.guest.phase !== "ready") return null;
   return (
     <div className={`${styles.actions} ${className}`}>
       <button type="button" className="btn btn-ghost btn-sm" onClick={game.undo} disabled={spinning || game.history.length === 0} aria-keyshortcuts="Control+Z">

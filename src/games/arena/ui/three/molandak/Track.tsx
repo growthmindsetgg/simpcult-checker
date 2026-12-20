@@ -46,6 +46,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { arenaShow } from "../../showStore";
 import type { ShowFrame } from "./frame";
 import { BEND_R, FINISH_X, LANES, LAP, LAPS, MAX_FIELD, STRAIGHT, TRACK_W, clamp01, easeOutBack, lapOf, makePoint, pathAt, rng, stallEdge } from "./layout";
+import { boardOrder } from "./photo";
 import { Crowd, type Seat } from "../crowd/crowd";
 import { checkerTexture, dirtTextures, neonText, skyTexture, toteBoard, turfTexture, whenFont } from "./textures";
 
@@ -53,6 +54,8 @@ type Tier = { quality: "high" | "mid"; constrained: boolean };
 
 const v3 = (x: number, y: number, z: number) => new Vector3(x, y, z);
 const pt = makePoint();
+/** the tote's running order this frame (photo.boardOrder) */
+const toteOrder: number[] = [];
 
 /** the grandstand: along the home straight (and past both ends of it), outside the outer rail */
 export const STAND = { z0: BEND_R + TRACK_W + 5, step: 0.85, rise: 0.42, rows: 9, halfLen: 21 } as const;
@@ -653,14 +656,17 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
           : f.started
             ? `LAP ${lapOf(leadS)}/${LAPS}`
             : "AT THE GATE";
-    const key = `${lapTxt}|${f.order.join(",")}|${names.join(",")}|${f.colors.map((c) => c.accent).join("")}`;
+    // through a photo the runners on the print lead in lane order, unplaced, until the call (photo.boardOrder)
+    const undecided = boardOrder(f.order, f.n, f.round ? f.photo : null, f.ms, toteOrder);
+    const key = `${lapTxt}|${toteOrder.join(",")}|${undecided}|${names.join(",")}|${f.colors.map((c) => c.accent).join("")}`;
     if (key !== toteKey.current && names.length >= f.n && f.colors.length >= f.n && f.order.length === f.n) {
       toteKey.current = key;
       res.tote.draw(
         "Molandak Derby",
         lapTxt,
-        f.order.map((lane) => ({ lane, name: names[lane], accent: f.colors[lane].accent, body: f.colors[lane].body })),
+        toteOrder.map((lane) => ({ lane, name: names[lane], accent: f.colors[lane].accent, body: f.colors[lane].body })),
         photo,
+        undecided,
       );
     }
   });

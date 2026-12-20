@@ -40,6 +40,7 @@ import { CORNER } from "../looks";
 import { AISLE, FLOOR_Y, STEPS, type PreFrame } from "./entrance";
 import { envLevel, hdr } from "./materials";
 import { rng } from "./textures";
+import type { ShowLights } from "./v3";
 
 const merge = (parts: BufferGeometry[]) => {
   const m = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)), false);
@@ -371,9 +372,11 @@ export class Venue {
   /**
    * One frame of the venue from the pre-show (`f`; null during a round: the screen shows the
    * card, the beams and the pyro are off). `walker` is where the focused fighter is (for the beams
-   * that pick it up), `bufferHeight` sizes the sparks.
+   * that pick it up), `bufferHeight` sizes the sparks. `show`: Chog Fight v3's ending (chog/v3.ts
+   * lightsV3; null in v2 and in the rounds): the ring rigs' two beams on the spots it names, the pyro
+   * off the posts.
    */
-  update(f: PreFrame | null, info: BoardInfo, walker: Vector3 | null, bufferHeight: number, reduced: boolean) {
+  update(f: PreFrame | null, info: BoardInfo, walker: Vector3 | null, bufferHeight: number, reduced: boolean, show: ShowLights | null = null) {
     const mode = f ? f.board.mode : "idle";
     const who = f ? f.board.who : -1;
     const key = `${mode}${who}${info.names.join()}${info.colors.join()}${info.odds.map((o) => o?.toFixed(2)).join()}`;
@@ -393,17 +396,19 @@ export class Venue {
     this.led.color.copy(this.ledCol).multiplyScalar(0.6 + 0.4 * (f ? Math.max(f.beams, 1 - f.ring * 0.5) : 0.5));
 
     /* beams */
-    const amt = f ? f.beams : 0;
+    const amt = f ? f.beams : show ? show.beams.amt : 0;
     this.beams.visible = amt > 0.01;
     if (this.beams.visible) {
       this.beams.material.uniforms.uAmt.value = 0.2 * amt;
-      const T = reduced ? 0 : u / 1000;
+      const T = reduced ? 0 : f ? u / 1000 : show ? show.ms / 1000 : 0;
       for (let i = 0; i < this.beams.count; i++) {
         const b = BEAMS[i];
         // the sweep over the hall's floor and stands
         this.v.set(b.rx * Math.sin(T * 0.55 + b.ph), FLOOR_Y, b.cz + b.rz * Math.cos(T * 0.41 + b.ph * 1.3));
         // the rigs over the ring find the walking fighter
         if (walker && i >= 2 && i < 4 && f) this.v.lerp(walker, 0.8 * f.follow);
+        // v3's ending: the ring rigs on the two spots (the fighters, or the winner)
+        if (show && !f && i >= 2 && i < 4) this.v.set(show.beams.x[i - 2], 0.45, 0.12);
         this.v2.set(...b.o);
         const dir = this.v.sub(this.v2);
         const len = dir.length();
@@ -418,7 +423,7 @@ export class Venue {
 
     /* pyro: the latest burst at the tunnel and from the posts */
     const pt = f && f.pyroTunnel >= 0 && !reduced ? f.pyroTunnel / 1000 : -1;
-    const pr = f && f.pyroRing >= 0 && !reduced ? f.pyroRing / 1000 : -1;
+    const pr = f && f.pyroRing >= 0 && !reduced ? f.pyroRing / 1000 : !f && show && show.pyro >= 0 && !reduced ? show.pyro / 1000 : -1;
     const on = (a: number) => a >= 0 && a < 2.4;
     this.pyro.visible = on(pt) || on(pr);
     const pu = this.pyro.material.uniforms;

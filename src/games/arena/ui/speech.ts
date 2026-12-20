@@ -3,31 +3,34 @@
 /**
  * The commentator's voice: the commentary lines (src/games/arena/commentary) read out by the
  * browser's own speech engine (`speechSynthesis`), so there are no audio files and no service to
- * call. Everything degrades silently: with no speech engine, or no English voice, the ticker still
- * shows the text and the PA keeps its usual sound.
+ * call. HOW each line is said comes from the booth's tone map (ui/delivery.ts): which voice, the
+ * pace, pitch and loudness for the line's intensity, the beats it's said in, the pauses, the
+ * cut-ins, and the room under it (sound.ts's boothCue and boothSting). Everything degrades
+ * silently: with no speech engine, or no English voice, the ticker still shows the text, the room
+ * still reacts under the big lines, and the PA keeps its usual sound.
  *
- * - The voice: the best English one the device offers. Natural or neural voices (Edge's "Online
- *   (Natural)", Chrome's "Google UK English Male", Apple's enhanced voices) beat the robotic
- *   defaults, British English is preferred, then American, then any English. Novelty voices are
- *   never picked.
+ * - The voices: each booth (the race caller, the fight-night announcer, the boxing booth) gets the
+ *   best English voice the device offers for it, a different one per booth where the device has
+ *   them (delivery.ts's pickVoices). Novelty voices are never picked.
  * - The queue holds one line. A line is said at most `MAX_LATE_MS` after its moment or not at all:
- *   a call about who leads is wrong two seconds later. A big moment (the line, a knockdown, the
- *   KO) cuts off whatever is being said; anything else waits for the current line to finish, and a
- *   newer waiting line replaces an older one.
- * - Energy by moment: the big calls are a touch faster and higher, the quiet ones level.
+ *   a call about who leads is wrong two seconds later. A surge or a peak can cut off what is being
+ *   said (delivery.ts's cutsIn); steady lines never cut in. A line that waits is replaced by a
+ *   newer, at least as important one.
+ * - A surge or a peak is said in beats (one utterance each: "And here comes…" then "Comet!", the
+ *   second faster, higher and louder), a peak after a held breath. One generation counter per line
+ *   guards every beat, pause and watchdog, so a cut-off line never says another word.
  * - It is quiet when the arena sound is off (sound.ts's switch), when the viewer turns the voice
  *   off (remembered on this device), in a hidden tab, and whenever the ticker says the round isn't
  *   being watched live (a skip, a faster reduced-motion show, a jump in the clock).
  */
 import type { ArenaGameId } from "../config";
 import type { Call } from "../commentary";
-import { isMuted, onMuteChange, setCommentator } from "./sound";
+import { crowdCue, cutsIn, pickVoices, planLine, tierFor, type BoothId, type LinePlan } from "./delivery";
+import { boothCue, boothRelease, boothSting, isMuted, onMuteChange, setCommentator } from "./sound";
 
 const VOICE_KEY = "simp-arena-voice";
 /** a line said later than this after its moment (ms) is dropped */
 export const MAX_LATE_MS = 1500;
-/** a waiting line this much more important cuts off the one being said */
-const PREEMPT_BY = 2;
 
 const synth = (): SpeechSynthesis | null =>
   typeof window !== "undefined" && "speechSynthesis" in window && typeof window.SpeechSynthesisUtterance === "function" ? window.speechSynthesis : null;
@@ -35,23 +38,9 @@ const synth = (): SpeechSynthesis | null =>
 /** the device can speak at all */
 export const speechSupported = () => synth() !== null;
 
-/* ── the voice ─────────────────────────────────────────────────────────────────────────── */
+/* ── the voices ────────────────────────────────────────────────────────────────────────── */
 
-// macOS novelty voices and the like: never a sports commentator
-const NOVELTY = /albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|good news|hysterical|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|ralph|kathy|princess|grandma|grandpa|rocko|shelley|flo|eddy|reed|sandy/i;
-
-function score(v: SpeechSynthesisVoice): number {
-  const lang = v.lang.replace("_", "-").toLowerCase();
-  if (!lang.startsWith("en")) return -1;
-  let s = lang === "en-gb" ? 3 : lang === "en-us" ? 2 : 1;
-  if (/natural|neural|online/i.test(v.name)) s += 4;
-  if (/premium|enhanced/i.test(v.name)) s += 3;
-  if (/google/i.test(v.name)) s += 2;
-  if (NOVELTY.test(v.name)) s -= 10;
-  return s;
-}
-
-let voice: SpeechSynthesisVoice | null = null;
+let voices: Record<BoothId, SpeechSynthesisVoice | null> = { race: null, fightNight: null, boxing: null };
 let voicesSeen = false;
 function pickVoice() {
   const s = synth();
@@ -59,24 +48,17 @@ function pickVoice() {
   const all = s.getVoices();
   if (!all.length) return;
   voicesSeen = true;
-  let best: SpeechSynthesisVoice | null = null;
-  let bestScore = 0;
-  for (const v of all) {
-    const k = score(v) + (v.default ? 0.5 : 0);
-    if (k > bestScore) {
-      best = v;
-      bestScore = k;
-    }
-  }
-  voice = best;
+  voices = pickVoices(all);
   voiceListeners.forEach((f) => f());
 }
 const voiceListeners = new Set<() => void>();
+const anyVoice = () => voices.race ?? voices.fightNight ?? voices.boxing;
 
 /**
  * Some engines take every line and end it at once without saying a word (an embedded browser with
  * no audio, a broken voice). Two lines in a row ending within SILENT_MS without starting means
- * there is no voice here: the voice button hides, and the PA keeps its usual sound.
+ * there is no voice here: the voice button hides, and the PA keeps its usual sound. Counted per
+ * line, never per beat.
  */
 const SILENT_MS = 150;
 let silentStreak = 0;
@@ -93,9 +75,9 @@ function heard(spoke: boolean) {
 }
 
 /** an English voice is available (after the browser has listed its voices) and really speaks */
-export const hasVoice = () => voice !== null && !voiceDead;
-/** the chosen voice's name, for the ticker's tooltip */
-export const voiceName = () => voice?.name ?? null;
+export const hasVoice = () => anyVoice() !== null && !voiceDead;
+/** the voice a game's booth uses (any booth's when no game is given), for the ticker's tooltip */
+export const voiceName = (booth?: BoothId) => (booth ? voices[booth] : anyVoice())?.name ?? null;
 
 let ready = false;
 /** set up once: list the voices (they arrive late in Chrome), follow the sound switch, unlock on the first tap */
@@ -155,38 +137,47 @@ export function onVoiceChange(f: () => void): () => void {
   return () => void voiceListeners.delete(f);
 }
 
+const hidden = () => typeof document !== "undefined" && document.hidden;
+
 /** the voice would speak right now: supported, an English voice, switched on, sound on, tab visible */
 export const canSpeak = () => {
   init();
-  return synth() !== null && hasVoice() && isVoiceOn() && !isMuted() && !(typeof document !== "undefined" && document.hidden);
+  return synth() !== null && hasVoice() && isVoiceOn() && !isMuted() && !hidden();
 };
 
 /* ── saying a line ─────────────────────────────────────────────────────────────────────── */
 
-type Line = { call: Call; due: number };
+type Line = {
+  call: Call;
+  game: ArenaGameId;
+  plan: LinePlan;
+  /** performance.now() of its moment */
+  due: number;
+  /** performance.now() it went on air (its pre-beat included); 0 until then */
+  t0: number;
+};
 let speaking: Line | null = null;
 let waiting: Line | null = null;
 let gen = 0;
-// the utterance being said: held so it isn't garbage-collected mid-line (Chrome then never fires
-// its end event), and a watchdog in case the engine never reports the end at all
+// the beat being said: held so it isn't garbage-collected mid-beat (Chrome then never fires its
+// end event); a watchdog in case the engine never reports the end at all; the pre-beat or the
+// pause between two beats
 let utterance: SpeechSynthesisUtterance | null = null;
 let watchdog = 0;
-/** the line being said right now, if any */
-export const sayingNow = (): string | null => utterance?.text ?? null;
+let pause = 0;
+/** the line being said right now (null in its pre-beat, or when nothing is) */
+export const sayingNow = (): string | null => (utterance ? (speaking?.call.text ?? utterance.text) : null);
 
-/** rate and pitch by moment: big calls a touch faster and higher */
-function delivery(c: Call): { rate: number; pitch: number } {
-  if (c.kind === "pick") return { rate: 1.02, pitch: 1 };
-  if (c.priority >= 10) return { rate: 1.14, pitch: 1.1 };
-  if (c.priority >= 8) return { rate: 1.1, pitch: 1.06 };
-  if (c.priority >= 6) return { rate: 1.08, pitch: 1.04 };
-  return { rate: 1.04, pitch: 1 };
+function clearTimers() {
+  if (typeof window === "undefined") return;
+  window.clearTimeout(watchdog);
+  window.clearTimeout(pause);
 }
 
 /** the line is over (ended, failed, or the watchdog gave up on it): say the waiting one, if still fresh */
 function finished(my: number) {
   if (my !== gen) return;
-  window.clearTimeout(watchdog);
+  clearTimers();
   speaking = null;
   utterance = null;
   const next = waiting;
@@ -194,45 +185,103 @@ function finished(my: number) {
   if (next && canSpeak()) begin(next);
 }
 
+/** the room under the line as it goes on air: the crowd ducks, lifts or roars, a whoosh, the riser into a peak */
+function cueRoom(line: Line, voice: boolean) {
+  try {
+    boothCue(crowdCue(line.game, line.plan.intensity, { voice, lineMs: line.plan.estMs }));
+  } catch {}
+}
+/** the sting as the line's big beat lands (peaks) */
+function cueSting(line: Line) {
+  const k = tierFor(line.game, line.plan.intensity).sting;
+  if (!k) return;
+  try {
+    boothSting(k);
+  } catch {}
+}
+
 function start(line: Line) {
   const s = synth();
-  if (!s || !voice) return;
-  // too late by now: drop it
-  if (performance.now() - line.due > MAX_LATE_MS) return;
-  const u = new SpeechSynthesisUtterance(line.call.text);
-  u.voice = voice;
-  u.lang = voice.lang;
-  const d = delivery(line.call);
-  u.rate = d.rate;
-  u.pitch = d.pitch;
-  u.volume = 1;
+  const voice = voices[line.plan.booth];
+  const now = performance.now();
+  // too late by now (its pre-beat included): drop it, and give the waiting one its turn
+  if (!s || !voice || now - line.due + line.plan.preBeatMs > MAX_LATE_MS) {
+    if (speaking === line) speaking = null;
+    const next = waiting;
+    waiting = null;
+    if (next && next !== line && canSpeak()) begin(next);
+    return;
+  }
   const my = ++gen;
-  const t0 = performance.now();
-  let started = false;
-  u.onstart = () => {
-    started = true;
-    heard(true);
-  };
-  // only a line nobody cut off counts towards "no voice here"
-  u.onend = () => {
-    if (my === gen && !started) heard(performance.now() - t0 >= SILENT_MS);
-    finished(my);
-  };
-  u.onerror = (e) => {
-    if (my === gen && !started && e.error !== "interrupted" && e.error !== "canceled") heard(false);
-    finished(my);
-  };
+  const plan = line.plan;
   speaking = line;
-  utterance = u;
-  window.clearTimeout(watchdog);
+  line.t0 = now;
+  utterance = null;
+  clearTimers();
+  cueRoom(line, true);
+  let started = false;
+  let t1 = 0;
+  const beat = (i: number) => {
+    if (my !== gen) return;
+    const b = plan.beats[i];
+    const last = i === plan.beats.length - 1;
+    const u = new SpeechSynthesisUtterance(b.text);
+    u.voice = voice;
+    u.lang = voice.lang;
+    u.rate = b.rate;
+    u.pitch = b.pitch;
+    u.volume = b.volume;
+    u.onstart = () => {
+      if (my !== gen) return;
+      if (!started) {
+        started = true;
+        heard(true);
+      }
+      if (i === plan.emphasis) cueSting(line);
+    };
+    u.onend = () => {
+      if (my !== gen) return;
+      if (!last) {
+        pause = window.setTimeout(() => beat(i + 1), plan.gapMs);
+        return;
+      }
+      // only a whole line that nobody cut off counts towards "no voice here"
+      if (!started) heard(performance.now() - t1 - plan.gapMs * (plan.beats.length - 1) >= SILENT_MS);
+      finished(my);
+    };
+    u.onerror = (e) => {
+      if (my !== gen) return;
+      if (!started && e.error !== "interrupted" && e.error !== "canceled") heard(false);
+      finished(my);
+    };
+    utterance = u;
+    if (i === 0) t1 = performance.now();
+    // Chrome can sit paused after a while in the background
+    if (s.paused) s.resume();
+    s.speak(u);
+  };
   watchdog = window.setTimeout(() => {
     if (my !== gen) return;
+    // the line stalled: clear the engine, and give the waiting line its turn after the same short
+    // delay begin() uses (Chrome drops an utterance queued in the same tick as cancel()). The
+    // waiting line holds the air meanwhile, so a lesser one can't jump in.
+    const after = ++gen;
+    clearTimers();
+    utterance = null;
+    const next = waiting;
+    waiting = null;
+    speaking = next;
+    if (next) next.t0 = performance.now() + 40;
     synth()?.cancel();
-    finished(my);
-  }, (line.call.hold / d.rate) * 1.6 + 1200);
-  // Chrome can sit paused after a while in the background
-  if (s.paused) s.resume();
-  s.speak(u);
+    if (next)
+      window.setTimeout(() => {
+        if (after !== gen) return;
+        if (canSpeak()) start(next);
+        else if (speaking === next) speaking = null;
+      }, 40);
+  }, plan.estMs * 1.6 + 1200);
+  if (plan.preBeatMs > 0) pause = window.setTimeout(() => beat(0), plan.preBeatMs);
+  else beat(0);
 }
 
 /**
@@ -248,9 +297,11 @@ function begin(line: Line) {
     return;
   }
   const my = ++gen;
-  speaking = null;
+  // the line holds the air while the engine clears, so a lesser one can't jump in meanwhile
+  speaking = line;
+  line.t0 = performance.now() + 40;
   utterance = null;
-  window.clearTimeout(watchdog);
+  clearTimers();
   s.cancel();
   window.setTimeout(() => {
     if (my === gen && canSpeak()) start(line);
@@ -258,19 +309,44 @@ function begin(line: Line) {
 }
 
 /**
- * Say a commentary line now. `lateMs`: how long ago (real ms) its moment was. The caller decides
- * whether the round is live; this checks the device, the switches and the queue.
+ * The room's reaction to a line nobody can say (no speech engine here, or no English voice that
+ * speaks): the crowd still lifts under the big lines and the peaks still get their sting. Not when
+ * the viewer switched the voice off, the sound is off or the tab is hidden.
  */
-export function say(call: Call, lateMs = 0) {
-  if (!canSpeak() || lateMs > MAX_LATE_MS) return;
-  const line: Line = { call, due: performance.now() - Math.max(0, lateMs) };
-  // nothing of ours on air, or a big moment that cuts in
-  if (!speaking || call.priority >= Math.min(10, speaking.call.priority + PREEMPT_BY)) {
+function roomOnly(call: Call, game: ArenaGameId) {
+  if (hidden() || isMuted() || !isVoiceOn()) return;
+  const line: Line = { call, game, plan: planLine(game, call), due: performance.now(), t0: performance.now() };
+  cueRoom(line, false);
+  cueSting(line);
+}
+
+/**
+ * Say a commentary line now, in `game`'s booth. `lateMs`: how long ago (real ms) its moment was.
+ * The caller decides whether the round is live; this checks the device, the switches and the queue.
+ */
+export function say(call: Call, lateMs = 0, game: ArenaGameId = "molandak-race") {
+  if (lateMs > MAX_LATE_MS) return;
+  if (!canSpeak()) {
+    // a voice that's merely switched off, muted or hidden stays quiet; a device with no voice keeps the room
+    if (!(speechSupported() && hasVoice())) roomOnly(call, game);
+    return;
+  }
+  const now = performance.now();
+  const line: Line = { call, game, plan: planLine(game, call), due: now - Math.max(0, lateMs), t0: 0 };
+  // nothing of ours on air: straight on
+  if (!speaking) {
     waiting = null;
     begin(line);
     return;
   }
-  if (!waiting || call.priority >= waiting.call.priority || performance.now() - waiting.due > MAX_LATE_MS / 2) waiting = line;
+  // a surge or a peak over a lesser line (or the result): cut in
+  const remaining = speaking.t0 ? speaking.t0 + speaking.plan.estMs - now : Infinity;
+  if (cutsIn({ priority: call.priority, intensity: line.plan.intensity }, { priority: speaking.call.priority, intensity: speaking.plan.intensity }, remaining)) {
+    waiting = null;
+    begin(line);
+    return;
+  }
+  if (!waiting || call.priority >= waiting.call.priority || now - waiting.due > MAX_LATE_MS / 2) waiting = line;
 }
 
 /** stop talking: the show ended or was left, the game changed, the sound or the voice went off */
@@ -279,7 +355,11 @@ export function stop() {
   speaking = null;
   waiting = null;
   utterance = null;
-  if (typeof window !== "undefined") window.clearTimeout(watchdog);
+  clearTimers();
+  // a duck or a swell under a line that's no longer said lets go
+  try {
+    boothRelease();
+  } catch {}
   const s = synth();
   if (s && (s.speaking || s.pending)) s.cancel();
 }

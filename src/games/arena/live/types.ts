@@ -22,9 +22,11 @@ export type LiveBetStatus =
  * ledger debit), numbered `n` from 0. A stake placed before Derby v4 shipped is a record without
  * `n` (stored under the bare address): it is stake 0.
  *
- * Each stake settles on its own: a winning stake pays floor(stake × multiplier), so a selection
- * topped up from 100 to 350 at ×2.4 pays 240 + 360 = 600 (never more than one floor's point less
- * than paying the total in one go).
+ * Each stake settles on its own: a winning stake pays floor(stake × multiplier) (engine.winOf, by
+ * the round's lock time), so a selection topped up from 100 to 350 at ×2.41 pays 241 + 602 = 843,
+ * and two stakes of 250 at ×2.41 pay 602 + 602 = 1204 where floor(500 × 2.41) would be 1205: each
+ * extra stake can come to at most one point less than paying the total in one go
+ * (engine.payoutFor adds them up the way settlement pays them).
  */
 export type LiveBetRecord = {
   slot: number;

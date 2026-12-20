@@ -131,8 +131,10 @@ function cutsOf(p: FightPlan): Cut[] {
 export function shotAt(p: FightPlan, f: FightFrame, ms: number, winner: number): Shot {
   if (f.phase === "intro") return { kind: "open", focus: -1, since: ms, side: 1, key: 0 };
   if (f.phase === "break") {
-    const into = f.breakT * FIGHT.breakMs;
-    if (f.cardT > 0) return { kind: "wide", focus: -1, since: into - (FIGHT.breakMs - FIGHT.cardMs), side: f.round % 2 ? 1 : -1, key: 100 + f.round * 2 + 1 };
+    // this break's own length (Chog v3 breaks run 5-8 s; every v2 break is FIGHT.breakMs)
+    const len = f.breakMs || FIGHT.breakMs;
+    const into = f.breakT * len;
+    if (f.cardT > 0) return { kind: "wide", focus: -1, since: into - (len - FIGHT.cardMs), side: f.round % 2 ? 1 : -1, key: 100 + f.round * 2 + 1 };
     return { kind: "corner", focus: f.round % 2 ? 0 : 1, since: into, side: 1, key: 100 + f.round * 2 };
   }
   if (f.phase === "ko") {

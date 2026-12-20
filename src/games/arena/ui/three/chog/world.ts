@@ -12,17 +12,22 @@
  * the corner teams (chog/corner.ts) work the whole show from chog/ringside.ts; the broadcast
  * graphics are chog/broadcast.ts over the shared overlay. No award is worn before the result: the
  * winner's medal is hung after the result card (ringside.ts awardAt).
+ *
+ * Chog Fight v3 (script v5, `plan.v3`): the poses come from chog/moves.ts (takedowns, ground-and-
+ * pound, pins, dives, the pin and decision endings) with `place` putting the bodies where the moves
+ * need them (one on top of the other, lifted, overlapping); the referee, the camera, the shake, the
+ * medal and the ending's lights from chog/v3.ts. v2 fights take exactly the v2 path.
  */
 import { Color, Group, MathUtils, Mesh, MeshStandardMaterial, PerspectiveCamera, Vector3, type ShaderMaterial, type Texture, type WebGLRenderer } from "three";
 import type { Lineup } from "../../../engine";
 import { arenaShow } from "../../showStore";
-import { FIGHT, fightFrame, fightOf, fightPlan, type FightFrame, type FightPlan } from "../../timeline";
+import { FIGHT, FIGHT_V3, damageOf, fightFrame, fightOf, fightPlan, type FightFrame, type FightPlan } from "../../timeline";
 import { shotAt, traumaAt } from "../fight/director";
 import { FightOverlay, screenBox, type ScreenBox } from "../fight/overlay";
 import { Confetti, DizzyStars, Dust, FloorDisc, HpBar, ImpactStar, Spray } from "./fx";
 import { ARENA_GAMES } from "../../../config";
 import { lookFor, type ChogWalkout, type Quirk } from "../looks";
-import { newMood } from "../crowd/mood";
+import { fightMood, newMood } from "../crowd/mood";
 import { DEFAULT_COLORS, STANCE_X } from "./palette";
 import { Pose, corner as cornerPose, powerOf, relax, showPoses, smooth, type ShowSample } from "./pose";
 import { ChogFighter, ChogKit } from "./rig";
@@ -34,9 +39,14 @@ import { CornerTeams } from "./corner";
 import { Venue } from "./venue";
 import { ChogBroadcast, type CardInfo } from "./broadcast";
 import { EXPR } from "./textures";
+import { outfitFor } from "./outfit";
+import { billing } from "./billing";
+import { showPosesV3, type Place, type ShowSampleV3 } from "./moves";
+import { DECISION, awardV3, groundPunches, hushMood, hushOf, lightsV3, refereeV3, shotV3, shown, traumaV3, type ShotV3, type ShowLights } from "./v3";
 
 /** before a lineup arrives: the first two of the house roster (whose colours DEFAULT_COLORS are) */
 const DEFAULT_IDS = ARENA_GAMES["chog-fight"].roster.slice(0, 2).map((c) => c.id);
+const DEFAULT_NAMES = ARENA_GAMES["chog-fight"].roster.slice(0, 2).map((c) => c.name);
 /**
  * The fighters are solid: centre to centre along the fight line, the heads (with their crowns of
  * spikes) and the bodies never come closer than this. Blows land with the gloves at full reach.
@@ -98,6 +108,8 @@ export class ChogWorld {
   private cast = new ChogBroadcast();
   private endPose = new Pose();
   private walkout: [ChogWalkout, ChogWalkout] = ["robe", "robe"];
+  /** 1: this one is the favourite on the tale of the tape, and carries the title belt on its walk-out */
+  private belt: [number, number] = [0, 0];
   private moodNow = newMood();
   private moodEarlier = newMood();
   private spill0 = new Color();
@@ -147,13 +159,19 @@ export class ChogWorld {
     for (const s of [0, 1] as const) {
       const e = l?.entrants[s];
       const c = e?.colors ?? DEFAULT_COLORS[s];
-      const look = lookFor(e?.id ?? DEFAULT_IDS[s]);
+      const id = e?.id ?? DEFAULT_IDS[s];
+      const look = lookFor(id);
       this.colors[s] = { ...c };
       this.quirks[s] = look.quirk;
       this.walkout[s] = look.walkout;
-      this.fighters[s].setColors(c.body, c.accent, look);
+      // the fight kit: the fighter's own (chog/outfit.ts), in its corner's red or blue
+      this.fighters[s].setColors(c.body, c.accent, look, outfitFor(id, e?.name ?? DEFAULT_NAMES[s], s, c.accent));
       this.bars[s].mesh.material.uniforms.uColor.value.set(c.accent).multiplyScalar(1.25);
     }
+    // the favourite on the tale of the tape (the same billing) carries the title belt down the aisle
+    const info = this.cardInfo(l, 0);
+    const bill = billing(info.chance);
+    this.belt = [bill[0] === "FAVOURITE" ? 1 : 0, bill[1] === "FAVOURITE" ? 1 : 0];
   }
 
   /** fighter's stage x right now: where its body actually is (stance, footwork, a fall, the push-apart) */
@@ -165,9 +183,9 @@ export class ChogWorld {
    * Solid bodies: if the poses bring the heads or the bodies closer than their size allows, push the
    * two apart along the fight line (a fighter on the canvas stays put; the one standing gives way).
    */
-  private separate() {
+  private separate(push = true) {
     const [a, b] = this.fighters;
-    for (let it = 0; it < 3; it++) {
+    for (let it = 0; it < (push ? 3 : 0); it++) {
       a.root.updateMatrixWorld(true);
       b.root.updateMatrixWorld(true);
       const ha = a.headWorld(this.v);
@@ -187,6 +205,32 @@ export class ChogWorld {
       this.fighters[s].root.updateMatrixWorld(true);
       this.at[s] = this.fighters[s].torso.getWorldPosition(this.v).x;
     }
+  }
+
+  /**
+   * v3: put the bodies where the move needs them, on top of the poses (after keepInside): along the
+   * fight line, up, and one fighter's hips over the other's (a mount, a cover).
+   */
+  private placeV3(p: Place) {
+    for (const s of [0, 1] as const) {
+      const r = this.fighters[s].root;
+      r.position.x += (s === 0 ? 1 : -1) * p.shift[s];
+      r.position.y += p.lift[s];
+    }
+    const m = p.mount;
+    if (m && m.k > 0.001) {
+      const A = this.fighters[m.by];
+      const D = this.fighters[1 - m.by];
+      A.root.updateMatrixWorld(true);
+      D.root.updateMatrixWorld(true);
+      const a = A.torso.getWorldPosition(this.v);
+      const d = D.torso.getWorldPosition(this.v2);
+      const sg = m.by === 0 ? 1 : -1;
+      A.root.position.x += m.k * (d.x + sg * m.dx - a.x);
+      A.root.position.z += m.k * 0.9 * (d.z - a.z);
+      A.root.position.y += m.k * m.y;
+    }
+    for (const f of this.fighters) f.root.updateMatrixWorld(true);
   }
 
   private envBound: Texture | null = null;
@@ -227,6 +271,8 @@ export class ChogWorld {
     let ms = round ? arenaShow.elapsed() : -1;
     if (round && devMs !== null) ms = devMs;
     const rm = this.tier.reducedMotion;
+    // Chog Fight v3 (script v5): its own poses, referee, camera, shake, medal and ending
+    const v3 = !!plan?.v3;
     // the real frame (HUD, outro), and the moment the fighters are drawn at (earlier during the replay)
     const real = plan ? fightFrame(plan.script, Math.max(0, ms)) : null;
     const poseMs = real?.replay ? real.replay.ms : ms;
@@ -244,7 +290,7 @@ export class ChogWorld {
     /* poses */
     let sample: ShowSample | null = null;
     if (round && plan) {
-      sample = showPoses(this.poses, plan, round.winner, poseMs, t, lead, rm, this.quirks);
+      sample = (v3 ? showPosesV3 : showPoses)(this.poses, plan, round.winner, poseMs, t, lead, rm, this.quirks);
     } else if (walking && pre) {
       for (const s of [0, 1] as const) this.walkPose(s, pre.walkers[s], t);
     } else {
@@ -269,11 +315,15 @@ export class ChogWorld {
       f.sit(corners[s].sit);
       // no award in the ring: the winner's medal goes on after the result is announced
       const w = walking && pre ? pre.walkers[s] : null;
-      f.extras(this.walkout[s], w && w.shown ? w.robe : 0, "medal", round ? awardAt(s, round.winner, real) : 0);
+      f.extras(this.walkout[s], w && w.shown ? w.robe : 0, "medal", round ? (v3 && plan ? awardV3(s, round.winner, plan, real) : awardAt(s, round.winner, real)) : 0, this.belt[s]);
     }
+    const place = v3 && sample ? (sample as ShowSampleV3).place : null;
+    if (place) this.placeV3(place);
     if (walking && pre) {
       for (const s of [0, 1] as const) this.place(s, pre.walkers[s], pre.gone);
-    } else this.separate();
+    } else this.separate(!place || !place.overlap);
+    // v3's ending: the lights, the spots, the pyro (null for v2 and in the rounds)
+    const L3: ShowLights | null = v3 && plan && real && round ? lightsV3(plan, real, round.winner) : null;
     for (const s of [0, 1] as const) {
       this.fighters[s].torso.getWorldPosition(this.torsos[s]);
       this.fighters[s].headWorld(this.heads[s]);
@@ -295,7 +345,12 @@ export class ChogWorld {
       d.mesh.material.uniforms.uPick.value = this.pick[s];
       d.mesh.material.uniforms.uTime.value = t;
     }
-    if (walking && pre && pre.focus >= 0 && pre.follow > 0.01) {
+    if (L3 && L3.spot.i > 0.01) {
+      // v3's ending: the spots sweeping between them through the suspense, snapping onto the winner
+      this.set.pickTarget.position.set(L3.spot.x, 0.6, DECISION.z);
+      this.set.pick.position.set(L3.spot.x * 0.6, 4.4, 2.4);
+      this.set.pick.intensity = damp(this.set.pick.intensity, L3.spot.i, 9, dt);
+    } else if (walking && pre && pre.focus >= 0 && pre.follow > 0.01) {
       // the follow spot on the fighter walking out
       const at = this.torsos[pre.focus as 0 | 1];
       this.set.pickTarget.position.set(at.x, at.y + 0.2, at.z);
@@ -324,7 +379,7 @@ export class ChogWorld {
         u.uGhost.value = real.hp[s] / 100;
         u.uFlash.value = 0;
       }
-      if (!real.replay && ev && ev.k === "strike" && ev.out === "hit" && poseMs >= ev.hit) {
+      if (!real.replay && ev && (v3 ? damageOf(ev) > 0 && "by" in ev : ev.k === "strike" && ev.out === "hit") && poseMs >= ev.hit && "by" in ev) {
         const def = (1 - ev.by) as 0 | 1;
         const before = ev.i > 0 ? plan.hpAfter[ev.i - 1][def] : 100;
         const u = this.bars[def].mesh.material.uniforms;
@@ -348,6 +403,32 @@ export class ChogWorld {
         else this.spray.show(this.v, -1, 0, 1, 0, false, bufferHeight);
         // the key light flares on a big one
         flash = hitEv.out === "hit" ? Math.max(0, powerOf(hitEv) - 0.6) * Math.exp(-Math.max(0, age) / 0.09) * (age >= 0 ? 1 : 0) : 0;
+      } else if (v3 && ev && (ev.k === "flying" || ev.k === "takedown" || ev.k === "ground") && !(ev.k === "flying" && (ev.out === "dodge" || ev.out === "miss"))) {
+        // v3: the dive's contact on the chest, the slam on the canvas, each punch on the ground
+        const def = (1 - ev.by) as 0 | 1;
+        const f = this.fighters[def];
+        let at = ev.hit;
+        let pw = 0.9;
+        if (ev.k === "ground") {
+          const ps = groundPunches(ev).filter((x) => x <= poseMs);
+          at = ps.length ? ps[ps.length - 1] : poseMs + 1;
+          pw = 0.55;
+          f.headWorld(this.v);
+        } else if (ev.k === "takedown") {
+          pw = ev.out === "hit" ? 0.85 + Math.min(0.35, ev.dmg / 40) : 0.3;
+          f.torso.getWorldPosition(this.v);
+          this.v.y = Math.min(this.v.y, 0.2);
+        } else {
+          pw = ev.out === "hit" ? 1.05 : 0.35;
+          f.torso.localToWorld(this.v.set(0, 0.25, 0.12));
+        }
+        this.v.z += 0.12;
+        const age = (poseMs - at) / 1000;
+        this.star.show(this.v, age, pw, ev.i, camera);
+        const landed = ev.k === "ground" || ev.out === "hit";
+        if (landed) this.spray.show(this.v, age, pw, ev.by === 0 ? 1 : -1, ev.i * 0.37, false, bufferHeight);
+        else this.spray.show(this.v, -1, 0, 1, 0, false, bufferHeight);
+        flash = ev.k !== "ground" && landed ? Math.max(0, pw - 0.6) * Math.exp(-Math.max(0, age) / 0.09) * (age >= 0 ? 1 : 0) : 0;
       } else {
         this.star.show(this.v, -1, 0, 0, camera);
         this.spray.show(this.v, -1, 0, 1, 0, false, bufferHeight);
@@ -361,12 +442,19 @@ export class ChogWorld {
       } else this.charge.show(this.v2, -1, 0, 0, camera);
       // canvas dust where a fighter lands
       const dropEv = plan.events.find((e) => e.k === "strike" && (e.down || e.ko) && poseMs >= e.hit + 650 && poseMs < e.hit + 2300);
-      if (dropEv && dropEv.k === "strike") {
+      // v3: a slam, a dive landing on it (or on the canvas: a dodge, a miss)
+      const slamEv = v3 ? plan.events.find((e) => ((e.k === "takedown" && e.out === "hit") || (e.k === "flying" && e.out !== "block")) && poseMs >= e.hit && poseMs < e.hit + 1650) : undefined;
+      if (slamEv && "by" in slamEv) {
+        const onFloor = slamEv.k === "flying" && slamEv.out !== "hit" ? slamEv.by : 1 - slamEv.by;
+        this.fighters[onFloor as 0 | 1].torso.getWorldPosition(this.v3);
+        this.v3.y = 0.05;
+        this.canvasDust.show(this.v3, (poseMs - slamEv.hit) / 1000, 1, 1, slamEv.i * 0.53, true, bufferHeight);
+      } else if (dropEv && dropEv.k === "strike") {
         this.fighters[(1 - dropEv.by) as 0 | 1].torso.getWorldPosition(this.v3);
         this.v3.y = 0.05;
         this.canvasDust.show(this.v3, (poseMs - dropEv.hit - 650) / 1000, 1, 1, dropEv.i * 0.53, true, bufferHeight);
       } else this.canvasDust.show(this.v3, -1, 0, 1, 0, true, bufferHeight);
-      trauma = traumaAt(plan, poseMs);
+      trauma = v3 ? traumaV3(plan, poseMs) : traumaAt(plan, poseMs);
       if (real.phase === "ko" && !real.replay) {
         // the body hitting the canvas
         const thud = ms - (plan.koHit + 900);
@@ -381,11 +469,13 @@ export class ChogWorld {
     }
     // the ring's lights (down for the walk-outs)
     const ringL = pre ? pre.ring : 1;
-    const house = pre ? pre.house : 1;
-    this.set.key.intensity = this.keyBase * ringL * (1 + 0.9 * flash * (rm ? 0.3 : 1));
-    this.set.rimA.intensity = this.set.base.rimA * (0.4 + 0.6 * ringL);
-    if (this.set.rimB) this.set.rimB.intensity = this.set.base.rimB * (0.4 + 0.6 * ringL);
-    this.set.hemi.intensity = this.set.base.hemi * (0.45 + 0.55 * ringL);
+    const house = (pre ? pre.house : 1) * (L3 ? L3.house : 1);
+    // v3's ending: down for the suspense, a flare at the raise (reduced motion: a softer flare)
+    const k3 = L3 ? Math.min(1, L3.key) + (L3.key > 1 ? (L3.key - 1) * (rm ? 0.3 : 1) : 0) : 1;
+    this.set.key.intensity = this.keyBase * ringL * k3 * (1 + 0.9 * flash * (rm ? 0.3 : 1));
+    this.set.rimA.intensity = this.set.base.rimA * (0.4 + 0.6 * ringL) * (L3 ? 0.5 + 0.5 * Math.min(1, k3) : 1);
+    if (this.set.rimB) this.set.rimB.intensity = this.set.base.rimB * (0.4 + 0.6 * ringL) * (L3 ? 0.5 + 0.5 * Math.min(1, k3) : 1);
+    this.set.hemi.intensity = this.set.base.hemi * (0.45 + 0.55 * ringL) * (L3 ? 0.55 + 0.45 * Math.min(1, k3) : 1);
     const cu = (this.set.crowd.mesh.material as ShaderMaterial).uniforms;
     (cu.uSpillCol.value as Color).copy(this.spill0).multiplyScalar(house);
     (cu.uAmb.value as Color).copy(this.amb0).multiplyScalar(0.55 + 0.45 * house);
@@ -398,13 +488,20 @@ export class ChogWorld {
       entranceMood(preShowAt(toBell === null ? null : toBell + LAG_MS), this.moodEarlier);
       this.set.crowd.update(this.moodNow, this.moodEarlier, t, this.v4, rm);
     } else this.set.crowd.fight(round ? plan : null, ms, t, this.v4, rm);
+    // v3: the hush before a decision's raise (the same for everyone: it never knows the winner)
+    const hush = v3 && plan && real ? hushOf(real) : 0;
+    if (plan && hush > 0) {
+      hushMood(fightMood(plan, ms, this.moodNow), hush);
+      hushMood(fightMood(plan, ms - LAG_MS, this.moodEarlier), hush);
+      this.set.crowd.update(this.moodNow, this.moodEarlier, ms / 1000, this.v4, rm);
+    }
 
     /* the referee, the corners, the venue */
-    this.officials(plan, sample, poseMs, round?.winner ?? 0, pre, corners, t, dt, bufferHeight, rm);
+    this.officials(plan, sample, poseMs, round?.winner ?? 0, pre, corners, t, dt, bufferHeight, rm, L3);
     for (const s of [0, 1] as const) {
       const bar = this.bars[s];
       // the bars step aside for the replay and the winner's card
-      const hide = real && real.phase === "ko" && real.koPart !== "count" ? 0 : 1;
+      const hide = real && ((real.phase === "ko" && real.koPart !== "count") || (v3 && real.phase === "outro" && real.outro && real.outro.phase !== "bell")) ? 0 : 1;
       bar.mesh.material.uniforms.uAlpha.value = this.barA * hide;
       bar.mesh.visible = this.barA * hide > 0.01;
       bar.mesh.position.set((s === 0 ? -1 : 1) * 0.84, 1.74, 0.1);
@@ -452,6 +549,13 @@ export class ChogWorld {
       this.conf.age = real.replay ? -1 : (ms - burst) / 1000;
       this.conf.fade = 1;
       this.conf.x = round.winner === 0 ? -STANCE_X : STANCE_X;
+    } else if (round && real && v3 && plan && real.phase === "outro" && round.won && shown(real, round.winner) >= 0) {
+      // v3: a pin win at the bell and again for the celebration; a decision at the raise
+      const P = FIGHT_V3.pin;
+      const burst = plan.end.how === "decision" ? FIGHT_V3.decision.raiseAt + 120 : real.koMs >= P.bellMs + P.replayMs ? P.bellMs + P.replayMs + 150 : 250;
+      this.conf.age = real.replay ? -1 : (real.koMs - burst) / 1000;
+      this.conf.fade = 1;
+      this.conf.x = this.fighterX(round.winner as 0 | 1);
     } else if (!round) {
       this.conf.fade = damp(this.conf.fade, 0, 5, dt);
       if (this.conf.fade < 0.02) this.conf.age = -1;
@@ -579,10 +683,15 @@ export class ChogWorld {
   }
 
   /** the referee, the corner teams and the venue for this frame */
-  private officials(plan: FightPlan | null, sample: ShowSample | null, poseMs: number, winner: number, pre: PreFrame | null, corners: [Corner, Corner], t: number, dt: number, bufferHeight: number, rm: boolean) {
+  private officials(plan: FightPlan | null, sample: ShowSample | null, poseMs: number, winner: number, pre: PreFrame | null, corners: [Corner, Corner], t: number, dt: number, bufferHeight: number, rm: boolean, show: ShowLights | null = null) {
     const bodies: [Body, Body] = [0, 1].map((s) => ({ x: this.torsos[s].x, z: this.torsos[s].z, hx: this.heads[s].x, hz: this.heads[s].z })) as [Body, Body];
     const R = this.refAt;
-    if (plan && sample) {
+    if (plan && sample && plan.v3) {
+      // v3: the pin count on his knees, a pin win's hand, a decision's ceremony
+      const r = refereeV3(plan, sample.frame, poseMs, winner, bodies);
+      Object.assign(R, { x: r.pose.x, z: r.pose.z, yaw: r.pose.yaw, init: true });
+      this.ref.apply(r.pose, poseMs, 0, r.extra);
+    } else if (plan && sample) {
       const rp = refereeAt(plan, sample.frame, poseMs, winner, bodies);
       Object.assign(R, { x: rp.x, z: rp.z, yaw: rp.yaw, init: true });
       this.ref.apply(rp, poseMs);
@@ -607,7 +716,7 @@ export class ChogWorld {
     this.crew.update(corners, this.heads, this.torsos, [cornerYaw(0), cornerYaw(1)], plan ? poseMs / 1000 : t);
     const L = arenaShow.get().lineup;
     const walker = pre && pre.focus >= 0 ? this.torsos[pre.focus as 0 | 1] : null;
-    this.venue.update(pre && pre.on ? pre : null, this.cardInfo(L, winner), walker, bufferHeight, rm);
+    this.venue.update(pre && pre.on ? pre : null, this.cardInfo(L, winner), walker, bufferHeight, rm, show);
   }
 
   private boxPts = [new Vector3(), new Vector3(), new Vector3()];
@@ -726,7 +835,7 @@ export class ChogWorld {
           break;
       }
     } else if (f && plan) {
-      const shot = shotAt(plan, f, ms, winner);
+      const shot: ShotV3 = plan.v3 ? shotV3(plan, f, ms, winner) : shotAt(plan, f, ms, winner);
       key = shot.key;
       lam = 3.2;
       const mid = 0.5 * (this.fighterX(0) + this.fighterX(1));
@@ -808,6 +917,74 @@ export class ChogWorld {
           ty = 0.95;
           el = 0.04;
           az = (winner === 0 ? -0.7 : 0.7) + (winner === 0 ? 1 : -1) * 0.3 * a;
+          break;
+        }
+        case "takedown": {
+          // v3: tight and low on the shot and the slam, both in
+          const fl = this.fighterX(shot.focus as 0 | 1);
+          const up = this.fighterX((1 - shot.focus) as 0 | 1);
+          const half = Math.abs(up - fl) / 2 + 0.55;
+          d = fit(0.62, Math.max(0.85, half)) * (1 - 0.05 * Math.min(1, drift));
+          tx = 0.5 * (fl + up);
+          ty = 0.6;
+          el = 0.1;
+          az = shot.side * 0.3 * (1 - 0.3 * narrow);
+          lam = 4;
+          break;
+        }
+        case "mat": {
+          // v3: low over the canvas: the one underneath, the one on top, the referee on his knees
+          this.fighters[shot.focus as 0 | 1].torso.getWorldPosition(this.v);
+          d = fit(0.62, 1.0) * (1.04 - 0.04 * Math.min(1, drift));
+          tx = this.v.x;
+          ty = 0.34;
+          el = 0.3;
+          az = this.v.x < 0 ? 0.32 : -0.32;
+          break;
+        }
+        case "flying": {
+          // v3: low and looking up at the dive, the ropes and the one waiting both in
+          const half = Math.abs(this.fighterX(1) - this.fighterX(0)) / 2 + 0.9;
+          d = fit(0.98, Math.max(1.25, half));
+          tx = mid;
+          ty = 0.92;
+          el = -0.05;
+          az = shot.side * 0.22;
+          break;
+        }
+        case "centre": {
+          // v3: the decision: both and the referee, square on, slowly in
+          const a = rm ? 0 : smooth(0, 7800, shot.since);
+          d = fit(0.8, 1.3) * (1.02 - 0.06 * a);
+          tx = 0;
+          ty = 0.82;
+          tz = DECISION.z;
+          el = 0.14;
+          az = 0;
+          break;
+        }
+        case "suspense": {
+          // v3: closer and lower through the suspense, still square on (it gives nothing away)
+          const a = rm ? 0 : smooth(0, 2200, shot.since);
+          d = fit(0.64, 1.08) * (1.04 - 0.08 * a);
+          tx = 0;
+          ty = 0.9;
+          tz = DECISION.z;
+          el = 0.05;
+          az = 0;
+          break;
+        }
+        case "raise": {
+          // v3: the hand raised: in on the winner, low
+          const wx = shot.focus >= 0 ? this.fighterX(shot.focus as 0 | 1) : 0;
+          const a = rm ? 1 : smooth(0, 1100, shot.since);
+          d = fit(0.82, 1.0) * (1.08 - 0.14 * a);
+          tx = wx * 0.75;
+          ty = 1.0;
+          tz = 0.06;
+          el = 0.03;
+          az = wx < 0 ? 0.22 : -0.22;
+          lam = 4;
           break;
         }
         case "hero": {

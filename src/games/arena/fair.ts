@@ -15,10 +15,14 @@
  *     generator is versioned (engine.SCRIPT_VERSION), and old scripts re-derive with scriptFor(…, 1).
  *  4. After the round the server reveals `serverSeed`; `verifyRound` recomputes everything.
  *
- * Each server seed is used for exactly one round.
+ * Each server seed is used for exactly one round. A live round (live/schedule.ts) is the same
+ * commit–reveal with the public client seed "live-<game>-<slot>" and nonce = slot; its lineup is
+ * live/schedule.liveLineup (a v4 Derby round draws from the v4 stable), which `verifyRound` uses
+ * for it.
  */
 import { ARENA_GAMES, type ArenaGameId } from "./config";
-import { SCRIPT_VERSION, fightScript, fightScriptV1, lineupFor, raceScript, raceScriptV1, raceScriptV3, raceScriptV4, settle, winnerFromDigest, type AnyScript, type Lineup, type Script, type Settlement } from "./engine";
+import { SCRIPT_VERSION, fightScript, fightScriptV1, fightScriptV3, lineupFor, raceScript, raceScriptV1, raceScriptV3, raceScriptV4, settle, winnerFromDigest, type AnyScript, type Lineup, type Script, type Settlement } from "./engine";
+import { isLiveGame, liveClientSeed, liveLineup, slotInfo } from "./live/schedule";
 
 const enc = new TextEncoder();
 
@@ -80,14 +84,15 @@ export async function scriptFor(game: ArenaGameId, lineup: Lineup, winner: numbe
   const bytes = await sign(`${ARENA_GAMES[game].fairnessVersion}:script:${clientSeed}:${nonce}`);
   const fight = ARENA_GAMES[game].kind === "fight";
   if (version === 1) return fight ? fightScriptV1(bytes, winner) : raceScriptV1(bytes, winner, lineup.entrants.length);
-  if (fight) return fightScript(bytes, winner);
+  // Chog Fight v3 (live Chog rounds from LIVE.chogV3.at); any other fight, and Chog before it, is v2
+  if (fight) return version === 5 && game === "chog-fight" ? fightScriptV3(bytes, winner) : fightScript(bytes, winner);
   if (version === 2) return raceScript(bytes, winner, lineup.entrants.length);
   if (version === 3) return raceScriptV3(bytes, winner, lineup.entrants.length);
   return raceScriptV4(bytes, winner, lineup.entrants.length, lineup.entrants.map((e) => e.style ?? "stalker"));
 }
 
 /** the generator version a stored script came from */
-export const scriptVersionOf = (s: AnyScript): number => (s.v === 4 ? 4 : s.v === 3 ? 3 : s.v === 2 ? 2 : 1);
+export const scriptVersionOf = (s: AnyScript): number => (s.v === 5 ? 5 : s.v === 4 ? 4 : s.v === 3 ? 3 : s.v === 2 ? 2 : 1);
 
 export type VerifyInput = {
   game: ArenaGameId;
@@ -100,17 +105,43 @@ export type VerifyInput = {
   /** what the server claimed */
   winner: number;
   win: number;
+  /**
+   * A live round's number. Optional: a round with the live client seed ("live-<game>-<nonce>") is
+   * recognised as live round `nonce`. A live round is checked against its own lineup (liveLineup)
+   * and the payout rule of its lock time.
+   */
+  slot?: number;
+  /**
+   * the round's time, for the payout rule (engine.winOf): a solo round's record `at` (when it was
+   * played). Omitted: a live round's lock time, else now. Given, it wins (a solo client seed may
+   * happen to look like a live one)
+   */
+  at?: number;
 };
 
 export type VerifyResult = { hashOk: boolean; outcomeOk: boolean; lineup: Lineup; recomputed: Settlement };
 
+/** the live round a claim is about, if any: its `slot`, or the live client seed with nonce = slot */
+function liveRoundOf(v: VerifyInput) {
+  const game = v.game;
+  if (!isLiveGame(game)) return null;
+  if (v.slot !== undefined) return { game, slot: v.slot };
+  return v.clientSeed === liveClientSeed(game, v.nonce) ? { game, slot: v.nonce } : null;
+}
+
 /**
- * Recompute a round. Uses the house roster, so it checks house rounds exactly; a round with
- * staked entrants shows its lineup in the response and is checked against that.
+ * Recompute a round. Without a `lineup`, a live round (see VerifyInput.slot) is checked against its
+ * own live lineup (a v4 Derby round's comes from the v4 stable) and a solo round against the house
+ * roster (engine.lineupFor); a round with staked entrants shows its lineup in the response and is
+ * checked against that. The payout is priced by the rule of the round's time: `at` when given (a
+ * solo round's record carries it), else a live round's lock time, else now.
  */
-export async function verifyRound(v: VerifyInput, lineup: Lineup = lineupFor(v.game, v.serverSeedHash)): Promise<VerifyResult> {
+export async function verifyRound(v: VerifyInput, lineup?: Lineup): Promise<VerifyResult> {
+  const live = liveRoundOf(v);
+  const L = lineup ?? (live ? liveLineup(live.game, live.slot, v.serverSeedHash) : lineupFor(v.game, v.serverSeedHash));
+  const at = v.at ?? (live ? slotInfo(live.game, live.slot).lockAt : undefined);
   const hashOk = (await sha256Hex(v.serverSeed)) === v.serverSeedHash.toLowerCase();
-  const winner = await winnerFor(v.game, lineup, v.serverSeed, v.clientSeed, v.nonce);
-  const recomputed = settle(lineup, v.pick, v.stake, winner);
-  return { hashOk, outcomeOk: recomputed.winner === v.winner && recomputed.win === v.win, lineup, recomputed };
+  const winner = await winnerFor(v.game, L, v.serverSeed, v.clientSeed, v.nonce);
+  const recomputed = settle(L, v.pick, v.stake, winner, at);
+  return { hashOk, outcomeOk: recomputed.winner === v.winner && recomputed.win === v.win, lineup: L, recomputed };
 }

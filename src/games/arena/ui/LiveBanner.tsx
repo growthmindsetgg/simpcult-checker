@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ARENA_GAMES } from "../config";
 import { phaseAt, roundsAt } from "../live/schedule";
+import { betsCloseAt } from "./liveRules";
 import s from "./arena.module.css";
 
 export const mmss = (ms: number) => {
@@ -28,7 +29,8 @@ export function LiveBanner() {
   const open = rounds.filter((r) => phaseAt(r, now) === "betting").sort((a, b) => a.lockAt - b.lockAt);
   const parts: string[] = [];
   if (on) parts.push(`${ARENA_GAMES[on.game].name} is live now`);
-  if (open[0]) parts.push(`${ARENA_GAMES[open[0].game].name}: bets close in ${mmss(open[0].lockAt - now)}`);
+  // the same moment the room counts to: the page stops taking bets a few seconds before the off
+  if (open[0]) parts.push(`${ARENA_GAMES[open[0].game].name}: bets close in ${mmss(Math.max(0, betsCloseAt(open[0]) - now))}`);
   if (open[1] && !on) parts.push(`${ARENA_GAMES[open[1].game].name} in ${mmss(open[1].lockAt - now)}`);
   return (
     <Link href="/games/live" className={s.liveBanner}>
