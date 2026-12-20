@@ -8,6 +8,7 @@ import { CasinoLazy } from "@/casino/CasinoLazy";
 import { setDowngradeHold, useQuality } from "@/casino/quality";
 import { ThreeDToggle } from "@/casino/ThreeDToggle";
 import { useDialog } from "@/components/motion";
+import { RulesGate } from "@/components/RulesGate";
 import { RoundResult } from "../../shared/RoundResult";
 import { GuestBadge, GuestElsewhere, GuestOffer, GuestUsed, guestBetNote } from "../../shared/GuestTrial";
 import { NoPointsNote, cantCoverMin } from "../../shared/NoPoints";
@@ -285,6 +286,8 @@ function Hud({
         </div>
 
         <div className={styles.side}>
+          {/* v0.6: the rules popup, open on its own the first time (components/RulesGate.tsx) */}
+          <RulesGate game="slot" />
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpen("paytable")}>
             Pay card
           </button>

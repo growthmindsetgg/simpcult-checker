@@ -258,6 +258,37 @@
     glow 1.6s ease-out both;
 }
 
+/* who's talking (commentary/booth.ts): the play-by-play in the booth's hot colour, the analyst in
+   a cool contrast; small, fixed size and a line height of 1, so the ticker's height arithmetic
+   above holds at any intensity */
+.who {
+  display: inline-block;
+  margin-right: 7px;
+  padding: 2px 6px 2px;
+  border-radius: 999px;
+  vertical-align: 0.14em;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-shadow: none;
+  color: var(--hot);
+  background: rgb(var(--hot-rgb) / 0.16);
+  box-shadow: inset 0 0 0 1px rgb(var(--hot-rgb) / 0.32);
+}
+.who[data-voice="colour"] {
+  color: #d8ccff;
+  background: rgb(190 170 255 / 0.14);
+  box-shadow: inset 0 0 0 1px rgb(190 170 255 / 0.3);
+}
+.whoEarlier {
+  margin-right: 5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  opacity: 0.85;
+}
+
 .idle {
   color: var(--text-3, #b8aae6);
   font-size: var(--fs-sm, 13.5px);

@@ -9,6 +9,7 @@ import { sayTotal } from "../view";
 import { useReducedMotion, useTier } from "@/casino/quality";
 import { ThreeDToggle } from "@/casino/ThreeDToggle";
 import { useDialog } from "@/components/motion";
+import { RulesGate } from "@/components/RulesGate";
 import { DomTable } from "./DomTable";
 import { Fairness, Rules } from "./Drawers";
 import { getStage, setStage, subscribeStage } from "./scene";
@@ -289,8 +290,11 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
         </div>
 
         <div className={styles.side}>
+          {/* v0.6: the rules popup, open on its own the first time (components/RulesGate.tsx); the
+              table card (house rules and what each bet pays at this stake) keeps its drawer */}
+          <RulesGate game="blackjack" />
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpen("rules")}>
-            Rules
+            Table card
           </button>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpen("fairness")}>
             Fairness

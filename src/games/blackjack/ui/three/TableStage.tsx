@@ -28,6 +28,7 @@ import { FX_EVENT, setStage, type TableFx } from "../scene";
 import { buildKit, type Kit } from "./kit";
 import { LAMP_Y, Table } from "./Table";
 import { Play } from "./Play";
+import { Dealer, prepareDealer } from "./Dealer";
 import { Rig } from "./Rig";
 import { Post } from "./Post";
 import styles from "../blackjack.module.css";
@@ -365,6 +366,11 @@ export default function TableStage({ quality, constrained, reducedMotion, classN
     [advance],
   );
   useEffect(() => () => kit?.dispose(), [kit]);
+  // the dealer's geometry and textures: a task of their own once the kit is in, before she mounts
+  useEffect(() => {
+    if (!kit) return;
+    return nextSlot(() => prepareDealer(sceneQuality, kit));
+  }, [kit, sceneQuality]);
   const onCompiled = useCallback(() => setCompiled(true), []);
   const onReady = useCallback(() => {
     liveAt.current = performance.now();
@@ -410,6 +416,8 @@ export default function TableStage({ quality, constrained, reducedMotion, classN
           {kit && phase >= PHASE.room && <Lights shadows={shadows} />}
           {kit && phase >= PHASE.room && <Table kit={kit} shadows={shadows} idleFlicker={!reducedMotion} />}
           {kit && phase >= PHASE.play && <Play kit={kit} shadows={shadows} reducedMotion={reducedMotion} />}
+          {/* the dealer: with the cards, before the precompile (her lights are in every program from the start) */}
+          {kit && phase >= PHASE.play && <Dealer kit={kit} quality={sceneQuality} shadows={shadows} reducedMotion={reducedMotion} />}
           {kit && phase >= PHASE.play && <Rig reducedMotion={reducedMotion} />}
           {compiled ? <Ready onReady={onReady} /> : phase >= PHASE.compile && <Precompile onDone={onCompiled} composerRef={composerRef} />}
         </Suspense>

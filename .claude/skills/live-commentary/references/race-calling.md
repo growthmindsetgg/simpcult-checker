@@ -1,8 +1,14 @@
 # The Derby booth: calling a Molandak race
 
-One racecourse caller, in British racing English. The caller's job is to tell the viewer what
-their eyes can't keep up with: who leads, by how much, who is coming, who is going backwards.
-Then they lift the whole room into the finish.
+One racecourse caller, in British racing English: Rory Quinlan (male). The caller's job is to
+tell the viewer what their eyes can't keep up with: who leads, by how much, who is coming, who
+is going backwards. Then they lift the whole room into the finish.
+
+Since v0.6 a form analyst, Fiona Hart (female), comes in now and then before the final turn: a
+short read when Rory hands over ("Fiona, who looks good so far?" / "Nova, Rory. Travelling
+well."), a word on a lead change or a run, a remark in a quiet lap. Rory keeps the call: never
+two Fiona lines running, at most one in about ten lines, and from the final turn the finish is
+Rory's alone.
 
 ## What the best callers do
 

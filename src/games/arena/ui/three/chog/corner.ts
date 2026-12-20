@@ -142,12 +142,13 @@ export class CornerTeams {
       const c = corners[side];
       const men: CrewMan[] = [crewAt(side, 0, c, t), crewAt(side, 1, c, t)];
       men.forEach((cm, i) => {
-        // the figure leans in as it ducks through the ropes or reaches
-        this.place(this.men[side], i, cm.x, cm.y - 0.06 * cm.duck, cm.z, cm.yaw, 0.45 * cm.duck + 0.12 * cm.reach);
+        // the figure leans as it hops the top rope (ringside.ts crewAt) or reaches
+        const pitch = cm.lean + 0.12 * cm.reach;
+        this.place(this.men[side], i, cm.x, cm.y, cm.z, cm.yaw, pitch);
         // its arms: hanging, or reaching in to the fighter
         for (const sx of [-1, 1]) {
-          this.q.setFromEuler(this.e.set(0.45 * cm.duck + 0.12 * cm.reach, cm.yaw, 0, "YXZ"));
-          this.m.compose(this.p.set(cm.x, cm.y - 0.06 * cm.duck, cm.z), this.q, this.s.setScalar(1));
+          this.q.setFromEuler(this.e.set(pitch, cm.yaw, 0, "YXZ"));
+          this.m.compose(this.p.set(cm.x, cm.y, cm.z), this.q, this.s.setScalar(1));
           const reach = cm.reach;
           const sway = 0.06 * Math.sin(t * 1.7 + side + i * 2 + sx);
           this.q.setFromEuler(this.e.set(-1.35 * reach + sway, 0, sx * (0.12 + 0.1 * (1 - reach)), "YXZ"));

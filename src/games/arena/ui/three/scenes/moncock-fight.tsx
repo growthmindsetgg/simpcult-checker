@@ -8,6 +8,8 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import { arenaShow } from "../../showStore";
 import { createMoncockWorld } from "../moncock/world";
+import { TERRACE } from "../moncock/pit";
+import { BoostFx } from "../boost/BoostFx";
 import type { SceneProps } from "./types";
 
 export default function Scene({ quality, constrained, reducedMotion }: SceneProps) {
@@ -48,5 +50,21 @@ export default function Scene({ quality, constrained, reducedMotion }: SceneProp
       w.__moncock = { world, camera: state.camera, size: state.size };
     }
   });
-  return <primitive object={world.group} />;
+  return (
+    <>
+      <primitive object={world.group} />
+      {/* v0.6 power boost: the boosted rooster powers up for everyone watching (visual only, never the result) */}
+      <BoostFx
+        game="moncock-fight"
+        fighterPos={(i, out) => world.fighterWorld(i, out)}
+        quality={quality}
+        constrained={constrained}
+        reducedMotion={reducedMotion}
+        height={1.2}
+        radius={0.55}
+        floorY={0}
+        crowdRadius={TERRACE.r0 + 2.5 * TERRACE.dr}
+      />
+    </>
+  );
 }

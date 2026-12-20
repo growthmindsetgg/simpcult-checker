@@ -16,6 +16,10 @@ import { cancelLeftOf, shownPickOf } from "./liveRules";
 import { ENTRANCE } from "./three/chog/entrance";
 import { demoOn, demoSnapshot } from "./demo";
 import { loadMuted, setMuted as persistMuted, sfx, unlock } from "./sound";
+// v0.6: the fight power boost
+import { BOOST, boostName, boostView as boostViewOf, boostWindow, cornerOf, isBoostGame, mergeBoosts } from "../live/boost";
+import type { LiveBoost, LiveBoostResponse } from "../live/types";
+import { boostStage } from "./three/boost/store";
 
 /** a short tick under the finger (phones that can) */
 const buzzSoft = () => {
@@ -649,6 +653,168 @@ export function useLiveArena(game: LiveGame) {
     [pub, cancelling, cancelLeft, loadMine, loadPublic, guestNow],
   );
 
+  /* ── v0.6: the fight power boost (live/boost.ts) ──
+   * Visual only: a boost powers a fighter up on screen for everyone watching; the fight, its winner
+   * and every payout were fixed by the seed before the bell. Your own boosts show at once (the
+   * server's answer); everyone's arrive with the round, re-read every BOOST.pollMs while a fight
+   * with real bettors is on (CDN-shared buckets: a quiet fight isn't re-read at all). */
+  /** boosts this page bought or was told about for a round (the CDN's copy of the round can lag them) */
+  const [boostSeen, setBoostSeen] = useState<{ game: LiveGame; slot: number; list: LiveBoost[] } | null>(null);
+  /** the round's boosts as the show-time poll last read them (only the boosts: the round itself,
+   *  its show and the clock estimate are never touched mid-show) */
+  const [boostFeed, setBoostFeed] = useState<{ game: LiveGame; slot: number; list: LiveBoost[] } | null>(null);
+  /** the fighter being boosted right now (null: none) */
+  const [boosting, setBoosting] = useState<number | null>(null);
+  const [boostNote, setBoostNote] = useState<{ game: LiveGame; slot: number; ok: boolean; text: string } | null>(null);
+  /** the price the server quoted per fighter this round, when it had gone up since the page priced it */
+  const [boostFloor, setBoostFloor] = useState<{ game: LiveGame; slot: number; floor: Record<number, number> } | null>(null);
+  const atSlot = (x: { game: LiveGame; slot: number } | null) => !!x && !!slot && x.game === slot.game && x.slot === slot.slot;
+  /** the name your boosts carry (a shortened wallet; "you" in demo) */
+  const myBoostName = demo ? "you" : sessionAddr ? boostName(sessionAddr) : null;
+  const seenHere = boostSeen && atSlot(boostSeen) ? boostSeen.list : null;
+  const feedHere = boostFeed && atSlot(boostFeed) ? boostFeed.list : null;
+  /** this round's boosts, oldest first: the round's, and yours as the server answered */
+  const boosts = useMemo(() => (slot && isBoostGame(slot.game) ? mergeBoosts(pub?.boosts, feedHere, seenHere) : []), [slot, pub, feedHere, seenHere]);
+  const floorHere = boostFloor && atSlot(boostFloor) ? boostFloor.floor : undefined;
+  // demo: your pretend stakes never reach the server, so the pot counts them here
+  const potRows = useMemo(
+    () => (demo ? [...(pub?.bettors ?? []), ...myPicks.map((p) => ({ name: "you", pick: p.pick, stake: p.stake, at: 0 }))] : (pub?.bettors ?? [])),
+    [demo, pub, myPicks],
+  );
+  /** the boost panel: can you boost, each corner's price, why not */
+  const boostView = useMemo(
+    () =>
+      boostViewOf({
+        game,
+        names: pub?.lineup.entrants.map((e) => e.name) ?? [],
+        now: t,
+        lockAt: slot && reveal ? slot.lockAt : null,
+        showMs: reveal?.showMs ?? null,
+        signedIn,
+        guest: guestOn,
+        demo,
+        balance: mine?.balance ?? null,
+        bettors: potRows,
+        myBets,
+        mine: myBoostName ? boosts.filter((b) => b.name === myBoostName).length : 0,
+        floor: floorHere,
+      }),
+    [game, pub, t, slot, reveal, signedIn, guestOn, demo, mine, potRows, myBets, myBoostName, boosts, floorHere],
+  );
+  // while a fight with real bettors (or boosts) is on, re-read the round's boosts on shared buckets
+  // (the same CDN-cached round everyone asks for; only its boosts are taken)
+  const boostPolls = !!pub && !!reveal && isBoostGame(game) && !demo && (pub.bettors.length > 0 || (pub.boosts?.length ?? 0) > 0 || backing.size > 0);
+  const pollSlot = slot?.slot ?? -1;
+  const pollLock = slot?.lockAt ?? 0;
+  const pollShow = reveal?.showMs ?? 0;
+  useEffect(() => {
+    if (!boostPolls) return;
+    const { to } = boostWindow(pollLock, pollShow);
+    let stop = false;
+    let id = 0;
+    const next = () => {
+      const at = serverNow();
+      if (stop || at >= to + BOOST.pollMs) return;
+      // just after each bucket starts, so every viewer asks for the same (CDN-cached) copy
+      id = window.setTimeout(async () => {
+        if (stop) return;
+        if (!document.hidden) {
+          const r = await get<LivePublic>(`/api/games/arena/live?game=${game}&k=${encodeURIComponent(`boost-${pollSlot}-${Math.floor(serverNow() / BOOST.pollMs)}`)}`);
+          if (!stop && r.ok && r.data.slot.game === game && r.data.slot.slot === pollSlot) setBoostFeed({ game, slot: pollSlot, list: r.data.boosts ?? [] });
+        }
+        next();
+      }, BOOST.pollMs - (at % BOOST.pollMs) + 250);
+    };
+    next();
+    return () => {
+      stop = true;
+      window.clearTimeout(id);
+    };
+  }, [boostPolls, game, pollSlot, pollLock, pollShow, serverNow]);
+  // the stage's copy (ui/three/boost/store.ts): the scenes and the banner play each boost from it
+  useEffect(() => {
+    if (!slot || !isBoostGame(slot.game)) return;
+    const names = pub?.lineup.entrants.map((e) => e.name) ?? [];
+    const fresh = boostStage.set(slot.game, slot.slot, boosts.map((b) => ({ ...b, fighter: names[b.pick] ?? "", mine: !!myBoostName && b.name === myBoostName })), serverNow());
+    // the crowd surges as a boost lands
+    if (fresh.length && !muted) sfx.ohh(1);
+  }, [slot, pub, boosts, myBoostName, muted, serverNow]);
+  useEffect(() => () => boostStage.clear(), []);
+
+  /**
+   * Boost fighter `p` for `cost` (the price the panel showed: the server refuses with the new one
+   * if it has gone up, never charges more). True when the boost is on.
+   */
+  const boost = useCallback(
+    async (p: number, cost: number): Promise<boolean> => {
+      if (!pub || !pub.reveal || boosting !== null || !isBoostGame(pub.slot.game)) return false;
+      const tag = { game: pub.slot.game, slot: pub.slot.slot };
+      const fighter = pub.lineup.entrants[p]?.name ?? `the ${cornerOf(p).toLowerCase()} corner`;
+      const say = (ok: boolean, text: string) => setBoostNote({ ...tag, ok, text });
+      const add = (list: readonly LiveBoost[]) =>
+        setBoostSeen((s) => ({ ...tag, list: mergeBoosts(s && s.game === tag.game && s.slot === tag.slot ? s.list : null, list) }));
+      unlock();
+      setBoosting(p);
+      setBoostNote(null);
+      try {
+        if (demoOn()) {
+          // pretend points: the boost plays on this screen only
+          const d = (demoStore.current ??= { balance: 10_000, bets: [] });
+          if (d.balance < cost) {
+            say(false, "not enough pretend points for that boost.");
+            return false;
+          }
+          d.balance -= cost;
+          add([{ name: "you", pick: p, at: serverNow() }]);
+          await loadMine();
+          say(true, `boost on: ${fighter} is powered up (−${cost.toLocaleString()} pretend points).`);
+          return true;
+        }
+        if (guestNow()) {
+          say(false, "boosts use real SIMP Points: sign in with your wallet to boost.");
+          return false;
+        }
+        const body = { game: tag.game, slot: tag.slot, pick: p, requestId: newReq(), cost };
+        let res: Res<LiveBoostResponse> | null = null;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          res = await get<LiveBoostResponse>("/api/games/arena/live/boost", { method: "POST", body: JSON.stringify(body) });
+          // answered, or refused for good: done. No answer, a debit not yet confirmed ("pending") or
+          // your last boost still going through: the IDENTICAL request again (never charged twice)
+          if (res.ok || (res.status !== 0 && res.status < 500 && res.err.code !== "busy")) break;
+          await sleep(600 * (attempt + 1));
+        }
+        if (res && res.ok) {
+          const got = res.data;
+          mineV.current++;
+          // no balance in the answer (a retry of one that went through): take the cost off here
+          setMine((m) => (m ? { ...m, balance: got.balance ?? Math.max(0, m.balance - got.boost.cost) } : m));
+          add(got.boosts.length ? got.boosts : [got.boost]);
+          say(true, `boost on: ${fighter} is powered up for everyone watching (−${got.boost.cost.toLocaleString()} points).`);
+          return true;
+        }
+        if (res && !res.ok) {
+          const err = res.err;
+          if (res.status === 401) {
+            meAuth.blocked = true;
+            meAuth.addr = sessionRef.current ?? null;
+            setSignedIn(false);
+          }
+          const quoted = err.cost;
+          if (err.code === "price" && typeof quoted === "number")
+            setBoostFloor((f) => ({ ...tag, floor: { ...(f && f.game === tag.game && f.slot === tag.slot ? f.floor : {}), [p]: quoted } }));
+          say(false, err.error);
+          // the server sees your stakes or balance differently: look again
+          if (err.code === "insufficient" || err.code === "no-stake") void loadMine();
+        }
+        return false;
+      } finally {
+        setBoosting(null);
+      }
+    },
+    [pub, boosting, serverNow, loadMine, guestNow],
+  );
+  const boostMessage = boostNote && atSlot(boostNote) ? { ok: boostNote.ok, text: boostNote.text } : null;
+
   /* demo: settle your pretend bet when the show ends */
   useEffect(() => {
     if (!demoOn() || !demoStore.current || !pub?.reveal || phase !== "result") return;
@@ -756,6 +922,17 @@ export function useLiveArena(game: LiveGame) {
     bettors,
     muted,
     toggleMute,
+    /* v0.6: the fight power boost (ui/BoostPanel.tsx shows these; ui/three/boost draws them) */
+    /** this round's boosts, oldest first ([] outside a fight's show) */
+    boosts,
+    /** the boost panel's state: can you boost, each corner's price, why not */
+    boostView,
+    /** boost fighter p at the price shown (true: it's on) */
+    boost,
+    /** the fighter being boosted right now (null: none) */
+    boosting,
+    /** the last boost's outcome on this round (null: none) */
+    boostMessage,
   };
 }
 

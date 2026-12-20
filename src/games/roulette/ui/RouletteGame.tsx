@@ -6,6 +6,7 @@ import { memo, startTransition, useCallback, useEffect, useRef, useState, useSyn
 import { createPortal } from "react-dom";
 import { CHIPS, MAX_TOTAL, MIN_TOTAL, colorOf } from "../config";
 import { useDialog } from "@/components/motion";
+import { RulesGate } from "@/components/RulesGate";
 import { Board, chipText, chipTone } from "./Board";
 import { FlatWheel } from "./FlatWheel";
 import { Fairness } from "./Fairness";
@@ -140,8 +141,11 @@ export function RouletteGame() {
           <Marquee game={game} />
           {isBroke(game) ? null : <Actions game={game} className={styles.railActions} />}
           <div className={styles.railKeys}>
+            {/* v0.6: the rules popup, open on its own the first time (components/RulesGate.tsx); the
+                table's own pay card (every bet and what it pays) keeps its drawer as "Pay table" */}
+            <RulesGate game="roulette" />
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDrawer("rules")}>
-              Rules
+              Pay table
             </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDrawer("fairness")}>
               Fairness
@@ -171,7 +175,7 @@ export function RouletteGame() {
         <Hud game={game} />
       </div>
 
-      <Sheet open={drawer === "rules"} title="Table rules" onClose={() => setDrawer(null)}>
+      <Sheet open={drawer === "rules"} title="Pay table" onClose={() => setDrawer(null)}>
         <Rules />
       </Sheet>
       <Sheet open={drawer === "fairness"} title="Check every spin" onClose={() => setDrawer(null)}>

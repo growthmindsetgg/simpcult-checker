@@ -14,6 +14,10 @@
  * jumps as lines change: a call of up to two lines at any intensity fits with the earlier lines
  * above it; a call that runs to three (a long one on a narrow phone) hides the earlier lines.
  *
+ * Two commentators call each show (commentary/booth.ts): every line carries its `voice` (the
+ * play-by-play "pbp" or the analyst "colour") and its `speaker`, and the ticker names who's talking
+ * on the line on air (a chip in the booth's colours, `data-voice`) and, smaller, on the earlier ones.
+ *
  * It reads the show off `arenaShow` on its own animation frame (like the scenes do) and only
  * touches React state when the line on air changes. The lines themselves are a pure function of
  * the round (commentary/), computed once per round, so every viewer hears the same general call
@@ -21,8 +25,10 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ARENA_GAMES, type ArenaGameId } from "../config";
-import { COMMENTARY, callIndexAt, callsFor, hasCommentary, walkoutCalls, type Call, type Intensity } from "../commentary";
+import { COMMENTARY, callIndexAt, callsFor, hasCommentary, walkoutCalls, type Call, type Intensity, type Voice } from "../commentary";
 import { arenaShow } from "./showStore";
+import { boostCall } from "../commentary/boost";
+import { boostStage } from "./three/boost/store";
 import { showDuration } from "./timeline";
 import { ENTRANCE } from "./three/chog/entrance";
 import { LENGTH_M, S_END, S_START } from "./three/molandak/layout";
@@ -40,14 +46,25 @@ const LENGTHS_PER_RACE = (S_END - S_START) / LENGTH_M;
 const GAP_MS = 3000;
 /** the walk-out call stays on screen this long past the bell while the round's reveal is on its way */
 const WALK_TAIL_MS = 4000;
+/**
+ * v0.6 power boosts: the analyst's line for a boost (commentary/boost.ts, the same line for everyone:
+ * seeded by the boost's id) waits out a peak and the last BOOST_FINISH_MS of the show, and is dropped
+ * if it can't air within BOOST_WAIT_MS of the boost starting on screen (the banner still shows).
+ */
+const BOOST_WAIT_MS = 8000;
+const BOOST_FINISH_MS = 6000;
+/** the boost line holds at least this long on screen (or until the next play-by-play line lands) */
+const BOOST_MIN_HOLD_MS = 2500;
 
-type ShownLine = { id: number; text: string; kind: Call["kind"]; intensity: Intensity };
+type ShownLine = { id: number; text: string; kind: Call["kind"]; intensity: Intensity; voice?: Voice; speaker?: string };
 type Shown = { round: string; lines: ShownLine[] };
 const EMPTY: Shown = { round: "", lines: [] };
 
 /** the last three lines up to `idx`, for the screen */
 const windowAt = (calls: readonly Call[], idx: number): ShownLine[] =>
-  calls.slice(Math.max(0, idx - 2), idx + 1).map((c, i, a) => ({ id: idx - (a.length - 1 - i), text: c.text, kind: c.kind, intensity: intensityOfCall(c) }));
+  calls.slice(Math.max(0, idx - 2), idx + 1).map((c, i, a) => ({ id: idx - (a.length - 1 - i), text: c.text, kind: c.kind, intensity: intensityOfCall(c), voice: c.voice, speaker: c.speaker }));
+/** what the ticker calls a commentator: the first name ("Kat"), the full one in the tooltip */
+const firstName = (speaker: string) => speaker.split(" ")[0];
 
 const IDLE: Record<ArenaGameId, string> = {
   "chog-fight": "The commentary starts with the ring walks, just before the bell.",
@@ -113,6 +130,36 @@ function Ticker({ game }: { game: ArenaGameId }) {
     let saidAt = -Infinity;
     // this round is no longer being watched live: a skip, a jump, a fast (reduced-motion) show
     let quiet = false;
+    // v0.6 power boosts: the boosts already called (or dropped) this round, the one on air now
+    const boostsDone = new Set<string>();
+    let boostOnAir: { line: ShownLine; until: number; idx: number } | null = null;
+    let boostSeq = 0;
+    /** the boost line to show now (null: none), calling a new boost when there's room for it */
+    const boostLineAt = (idx: number, calls: readonly Call[], ms: number, end: number, now: number, mayTalk: boolean): ShownLine | null => {
+      if (boostOnAir && (now > boostOnAir.until || idx !== boostOnAir.idx)) boostOnAir = null;
+      if (boostOnAir) return boostOnAir.line;
+      const st = boostStage.get();
+      if (st.game !== game) return null;
+      const onAir = idx >= 0 ? calls[idx] : null;
+      const busy = (onAir && intensityOfCall(onAir) >= 3) || ms > end - BOOST_FINISH_MS;
+      for (const b of st.items) {
+        if (b.start < 0 || boostsDone.has(b.id)) continue;
+        if (now - b.start > BOOST_WAIT_MS) {
+          boostsDone.add(b.id);
+          continue;
+        }
+        if (busy) return null;
+        boostsDone.add(b.id);
+        const call = boostCall(game, b.fighter, b.id, { at: ms });
+        if (!call) continue;
+        const line: ShownLine = { id: -1 - boostSeq++, text: call.text, kind: call.kind, intensity: intensityOfCall(call), voice: call.voice, speaker: call.speaker };
+        boostOnAir = { line, until: now + Math.max(call.hold, BOOST_MIN_HOLD_MS), idx };
+        if (mayTalk) say(call, 0, game);
+        return line;
+      }
+      return null;
+    };
+    let lastBoostLine: ShownLine | null = null;
 
     const show = (next: Shown) => {
       const cur = shownRef.current;
@@ -185,6 +232,9 @@ function Ticker({ game }: { game: ArenaGameId }) {
         lastSkipped = skipped;
         quiet = r.speed !== 1 || skipped > 0;
         saidAt = -Infinity;
+        boostsDone.clear();
+        boostOnAir = null;
+        lastBoostLine = null;
         stop();
       } else if (skipped !== lastSkipped || ms < lastMs - 50) {
         // skipped ahead or wound back: not live any more, so the voice sits the rest of it out
@@ -208,13 +258,15 @@ function Ticker({ game }: { game: ArenaGameId }) {
       const { calls, end } = cache;
       if (ms > end + Math.max(COMMENTARY.tailMs, COMMENTARY.resultTailMs) * r.speed + 500) stop();
       const idx = callIndexAt(calls, ms);
-      if (idx === lastIdx) return;
+      const boostLine = boostLineAt(idx, calls, ms, end, now, !quiet && r.speed === 1);
+      if (idx === lastIdx && boostLine === lastBoostLine) return;
+      const newCall = idx !== lastIdx;
       lastIdx = idx;
-      if (idx < 0) {
-        show({ round: key, lines: [] });
-        return;
-      }
-      show({ round: key, lines: windowAt(calls, idx) });
+      lastBoostLine = boostLine;
+      const base = idx < 0 ? [] : windowAt(calls, idx);
+      // a boost's line goes on air after the call it interrupts (that call moves up the ticker)
+      show({ round: key, lines: boostLine ? [...base.slice(-2), boostLine] : base });
+      if (idx < 0 || !newCall) return;
       const c = calls[idx];
       const late = (ms - c.at) / r.speed;
       if (c.at > saidAt && !quiet && r.speed === 1 && late <= MAX_LATE_MS) {
@@ -250,14 +302,20 @@ function Ticker({ game }: { game: ArenaGameId }) {
       <div className={s.lines}>
         <ol className={s.earlier} aria-hidden>
           {earlier.map((l, i) => (
-            <li key={`${shown.round}:${l.id}`} data-age={earlier.length - i} data-intensity={l.intensity}>
+            <li key={`${shown.round}:${l.id}`} data-age={earlier.length - i} data-intensity={l.intensity} data-voice={l.voice}>
+              {l.speaker && <b className={s.whoEarlier}>{firstName(l.speaker)}</b>}
               {l.text}
             </li>
           ))}
         </ol>
         <p ref={nowRef} className={s.now} aria-live={voice === "on" ? "off" : "polite"} aria-atomic="true">
           {current ? (
-            <span key={`${shown.round}:${current.id}`} className={s.line} data-intensity={current.intensity}>
+            <span key={`${shown.round}:${current.id}`} className={s.line} data-intensity={current.intensity} data-voice={current.voice}>
+              {current.speaker && (
+                <span className={s.who} data-voice={current.voice} title={current.speaker}>
+                  {firstName(current.speaker)}
+                </span>
+              )}
               {current.text}
             </span>
           ) : (

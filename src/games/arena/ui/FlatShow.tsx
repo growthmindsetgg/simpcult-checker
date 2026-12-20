@@ -10,12 +10,16 @@
  * referee's count over a cover (and the kick-out), and its endings: the pin, and the decision's
  * judges' cards (high score first, nobody's name on them until the hand goes up), the suspense and
  * the raise, then how it was won (timeline.methodOf).
+ *
+ * Chog Fight v6 adds each fighter's specialty under its name, and a dive off the top rope as it
+ * happens: to the corner, up the ropes, a moment up top (the fighter raised off the canvas), the leap.
  */
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ARENA_GAMES } from "../config";
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { cornerOf } from "@/lib/rules/corners";
+import { ARENA_GAMES, SPECIALTY_INFO } from "../config";
 import { arenaShow, arenaStage } from "./showStore";
 import { photoAt, photoHeld, photoPlanOf } from "./three/molandak/photo";
-import { fightFrame, fightOf, fightPlan, methodOf, raceFrame, showDuration, type FightFrame, type FightPlan } from "./timeline";
+import { fightFrame, fightOf, fightPlan, methodOf, raceFrame, showDuration, type FightFrame, type FightPlan, type RopePart } from "./timeline";
 import s from "./arena.module.css";
 
 /** v3: the big line under the round clock (null: nothing to add) */
@@ -32,7 +36,21 @@ function statusV3(f: FightFrame): string | null {
   }
   if (f.pin) return f.pin.kicked ? "KICK-OUT!" : f.pin.count > 0 ? `${f.pin.count}…` : "COVER!";
   if (f.down && f.down.count > 0) return `DOWN · ${f.down.count}`;
+  if (f.move?.top && f.move.rope) return ROPE_TEXT[f.move.rope];
   return f.callout?.text ?? null;
+}
+
+/** v6: a dive off the top rope, part by part (timeline.TOP_ROPE) */
+const ROPE_TEXT: Record<RopePart, string> = { corner: "TO THE CORNER…", climb: "UP THE ROPES…", perch: "UP TOP!", leap: "OFF THE TOP!" };
+/** v6: the flyer's card during a dive off the top: raised off the canvas up there, then flying at the other one */
+function ropeStyle(f: FightFrame | null, i: number): CSSProperties | undefined {
+  const m = f?.move;
+  if (!m || !m.top || !m.rope || m.by !== i) return undefined;
+  const toward = i === 0 ? 1 : -1;
+  if (m.rope === "corner") return { transform: `translateX(${-12 * toward}px)`, transition: "transform 0.3s" };
+  if (m.rope === "climb") return { transform: `translate(${-14 * toward}px, -16px)`, transition: "transform 0.4s" };
+  if (m.rope === "perch") return { transform: `translate(${-14 * toward}px, -26px) scale(1.06)`, transition: "transform 0.2s" };
+  return { transform: `translate(${34 * toward}px, -10px) rotate(${18 * toward}deg)`, transition: "transform 0.35s ease-in" };
 }
 
 /** v3 decision: the cards read so far, each high–low (whose they are only once the hand is up) */
@@ -147,10 +165,13 @@ export function FlatShow() {
               data-hit={struck === i ? "1" : undefined}
               data-mine={mine(i) ? "1" : undefined}
               data-eyed={eyed(i) ? "1" : undefined}
-              style={f?.down?.who === i ? { opacity: 0.55, transform: "rotate(-12deg)" } : f?.mat?.who === i ? { opacity: 0.7, transform: "rotate(-80deg) scale(0.92)" } : undefined}
+              style={f?.down?.who === i ? { opacity: 0.55, transform: "rotate(-12deg)" } : f?.mat?.who === i ? { opacity: 0.7, transform: "rotate(-80deg) scale(0.92)" } : ropeStyle(f, i)}
             >
+              {/* v0.6: the corner, as on the cards and the bet key (entrant 0 = RED, 1 = BLUE) */}
+              <span style={{ fontSize: 11, fontWeight: 900, letterSpacing: "0.12em", color: cornerOf(i)?.ink }}>{cornerOf(i)?.name}</span>
               <span className={s.flatAvatar} style={{ background: `radial-gradient(circle at 35% 30%, ${e.colors.accent}, ${e.colors.body} 70%)` }} />
               <span className={s.flatName}>{e.name}</span>
+              {plan?.spec ? <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", opacity: 0.75 }}>{SPECIALTY_INFO[plan.spec[i]].label}</span> : null}
               <span className={s.flatBar}>
                 <span style={{ width: `${hp[i]}%`, background: e.colors.accent }} />
               </span>

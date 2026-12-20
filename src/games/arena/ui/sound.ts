@@ -1097,6 +1097,22 @@ export const sfx = {
     whoosh(0);
     voices({ at: 0.05, dur: 0.9, n: light() ? 6 : 10, f0: [140, 250], glide: 1.25, a: V.o, b: V.a, gain: 0.045, attack: 0.12, release: 0.4, breath: 0.6, formant: 1.08 });
   },
+  /** v6: up the corner to the top rope: the turnbuckle and the ropes creaking under each step, and the room rising with the climb */
+  ropeClimb() {
+    for (let i = 0; i < 3; i++) {
+      noise(i * 0.2, 0.09, 520 + i * 140, 4, 0.07, 300, "bandpass", "room");
+      tone(92 + i * 9, i * 0.2, 0.14, "sine", 0.1, 70, "room");
+    }
+    // the murmur building as it stands up there: "ooooh", climbing
+    voices({ at: 0.05, dur: 1.4, n: light() ? 6 : 12, f0: [130, 240], glide: 1.35, a: V.u, b: V.o, gain: 0.05, attack: 0.4, release: 0.5, breath: 0.55, formant: 1.06 });
+    whistle(0.5);
+  },
+  /** v6: the leap off the top rope: a long rush of air and the whole room going up with it */
+  topLeap() {
+    noise(0, 0.45, 450, 1.1, 0.08, 3600, "bandpass", "dry", 0.12);
+    voices({ at: 0.02, dur: 0.8, n: light() ? 6 : 12, f0: [150, 270], glide: 1.3, a: V.o, b: V.a, gain: 0.06, attack: 0.08, release: 0.35, breath: 0.6, formant: 1.08 });
+    roar(0.6, 0.1);
+  },
   /** a flying move that hits nothing: a body on the canvas and the room wincing */
   wipeout() {
     tone(70, 0, 0.4, "sine", 0.45, 34);

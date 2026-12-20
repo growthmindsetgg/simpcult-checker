@@ -10,10 +10,20 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { FX_EVENT, type TableFx } from "../scene";
+import { DEALER } from "./dealerMoves";
+import { SIGN_X } from "./Table";
 
 const BOX = { x: 0.74, z0: -0.62, z1: 0.52, y1: 0.08 };
 /** the dealer's sign stands taller than the rest; framed by its top edge only */
-const SIGN = new THREE.Vector3(0, 0.27, -0.62);
+const SIGN = new THREE.Vector3(SIGN_X, 0.27, -0.62);
+/**
+ * The dealer's head (crown and temples, leaning in a little): framed too, but it may rise into the
+ * header band, up to HEAD_TOP of the canvas height from its top edge (behind the empty middle of
+ * the header), so she costs the felt as little as possible. The table box keeps its own band.
+ */
+const CROWN_Y = DEALER.floorY + 1.43 * DEALER.scale;
+const HEAD = [new THREE.Vector3(0, CROWN_Y, DEALER.z + 0.05), new THREE.Vector3(0.2, CROWN_Y - 0.16, DEALER.z + 0.05), new THREE.Vector3(-0.2, CROWN_Y - 0.16, DEALER.z + 0.05)];
+const HEAD_TOP = { wide: 0.02, phone: 0.06 };
 const TRAUMA: Record<TableFx["kind"], number> = { blackjack: 0.5, win: 0.2, bust: 0.28, push: 0, lose: 0 };
 
 type Frame = { pos: THREE.Vector3; target: THREE.Vector3; fov: number; shiftY: number };
@@ -42,6 +52,8 @@ export function solveFrame(aspect: number, band: { top: number; bottom: number }
   const target = new THREE.Vector3(0, 0, 0.0);
   const dir = new THREE.Vector3(0, Math.sin(pitch), Math.cos(pitch));
   const freeH = 1 - band.top - band.bottom; // fraction of the height the table may use
+  const headTop = aspect < 0.8 ? HEAD_TOP.phone : HEAD_TOP.wide;
+  const bandMidNdc = 1 - 2 * band.top - freeH; // NDC of the free band's centre
   const cam = new THREE.PerspectiveCamera(fov, aspect, 0.05, 40);
   let lo = 0.6;
   let hi = 8;
@@ -64,14 +76,22 @@ export function solveFrame(aspect: number, band: { top: number; bottom: number }
     }
     const fitsW = x1 - x0 <= 2 * 0.96;
     const fitsH = y1 - y0 <= 2 * freeH * 0.97;
+    // the head, after the shift that centres the box in the band, stays under HEAD_TOP
+    let yh = -Infinity;
+    for (const c of HEAD) {
+      const p = c.clone().project(cam);
+      yh = Math.max(yh, p.y);
+      x0 = Math.min(x0, p.x);
+      x1 = Math.max(x1, p.x);
+    }
+    const fitsHead = yh - ((y0 + y1) / 2 - bandMidNdc) <= 1 - 2 * headTop && x1 - x0 <= 2 * 0.96;
     ext = { y0, y1 };
-    if (fitsW && fitsH) hi = d;
+    if (fitsW && fitsH && fitsHead) hi = d;
     else lo = d;
   }
   // shift the projection so the box's middle sits in the middle of the free band
   const boxMid = (ext.y0 + ext.y1) / 2; // NDC
-  const bandMid = 1 - 2 * band.top - (2 * freeH) / 2; // NDC of the free band's centre
-  const shiftY = (boxMid - bandMid) / 2; // as a fraction of the height (setViewOffset y is in px, + moves the view down)
+  const shiftY = (boxMid - bandMidNdc) / 2; // as a fraction of the height (setViewOffset y is in px, + moves the view down)
   return { pos: target.clone().addScaledVector(dir, hi), target, fov, shiftY };
 }
 

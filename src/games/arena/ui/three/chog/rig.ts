@@ -45,6 +45,7 @@ import { EXPR, faceTextures, furNormal } from "./textures";
 import type { Pose } from "./pose";
 import { KIT_DARK, outfitKey, type ChogOutfit } from "./outfit";
 import { carriedBelt, disposeWardrobe, hoodieGeometry, kitCanvas, paintKit, wardrobeGeometry, type Wardrobe } from "./wardrobe";
+import { brandCanvas, brandKitGeometry, paintBrandKit, type BrandKit } from "./brandkit";
 
 /* ── geometry helpers ─────────────────────────────────────────────────────────────────────── */
 
@@ -513,6 +514,8 @@ export class ChogKit {
   cuff = new CylinderGeometry(0.07, 0.076, 0.07, 28, 1);
   /** the fight kit's pieces (outfit.ts chooses, wardrobe.ts builds), and the favourite's title belt over a robe or hoodie */
   wardrobe: Wardrobe = wardrobeGeometry();
+  /** v0.6: the branded rash guard, its sleeves and the SIMPCULT headband (chog/brandkit.ts) */
+  brand: BrandKit = brandKitGeometry();
   beltOver = carriedBelt(true);
 
   furNormal = furNormal();
@@ -607,6 +610,7 @@ export class ChogKit {
   dispose() {
     [this.head, this.body, this.face, this.eyes, this.sclera, this.glints, this.nose, this.nostrils, this.lids, this.arm, this.leg, this.foot, this.bootCuff, this.glove, this.laces, this.trunks, this.cuff, this.beltOver.strap, this.beltOver.plate].forEach((g) => g?.dispose());
     disposeWardrobe(this.wardrobe);
+    for (const g of Object.values(this.brand)) g.dispose();
     for (const a of Object.values(this.accessories)) [a.main, a.metal, a.arms].forEach((g) => g?.dispose());
     [this.furNormal, ...this.faces].forEach((t) => t.dispose());
     [this.pink, this.glossPink, this.eye, this.white, this.glint, this.brass, this.cream, this.lace].forEach((m) => m.dispose());
@@ -650,6 +654,12 @@ export class ChogFighter {
   private kitTex: CanvasTexture;
   private kitCanvas: HTMLCanvasElement;
   private kitKey = "";
+  /** v0.6: the rash guard, its sleeves and the headband, on one painted canvas (chog/brandkit.ts) */
+  brandMat: MeshPhysicalMaterial;
+  private brandTex: CanvasTexture;
+  private brandCanvas: HTMLCanvasElement;
+  /** the guard, its sleeves and the band: hidden until the first kit paints them (wear) */
+  private brandMeshes: Mesh[] = [];
   private shorts: Mesh;
   /** the outfit on now (null until the first lineup) */
   outfit: ChogOutfit | null = null;
@@ -678,7 +688,14 @@ export class ChogFighter {
     this.kitMat = lacquerMaterial(KIT_DARK);
     this.kitMat.roughness = 0.42;
     this.kitMat.clearcoat = 0.5;
-    this.owned = [this.fur, this.gear, this.shortsMat, this.faceMat, this.accMat, this.trim, this.kitMat];
+    const bc = brandCanvas();
+    this.brandCanvas = bc.canvas;
+    this.brandTex = bc.tex;
+    this.brandMat = satinMaterial("#ffffff");
+    this.brandMat.map = this.brandTex;
+    this.brandMat.clearcoat = 0.35;
+    this.brandMat.roughness = 0.45;
+    this.owned = [this.fur, this.gear, this.shortsMat, this.faceMat, this.accMat, this.trim, this.kitMat, this.brandMat];
     const W = kit.wardrobe;
 
     const mesh = (g: BufferGeometry, m: Material, cast = true) => {
@@ -752,6 +769,18 @@ export class ChogFighter {
     this.armL = arm(SHOULDER.x);
     this.armR = arm(-SHOULDER.x);
 
+    // v0.6: the branded rash guard (under the shorts' band and a singlet) and its short sleeves
+    // (no shadow of its own: the body under it casts the same one)
+    const guard = mesh(kit.brand.guard, this.brandMat, false);
+    guard.position.y = -HIP_Y;
+    this.torso.add(guard);
+    this.brandMeshes.push(guard);
+    for (const a of [this.armL, this.armR]) {
+      const sl = mesh(kit.brand.sleeve, this.brandMat, false);
+      a.g.add(sl);
+      this.brandMeshes.push(sl);
+    }
+
     // the head (pivots at the neck)
     this.head.rotation.order = "YXZ";
     this.head.position.y = NECK_Y - HIP_Y;
@@ -770,6 +799,12 @@ export class ChogFighter {
     lids.position.y = -NECK_Y;
     this.lidsG.add(lids);
     this.head.add(headMesh, face, nose, nostrils, this.eyesG, this.lidsG);
+    // v0.6: every fighter's SIMPCULT headband
+    const band = mesh(kit.brand.band, this.brandMat, false);
+    band.position.y = -NECK_Y;
+    this.head.add(band);
+    this.brandMeshes.push(band);
+    for (const m of this.brandMeshes) m.visible = false;
 
     // every accessory is mounted (hidden) once, so the environment binding reaches it; a look shows
     // its gear, the walk-out item and the award are switched per frame (extras)
@@ -822,9 +857,9 @@ export class ChogFighter {
     this.accent.set(accent);
     // in the ring a chog only ever wears fight gear (never an award)
     this.gearKind = look && (CHOG_GEAR as readonly string[]).includes(look.chog) ? look.chog : null;
-    // the kit's sweatband, when the look's own gear leaves the brow free
-    const band = !!outfit?.headband && this.gearKind !== "eyepatch";
-    for (const k of CHOG_ACCESSORIES) for (const m of this.gearOf[k]) m.visible = this.gearKind === k || (k === "headband" && band);
+    // v0.6: every fighter wears the SIMPCULT headband (brandkit.ts), so the old sweatband stays off
+    // (a look's "headband" gear and the kit's own both read as that band now)
+    for (const k of CHOG_ACCESSORIES) for (const m of this.gearOf[k]) m.visible = this.gearKind === k && k !== "headband";
     this.root.scale.setScalar(look?.scale ?? 1);
     if (outfit) this.wear(outfit);
   }
@@ -838,6 +873,9 @@ export class ChogFighter {
       this.kitKey = key;
       paintKit(this.kitCanvas, o);
       this.kitTex.needsUpdate = true;
+      paintBrandKit(this.brandCanvas, o);
+      this.brandTex.needsUpdate = true;
+      for (const m of this.brandMeshes) m.visible = true;
     }
     this.gear.color.set(o.main);
     this.trim.color.set(o.trim);
@@ -979,5 +1017,6 @@ export class ChogFighter {
   dispose() {
     this.owned.forEach((m) => m.dispose());
     this.kitTex.dispose();
+    this.brandTex.dispose();
   }
 }

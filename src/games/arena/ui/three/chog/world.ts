@@ -20,7 +20,7 @@
  */
 import { Color, Group, MathUtils, Mesh, MeshStandardMaterial, PerspectiveCamera, Vector3, type ShaderMaterial, type Texture, type WebGLRenderer } from "three";
 import type { Lineup } from "../../../engine";
-import { arenaShow } from "../../showStore";
+import { arenaShow, type ShowState } from "../../showStore";
 import { FIGHT, FIGHT_V3, damageOf, fightFrame, fightOf, fightPlan, type FightFrame, type FightPlan } from "../../timeline";
 import { shotAt, traumaAt } from "../fight/director";
 import { FightOverlay, screenBox, type ScreenBox } from "../fight/overlay";
@@ -32,7 +32,7 @@ import { DEFAULT_COLORS, STANCE_X } from "./palette";
 import { Pose, corner as cornerPose, powerOf, relax, showPoses, smooth, type ShowSample } from "./pose";
 import { ChogFighter, ChogKit } from "./rig";
 import { RingSet } from "./set";
-import { cornerYaw, entranceMood, preShowAt, type PreFrame, type Walker } from "./entrance";
+import { cornerYaw, entranceMood, lerpAngle, preShowAt, type PreFrame, type Walker } from "./entrance";
 import { awardAt, cornerAt, refereeAt, refereePre, type Body, type Corner } from "./ringside";
 import { Referee } from "./referee";
 import { CornerTeams } from "./corner";
@@ -42,6 +42,22 @@ import { EXPR } from "./textures";
 import { outfitFor } from "./outfit";
 import { billing } from "./billing";
 import { showPosesV3, type Place, type ShowSampleV3 } from "./moves";
+import { DEMOS } from "./demo";
+import { ROPE, ropeY, vaultPose } from "./ropes";
+
+/**
+ * Off the ropes (world.offRopes): a torso stays this far inside the rope lines: the body's radius
+ * (× the fighter's scale) and a gap; it eases in over the last `knee` (m). A body lifted off the
+ * canvas (its hips `lifted` m up: up on the ropes for a dive) is left where its move puts it.
+ */
+export const OFF_ROPES = { body: 0.25, gap: 0.012, knee: 0.08, lifted: [0.12, 0.35], hipY: 0.3 } as const;
+
+/**
+ * v0.6 power boost (ui/three/boost/BoostFx, mounted by scenes/chog-fight.tsx): a chog's size for the
+ * aura (m: the spikes' top, the shoulders' half-width) and where the crowd's phone flashes go (m
+ * from the ring's centre: the second row of the stands, set.ts STANDS).
+ */
+export const BOOST_BODY = { height: 1.35, radius: 0.42, crowdRadius: 3.6 } as const;
 import { DECISION, awardV3, groundPunches, hushMood, hushOf, lightsV3, refereeV3, shotV3, shown, traumaV3, type ShotV3, type ShowLights } from "./v3";
 
 /** before a lineup arrives: the first two of the house roster (whose colours DEFAULT_COLORS are) */
@@ -230,7 +246,64 @@ export class ChogWorld {
       A.root.position.z += m.k * 0.9 * (d.z - a.z);
       A.root.position.y += m.k * m.y;
     }
+    // a spot in the ring (moves.ts Spot: the top-rope climb): the root there, turned its way
+    for (const s of [0, 1] as const) {
+      const sp = p.spot[s];
+      if (!sp || sp.k <= 1e-4) continue;
+      const r = this.fighters[s].root;
+      const sx = sp.x + (s === 0 ? 1 : -1) * r.scale.x * sp.fwd;
+      r.position.x += (sx - r.position.x) * sp.k;
+      r.position.z += (sp.z - r.position.z) * sp.k;
+      r.rotation.y = lerpAngle(r.rotation.y, sp.yaw, sp.k);
+    }
     for (const f of this.fighters) f.root.updateMatrixWorld(true);
+  }
+
+  private ropeShift: [number, number][] = [[0, 0], [0, 0]];
+  /**
+   * Keep each body off the ropes (v0.6): a torso that would reach into the side or back ropes (the
+   * corner pose stands at the side ropes; a fighter backed up to them) eases to a stop just inside
+   * them (OFF_ROPES; a soft limit, so nothing snaps). Staging only: the poses and the moves are
+   * untouched. A walker is left alone until it is in the ring (it hops the rope: chog/ropes.ts); a
+   * mounted attacker moves with the one it is on.
+   */
+  private offRopes(walkers: [Walker, Walker] | null, place: Place | null) {
+    const O = OFF_ROPES;
+    const soft = (v: number, L: number) => {
+      const over = v - (L - O.knee);
+      return over <= 0 ? v : L - O.knee + O.knee * (1 - Math.exp(-over / O.knee));
+    };
+    for (const s of [0, 1] as const) {
+      const sh = this.ropeShift[s];
+      sh[0] = sh[1] = 0;
+      const w = walkers ? walkers[s] : null;
+      if (w && (!w.shown || w.vault || w.at.z < -ROPE.line || w.at.y < -1e-6)) continue;
+      const f = this.fighters[s];
+      f.root.updateMatrixWorld(true);
+      const p = f.torso.getWorldPosition(this.v);
+      const k = f.root.scale.x;
+      const L = ROPE.line - ROPE.r - O.body * k - O.gap;
+      // up on the ropes (a dive's climb: its staging is the move's own, kept as it was) it is left be
+      const free = 1 - smooth(O.lifted[0], O.lifted[1], p.y - O.hipY * k);
+      if (free <= 0) continue;
+      sh[0] = free * (Math.sign(p.x) * soft(Math.abs(p.x), L) - p.x);
+      sh[1] = -p.z > 0 ? free * (-soft(-p.z, L) - p.z) : 0;
+    }
+    const m = place && place.mount && place.mount.k > 0.001 ? place.mount : null;
+    if (m) {
+      const a = this.ropeShift[m.by];
+      const d = this.ropeShift[1 - m.by];
+      a[0] += m.k * (d[0] - a[0]);
+      a[1] += m.k * (d[1] - a[1]);
+    }
+    for (const s of [0, 1] as const) {
+      const [dx, dz] = this.ropeShift[s];
+      if (dx === 0 && dz === 0) continue;
+      const r = this.fighters[s].root;
+      r.position.x += dx;
+      r.position.z += dz;
+      r.updateMatrixWorld(true);
+    }
   }
 
   private envBound: Texture | null = null;
@@ -265,11 +338,14 @@ export class ChogWorld {
       this.lineup = st.lineup;
       this.recolor(st.lineup);
     }
-    const round = st.round && st.round.script.kind === "fight" ? st.round : null;
+    // dev only: a hand-made round (chog/demo.ts) or the ring walks, staged in place of the live round
+    const demo = DEV ? this.devDemo(devMs) : null;
+    const round = demo ? demo.round : st.round && st.round.script.kind === "fight" ? st.round : null;
     const script = round ? fightOf(round.script) : null;
     const plan = script ? fightPlan(script) : null;
     let ms = round ? arenaShow.elapsed() : -1;
     if (round && devMs !== null) ms = devMs;
+    if (demo && round) ms = demo.ms;
     const rm = this.tier.reducedMotion;
     // Chog Fight v3 (script v5): its own poses, referee, camera, shake, medal and ending
     const v3 = !!plan?.v3;
@@ -283,7 +359,7 @@ export class ChogWorld {
 
     /* fight night: the ring walks, off the time to the bell (unknown in solo play: the room as it is) */
     const devPre = DEV ? (window as Window & { __chogPre?: number }).__chogPre : undefined;
-    const toBell = round || st.game !== "chog-fight" ? null : typeof devPre === "number" ? devPre : st.closesAt != null ? st.closesAt - performance.now() : null;
+    const toBell = round || (st.game !== "chog-fight" && !demo) ? null : typeof devPre === "number" ? devPre : st.closesAt != null ? st.closesAt - performance.now() : null;
     const pre = round ? null : preShowAt(toBell);
     const walking = !!pre && pre.on && (pre.gone || pre.walkers[0].shown || pre.walkers[1].shown);
 
@@ -322,6 +398,7 @@ export class ChogWorld {
     if (walking && pre) {
       for (const s of [0, 1] as const) this.place(s, pre.walkers[s], pre.gone);
     } else this.separate(!place || !place.overlap);
+    this.offRopes(walking && pre ? pre.walkers : null, place);
     // v3's ending: the lights, the spots, the pyro (null for v2 and in the rounds)
     const L3: ShowLights | null = v3 && plan && real && round ? lightsV3(plan, real, round.winner) : null;
     for (const s of [0, 1] as const) {
@@ -610,7 +687,7 @@ export class ChogWorld {
 
   /**
    * A fighter on its ring walk: square to its heading (the root turns, so the legs stride where it
-   * goes), arms swinging, high knees up the steps, a duck through the ropes, arms up to the crowd,
+   * goes), arms swinging, high knees up the steps, a hop over the top rope, arms up to the crowd,
    * then into the corner pose the bell's first frame starts from (the intro's: chog/pose.ts).
    */
   private walkPose(s: 0 | 1, w: Walker, t: number) {
@@ -635,9 +712,21 @@ export class ChogWorld {
     o.lift = 0.03 * g * Math.abs(sw);
     o.aN.pitch = -0.4 - 0.42 * g * sw;
     o.aF.pitch = -0.4 + 0.42 * g * sw;
-    o.lean += 0.06 * g + 0.5 * w.duck;
-    o.hp += 0.2 * w.duck;
-    o.sq -= 0.07 * w.duck;
+    o.lean += 0.06 * g;
+    if (w.vault) {
+      // over the top rope (chog/ropes.ts): the gloves on the rope, the spring, legs out to the sides, the landing
+      const h = w.vault;
+      const v = vaultPose(h, w.at.y + h.h, ropeY(2, w.at.x), this.fighters[s].root.scale.x);
+      o.lean += v.lean;
+      o.sq *= v.sq;
+      o.legSpread += v.legSpread;
+      o.lN = o.lF = v.legPitch;
+      o.aN.pitch = o.aF.pitch = v.armPitch;
+      o.aN.spread += v.armSpread;
+      o.aF.spread += v.armSpread;
+      o.hp += -0.15 * h.plant + 0.12 * h.crouch;
+      if (h.air > 0.3) o.face = EXPR.focus;
+    }
     // playing to the crowd
     const p = w.pose;
     o.aN.pitch += p * (-2.75 - o.aN.pitch);
@@ -677,7 +766,7 @@ export class ChogWorld {
     const ox = sg * p.back;
     const oz = p.fwd;
     f.root.rotation.y = r;
-    f.root.position.set(px - k * (ox * Math.cos(r) + oz * Math.sin(r)), w.at.y, pz - k * (-ox * Math.sin(r) + oz * Math.cos(r)));
+    f.root.position.set(px - k * (ox * Math.cos(r) + oz * Math.sin(r)), w.at.y + (w.vault ? w.vault.h : 0), pz - k * (-ox * Math.sin(r) + oz * Math.cos(r)));
     f.root.updateMatrixWorld(true);
     this.at[s] = f.torso.getWorldPosition(this.v).x;
   }
@@ -803,19 +892,23 @@ export class ChogWorld {
           az = sx * 0.2;
           lam = 3.5;
           break;
-        case "steps":
+        case "steps": {
+          // over the top rope (entrance.ts WALK.ropes): back off a little and aim lower so the hop stays in frame
+          const v = sh.focus >= 0 ? pre.walkers[sh.focus as 0 | 1].vault : null;
+          const hop = v ? Math.sin(Math.PI * v.u) : 0;
           if (at) {
             tx = at.x * 0.85;
-            ty = at.y + 0.25;
+            ty = at.y + 0.25 - 0.12 * hop;
             tz = at.z;
           }
-          d = fit(0.85, 1.0);
+          d = fit(0.85, 1.0) * (1 + 0.3 * hop);
           el = 0.2;
           // head-on through the ring: from wider round, the back corner post hides the climb and
           // the side rope runs past the lens
           az = rm ? 0 : sx * 0.04 * Math.min(2, drift);
           lam = 3.5;
           break;
+        }
         case "ringPose":
           if (at) {
             tx = at.x * 0.9;
@@ -950,6 +1043,19 @@ export class ChogWorld {
           ty = 0.92;
           el = -0.05;
           az = shot.side * 0.22;
+          // up its corner (v6 off the top rope; v0.6 every plain dive off the second rope): higher and
+          // wider, toward its corner, the climber and the one waiting both in
+          const top = plan ? plan.events.find((e) => e.k === "flying" && e.by === shot.focus && ms >= e.start && ms < e.hit + 900) : undefined;
+          if (top && top.k === "flying") {
+            const w = smooth(top.start, top.start + 500, ms) * (1 - smooth(top.hit + 150, top.hit + 750, ms));
+            const cx = (top.by === 0 ? -1 : 1) * 1.2;
+            d += (fit(1.55, Math.max(1.6, Math.abs(cx - this.fighterX(top.by === 0 ? 1 : 0)) / 2 + 0.75)) - d) * w;
+            tx += ((cx + this.fighterX(top.by === 0 ? 1 : 0)) / 2 - tx) * w;
+            ty += ((top.top ? 1.36 : 1.12) - ty) * w;
+            tz += (-0.5 - tz) * w;
+            el += (0.03 - el) * w;
+            az += (-(top.by === 0 ? -1 : 1) * 0.12 - az) * w;
+          }
           break;
         }
         case "centre": {
@@ -1007,7 +1113,9 @@ export class ChogWorld {
     this.shotKey = key;
     // reduced motion still cuts (a cut is not motion): easing between shots on the wall clock while
     // the show runs 2.5x faster left a fighter out of frame for seconds after a knockdown
-    if (!C.init || (cut && key >= 0)) {
+    // dev only: `window.__chogSnap` puts the camera straight on its mark (stills with a held clock)
+    const snap = DEV && !!(window as Window & { __chogSnap?: boolean }).__chogSnap;
+    if (!C.init || (cut && key >= 0) || snap) {
       Object.assign(C, { d, tx, ty, tz, el, az, init: true });
     } else {
       C.d = damp(C.d, d, lam, dt);
@@ -1021,14 +1129,62 @@ export class ChogWorld {
     camera.lookAt(C.tx, C.ty, C.tz);
   }
 
-  /** dev only: `?ccam=face0|face1` frames a chog's face for close-up checks */
+  private demoAt = { key: "", t0: 0 };
+  /**
+   * Dev only (chog/demo.ts): `window.__chogDemo` = a DEMOS key stages that hand-made round in place
+   * of the live one (its clock loops, or holds at `__chogT`); "pre" stages the ring walks at
+   * `__chogPre` even while a round is live. Null when off.
+   */
+  private devDemo(devMs: number | null): { round: (ShowState["round"] & object) | null; ms: number } | null {
+    const w = window as Window & { __chogDemo?: string; __chogDemoPlan?: unknown };
+    const key = w.__chogDemo;
+    if (!key) return null;
+    if (key === "pre") return { round: null, ms: -1 };
+    const s = DEMOS[key];
+    if (!s) return null;
+    if (this.demoAt.key !== key) {
+      this.demoAt = { key, t0: performance.now() };
+      w.__chogDemoPlan = fightPlan(s).events.map((e) => `${e.i} ${e.k}${"kind" in e ? ` ${e.kind}` : ""}${"out" in e && e.out ? ` ${e.out}` : ""}${"top" in e && e.top ? " TOP" : ""} start ${e.start} hit ${e.hit} end ${e.end}`);
+    }
+    const total = fightPlan(s).total + 2500;
+    const ms = devMs ?? (performance.now() - this.demoAt.t0) % total;
+    // a KO or a pin is won by whoever threw the last move
+    const last = s.rounds[s.rounds.length - 1].events.at(-1);
+    const winner = last && "by" in last ? last.by : 0;
+    return { round: { script: s, winner, startedAt: this.demoAt.t0, speed: 1, won: false }, ms };
+  }
+
+  /**
+   * dev only: `?ccam=face0|face1` frames a chog's face for close-up checks; `window.__chogEye =
+   * [x, y, z, tx, ty, tz]` puts the camera at (x, y, z) looking at (tx, ty, tz) (ring metres)
+   */
   private devCamera(camera: PerspectiveCamera) {
+    if (!DEV) return;
+    const eye = (window as Window & { __chogEye?: number[] }).__chogEye;
+    if (eye && eye.length === 6) {
+      camera.position.set(eye[0], eye[1], eye[2]);
+      camera.lookAt(eye[3], eye[4], eye[5]);
+      return;
+    }
     if (!DEV_CAM) return;
     const f = this.fighters[DEV_CAM === "face1" ? 1 : 0];
     f.headWorld(this.v);
     const s = DEV_CAM === "face1" ? -1 : 1;
     camera.position.set(this.v.x + s * 0.32, this.v.y + 0.06, this.v.z + 1.05);
     camera.lookAt(this.v.x, this.v.y - 0.04, this.v.z);
+  }
+
+  /**
+   * v0.6 power boost (ui/three/boost/BoostFx): fighter i's body centre in world space, written into
+   * `out`: its hips (the torso's pivot) raised to half BOOST_BODY.height over its feet, so the aura's
+   * floor (the centre less half the height) sits under its feet, on the canvas, up on the ropes or
+   * lifted in a slam (never below the canvas). Allocation-free (called in the frame loop).
+   */
+  fighterWorld(i: 0 | 1, out: Vector3): Vector3 {
+    const f = this.fighters[i];
+    f.torso.getWorldPosition(out);
+    out.y = Math.max(BOOST_BODY.height / 2, out.y + BOOST_BODY.height / 2 - OFF_ROPES.hipY * f.root.scale.y);
+    return out;
   }
 
   private counted: WebGLRenderer | null = null;

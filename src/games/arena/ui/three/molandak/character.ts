@@ -3,7 +3,7 @@
  * spines (dark at the root, the tips catching the light) in one purple with the face, and the
  * community art's attitude in an original face: big white eyes with small pupils under heavy,
  * drooping lids (the unbothered half-lidded look), a broad flat muzzle with a wide closed mouth and
- * a small wet nose, and a jockey cap in the racer's silks.
+ * a small wet nose, and a jockey cap in the racer's silks, banded in SIMPCULT (v0.6, capBandGeometry).
  *
  * Body-local axes: +x forward (the snout), +y up, z across. Origin: the body's centre.
  *
@@ -136,6 +136,58 @@ export function bodyGeometry(detail: "high" | "mid"): BufferGeometry {
   parts.push(piece(new SphereGeometry(0.015, 14, 10), PART.gold, { p: [CAP.x - 0.03, CAP.y + 0.08, 0] }));
   const g = mergeGeometries(parts, false)!;
   parts.forEach((p) => p.dispose());
+  g.computeBoundingSphere();
+  return g;
+}
+
+/* ── the SIMPCULT cap band (v0.6) ───────────────────────────────────────────────────────── */
+
+/**
+ * The band round the jockey cap's crown, from its rim up CAP_BAND.top (rad of latitude), standing
+ * CAP_BAND.out proud of the satin (its edges tucked in), in the cap's own transform (so it tips
+ * forward with it). Body space, one geometry for the whole field (Racers.tsx instances it on every
+ * body). It stays inside the quills' cap clearance (0.112 from CAP), so no quill spears it.
+ * u runs once round, clockwise from above: 0.5 over the peak (+x), 0.25 the right side (+z),
+ * 0.75 the left (−z), 0 / 1 the back; so text in it reads left to right from every side.
+ */
+export const CAP_BAND = { top: 0.52, out: 1.035, cols: 64 } as const;
+export function capBandGeometry(): BufferGeometry {
+  const m = new Matrix4().compose(CAP, new Quaternion().setFromEuler(new Euler(0, 0, -0.42)), new Vector3(1.04, 0.86, 0.98));
+  // rows bottom → top: [latitude, radial scale, v]
+  const rows: [number, number, number][] = [
+    [-0.06, 0.985, 0],
+    [0, CAP_BAND.out, 0],
+    [CAP_BAND.top, CAP_BAND.out, 1],
+    [CAP_BAND.top + 0.07, 0.985, 1],
+  ];
+  const N = CAP_BAND.cols;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  const v = new Vector3();
+  for (const [lat, k, vv] of rows)
+    for (let i = 0; i <= N; i++) {
+      const u = i / N;
+      const phi = Math.PI * (1 - 2 * u);
+      v.set(Math.cos(lat) * Math.cos(phi), Math.sin(lat), Math.cos(lat) * Math.sin(phi))
+        .multiplyScalar(0.1 * k)
+        .applyMatrix4(m);
+      pos.push(v.x, v.y, v.z);
+      uv.push(u, vv);
+    }
+  for (let j = 0; j < rows.length - 1; j++)
+    for (let i = 0; i < N; i++) {
+      const a = j * (N + 1) + i;
+      const b = a + 1;
+      const c = a + N + 1;
+      const d = c + 1;
+      idx.push(a, b, c, b, d, c);
+    }
+  const g = new BufferGeometry();
+  g.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute("uv", new BufferAttribute(new Float32Array(uv), 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
   g.computeBoundingSphere();
   return g;
 }

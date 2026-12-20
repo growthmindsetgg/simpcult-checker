@@ -17,6 +17,7 @@ import { FlatShow } from "./FlatShow";
 import { LiveBanner } from "./LiveBanner";
 import { arenaStage } from "./showStore";
 import { fmt, useArenaGame } from "./useArenaGame";
+import { cornerName, cornerOf } from "@/lib/rules/corners";
 import s from "./arena.module.css";
 
 const loadStage = () => import("./three/ArenaStage");
@@ -198,6 +199,8 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
               const chance = g.lineup ? Math.round((e.weight / g.lineup.total) * 1000) / 10 : 0;
               const won = g.phase === "result" && g.last?.winner === i;
               const d = info?.[i];
+              // v0.6: a fight's sides are RED (entrant 0) and BLUE (entrant 1), as in the live room and the 3D ring
+              const corner = cfg.kind === "fight" ? cornerOf(i) : null;
               return (
                 <button
                   key={e.id}
@@ -205,6 +208,7 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
                   role="radio"
                   aria-checked={g.pick === i}
                   className={s.entrant}
+                  data-corner={corner ? i : undefined}
                   data-picked={g.pick === i ? "1" : undefined}
                   data-won={won ? "1" : undefined}
                   disabled={locked}
@@ -213,6 +217,7 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
                     g.setPick(i);
                   }}
                 >
+                  {corner ? <span className={s.cornerTag}>{corner.name}</span> : null}
                   <span className={s.swatch} style={{
                       // fighters share the mascot's fur and differ by their gear, so the gear colour leads
                       background:
@@ -262,8 +267,14 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
                   {cfg.kind === "race" ? "they’re off…" : "fight on…"}
                 </button>
               ) : (
-                <button type="button" className="btn btn-primary btn-lg" disabled={g.pick < 0 || !g.commit || (g.balance ?? 0) < g.stake} onClick={playNow}>
-                  {g.pick < 0 ? verbs.pick : `${cfg.playUnit}: ${fmt(g.stake)} on ${g.lineup?.entrants[g.pick]?.name ?? ""}`}
+                <button
+                  type="button"
+                  className={`btn btn-primary btn-lg ${s.betKey}`}
+                  data-corner={cfg.kind === "fight" && g.pick >= 0 ? g.pick : undefined}
+                  disabled={g.pick < 0 || !g.commit || (g.balance ?? 0) < g.stake}
+                  onClick={playNow}
+                >
+                  {g.pick < 0 ? (cfg.kind === "fight" ? "pick red or blue" : verbs.pick) : `${cfg.playUnit}: ${fmt(g.stake)} on ${cornerName(g.pick, g.lineup?.entrants[g.pick]?.name ?? "", cfg.kind === "fight")}`}
                 </button>
               )}
             </div>

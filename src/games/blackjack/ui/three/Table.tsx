@@ -11,6 +11,8 @@ import { CHIP, DISCARD_POS, FELT, RAIL, SHOE_POS, SHOE_YAW, TRAY } from "./layou
 import { DENOMS, type Kit } from "./kit";
 
 export const LAMP_Y = 1.32;
+/** the "21" sign's x: off to the dealer's right, beside the discard holder (Rig frames its top) */
+export const SIGN_X = -0.66;
 
 /** a tired tube: every nine seconds or so it dips for a few frames */
 function flicker(state: { t: number; base: THREE.Color }, m: THREE.MeshBasicMaterial, dt: number) {
@@ -114,8 +116,9 @@ export function Table({ kit, shadows, idleFlicker }: { kit: Kit; shadows: boolea
         <mesh geometry={shoeCards} material={mat.card} position={[0, 0.0605, 0]} rotation-x={-Math.PI / 2} scale={0.86} />
       </group>
 
-      {/* the dealer's sign: a "21" neon tube in a lacquered box on a brass foot, behind the tray */}
-      <group position={[0, 0, FELT.z0 - 0.1]} rotation-x={-0.12}>
+      {/* the dealer's sign: a "21" neon tube in a lacquered box on a brass foot, at the back left
+          corner (v0.6: the dealer stands where it was, behind the tray), turned to the room */}
+      <group position={[SIGN_X, 0, FELT.z0 - 0.1]} rotation={[-0.12, 0.32, 0, "YXZ"]}>
         <mesh position={[0, 0.135, -0.012]} material={mat.lacquer}>
           <boxGeometry args={[0.36, 0.23, 0.02]} />
         </mesh>

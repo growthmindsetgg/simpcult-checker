@@ -21,7 +21,7 @@
  * for it.
  */
 import { ARENA_GAMES, type ArenaGameId } from "./config";
-import { SCRIPT_VERSION, fightScript, fightScriptV1, fightScriptV3, lineupFor, raceScript, raceScriptV1, raceScriptV3, raceScriptV4, settle, winnerFromDigest, type AnyScript, type Lineup, type Script, type Settlement } from "./engine";
+import { SCRIPT_VERSION, fightScript, fightScriptV1, fightScriptV3, fightScriptV6, lineupFor, raceScript, raceScriptV1, raceScriptV3, raceScriptV4, settle, specialtiesOf, winnerFromDigest, type AnyScript, type Lineup, type Script, type Settlement } from "./engine";
 import { isLiveGame, liveClientSeed, liveLineup, slotInfo } from "./live/schedule";
 
 const enc = new TextEncoder();
@@ -73,9 +73,12 @@ export async function winnerFor(game: ArenaGameId, lineup: Lineup, serverSeed: s
 /**
  * The show for a decided round, from its own HMAC message (never the winner's). `version` picks
  * the generator: the current one for new rounds; 1 or 2 re-derives a script made before (same
- * message, same seed). A stored script says which it is: it carries `v: 2`, `v: 3` or `v: 4`.
- * Versions 3 and 4 change races only; a v3/v4 fight is the v2 fight. v4 races read the lineup's
- * running styles (a v4 lineup: engine.lineupForDerbyV4).
+ * message, same seed). A stored script says which it is: it carries `v: 2`, `v: 3`, `v: 4`, `v: 5`
+ * or `v: 6`. Versions 3 and 4 change races only; a v3/v4 fight is the v2 fight. v4 races read the
+ * lineup's running styles (a v4 lineup: engine.lineupForDerbyV4). Versions 5 and 6 are Chog Fight
+ * v3 and v6 (Chog only; any other fight asked for them is the v2 fight); v6 reads the two fighters'
+ * specialties by their ids (engine.specialtiesOf: config.CHOG_SPECIALTY), never from the lineup's
+ * weights, so the lineup and the winner stay exactly what they are for every version.
  */
 export async function scriptFor(game: ArenaGameId, lineup: Lineup, winner: number, serverSeed: string, clientSeed: string, nonce: number): Promise<Script>;
 export async function scriptFor(game: ArenaGameId, lineup: Lineup, winner: number, serverSeed: string, clientSeed: string, nonce: number, version: number): Promise<AnyScript>;
@@ -84,15 +87,19 @@ export async function scriptFor(game: ArenaGameId, lineup: Lineup, winner: numbe
   const bytes = await sign(`${ARENA_GAMES[game].fairnessVersion}:script:${clientSeed}:${nonce}`);
   const fight = ARENA_GAMES[game].kind === "fight";
   if (version === 1) return fight ? fightScriptV1(bytes, winner) : raceScriptV1(bytes, winner, lineup.entrants.length);
-  // Chog Fight v3 (live Chog rounds from LIVE.chogV3.at); any other fight, and Chog before it, is v2
-  if (fight) return version === 5 && game === "chog-fight" ? fightScriptV3(bytes, winner) : fightScript(bytes, winner);
+  // Chog Fight v3 (version 5, live Chog rounds from LIVE.chogV3.at) and v6 (version 6, from
+  // LIVE.chogV6.at); any other fight, and Chog before them, is v2
+  if (fight) {
+    if (game === "chog-fight" && version === 6) return fightScriptV6(bytes, winner, specialtiesOf(lineup));
+    return version === 5 && game === "chog-fight" ? fightScriptV3(bytes, winner) : fightScript(bytes, winner);
+  }
   if (version === 2) return raceScript(bytes, winner, lineup.entrants.length);
   if (version === 3) return raceScriptV3(bytes, winner, lineup.entrants.length);
   return raceScriptV4(bytes, winner, lineup.entrants.length, lineup.entrants.map((e) => e.style ?? "stalker"));
 }
 
 /** the generator version a stored script came from */
-export const scriptVersionOf = (s: AnyScript): number => (s.v === 5 ? 5 : s.v === 4 ? 4 : s.v === 3 ? 3 : s.v === 2 ? 2 : 1);
+export const scriptVersionOf = (s: AnyScript): number => (s.v === 6 ? 6 : s.v === 5 ? 5 : s.v === 4 ? 4 : s.v === 3 ? 3 : s.v === 2 ? 2 : 1);
 
 export type VerifyInput = {
   game: ArenaGameId;

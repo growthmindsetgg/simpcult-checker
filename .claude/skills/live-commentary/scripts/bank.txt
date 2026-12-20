@@ -597,6 +597,8 @@
 1 {dog} is the live underdog, {fav} the hot favourite.
 
 -- round.first
+2 {Col}, here we go! Round one!
+2 Round one, {col}! Strap in!
 2 Round one! Here we go!
 2 There's the bell! Round one is on!
 2 The opening bell! Let the fireworks begin!
@@ -998,6 +1000,9 @@
 == chog-walkout
 
 -- open
+2 Lights down, {col}! Here we go!
+2 {Col}, hear this crowd? Fight night!
+1 Here we go, {col}. Lights down.
 2 Ladies and gentlemen, it's fight night!
 2 The lights go down… it's fight night!
 1 House lights down. Here we go!
@@ -1106,6 +1111,8 @@
 0 The money says {fav}. {dog} has other plans.
 
 -- round.first
+1 Round one, {col}. Here we go.
+1 And we're under way, {col}.
 1 Round one. Here we go.
 1 There's the opening bell.
 1 And we're under way. Round one.
@@ -1977,10 +1984,797 @@ a running spear
 a thudding spear
 -- move:elbow
 a flying elbow
-an elbow off the top
+a leaping elbow
 -- move:crossbody
 a crossbody
 a flying crossbody
 -- move:knee
 a flying knee
 a jumping knee
+# Chog Fight v6: a move off the top rope ({move} in the flying.top pools; its {shot} adds "off the top")
+-- top:elbow
+a diving elbow
+a flying elbow
+a big elbow drop
+-- top:crossbody
+a diving crossbody
+a flying crossbody
+a crossbody
+-- top:knee
+a diving knee
+a flying knee
+
+# ======================================================================================
+# THE TWO-PERSON BOOTH (v0.6) — play-by-play ("pbp") and the analyst ("colour")
+# The colour.* pools and `throw` are woven into the silences by commentary/booth.ts: the analyst
+# reacts to the call just made, reads the fight in a lull, or answers the play-by-play's hand-over
+# (`throw`, said by the play-by-play, then a colour.read answer). {pbp} and {col} are the booth's
+# own names (COMMENTARY.booth.crew: Dutch and Kat at fight night, Graham and Leon in the pit, Rory
+# and Fiona at the Derby). {spec} is a fighter's specialty, lower case ("striker"), when the roster
+# has one. The analyst never speaks over a big moment and is never at peak.
+# ======================================================================================
+== _new/chog-fight
+
+-- colour.land | needs: a, b, pbp | fires: booth: filler, only when the play-by-play has run long: after an ordinary landed blow ({a} landed it)
+0 Nice shot.
+0 Lovely work from {a}.
+0 That'll score.
+0 Clean.
+0 Sharp from {a}.
+0 Smart shot, {pbp}.
+0 {a} found a home for that.
+0 Nicely timed.
+
+-- colour.defence | needs: pbp | fires: booth: filler, only when the play-by-play has run long: after a slip, a block or a whiff (no name: whose defence it was varies)
+0 Good defence.
+0 Nice head movement.
+0 Read that well.
+0 Slick.
+0 Nothing there.
+0 Well wide.
+0 Good reactions, {pbp}.
+0 Saw it coming.
+
+-- colour.clock | needs: pbp | fires: booth: filler, only when the play-by-play has run long: after the ten-second call
+1 Finish strong!
+1 Big last ten!
+1 Steal the round now!
+1 Empty the tank!
+1 Last chance in this one!
+1 Make it count, {pbp}!
+
+-- boost | needs: a, pbp | fires: boost (commentary/boost.ts): a backer powers {a} up on screen (the aura, the sparks, the crowd); the analyst says it; it powers up the show, never the fight, so never a word about the result or the fighter getting stronger
+2 Whoa, look at {a} light up, {pbp}!
+2 The crowd just powered up {a}! Listen to them!
+2 {a} is glowing! The fans are all in!
+2 Power boost for {a}! This place is shaking!
+2 Look at the aura on {a}!
+2 Boost for {a}! The arena is electric, {pbp}!
+2 Listen to that! The crowd is behind {a}!
+2 {a} just got the full light show!
+2 Sparks everywhere! The crowd loves {a}!
+2 The fans just turned it up for {a}!
+2 Here comes the boost! {a} is lit up!
+2 What a roar for {a}, {pbp}!
+2 The {a} fans are making themselves heard!
+2 Lights, sparks, noise! That's for {a}!
+
+-- throw | needs: col | fires: booth: a lull, the play-by-play hands over (a colour.read answer follows)
+0 {Col}, who's got the edge so far?
+0 What are we seeing out there, {col}?
+0 {Col}, give us the read.
+0 Break it down for us, {col}. Who's doing the better work?
+0 {Col}, how's this one shaping up?
+0 {Col}, who's getting the better of it?
+0 Talk me through it, {col}.
+0 {Col}, what's the story so far?
+0 Expert view, {col}. Who's ahead?
+0 Where are we at, {col}?
+
+-- colour.read | needs: a, b, pbp | fires: booth: the answer to a throw: {a} has done more (landed or HP)
+0 It's {a}, {pbp}.
+0 {a}, for me.
+0 {a}. No question.
+0 {a}, clearly. Cleaner work.
+0 It's {a}, {pbp}. Sharper, busier, cleaner.
+0 {a} has the edge. The work is just crisper.
+0 I like what {a} is doing. Patient, then explosive.
+0 {a}, no question. {b} needs to get busier.
+0 {a} so far. {b} is still searching for the range.
+0 The better work is coming from {a}, {pbp}.
+0 {a} is landing the cleaner shots, and the crowd sees it.
+0 Right now? {a}. But one shot changes everything in here.
+0 {a}. {b} is being far too predictable.
+0 It's {a}'s fight at the moment. {b} has to open up.
+
+-- colour.read.level | needs: a, b, pbp | fires: booth: the answer to a throw: level
+0 Dead even.
+0 Nothing in it, {pbp}.
+0 Level, for me.
+0 Too close to call.
+0 Honestly, {pbp}? Too close to call.
+0 Nothing between them. Genuinely nothing.
+0 Dead even. Whoever lands next takes the momentum.
+0 I can't split them yet, {pbp}.
+0 Even so far. This is anybody's fight.
+0 Razor thin. One exchange could tip it.
+
+-- colour.lull | needs: a, b, pbp | fires: booth: a lull in the action (the analyst fills it)
+0 Both of them are being so patient right now.
+0 This is the chess part of the fight, {pbp}.
+0 One mistake could decide this, and they both know it.
+0 The crowd is getting restless. Somebody let go!
+0 Feints, footwork, and a whole lot of thinking.
+0 Look at the breathing, {pbp}. Both are pacing themselves.
+0 Big respect between these two. Nobody is forcing it.
+0 Reading each other now. A staring contest with gloves on.
+0 The first clean shot here could swing everything.
+0 Lots of looks, not much landing. That changes fast in here.
+0 Both corners are begging for more output.
+0 This is where conditioning starts to tell, {pbp}.
+0 I love this. Pure tension.
+0 Somebody is going to blink first.
+
+-- colour.spec | needs: a, b, pbp, spec | fires: booth: a lull: {a}'s specialty (any the lines below don't cover)
+0 {a} brings the {spec} game tonight, {pbp}.
+0 That's the {spec} in {a} showing through.
+0 {a} is fighting like a true {spec}.
+0 Classic {spec} stuff from {a}.
+0 {b} has to solve the {spec} style of {a}.
+0 {a} is fighting exactly to type, {pbp}. Pure {spec}.
+
+-- colour.spec.striker | needs: a, b, pbp | fires: booth: a lull: {a} is a striker
+0 {a} is a striker through and through, {pbp}.
+0 Light feet, heavy hands. That's the striker in {a}.
+0 {a} wants this standing up. That's home.
+0 Range and timing. Classic striker's game from {a}.
+0 {a} would stand and trade all night if allowed.
+0 Nothing fancy. {a} just wants to land clean.
+
+-- colour.spec.wrestler | needs: a, b, pbp | fires: booth: a lull: {a} is a wrestler
+0 {a} wants this on the mat, {pbp}. That's the wrestler's game.
+0 {a} keeps looking for the legs. Pure wrestler.
+0 {a} is a wrestler first. The strikes are just a way in.
+0 Get {a} in close, and it's a different fight.
+0 The wrestling base on {a} is the real deal.
+0 {b} has to keep this standing. {a} is the wrestler.
+
+-- colour.spec.flyer | needs: a, b, pbp | fires: booth: a lull: {a} is a high-flyer
+0 {a} is the high-flyer, {pbp}. Expect something spectacular.
+0 Keep {a} off the ropes. That's where the magic happens.
+0 {a} fights like gravity is optional.
+0 The athleticism on {a} is ridiculous.
+0 {a} is always one leap away from a highlight.
+0 Pure high-flyer. {a} wants the big moment.
+
+-- colour.spec.brawler | needs: a, b, pbp | fires: booth: a lull: {a} is a brawler
+0 {a} is a brawler, {pbp}. Wants a firefight.
+0 No science with {a}. Just heavy leather.
+0 {a} will take one to give two. Classic brawler.
+0 {a} wants it ugly, and close.
+0 Brawler's instincts. {a} walks through everything.
+0 {b} has to fight smart and stay off the ropes with {a}.
+
+-- colour.spec.technician | needs: a, b, pbp | fires: booth: a lull: {a} is a technician
+0 {a} is a technician, {pbp}. Everything is measured.
+0 Every move from {a} has a purpose.
+0 {a} is picking shots like a surgeon.
+0 Technically, {a} is as clean as they come.
+0 {a} wants to out-think {b}, not out-muscle.
+0 Patience is the weapon for {a}.
+
+-- colour.big | needs: a, b, pbp | fires: booth: after a big shot ({a} landed it on {b})
+1 Oh, flush!
+1 Big shot, {pbp}!
+1 Ooh, that landed!
+0 Heavy, heavy shot.
+1 Right on the chin!
+1 Oh, {b} felt every bit of that one.
+1 That's been coming, {pbp}. {a} set it up beautifully.
+1 Right on the button. {b} has to respect that now.
+1 There's the power everybody talks about.
+1 {a} sat down on that shot. Pure leverage.
+0 Clean, and right down the middle.
+1 {b} never saw that coming, {pbp}.
+1 Big shot. Now {a} has to keep the pressure on.
+0 Heavy hands from {a} tonight.
+1 Oof. That one's going to leave a mark.
+1 The timing on that, {pbp}! Gorgeous.
+0 Short, sharp, and flush.
+1 {b} needs to tighten up after that.
+1 That's a fight-changer if {a} follows up.
+
+-- colour.combo | needs: a, b, pbp | fires: booth: after a combination ({a} landed it)
+1 Beautiful hands!
+0 Lovely work.
+0 Sharp, sharp stuff.
+1 Great combination!
+1 Beautiful combination. Down the middle, then around the guard.
+1 {a} is putting it together now, {pbp}.
+0 That's the volume {a} wanted to show.
+1 Hands, hands, hands! {b} has to get out of there.
+0 Smart. {a} doubles up and changes the angle.
+0 That's the work, {pbp}. Combinations take rounds.
+0 {b} covers up, but those still count.
+1 {a} is letting the hands go, and it's paying off.
+0 Clever. In with the shots, and back out again.
+1 That's lovely work in close from {a}.
+1 {b} has to fire something back there.
+0 That's what {a} has been working towards.
+
+-- colour.control | needs: a, b, pbp | fires: booth: after a control call ({a} has the momentum, still true when said)
+1 All {a} now!
+1 {a} is rolling now!
+0 {a} is cooking.
+1 Momentum's all {a} right now, {pbp}.
+1 {b} needs to change something, and fast.
+1 This is exactly the fight {a} wanted.
+0 {b} can't find an answer to {a} right now.
+1 {b} is taking too much, {pbp}.
+0 {a} is dictating everything now. Pace, range, all of it.
+1 That's the shift, {pbp}. {a} has taken over.
+1 {b} has to weather this, then find a way back.
+0 {a} is fighting with real confidence now.
+1 The crowd can feel it. This is {a}'s fight right now.
+0 {b} looks a step behind everything.
+1 {a} is breaking {b} down, piece by piece.
+
+-- colour.hurt | needs: a, b, pbp | fires: booth: after a hurt call ({a} is the one hurt)
+2 Danger for {a}!
+2 Wobbly legs!
+2 Big trouble for {a}!
+2 Survive this spell, {a}!
+2 Tie up, {a}! Get through it!
+1 Those shots are adding up on {a}, {pbp}.
+2 {b} senses it now! Here comes the pressure!
+1 {a} has to clear the head, and quickly.
+2 Hold on, {a}! Just hold on!
+1 That's the danger zone for {a}.
+1 The legs don't look right on {a}, {pbp}.
+2 Big moment! {a} has to dig deep here!
+1 {a} is running on instinct now.
+
+-- colour.up | needs: a, b, pbp | fires: booth: after the rising ({a} got up, {b} scored the knockdown)
+2 What a chin!
+2 Tough as nails!
+2 Brave, brave fighter!
+2 What heart from {a}! But are the legs there?
+1 {a} is up, but {b} will be all over this.
+2 Up! Now {a} has to survive the next exchange!
+1 Big test now for {a}, {pbp}.
+1 Don't count {a} out yet. That's a tough one.
+1 {b} has to be smart here. No wild swings.
+2 Unbelievable toughness from {a}!
+1 {a} beat the count, but the damage is done.
+1 Look at the eyes, {pbp}. {a} is still in there.
+1 That's a fighter's response from {a}.
+
+-- colour.takedown | needs: a, b, pbp | fires: booth: after a takedown or throw ({a} took {b} down)
+0 Great takedown.
+1 Textbook!
+1 Beautiful slam!
+1 Great level change from {a}. {b} never saw it.
+1 That's the wrestling base showing, {pbp}.
+0 Textbook. Hips in, and down they go.
+1 Now {a} has to do something with it.
+0 {a} timed that perfectly.
+1 That's a statement takedown. {a} can wrestle.
+0 Points in the bank for {a}, {pbp}.
+1 {b} hits the mat hard. That one hurt.
+1 That knocks the wind out of anybody.
+0 Smart wrestling from {a}. Take the air out of {b}.
+1 {a} makes that look so easy.
+
+-- colour.stuffed | needs: a, b, pbp | fires: booth: after a stuffed takedown ({a} stuffed it)
+0 Great sprawl.
+0 Not today.
+0 No chance.
+0 Textbook sprawl.
+0 {a} read that all the way, {pbp}.
+0 Hips back, and that's the end of that.
+1 {a} isn't going anywhere! Brilliant defence.
+0 Telegraphed. {a} saw it coming a mile off.
+0 That's good takedown defence. Stay on the feet.
+0 {a} wants none of the mat tonight.
+0 Lovely balance from {a}.
+
+-- colour.flying | needs: a, b, pbp | fires: booth: after a flying move lands ({a} the flyer; never a top-rope move: colour.top)
+1 Fearless!
+1 Spectacular!
+1 Whoa, airborne!
+1 {a} has no fear at all, {pbp}!
+1 Pure showmanship, and it lands!
+1 The crowd lives for that kind of thing.
+1 Risky, but it paid off for {a}.
+0 That's athleticism nobody can teach.
+1 {b} didn't expect {a} to take flight there.
+1 That's why this is fight night, {pbp}!
+1 What a leap from {a}!
+0 Hang time like that should be illegal.
+1 Off the ropes and right on target!
+
+-- colour.top | needs: a, b, pbp | fires: booth: v6: after a move off the top rope lands ({a} the flyer)
+2 Off the top! Wow!
+2 Wow! Off the top!
+2 Unreal from {a}! Off the top rope!
+2 {a} came off the top like a missile, {pbp}!
+1 The height off the top rope! {b} took all of it!
+2 Off the top! That's the highlight of the night!
+1 Nobody climbs the corner like {a}.
+2 Gravity-defying, {pbp}! Right off the top rope!
+1 Brave doesn't even cover it. Off the top rope!
+1 {a} owned the top rope there.
+1 Top rope, perfect timing, perfect landing.
+
+-- colour.wipeout | needs: a, b, pbp | fires: booth: after a flying move misses ({a} the flyer, {b} moved)
+1 Ouch.
+0 Big miss.
+1 That had to hurt.
+1 That's the risk of going airborne, {pbp}.
+1 Ouch. {a} paid for that one.
+0 {b} just stepped aside and let gravity work.
+1 All that hang time, and nobody home!
+0 Big gamble from {a}, and it didn't come off.
+0 {a} will feel that landing tomorrow.
+
+-- colour.nearFall | needs: a, b, pbp | fires: booth: after a kick-out at two ({a} kicked out, {b} covered)
+2 So close!
+2 What heart!
+2 Unbelievable!
+2 I thought that was it, {pbp}!
+2 {a} is still in this! What heart!
+2 How did {a} kick out of that?
+1 {b} must be wondering what it takes.
+2 So close! The whole place thought it was done!
+1 {a} refuses to stay down, {pbp}.
+2 Kicked out! The crowd can't believe it!
+1 That's pure survival from {a}.
+
+-- colour.nearFall.one | needs: a, b, pbp | fires: booth: after a kick-out at one
+1 Not yet.
+1 Way too early!
+0 Nowhere near.
+1 Way too early for that cover, {pbp}.
+1 {a} was never staying down for that.
+0 That's a statement kick-out. Not even close.
+1 {b} needs more damage before going for the pin.
+0 Barely a one. {a} still has plenty left.
+1 Too soon! {a} shrugs that off.
+
+-- colour.round.kd | needs: a, b, pbp | fires: booth: after a round's bell, the round {a}'s with a knockdown
+1 That knockdown makes it a big round for {a}.
+0 {b} has to regroup in the corner. Clear the head.
+0 Huge round for {a}, {pbp}. The knockdown changes everything.
+0 {b} needs this break more than anybody.
+1 Ten-eight round, easily. {a} was all over it.
+0 {b} gets a moment to reset. It needs to be a good one.
+
+-- colour.round.edge | needs: a, b, pbp | fires: booth: after a round's bell, the round {a}'s
+0 I had that round for {a}. Cleaner shots, better work.
+0 Good round for {a}, {pbp}. {b} needs a better answer.
+0 {a} edges that one. The heavier work made the difference.
+0 {b} has to come out quicker in the next.
+0 That's {a}'s round. The question is what {b} changes.
+0 Effective round from {a}. Nothing wasted.
+0 {a} banks that one, {pbp}.
+0 Clear enough for {a}. The crowd saw it too.
+
+-- colour.round.even | needs: a, b, pbp | fires: booth: after a round's bell, too close to call
+0 Tough round to score, {pbp}. I could see it either way.
+0 Nothing in that one. Both had their moments.
+0 Coin-flip round. The next one matters.
+0 Even round. Somebody has to take a risk soon.
+0 Close, close round. The corners will want more.
+0 Honestly? I had it level, {pbp}.
+
+-- colour.taunt | needs: a, b, pbp | fires: booth: after a taunt ({a} taunted)
+1 Oh, cocky!
+1 Love the swagger!
+1 Oh, {a} is enjoying this!
+0 Bit of showboating. {b} will remember that.
+1 {a} is playing to the crowd, and they love it!
+0 Careful, {a}. That's how fighters get caught.
+1 Confidence is sky high for {a}, {pbp}.
+0 That's gamesmanship. Get inside the head of {b}.
+
+-- flying.climb | needs: a, b | fires: v6: a fighter climbs the corner for a move off the top (before contact; only with top)
+2 Going up top!
+2 Up top!
+2 {a} is going up top!
+2 Up top goes {a}!
+2 {a} climbs the corner!
+2 {a} heads up top!
+2 Up top! {a} is climbing!
+2 {a} is on the top rope!
+2 Look out, up top!
+
+-- flying.top | needs: a, b, move | fires: v6: a move off the top rope lands (not a knockdown, the KO, or straight into a cover)
+3 Off the top! {a} crashes down!
+3 From the top rope! {Move}!
+3 {a} leaps off the top! {Move}!
+3 Off the top! Direct hit!
+3 Bombs away! {a} off the top!
+3 Sky high! {a} off the top rope!
+3 {a} flies off the top! Right on target!
+3 Off the top! {b} gets flattened!
+3 Off the top rope! What a leap!
+3 Up top, and down! {a} lands it!
+
+-- flying.top.cover | needs: a, b, move | fires: v6: a move off the top rope lands and the cover comes straight after
+3 Off the top! And the cover!
+3 Off the top! {a} covers!
+3 {Move} off the top! Cover!
+3 Top rope! Cover!
+3 Off the top, and {a} hooks the leg!
+3 Flying off the top! Cover!
+
+-- flying.top.miss | needs: a, b | fires: v6: a move off the top rope misses or is dodged ({a} the flyer)
+2 Off the top, and nobody home!
+2 {a} dives off the top and finds only canvas!
+2 {b} moves! {a} crashes down off the top!
+2 All that height off the top rope, and nothing!
+2 Off the top, and {b} rolls away!
+2 Off the top rope! No target! {a} misses!
+
+== _new/moncock-fight
+
+-- colour.land | needs: a, b, pbp | fires: booth: filler, only when the play-by-play has run long: after an ordinary landed blow ({a} landed it)
+0 Good shot.
+0 Nicely placed.
+0 That'll register.
+0 Well placed, {pbp}.
+0 Tidy work from {a}.
+0 {a} picks that one well.
+0 Sensible punch.
+
+-- colour.defence | needs: pbp | fires: booth: filler, only when the play-by-play has run long: after a slip, a block or a whiff
+0 Good defence.
+0 Nice head movement.
+0 Well read.
+0 Slipped nicely.
+0 Nothing there.
+0 Good feet, {pbp}.
+
+-- colour.clock | needs: pbp | fires: booth: filler, only when the play-by-play has run long: after the ten-second call
+0 Ten seconds. Finish well.
+0 Close the round well.
+0 Last ten. Make it count.
+0 Bank the round now.
+0 Finish the round strongly, {pbp}.
+
+-- boost | needs: a, pbp | fires: boost (commentary/boost.ts): a backer powers {a} up on screen; the analyst says it, measured; the show only, never the fight
+1 The pit has come alive for {a}, {pbp}.
+1 The crowd in the pit is behind {a}.
+1 A boost for {a}. The supporters are making noise.
+1 {a} has the backing of the pit now.
+1 The {a} supporters are in good voice, {pbp}.
+1 There's the boost for {a}. What an atmosphere.
+1 The pit lights up for {a}. The crowd wants more.
+1 The supporters have spoken. {a} is glowing.
+1 That's a lot of noise for {a}.
+1 A proper roar for {a} there.
+1 The pit is on its feet for {a}.
+1 Plenty of support for {a} tonight, {pbp}.
+1 Hear that, {pbp}? That's all for {a}.
+
+-- throw | needs: col | fires: booth: a lull, the play-by-play hands over (a colour.read answer follows)
+0 How's it scoring, {col}?
+0 {Col}, who's doing the better work?
+0 {Col}, what's the picture?
+0 {Col}, who's controlling this?
+0 {Col}, how are the cards looking?
+0 Talk us through it, {col}.
+0 {Col}, where's the edge?
+0 What's catching the eye, {col}?
+0 {Col}, is anybody pulling ahead?
+
+-- colour.read | needs: a, b, pbp | fires: booth: the answer to a throw: {a} has done more
+0 {a}, for me.
+0 {a}, narrowly.
+0 {a}. The cleaner work.
+0 It's {a}, {pbp}.
+0 {a}, {pbp}. The cleaner work, the better feet.
+0 I'd give the edge to {a}. More accurate, more patient.
+0 {a} is boxing the better fight so far.
+0 {a} has been more effective. {b} needs to let the hands go.
+0 It's {a} on my card. Steady, sensible work.
+0 {a}. Simple as that. Better shot selection.
+0 {a} is in charge of the range, {pbp}.
+0 The better work is coming from {a}. Not by much.
+
+-- colour.read.level | needs: a, b, pbp | fires: booth: the answer to a throw: level
+0 Level, I'd say.
+0 Even, {pbp}.
+0 Too close to split.
+0 Too close to split, {pbp}. Genuinely level.
+0 Nothing between them. A proper contest.
+0 Even, I'd say. One good spell takes it.
+0 I can't separate them yet.
+0 It's level. The next clean shot gets the edge.
+0 Honestly? It's anybody's.
+
+-- colour.lull | needs: a, b, pbp | fires: booth: a lull in the action
+0 Very tactical. Both are respecting the power.
+0 It's a thinking fight at the moment, {pbp}.
+0 Feet, feints, and patience. Proper boxing.
+0 The pit has gone quiet. Everyone's waiting.
+0 Neither wants to lead. That suits a counter-puncher.
+0 This is where the fitness work pays off.
+0 Lots of feinting, very little committing.
+0 Good discipline from both corners.
+0 They're reading each other now. Very cagey.
+0 One clean shot changes the shape of this fight.
+0 Fights like this are decided in the small moments.
+0 Both are working behind the guard, waiting.
+
+-- colour.spec | needs: a, b, pbp, spec | fires: booth: a lull: {a}'s specialty
+0 {a} brings the {spec} style, {pbp}. It shows.
+0 That's the {spec} in {a}. Very disciplined.
+0 {a} is a true {spec}, and it's on show tonight.
+0 Classic {spec} work from {a}.
+0 {b} has to solve the {spec} style of {a}.
+0 {a} is boxing exactly to type. Pure {spec}.
+
+-- colour.big | needs: a, b, pbp | fires: booth: after a big shot ({a} landed it on {b})
+0 Good shot.
+0 Lovely punch.
+0 Clean.
+0 That landed, {pbp}.
+0 Short and straight. That's why it landed.
+0 That's the shot {a} has been setting up, {pbp}.
+0 {b} felt that one. The legs dipped.
+0 Textbook. Feet set, and right through the target.
+0 {b} has to respect that power now.
+0 Perfect timing. {b} was caught coming in.
+0 That's experience, {pbp}. {a} waited for it.
+0 Good punch. {a} turned the shoulder over on that.
+0 {b} dropped the hands for a moment, and paid for it.
+0 That one will register on the cards.
+
+-- colour.combo | needs: a, b, pbp | fires: booth: after a combination ({a} landed it)
+0 Nice work.
+0 Lovely hands.
+0 Tidy.
+0 Lovely combination. In and out, nicely done.
+0 {a} is starting to put punches together, {pbp}.
+0 That's the variety {a} needs.
+0 Good hands. {b} is having to cover up.
+0 Fluent from {a}. That's the work of a proper boxer.
+0 Busy and accurate. Then gone.
+0 {a} is finding the rhythm now.
+0 That's what the corner has been asking for, {pbp}.
+
+-- colour.control | needs: a, b, pbp | fires: booth: after a control call ({a} has the momentum, still true when said)
+0 {a} is in charge.
+0 Composed stuff from {a}.
+0 Lovely distance control from {a} now.
+0 That's ring generalship, {pbp}. {a} is running this.
+0 {b} has to find a way inside. Nothing is working at range.
+0 {a} has settled into this fight. Very composed.
+0 {a} is setting the pace, and {b} is following.
+0 {b} needs to change something before this gets away.
+0 {a} is boxing smart. Hit, and don't get hit.
+0 Patient pressure from {a}. {b} is running out of ideas.
+
+-- colour.hurt | needs: a, b, pbp | fires: booth: after a hurt call ({a} is the one hurt)
+1 Danger for {a} now.
+1 Hurt. Tie up now.
+1 Trouble for {a}.
+1 {a} has to hold now. Smother everything.
+1 That's a dangerous moment for {a}, {pbp}.
+1 {a} needs to clear the head. Clinch, move, survive.
+1 {b} has to be patient here. No wild swings.
+1 This is the test for {a}, {pbp}.
+1 {a} knows the danger here.
+
+-- colour.up | needs: a, b, pbp | fires: booth: after the rising ({a} got up, {b} scored the knockdown)
+1 Gutsy.
+1 Good recovery.
+1 Resilient stuff.
+1 Brave.
+1 Tough customer.
+1 Brave, but hurt.
+1 {a} beat the count, but those legs aren't right.
+1 Now we find out what {a} is made of, {pbp}.
+1 {b} can't get careless now. Measured pressure.
+1 Brave from {a}. The question is what's left.
+1 {a} is up. The referee takes a long look.
+1 Good recovery. {a} needs to tie up and buy time.
+
+-- colour.round.kd | needs: a, b, pbp | fires: booth: after a round's bell, the round {a}'s with a knockdown
+0 A ten-eight round for {a}, {pbp}. That knockdown is gold.
+0 {b} needs this rest. Badly.
+0 The knockdown makes it {a}'s round, no argument.
+0 {b} has to reset in the corner. That was a hard round.
+0 {a} has the big round in the bank now.
+0 That changes the shape of the fight, {pbp}.
+
+-- colour.round.edge | needs: a, b, pbp | fires: booth: after a round's bell, the round {a}'s
+0 I had that one for {a}. Cleaner work throughout.
+0 {a} edges it. The better punches, the better feet.
+0 Close, but {a} did the cleaner work, {pbp}.
+0 {b} needs more output in the next.
+0 A good, professional round from {a}.
+0 That's {a}'s round on my card.
+0 {a} won that round with the cleaner work.
+
+-- colour.round.even | needs: a, b, pbp | fires: booth: after a round's bell, too close to call
+0 Very hard to split them, {pbp}. I had it even.
+0 Could go either way, that one.
+0 Nothing in it. Both had good spells.
+0 Even round. The next one could decide a lot.
+0 Honestly, I couldn't separate them.
+0 A round for the purists. Very little between them.
+
+-- colour.taunt | needs: a, b, pbp | fires: booth: after a taunt ({a} crowed)
+0 Cheeky.
+0 Bit of theatre.
+0 A bit of showboating there. The crowd enjoys it.
+0 {a} is feeling confident, {pbp}.
+0 Careful. That's exactly how boxers get caught.
+0 {a} is trying to get inside the head of {b}.
+0 The crow from {a}! Pure theatre.
+0 That'll annoy {b}.
+
+== _new/molandak-race
+
+-- throw | needs: col | fires: booth: a lull before the final turn, the caller hands over (a colour.read answer follows)
+0 {Col}, how's this one shaping?
+0 What do we make of the pace, {col}?
+0 {Col}, who's travelling best?
+0 {Col}, any early clues?
+0 {Col}, who catches the eye?
+0 {Col}, who looks good so far?
+
+-- colour.read | needs: a, b, pbp | fires: booth: the answer to a throw: {a} leads by a length and a half or more (still true when said)
+0 {a}, {pbp}. Travelling well.
+0 {a}, for me.
+0 {a} looks the one to catch, {pbp}. Travelling beautifully.
+0 Hard to fault {a} so far. Very smooth.
+0 {a} is in control of the pace, and that's dangerous.
+0 {a} has everything going right at the moment.
+0 I like the way {a} is going. Very relaxed.
+0 {a} is setting it up nicely, but it's a long way home.
+
+-- colour.read.level | needs: a, b, pbp | fires: booth: the answer to a throw: the top two close
+0 Wide open, {pbp}.
+0 Anybody's race.
+0 Too close to call yet, {pbp}. Plenty to unfold.
+0 It's wide open. Nobody has a real advantage.
+0 Tight. Anybody's race from here.
+0 Honestly, {pbp}? I wouldn't split them yet.
+0 Nobody has shaken anybody off yet.
+0 Close, and nobody wants to blink first.
+
+-- colour.lull | needs: a, b, pbp | fires: booth: a lull before the final turn, at any margin and on any lap (so nothing about how close it is or how far there is to go)
+0 Lovely rhythm in this race, {pbp}.
+0 The pace looks honest to me.
+0 Somebody will have to make a move soon.
+0 {a} sets the standard here, {pbp}.
+0 The ground is riding well today, {pbp}.
+0 Lovely to watch. Nobody is wasting a stride.
+0 Who has the most left? That's the question now.
+0 All eyes on {a}, {pbp}. The one to catch.
+
+-- colour.early | needs: a, b, pbp | fires: booth: after the early pace call ({a} quickest away)
+0 Good start from {a}, {pbp}. Nicely away.
+0 {a} jumped well. That's half the battle here.
+0 Lovely early speed from {a}.
+0 {a} wants to be handy. Sensible.
+0 Plenty of time yet. Long way to go, {pbp}.
+0 Clean start. Nobody lost ground there.
+
+-- colour.lead | needs: a, b, pbp | fires: booth: after a lead change before the final turn ({a} the new leader, {b} the old)
+1 Bold move from {a}, {pbp}. Going early.
+1 {a} wasn't waiting around for anybody.
+0 Interesting. {a} has decided to make this a test.
+1 That'll sting for {b}.
+0 Tactically, that's a brave decision from {a}.
+1 {a} is in the mood today.
+0 There's a long way to go, but {a} looks keen.
+1 Now we've got a race, {pbp}!
+
+-- colour.lead.fav | needs: a, b, pbp | fires: booth: after the favourite's first lead before the final turn
+1 That's the favourite doing what favourites do.
+0 {a} came in as the favourite for a reason, {pbp}.
+1 The money looks right so far. {a} is travelling well.
+0 {a} is the one to catch now.
+1 The favourite hits the front, and it looks easy.
+0 Class is showing, {pbp}.
+
+-- colour.lead.outsider | needs: a, b, pbp | fires: booth: after an outsider's first lead before the final turn
+1 What a run from {a}, {pbp}! Look now!
+1 What a story this could be for {a}!
+0 Big price, big heart. {a} is having a go.
+1 Nobody fancied {a}, and here we are.
+0 {a} has nothing to lose. Why not go for it?
+1 The outsider is having a real go, {pbp}!
+
+-- colour.move | needs: a, pbp | fires: booth: after a run from the back before the final turn
+1 {a} is getting into this now, {pbp}.
+0 Nicely timed. {a} was biding time back there.
+1 That's a dangerous run from {a}.
+0 {a} has been saving something.
+1 No surprise to me, {pbp}. {a} was waiting.
+0 {a} has picked off a few there. Smooth.
+
+-- colour.gap | needs: a, b, pbp | fires: booth: after the leader goes clear (still leading when said)
+0 {a} is stretching this out, {pbp}.
+0 That's a proper tempo {a} is setting.
+0 The question is whether {a} can keep this up.
+0 {a} has turned this into a test of stamina.
+1 {a} is pulling clear and loving it.
+0 Brave tactics. {a} is daring anybody to follow.
+
+-- colour.surge | needs: a, pbp | fires: booth: after a late surge before the final turn
+1 {a} has been saving that, {pbp}!
+1 Oh, {a} is finishing strongly here.
+1 That's a big turn of foot from {a}.
+1 {a} still has plenty in the tank.
+1 Here comes the late charge from {a}!
+0 {a} timed that run nicely.
+
+-- colour.fade | needs: a, b, pbp | fires: booth: after a contender fades before the final turn ({a} fading)
+0 {a} has run out of petrol, {pbp}.
+0 That's the early effort catching up with {a}.
+0 No more gears for {a}, {pbp}.
+0 Tough luck for {a}. The legs have gone.
+0 {a} gave it everything, but that's empty now.
+0 The tank is empty on {a}, I'm afraid.
+
+== _new/chog-walkout
+
+# (the walk-out is full: no room is woven in; the analyst's word on a fighter takes the billing
+# slot now and then when the fighter has a specialty, and the red corner's in an even fight. Each
+# line 2.8 s at most with two-word names, like the billing lines.)
+-- colour.walk | needs: a, b, pbp | fires: booth: an even fight, as red walks the aisle with no specialty: how {a} looks
+1 {a} looks loose and ready, {pbp}.
+1 Total focus from {a}.
+1 {a} has trained for this moment.
+1 What swagger! {a} wants this.
+1 {a} walks out like it's home.
+1 Calm eyes. {a} is ready.
+1 The crowd loves {a}, {pbp}.
+1 {a} is soaking all of this up.
+
+-- colour.spec | needs: a, b, pbp, spec | fires: booth: the billing slot: {a}'s specialty (any the lines below don't cover)
+1 {a} brings the {spec} style tonight.
+1 A true {spec}, {pbp}. That's {a}.
+1 The {spec} label fits {a} perfectly.
+1 Classic {spec}, that's {a}.
+1 {a} the {spec}. That's the danger.
+
+-- colour.spec.striker | needs: a, b, pbp | fires: booth: the billing slot: {a} is a striker
+1 {a} is a striker. Heavy hands.
+1 Pure striker, {a}. Fireworks!
+1 {a} wants this on the feet.
+1 {a} hits hard, and hits often.
+1 Everything {a} does starts with the hands.
+
+-- colour.spec.wrestler | needs: a, b, pbp | fires: booth: the billing slot: {a} is a wrestler
+1 {a} is a wrestler. Expect takedowns.
+1 Wrestler, {pbp}. {a} wants the mat.
+1 Get close to {a}, and it's trouble.
+1 Takedowns and slams. That's {a}.
+1 {a} lives on the mat, {pbp}.
+
+-- colour.spec.flyer | needs: a, b, pbp | fires: booth: the billing slot: {a} is a high-flyer
+1 {a} flies, {pbp}. Expect big leaps!
+1 High-flyer. {a} takes the big risks.
+1 Gravity is optional for {a}.
+1 {a} lives for the big leap.
+1 The air show is {a}, {pbp}.
+
+-- colour.spec.brawler | needs: a, b, pbp | fires: booth: the billing slot: {a} is a brawler
+1 {a} brawls, {pbp}. Wants a firefight.
+1 Toe to toe is where {a} lives.
+1 Brawler. {a} likes it ugly.
+1 Heavy shots, no science. That's {a}.
+1 {a} wants a war tonight, {pbp}.
+
+-- colour.spec.technician | needs: a, b, pbp | fires: booth: the billing slot: {a} is a technician
+1 {a} is a technician. Pure precision.
+1 Clean, precise, patient. That's {a}.
+1 {a} out-thinks people for a living.
+1 Technician, {pbp}. {a} wastes nothing.
+1 {a} fights like a chess player.

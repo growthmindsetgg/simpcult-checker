@@ -6,7 +6,7 @@
  * browser verifier and the RTP sim run this exact code. (The one clock read: a payout asked for
  * without the round's time is priced by the rule in force now; see winOf.)
  */
-import { ARENA_GAMES, CHOG_V3, DERBY_V4, DERBY_V4_ROSTER, EXACT_PAYOUT_AT, FORM_SPREAD, MIN_MULTIPLIER, TARGET_RTP, type ArenaGameId, type Contestant, type RunStyle } from "./config";
+import { ARENA_GAMES, CHOG_V3, CHOG_V6, DERBY_V4, DERBY_V4_ROSTER, EXACT_PAYOUT_AT, FORM_SPREAD, MIN_MULTIPLIER, TARGET_RTP, specialtyOf, type ArenaGameId, type ChogSpecialty, type ChogStyleV6, type Contestant, type RunStyle } from "./config";
 
 export type Entrant = {
   id: string;
@@ -350,11 +350,19 @@ export type FightEventV3 =
   /** `by` covers the downed other; the ref counts to `count` (1 or 2 = a kick-out, 3 = the pin, the end) */
   | { k: "pin"; at: number; d: number; by: number; count: 1 | 2 | 3 }
   /** `by` climbs the ropes and dives: contact HIT_AT through the beat, like a strike; `ko` ends it */
-  | { k: "flying"; at: number; d: number; by: number; kind: FlyingKind; out: StrikeOutcome; dmg: number; down?: true; ko?: true };
+  | { k: "flying"; at: number; d: number; by: number; kind: FlyingKind; out: StrikeOutcome; dmg: number; down?: true; ko?: true; /** v6: climbed the corner and leapt from the top rope (never set before v6) */ top?: true };
 export type FightRoundV3 = { ms: number; events: FightEventV3[] };
+/**
+ * A Chog Fight v3 script: v 5 (fightScriptV3) or, from LIVE.chogV6.at, v 6 (fightScriptV6: the
+ * same format, the fighters' specialties shaping the moves and the ending, top-rope flying moves
+ * with `top`). Everything that plays a v5 script plays a v6 one (ui/timeline.ts: plan.v3 for both,
+ * plan.v6 for v6 alone).
+ */
 export type FightScriptV3 = {
   kind: "fight";
-  v: 5;
+  v: 5 | 6;
+  /** v6 only: each fighter's specialty (lineup order; config.CHOG_SPECIALTY by its id) */
+  spec?: [ChogSpecialty, ChogSpecialty];
   story: FightStory;
   /** 1–3 rounds: a fight stopped early has fewer */
   rounds: FightRoundV3[];
@@ -1096,6 +1104,438 @@ function buildRoundV3(r: Rand, pl: RoundPlanV3, story: FightStory, ri: number, w
   const seq: FightEventV3[][] = units.map((u) => u.beats);
   for (const f of fillers) seq.splice(r.int(0, seq.length), 0, f);
   // the remainder goes to footwork (before the finish) so the round ends on its bell or its finish
+  const rest = target - used;
+  if (rest >= 500) seq.push([{ k: "circle", at: 0, d: rest }]);
+  else open.d += rest;
+  const flat: FightEventV3[] = [];
+  for (const e of [open, ...seq.flat(), ...finish]) {
+    const prev = flat[flat.length - 1];
+    if (prev && prev.k === "circle" && e.k === "circle") prev.d += e.d;
+    else flat.push(e);
+  }
+  let t = 0;
+  for (const e of flat) {
+    e.at = t;
+    t += e.d;
+  }
+  return { ms: t, events: flat };
+}
+
+/* ── fights (v6: Chog Fight v6, script version 6) ─────────────────────────────────────────── */
+/*
+ * v3's format (CHOG_V3, V3_PATTERNS, the cards, the finish timing) with each fighter's specialty
+ * (config.CHOG_V6) shaping its own moves and the winner's deciding how the win comes. A new
+ * generator beside v5's, which stays exactly as it was (fightScriptV3 / buildRoundV3). Every table
+ * and inline chance here is a derivation input of v6 rounds: change any of them only behind a new
+ * script version and cutover; chog-v6.test.ts pins v6.
+ */
+
+/** the specialties of a Chog lineup's two fighters, by id (config.CHOG_SPECIALTY; an unknown id fights as CHOG_SPECIALTY_DEFAULT) */
+export const specialtiesOf = (lineup: Lineup): [ChogSpecialty, ChogSpecialty] => [specialtyOf(lineup.entrants[0]?.id ?? ""), specialtyOf(lineup.entrants[1]?.id ?? "")];
+
+/** landed() with a specialty's own blow mix (cumulative jab / hook / kick, the rest slams) */
+function landedV6(r: Rand, n: number, budget: number, mix: readonly [number, number, number]): { kind: BlowKind; dmg: number }[] {
+  if (n <= 0 || budget <= 0) return [];
+  n = Math.min(n, budget);
+  const kinds = Array.from({ length: n }, (): BlowKind => {
+    const x = r.u();
+    return x < mix[0] ? "jab" : x < mix[1] ? "hook" : x < mix[2] ? "kick" : "slam";
+  });
+  const nom = kinds.map((k) => r.int(NOMINAL[k][0], NOMINAL[k][1]));
+  const sum = nom.reduce((a, x) => a + x, 0);
+  const dmg = nom.map((x) => Math.max(1, Math.floor((x * budget) / sum)));
+  let left = budget - dmg.reduce((a, x) => a + x, 0);
+  for (let i = 0; left !== 0; i = (i + 1) % n) {
+    if (left > 0) {
+      dmg[i]++;
+      left--;
+    } else if (dmg[i] > 1) {
+      dmg[i]--;
+      left++;
+    }
+  }
+  return kinds.map((kind, i) => ({ kind, dmg: dmg[i] }));
+}
+
+/** the shots a stuffed takedown can be (a sprawl, a duck): the specialty's own odds over these */
+const shotOdds = (t: Readonly<Record<TakedownKind, number>>, kinds: readonly TakedownKind[]): Record<string, number> => Object.fromEntries(kinds.map((k) => [k, t[k]]));
+
+/**
+ * Chog Fight v6: fightScriptV3's fight, shaped by the two fighters' specialties (`spec`, lineup
+ * order: engine.specialtiesOf). The winner is given (fair.winnerFor, from the lineup's weights);
+ * its specialty draws how it wins (CHOG_V6.style[...].ending) and in which round, then everything
+ * is planned exactly as v5 plans it (the story, the round pattern, the HP each fighter deals in
+ * each round, the cards), and each fighter's specialty decides what that damage is made of: the
+ * takedowns and throws, the ground-and-pound, the covers, the flying moves (and how many come off
+ * the top rope, `top`), the sprawls, the blows and the combinations, what it throws that lands
+ * nothing. Same digest, same seed rule: it never feeds back into who won.
+ */
+export function fightScriptV6(bytes: Uint8Array, winner: number, spec: readonly [ChogSpecialty, ChogSpecialty]): FightScriptV3 {
+  const r = rand(bytes);
+  const w = winner;
+  const l = 1 - winner;
+  const S: readonly [ChogStyleV6, ChogStyleV6] = [CHOG_V6.style[spec[0]], CHOG_V6.style[spec[1]]];
+  const W = S[w];
+  // the ending first (the winner's specialty), then everything else around it
+  const how = weighted(r, W.ending);
+  const R = how === "decision" ? FIGHT_FORMAT.rounds : 1 + weightedIndex(r, how === "ko" ? W.koRound : W.pinRound);
+  const breaks = Array.from({ length: R - 1 }, () => r.int(CHOG_V3.breakMs[0], CHOG_V3.breakMs[1]));
+  const story = r.pick(STORY_KEYS);
+  const split = how === "decision" && r.chance(CHOG_V3.split[story]);
+  const pats = V3_PATTERNS[story];
+  const pattern = r.pick(split ? pats.split : pats.unanimous);
+  const { roundMs } = CHOG_V3;
+  const finishAt = R === 1 ? CHOG_V3.finishAt.first : CHOG_V3.finishAt.later;
+
+  // the damage each fighter deals, round by round (as v5)
+  const plans: RoundPlanV3[] = [];
+  let lost: [number, number] = [0, 0];
+  for (let ri = 0; ri < R; ri++) {
+    const [who, type] = pattern[ri];
+    const rw = who === "w" ? w : l;
+    const deal: [number, number] = [0, 0];
+    let kd: RoundPlanV3["kd"] = null;
+    const finishing = how !== "decision" && ri === R - 1;
+    if (type === "k") kd = { by: rw, dmg: r.int(14, 18) };
+    if (finishing) {
+      deal[l] = kd && kd.by === l ? kd.dmg + r.int(3, 8) : r.int(3, 10);
+      const left = 100 - lost[l];
+      deal[w] = how === "ko" ? left : left - r.int(6, 22);
+      const target = Math.round(roundMs * (finishAt[0] + (finishAt[1] - finishAt[0]) * r.u()));
+      const finish: RoundPlanV3["finish"] = how === "ko" ? { how: "ko", dmg: Math.min(left - 10, ri === 2 ? r.int(13, 20) : r.int(16, 26)), flying: r.chance(W.koFly) } : { how: "pin" };
+      plans.push({ deal, kd, finish, target });
+    } else {
+      if (type === "k") {
+        deal[rw] = kd!.dmg + r.int(3, 8);
+        deal[1 - rw] = r.int(3, 9);
+      } else {
+        const base = type === "x" ? r.int(4, 10) : r.int(8, 14);
+        deal[rw] = base + (type === "x" ? r.int(9, 15) : r.int(1, 4));
+        deal[1 - rw] = base;
+      }
+      plans.push({ deal, kd, finish: null, target: roundMs });
+    }
+    lost = [lost[0] + deal[1], lost[1] + deal[0]];
+  }
+  if (how === "decision") {
+    const margin = lost[l] - lost[w];
+    if (margin < 3) {
+      const ri = pattern.findIndex(([who, type]) => who === "w" && type !== "c");
+      plans[ri].deal[w] += 3 - margin + r.int(0, 3);
+    }
+  }
+
+  const rounds: FightRoundV3[] = plans.map((pl, ri) => buildRoundV6(r, pl, story, ri, w, S));
+  const end: FightEndV3 = how === "decision" ? { how: "decision", ...cardsOf(r, rounds, split, w) } : { how, round: R };
+
+  const blows: Blow[] = [];
+  const hp: [number, number] = [100, 100];
+  for (const rd of rounds)
+    for (const e of rd.events) {
+      const dmg = (e.k === "strike" || e.k === "flying" || e.k === "takedown") && e.out === "hit" ? e.dmg : e.k === "ground" ? e.dmg : 0;
+      if (!dmg || !("by" in e)) continue;
+      hp[1 - e.by] = Math.max(0, hp[1 - e.by] - dmg);
+      blows.push({ by: e.by, power: dmg, kind: e.k === "strike" ? e.kind : e.k === "flying" ? "kick" : e.k === "takedown" ? "slam" : "hook" });
+    }
+  return { kind: "fight", v: 6, spec: [spec[0], spec[1]], story, rounds, breaks, end, hp, blows };
+}
+
+/** a v6 decision's cards, scored from the rounds as fought: v5's rule (fightScriptV3) exactly */
+function cardsOf(r: Rand, rounds: readonly FightRoundV3[], split: boolean, w: number): { cards: [number, number][]; split?: true } {
+  const l = 1 - w;
+  const scored = rounds.map((rd) => scoreRound(rd.events));
+  const total = (flips: ReadonlySet<number>): [number, number] => {
+    const t: [number, number] = [0, 0];
+    scored.forEach((s, i) => {
+      const sc = flips.has(i) ? ([s.score[1], s.score[0]] as const) : s.score;
+      t[0] += sc[0];
+      t[1] += sc[1];
+    });
+    return t;
+  };
+  const forW = (c: [number, number]) => c[w] > c[l];
+  const forL = (c: [number, number]) => c[l] > c[w];
+  let cards: [number, number][] = [];
+  let isSplit = false;
+  if (split) {
+    const close = scored.findIndex((s) => s.close && s.win === w);
+    const dissent = close >= 0 ? total(new Set([close])) : null;
+    if (dissent && forL(dissent) && forW(total(new Set()))) {
+      const at = r.int(0, 1);
+      const fair = total(new Set());
+      cards = [fair, fair];
+      cards.splice(at, 0, dissent);
+      isSplit = true;
+    }
+  }
+  if (!isSplit) {
+    for (let j = 0; j < 3; j++) {
+      const flips = new Set<number>();
+      scored.forEach((s, i) => {
+        if (!s.close || !r.chance(0.35)) return;
+        flips.add(i);
+        if (!forW(total(flips))) flips.delete(i);
+      });
+      cards.push(total(flips));
+    }
+    if (!cards.every(forW)) cards = [total(new Set()), total(new Set()), total(new Set())];
+  }
+  return { cards, ...(isSplit ? { split: true as const } : {}) };
+}
+
+/**
+ * One v6 round: buildRoundV3's round with each fighter's moves drawn from its specialty, then one
+ * more trim (top-rope moves come down to plain flying ones) so a round never runs past its bell:
+ * every round to the bell is exactly CHOG_V3.roundMs, a stopped one shorter.
+ */
+function buildRoundV6(r: Rand, pl: RoundPlanV3, story: FightStory, ri: number, w: number, S: readonly [ChogStyleV6, ChogStyleV6]): FightRoundV3 {
+  const l = 1 - w;
+  const press = PRESSURE[story][ri];
+  const bias = (by: number) => (by === w ? press : -press) * 0.35;
+  /** who has the upper hand this round */
+  const upper = press >= 0 ? w : l;
+  const units: UnitV3[] = [];
+  const finish: FightEventV3[] = [];
+  const recover = (): FightEventV3 => ({ k: "circle", at: 0, d: r.int(700, 1000) });
+  const nearFall = (by: number, p: number): FightEventV3[] => {
+    if (!r.chance(p)) return [];
+    const count = r.chance(0.6) ? 2 : 1;
+    return [{ k: "pin", at: 0, d: pinBeatMs(count), by, count }];
+  };
+  const keyOf = (by: number) => Math.min(0.97, Math.max(0.02, r.u() + bias(by) * (r.u() * 2)));
+  const tdBeat = (by: number, kind: TakedownKind, out: "hit" | "stuffed", dmg: number): FightEventV3 => ({ k: "takedown", at: 0, d: TAKEDOWN_MS[kind] + r.int(0, 150) - (out === "stuffed" ? 100 : 0), by, kind, out, dmg });
+  /** a flying move: off the TOP rope (the corner, the climb, the leap: a longer beat) as often as `by`'s specialty goes up there, else off the ropes */
+  const flyBeat = (by: number, kind: FlyingKind, out: StrikeOutcome, dmg: number, extra: { down?: true; ko?: true } = {}): FightEventV3 =>
+    r.chance(S[by].top)
+      ? { k: "flying", at: 0, d: r.int(CHOG_V6.topMs[0], CHOG_V6.topMs[1]), by, kind, out, dmg, ...extra, top: true }
+      : { k: "flying", at: 0, d: r.int(CHOG_V6.flyMs[0], CHOG_V6.flyMs[1]), by, kind, out, dmg, ...extra };
+  const groundBeat = (by: number, dmg: number): FightEventV3 => {
+    const n = r.int(2, 4);
+    return { k: "ground", at: 0, d: 1200 + n * 180 + r.int(0, 200), by, dmg, n };
+  };
+
+  for (const by of [w, l]) {
+    const P = S[by];
+    let left = pl.deal[by];
+    const other = 1 - by;
+    const take = (lo: number, hi: number) => Math.min(left, r.int(lo, hi));
+    // the finish (the winner's, the last round of a KO or a pin) takes its damage first
+    if (pl.finish && by === w) {
+      if (pl.finish.how === "ko") {
+        const ko = pl.finish.dmg;
+        left -= ko;
+        if (pl.finish.flying) {
+          // staggered, then the dive (off the top, for a high-flyer)
+          const kind = r.pick(FLYING_KINDS);
+          if (left >= 4) {
+            const dmg = take(4, 9);
+            left -= dmg;
+            const k = r.pick(["hook", "slam"] as const);
+            finish.push(strike(w, k, "hit", dmg, STRIKE_MS[k]));
+          }
+          finish.push(flyBeat(w, kind, "hit", ko, { ko: true }));
+        } else {
+          const fl = left >= 6 ? landedV6(r, r.int(2, 3), Math.min(left, r.int(8, 16)), P.blows) : [];
+          for (const h of fl) left -= h.dmg;
+          fl.forEach((h, j) => finish.push(strike(w, h.kind, "hit", h.dmg, j ? COMBO_MS[h.kind] : STRIKE_MS[h.kind], { combo: j })));
+          const kind = weighted(r, P.koBlow);
+          finish.push(strike(w, kind, "hit", ko, STRIKE_MS[kind] + 260, { ko: true, ...(fl.length ? { combo: fl.length } : {}) }));
+        }
+      } else {
+        // a big move (the specialty's: a throw, a slam, a dive off the top), maybe ground-and-pound, the cover and the three
+        const fly = r.chance(P.pinFly);
+        if (left >= 14 && r.chance(0.55)) {
+          const dmg = take(4, 9);
+          left -= dmg;
+          const k = r.pick(["hook", "kick", "jab"] as const);
+          finish.push(strike(w, k, "hit", dmg, STRIKE_MS[k]));
+        }
+        if (fly) {
+          const kind = r.pick(FLYING_KINDS);
+          const dmg = Math.max(1, take(FLYING_DMG[kind][0], FLYING_DMG[kind][1]));
+          left -= dmg;
+          finish.push(flyBeat(w, kind, "hit", dmg));
+        } else {
+          const kind = weighted(r, P.pinMove);
+          const dmg = Math.max(1, take(TAKEDOWN_DMG[kind][0], TAKEDOWN_DMG[kind][1]));
+          left -= dmg;
+          finish.push(tdBeat(w, kind, "hit", dmg));
+          if (left >= 5 && r.chance(P.gnp)) {
+            const g = take(GROUND_DMG[0], GROUND_DMG[1]);
+            left -= g;
+            finish.push(groundBeat(w, g));
+          }
+        }
+        finish.push({ k: "pin", at: 0, d: pinBeatMs(3), by: w, count: 3 });
+      }
+    }
+    // the round's knockdown: its specialty's big blow, or a dive
+    if (pl.kd && pl.kd.by === by && left >= pl.kd.dmg) {
+      left -= pl.kd.dmg;
+      const count = r.int(3, 7);
+      const beats: FightEventV3[] = [];
+      if (r.chance(P.kdFly)) beats.push(flyBeat(by, r.pick(FLYING_KINDS), "hit", pl.kd.dmg, { down: true }));
+      else {
+        if (r.chance(0.6)) beats.push(strike(by, "jab", "block", 0, COMBO_MS.jab, { combo: 0 }));
+        const kind = weighted(r, P.koBlow);
+        beats.push(strike(by, kind, "hit", pl.kd.dmg, STRIKE_MS[kind] + 120, { down: true, ...(beats.length ? { combo: 1 } : {}) }));
+      }
+      beats.push({ k: "down", at: 0, d: 900 + count * 560, by: other, count });
+      if (r.chance(0.45)) beats.push({ k: "taunt", at: 0, d: r.int(1000, 1400), by });
+      units.push({ key: 0.25 + 0.5 * r.u(), beats });
+    }
+    // wrestling: a takedown or a throw, maybe ground-and-pound, maybe a cover that's kicked out of
+    const wrestle = () => {
+      let chains = left >= P.chainMin && r.chance(P.chains[0]) ? 1 : 0;
+      if (left >= 28 && r.chance(P.chains[1])) chains++;
+      if (left >= 50 && r.chance(P.chains[2])) chains++;
+      for (let c = 0; c < chains; c++) {
+        const kind = weighted(r, P.takedowns);
+        if (left < TAKEDOWN_DMG[kind][0]) break;
+        const beats: FightEventV3[] = [];
+        if (r.chance(0.25)) beats.push(strike(by, "jab", "block", 0, COMBO_MS.jab));
+        const dmg = take(TAKEDOWN_DMG[kind][0], TAKEDOWN_DMG[kind][1]);
+        left -= dmg;
+        beats.push(tdBeat(by, kind, "hit", dmg));
+        if (left >= GROUND_DMG[0] && r.chance(P.gnp)) {
+          const g = take(GROUND_DMG[0], GROUND_DMG[1]);
+          left -= g;
+          beats.push(groundBeat(by, g));
+        }
+        beats.push(...nearFall(by, pl.finish?.how === "pin" ? P.cover + 0.1 : P.cover), recover());
+        units.push({ key: keyOf(by), beats });
+      }
+    };
+    // flying moves (a miss is a wipeout: no damage)
+    const dive = () => {
+      let n = left >= 9 && r.chance(by === upper ? P.fly[0] : P.fly[1]) ? 1 : 0;
+      if (n && r.chance(P.fly2)) n++;
+      for (let k = 0; k < n && left >= 9; k++) {
+        const kind = r.pick(FLYING_KINDS);
+        const hit = r.chance(P.flyLand);
+        const dmg = hit ? take(FLYING_DMG[kind][0], FLYING_DMG[kind][1]) : 0;
+        left -= dmg;
+        const beats: FightEventV3[] = [flyBeat(by, kind, hit ? "hit" : r.chance(0.5) ? "miss" : "dodge", dmg)];
+        if (hit) beats.push(...nearFall(by, P.cover));
+        beats.push(recover());
+        units.push({ key: keyOf(by), beats });
+      }
+    };
+    // what it goes for first gets the round's damage first: a high-flyer flies, the rest wrestle first
+    if (P.fly[0] > P.chains[0]) {
+      dive();
+      wrestle();
+    } else {
+      wrestle();
+      dive();
+    }
+    // the other one shoots, this one sprawls (or ducks it) and makes it pay
+    if (r.chance(P.sprawl)) {
+      const beats: FightEventV3[] = [tdBeat(other, weighted(r, shotOdds(S[other].takedowns, ["double-leg", "spear", "suplex"])) as TakedownKind, "stuffed", 0)];
+      if (left >= 4 && r.chance(0.6)) {
+        const k = r.pick(["hook", "jab", "kick"] as const);
+        const dmg = take(NOMINAL[k][0], NOMINAL[k][1]);
+        left -= dmg;
+        beats.push(strike(by, k, "hit", dmg, STRIKE_MS[k]));
+      }
+      units.push({ key: keyOf(by), beats });
+    }
+    // the rest is strikes: singles and combinations, as many and as heavy as its specialty throws them
+    const hits = landedV6(r, left > 0 ? Math.max(1, Math.min(10, Math.round(left / P.perBlow))) : 0, left, P.blows);
+    for (let i = 0; i < hits.length; ) {
+      const len = r.chance(P.combo) ? Math.min(hits.length - i, r.int(2, 3)) : 1;
+      const beats: FightEventV3[] = [];
+      const lead = len > 1 && r.chance(0.35);
+      if (lead) beats.push(strike(by, "jab", "block", 0, COMBO_MS.jab, { combo: 0 }));
+      for (let j = 0; j < len; j++) {
+        const h = hits[i + j];
+        const c = beats.length;
+        beats.push(strike(by, h.kind, "hit", h.dmg, c > 0 ? COMBO_MS[h.kind] : STRIKE_MS[h.kind], len > 1 || lead ? { combo: c } : {}));
+      }
+      if (len === 1 && r.chance(0.3)) beats.unshift(strike(other, r.pick(["jab", "hook"] as const), "dodge", 0, STRIKE_MS.hook));
+      units.push({ key: keyOf(by), beats });
+      i += len;
+    }
+  }
+  units.sort((a, b) => a.key - b.key);
+  const open: FightEventV3 = { k: "circle", at: 0, d: r.int(900, 1500) };
+  const length = (): number => open.d + units.reduce((a, u) => a + beatsMs(u.beats), 0) + beatsMs(finish);
+  const { roundMs } = CHOG_V3;
+  const room = pl.finish ? roundMs - 300 : roundMs - 1500;
+  // too much for the round: drop what deals no damage, then merge strikes (v5's trim)
+  for (const drop of [(e: FightEventV3) => e.k === "strike" && e.dmg === 0 && !e.down, (e: FightEventV3) => e.k === "pin" || e.k === "taunt", (e: FightEventV3) => e.k === "takedown" && e.out === "stuffed"]) {
+    for (const u of units) {
+      if (length() <= room) break;
+      const i = u.beats.findIndex(drop);
+      if (i >= 0 && u.beats.length > 1) u.beats.splice(i, 1);
+    }
+  }
+  type Dealt = Extract<FightEventV3, { k: "strike" | "takedown" | "ground" | "flying" }>;
+  const carries = (b: FightEventV3, by: number): b is Dealt => (b.k === "strike" || b.k === "flying" || b.k === "takedown" || b.k === "ground") && (b.k === "ground" || b.out === "hit") && b.by === by && !("down" in b && b.down) && !("ko" in b && b.ko);
+  const dealtBy = (bs: readonly FightEventV3[], by: number) => bs.reduce((a, b) => a + (carries(b, by) ? b.dmg : 0), 0);
+  const plain = (u: UnitV3) => u.beats.every((b) => b.k === "strike");
+  while (length() > room) {
+    const order = [...units.keys()].filter((k) => !units[k].beats.some((b) => (b.k === "strike" || b.k === "flying") && (b.down || b.ko))).sort((a, b) => Number(plain(units[b])) - Number(plain(units[a])));
+    let folded = false;
+    for (const k of order) {
+      const rest = [...units.flatMap((x, j) => (j === k ? [] : x.beats)), ...finish];
+      const into = [0, 1].map((by) => (dealtBy(units[k].beats, by) ? rest.filter((b): b is Dealt => carries(b, by)).sort((a, b) => a.dmg - b.dmg)[0] : undefined));
+      if ([0, 1].some((by) => dealtBy(units[k].beats, by) > 0 && !into[by])) continue;
+      for (const by of [0, 1]) if (into[by]) into[by]!.dmg += dealtBy(units[k].beats, by);
+      units.splice(k, 1);
+      folded = true;
+      break;
+    }
+    if (!folded) break;
+  }
+  // v6: still too long (top-rope moves are long beats): bring them down off the top, the round's
+  // first and the finish's last, until it fits (with every top-rope move down it always does)
+  for (const b of [...units.flatMap((u) => u.beats), ...finish]) {
+    if (length() <= room) break;
+    if (b.k === "flying" && b.top) {
+      b.d = CHOG_V6.plainFlyMs;
+      delete b.top;
+    }
+  }
+  let used = length();
+  const target = pl.finish ? Math.max(used, Math.min(room, pl.target)) : Math.max(used, roundMs);
+  // fill: what lands nothing, as the one pressing throws it (its specialty's mix; slipped more often against a fighter who evades)
+  const fillers: FightEventV3[][] = [];
+  let clinches = 0;
+  const presserOf = () => (r.u() < 0.5 + press * 0.4 ? w : l);
+  while (target - used >= 1500) {
+    const by = presserOf();
+    const F = S[by].filler;
+    const x = weighted(r, { ...F, dodge: F.dodge * S[1 - by].evade, clinch: clinches < 2 ? F.clinch : 0 });
+    let bs: FightEventV3[];
+    if (x === "block") {
+      const kind = r.pick(KINDS);
+      const two = r.chance(0.35);
+      bs = [strike(by, kind, "block", 0, STRIKE_MS[kind], two ? { combo: 0 } : {})];
+      if (two) bs.push(strike(by, r.pick(["jab", "hook"] as const), "block", 0, COMBO_MS.hook, { combo: 1 }));
+    } else if (x === "dodge") {
+      const kind = r.pick(["jab", "hook", "hook", "kick"] as const);
+      bs = [strike(by, kind, "dodge", 0, STRIKE_MS[kind])];
+    } else if (x === "miss") {
+      const kind = r.pick(["hook", "slam", "kick"] as const);
+      bs = [strike(by, kind, "miss", 0, STRIKE_MS[kind] + 80)];
+    } else if (x === "clinch") {
+      clinches++;
+      bs = [{ k: "clinch", at: 0, d: r.int(1700, 2500), by }];
+    } else if (x === "shot") {
+      bs = [tdBeat(by, weighted(r, shotOdds(S[by].takedowns, ["double-leg", "spear"])) as TakedownKind, "stuffed", 0)];
+    } else if (x === "fly") {
+      bs = [flyBeat(by, r.pick(FLYING_KINDS), r.chance(0.5) ? "miss" : "dodge", 0), recover()];
+    } else {
+      bs = [{ k: "circle", at: 0, d: r.int(700, 1400) }];
+    }
+    const bl = beatsMs(bs);
+    if (used + bl > target - 400) break;
+    used += bl;
+    fillers.push(bs);
+  }
+  const seq: FightEventV3[][] = units.map((u) => u.beats);
+  for (const f of fillers) seq.splice(r.int(0, seq.length), 0, f);
   const rest = target - used;
   if (rest >= 500) seq.push([{ k: "circle", at: 0, d: rest }]);
   else open.d += rest;

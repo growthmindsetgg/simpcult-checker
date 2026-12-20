@@ -197,6 +197,28 @@ for (const game of ARENA_GAME_IDS) {
     assert.equal(scriptVersionOf(v5), game === "chog-fight" ? 5 : 2);
     assert.ok(showDuration(v5) <= 110_200, "a v3 show fits the fight's live window");
     assert.deepEqual(fightFrame(fightOf(v5)!, showDuration(v5)).end, fightPlan(fightOf(v5)!).end, "the end is known by the end");
+    // version 6 is Chog Fight v6 for Chog alone (live rounds from LIVE.chogV6.at): the specialties
+    // shape the show, the winner is the round's; Moncock stays v2
+    const v6 = await scriptFor(game, L, w, seed, "client-seed-1", 7, 6);
+    assert.equal(scriptVersionOf(v6), game === "chog-fight" ? 6 : 2);
+    if (game !== "chog-fight") assert.deepEqual(v6, sc, "Moncock's version 6 is its v2 fight");
+    assert.ok(showDuration(v6) <= 110_200, "a v6 show fits the fight's live window");
+    assert.deepEqual(fightFrame(fightOf(v6)!, showDuration(v6)).end, fightPlan(fightOf(v6)!).end, "the end is known by the end");
+    assert.deepEqual(await scriptFor(game, L, w, seed, "client-seed-1", 7, 6), v6, "the v6 script is a pure function of the round");
+    if (game === "chog-fight") {
+      // over many rounds: never longer than v5's longest possible show (109.2 s), every round to its bell exactly 24 s
+      let worst = 0;
+      for (let i = 0; i < 400; i++) {
+        const s6 = randomHex(32);
+        const L6 = lineupFor(game, await sha256Hex(s6));
+        const w6 = await winnerFor(game, L6, s6, "client-seed-1", i);
+        const f6 = await scriptFor(game, L6, w6, s6, "client-seed-1", i, 6);
+        worst = Math.max(worst, showDuration(f6));
+        const fp = fightPlan(fightOf(f6)!);
+        assert.ok(fp.v6 && fp.spec, "a v6 fight carries its specialties");
+      }
+      assert.ok(worst <= 109_200, `a v6 show of ${worst} ms`);
+    }
   }
   ok(`${game}: verifyRound accepts the real round, rejects a forged winner`);
 }

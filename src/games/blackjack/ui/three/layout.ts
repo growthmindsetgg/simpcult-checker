@@ -12,12 +12,18 @@ export const RAIL = { a: 1.0, b: 1.175, r: 0.05, y: 0.032 } as const;
 export const CARD = { w: 0.063 * 2, h: 0.088 * 2, r: 0.0085 } as const;
 export const CHIP = { r: 0.0195 * 1.7, h: 0.0034 * 1.7 } as const;
 
-export const SHOE_POS = [0.6, 0, -0.3] as const;
+/**
+ * v0.6: the shoe and the discard holder sit a little nearer the middle and the dealer's edge than
+ * before (0.6, −0.3), within the dealer's reach: she draws every card from the shoe's mouth with her
+ * left hand and sweeps the discards with her right. Only where a card's flight starts moved; the
+ * deal order and every timing are the scene's, unchanged.
+ */
+export const SHOE_POS = [0.47, 0, -0.39] as const;
 /** yaw of the shoe: its low mouth points to the middle of the table, a little toward you */
 export const SHOE_YAW = 2.1;
-/** where a card leaves the shoe (its mouth), slightly raised */
-export const SHOE_MOUTH = [0.51, 0.05, -0.245] as const;
-export const DISCARD_POS = [-0.6, 0, -0.3] as const;
+/** where a card leaves the shoe (its mouth), slightly raised: the shoe's position + (−0.09, 0.05, +0.055) */
+export const SHOE_MOUTH = [0.38, 0.05, -0.335] as const;
+export const DISCARD_POS = [-0.47, 0, -0.39] as const;
 export const TRAY = { x: 0, z: -0.44, w: 0.6, d: 0.1 } as const;
 
 export const DEALER_Z = -0.2;

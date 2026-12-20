@@ -168,6 +168,51 @@ caller sounds measured until something real happens, so the peaks land harder.
 | `pick` | the viewer's fighter climbs in | 3 | 0 | **1** | |
 | NEW `form` | billing alternative with a streak | (5) | — | 1 | |
 
+## The two-person booth (v0.6): energy and the analyst's heat
+
+Every call now also carries `energy` (booth.ts `energyOf`), the three-step cue the voice build
+uses with `voice` and `speaker`:
+
+| Energy | Play-by-play | Analyst |
+|---|---|---|
+| `peak` | tier 3, and a takeover (`control` at tier 2) | never |
+| `build` | tier 2 | tier 2 or 3 |
+| `calm` | tier 0 or 1 | tier 0 or 1 |
+
+Peaks therefore come only from the big moments: a knockdown, the KO and the count, a pin and a
+kick-out at two, the hand raise, a top-rope landing, a takeover; in the Derby a late lead change,
+a level straight, the last strides, the photo and the result. The booth test checks that no
+other pool reaches peak, that the analyst is never at peak and that the analyst leaves 800 ms
+(`clearMs`) of silence before one.
+
+The analyst's pools sit low: most are 0 or 1 (a reaction is the read after the moment, not the
+moment), so a big moment is the play-by-play at peak followed by the analyst at calm or build.
+
+| Pool | Chog | Moncock | Derby | Woven after |
+|---|---|---|---|---|
+| `throw` (the play-by-play asks) | 0 | 0 | 0 | a lull or a round's bell, before the answer |
+| `colour.read`, `colour.read.level` | 0 | 0 | 0 | the `throw` |
+| `colour.lull` | 0 | 0 | 0 | a long silence (the Derby's: before the final turn, true at any margin) |
+| `colour.spec*` | 0 | 0 | | a long silence, when a fighter has a specialty |
+| `colour.big`, `colour.combo`, `colour.control` | 1 | 0 | | the big shot, combination, takeover |
+| `colour.hurt`, `colour.up` | 2 | 1 | | a fighter hurt, a fighter rising |
+| `colour.takedown`, `colour.stuffed` | 1 / 0 | | | |
+| `colour.flying`, `colour.wipeout`, `colour.nearFall.one` | 1 | | | after the move's quiet window |
+| `colour.top`, `colour.nearFall` | 2 | | | |
+| `colour.round.kd`, `.edge`, `.even` | 0 | 0 | | each round's bell (always when there is room) |
+| `colour.taunt` | 1 | 0 | | a taunt |
+| `colour.land`, `colour.defence`, `colour.clock` | 0 / 0 / 1 | 0 | | fillers, only when the analyst is owed a turn |
+| `colour.early`, `colour.gap`, `colour.fade` | | | 0 | the Derby's calls, before the final turn only |
+| `colour.lead*`, `colour.move`, `colour.surge` | | | 1 | a lead change, a run, a late run |
+| `colour.walk`, `colour.spec*` (ring walk) | 1 | | | the billing slot |
+| `boost` (boost.ts) | 2 | 1 | | a backer's power boost |
+| `flying.climb` (play-by-play) | 2 | | | a move with `top`, before contact |
+| `flying.top`, `flying.top.cover` | 3 | | | the landing |
+| `flying.top.miss` | 2 | | | |
+
+The exact numbers are `config.ts` `COMMENTARY.intensity` (`fightNight`, `boxing`, `race`,
+`walkout`).
+
 ## Delivery intent per tier
 
 The voice engineer has built this in `src/games/arena/ui/delivery.ts`: one tone map per booth,

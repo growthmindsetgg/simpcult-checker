@@ -20,6 +20,11 @@
     opacity 200ms ease;
   pointer-events: none;
 }
+/* the live stage's theatre (its full-screen stand-in where the browser has none, e.g. Safari on
+   iPhone; LiveArena sets html[data-theatre]): the bar steps aside so the stage has the whole screen */
+:global(html[data-theatre="on"]) .nav {
+  display: none;
+}
 /* touch screens keep the glass at a smaller radius (a cheaper blur over a live canvas, the same
    frosted read on a small screen) */
 @media (pointer: coarse) {

@@ -71,6 +71,14 @@ function emitBank(name, { order, pools }, indent = "  ") {
 
 const count = ({ order, pools }) => order.reduce((a, k) => a + pools[k].length, 0);
 
+/* ── the two-person booth's pools (v0.6), per game, in bank order ── */
+// (booth.ts: the hand-over `throw` and the analyst's colour.* pools; boost.ts: the `boost` call)
+const boothPools = (game) => Object.keys(bank._newPools[game] ?? {}).filter((k) => k === "throw" || k === "boost" || k.startsWith("colour."));
+const BOOTH_RACE = boothPools("molandak-race");
+const BOOTH_CHOG = boothPools("chog-fight");
+const BOOTH_MONCOCK = boothPools("moncock-fight");
+const BOOTH_WALK = boothPools("chog-walkout");
+
 /* ── the Derby ── */
 const race = build("molandak-race", {
   add: [
@@ -82,6 +90,8 @@ const race = build("molandak-race", {
     ["line.fromBack", "line.wide"],
     ["line.fav", "line.wide"],
     ["line.outsider", "line.wide"],
+    // the two-person booth (v0.6)
+    ...BOOTH_RACE.map((k) => [k, "placings.two"]),
   ],
   merge: { "photo.named": "photo", "straight.three": "straight" },
 });
@@ -95,6 +105,10 @@ const chog = build("chog-fight", {
     ["down.again", "down"],
     // Chog Fight v3 (script v5): wrestling, flying moves, the pin and the judges
     ...["takedown", "takedown.cover", "stuffed", "ground", "flying", "flying.cover", "flying.miss", "cover", "nearFall", "nearFall.one", "pin", "winner.pin", "distance", "judges", "scorecard", "scorecard.last", "suspense", "suspense.split", "raise", "raise.split"].map((k) => [k, "verdict"]),
+    // Chog Fight v6: the climb to the top rope, and the move off it
+    ...["flying.climb", "flying.top", "flying.top.cover", "flying.top.miss"].map((k) => [k, "verdict"]),
+    // the two-person booth (v0.6): the play-by-play's hand-over and the analyst's pools (woven in by booth.ts)
+    ...BOOTH_CHOG.map((k) => [k, "verdict"]),
   ],
 });
 
@@ -109,6 +123,8 @@ const moncock = build("moncock-fight", {
     ["count", "down"],
     ["card", "roundEnd.even"],
     ["card.level", "roundEnd.even"],
+    // the two-person booth (v0.6)
+    ...BOOTH_MONCOCK.map((k) => [k, "verdict"]),
   ],
   dropPools: new Set(["body", "rail", "decision"]),
   drop: new Set([
@@ -121,7 +137,7 @@ const moncock = build("moncock-fight", {
 });
 
 /* ── the ring walks ── */
-const walk = build("chog-walkout", { dropPools: new Set(["form"]) });
+const walk = build("chog-walkout", { add: BOOTH_WALK.map((k) => [k, "pick"]), dropPools: new Set(["form"]) });
 
 const banner = (what) => `/*
  * ${what}
@@ -183,6 +199,9 @@ writeFileSync(
  * its article ("a suplex", MOVES), {score} a judge's card, high score first and in words
  * ("twenty-nine, twenty-eight": never whose it is, so the cards don't give the decision away).
  * In the near-fall pools {a} is the one kicking out; in stuffed, the one stuffing the shot.
+ * The two-person booth (v0.6, booth.ts weaves the colour.* pools and throw in): {pbp} / {col} the
+ * booth's own names (Dutch, Kat), {spec} a fighter's specialty. Chog v6: the flying.climb and
+ * flying.top pools are only for a move off the top rope (TOP_MOVES), and only they say so.
  *
  * House style: fight night, larger than life; never say who wins before the knockout lands (v3:
  * the knockout, the pin's three or the hand raise); the suspense before the raise never says
@@ -197,6 +216,10 @@ ${kindWord("KIND_WORD", { jab: "jab", hook: "hook", kick: "kick", slam: "hammer 
 /** Chog Fight v3: a takedown, a throw or a flying move said with its article ({move}); one is dealt per line */
 export const MOVES: Readonly<Record<TakedownKind | FlyingKind, readonly string[]>> = {
 ${Object.entries(bank._shots["chog-fight"].MOVES).map(([k, v]) => `  ${/^[a-z]+$/i.test(k) ? k : q(k)}: [${v.map(q).join(", ")}],`).join("\n")}
+};
+/** Chog Fight v6: a move off the top rope ({move} in the flying.top pools; its {shot} adds "off the top"); one is dealt per line */
+export const TOP_MOVES: Readonly<Record<FlyingKind, readonly string[]>> = {
+${Object.entries(bank._shots["chog-fight"].TOP).map(([k, v]) => `  ${/^[a-z]+$/i.test(k) ? k : q(k)}: [${v.map(q).join(", ")}],`).join("\n")}
 };
 
 ${emitBank("FIGHT_BANK", chog)}

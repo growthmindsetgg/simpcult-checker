@@ -15,13 +15,18 @@
  * pace from today's running styles, the draw, the favourite's grip). Profiles (../profiles.ts) are
  * character, not odds. Moncock Fight's guide is exactly what it was: none of the new keys.
  *
+ * Chog Fight v6 (rounds from LIVE.chogV6.at): every entry also carries its specialty (what it is
+ * good at, so what it goes for in the show and how its wins tend to come: config.CHOG_V6), and the
+ * matchup opens with the two specialties side by side. Like a profile, a specialty shapes how the
+ * fight LOOKS, never who wins it: only rating × condition sets a chance.
+ *
  * A guide for round `slot` only ever reads its lineup (the public commitment) and rounds before
  * it, so it can't hint at the result of the round it is for.
  */
-import { ARENA_GAMES, DERBY_V4, DERBY_V4_ROSTER, type RunStyle } from "../config";
+import { ARENA_GAMES, CHOG_V6, DERBY_V4, DERBY_V4_ROSTER, SPECIALTY_INFO, specialtyOf, type ChogSpecialty, type RunStyle } from "../config";
 import { RACE_FORMAT, type BlowKind, type FightStory, type Lineup, type Script } from "../engine";
 import { runnerProfile, styleClash } from "../profiles";
-import type { LiveGame } from "./schedule";
+import { isChogV6, type LiveGame } from "./schedule";
 
 /** how far back the guide looks, in the game's own rounds (5 minutes each: 4 hours) */
 export const FORM_WINDOW = 48;
@@ -205,9 +210,25 @@ export type FormEntry = {
   race?: { avgFinish: number | null; best: number | null; earlyAvg: number | null; ledEarly: number; earlyRuns: number };
   /** Chog and the Derby only */
   rates?: Rates;
+  /** Chog v6 rounds only: its specialty (config.CHOG_SPECIALTY), in words, and how its wins end in a v6 fight */
+  specialty?: SpecialtyNote;
   fighter?: FighterRates;
   runner?: RunnerRates;
 };
+
+/**
+ * Chog v6: a fighter's specialty, as the guide shows it: the key, its label ("Wrestler"), a few
+ * words ("takedowns and pins"), one line on what it means, and how its wins end in a v6 fight (out
+ * of 100: config.CHOG_V6.style[k].ending). How a win comes, never how often: that is the odds.
+ */
+export type SpecialtyNote = { k: ChogSpecialty; label: string; short: string; line: string; wins: { ko: number; pin: number; decision: number } };
+
+/** the guide's specialty note for a Chog fighter (by id) */
+export function specialtyNote(id: string): SpecialtyNote {
+  const k = specialtyOf(id);
+  const { ending } = CHOG_V6.style[k];
+  return { k, ...SPECIALTY_INFO[k], wins: { ko: ending.ko, pin: ending.pin, decision: ending.decision } };
+}
 
 /** a talking point: a short heading and a sentence or two */
 export type Note = { k: string; title: string; text: string };
@@ -265,6 +286,8 @@ export function formGuide(game: LiveGame, slot: number, bell: number, lineup: Li
   const nameOf = (id: string) => roster.find((c) => c.id === id)?.name ?? id;
   const fightGame = ARENA_GAMES[game].kind === "fight";
   const rich = RICH.has(game);
+  // a Chog v6 round: specialties shape its show (Chog only; Moncock never)
+  const v6 = isChogV6(game, slot);
   // the Derby's v4 stable holds the v3 runners too (same ids and ratings)
   const ratingOf = (id: string) => (fightGame ? roster : DERBY_V4_ROSTER).find((c) => c.id === id)?.rating ?? roster.find((c) => c.id === id)?.rating ?? 50;
 
@@ -349,6 +372,7 @@ export function formGuide(game: LiveGame, slot: number, bell: number, lineup: Li
       if (fightGame) out.fighter = fighterOf(mine);
       else out.runner = runnerOf(mine, e.style ?? null);
     }
+    if (v6) out.specialty = specialtyNote(e.id);
     return out;
   });
 
@@ -370,6 +394,7 @@ export function formGuide(game: LiveGame, slot: number, bell: number, lineup: Li
     };
   }
   if (rich && fightGame && entries.length === 2) guide.matchup = matchupOf(entries[0], entries[1]);
+  if (v6 && guide.matchup) guide.matchup.notes.unshift(specialtiesNote(entries[0], entries[1]));
   if (rich && !fightGame) guide.preview = previewOf(lineup, entries);
   return guide;
 }
@@ -599,6 +624,39 @@ function matchupOf(a: FormEntry, b: FormEntry): Matchup {
       text: `${listOf(fresh.map((e) => e.name))} ${fresh.length === 1 ? "hasn't" : "haven't"} fought in the last 4 hours: judge ${fresh.length === 1 ? "it" : "them"} on rating and condition.`,
     });
   return { notes, decides };
+}
+
+/**
+ * Chog v6: how two specialties meet, a fight-week talking point (how it is likely to LOOK; never who
+ * wins it). Keyed by the two specialties sorted alphabetically and joined with "|".
+ */
+const SPECIALTY_CLASH: Readonly<Record<string, string>> = {
+  "striker|striker": "Two strikers: whoever lands clean first may end it. Expect it to stay on the feet.",
+  "brawler|striker": "The striker wants it standing and at range; the brawler wants to drag it down and pound.",
+  "striker|wrestler": "The classic: can the wrestler get it to the mat before the striker's hands land?",
+  "high-flyer|striker": "Every trip to the corner is a chance for the striker to meet the high-flyer on the way down.",
+  "striker|technician": "Power against precision: the striker needs one clean shot, the technician wants to out-land it round after round.",
+  "brawler|brawler": "Two brawlers: slams and ground-and-pound from both sides. Somebody is going through the canvas.",
+  "brawler|wrestler": "Both want it on the mat, one to pound and one to pin: whoever lands the first big throw takes control.",
+  "brawler|high-flyer": "The brawler wants it in the middle and on the mat; the high-flyer wants the ropes and the air.",
+  "brawler|technician": "Can the brawler close the distance and get its hands on the technician, or will the jab keep it away?",
+  "wrestler|wrestler": "A grappling match: takedowns, scrambles and covers. Expect a pin attempt or three.",
+  "high-flyer|wrestler": "The wrestler wants to ground the high-flyer; the high-flyer wants to stay off the mat and come off the top.",
+  "technician|wrestler": "The technician's sprawl against the wrestler's shot: stuff the takedowns and this goes to the cards.",
+  "high-flyer|high-flyer": "Two high-flyers: both will be up on the turnbuckles. Expect dives, crossbodies and the odd wipeout.",
+  "high-flyer|technician": "Risk against control: the technician waits for the wipeout, the high-flyer needs one dive to land.",
+  "technician|technician": "Two technicians: a chess match of jabs and footwork, likely to go the distance and be close on the cards.",
+};
+export const specialtyClash = (a: ChogSpecialty, b: ChogSpecialty): string => SPECIALTY_CLASH[[a, b].sort().join("|")] ?? "";
+
+/** Chog v6: the two specialties, what each means and how each tends to win (a fight-week note, never the odds) */
+function specialtiesNote(a: FormEntry, b: FormEntry): Note {
+  const one = (e: FormEntry) => {
+    const s = e.specialty!;
+    return `${e.name} is a ${s.label.toLowerCase()} (${s.short}): when it wins, it is by KO ${s.wins.ko} times in 100, by pin ${s.wins.pin}, on the cards ${s.wins.decision}.`;
+  };
+  const clash = specialtyClash(a.specialty!.k, b.specialty!.k);
+  return { k: "specialties", title: "Specialties", text: `${one(a)} ${one(b)}${clash ? ` ${clash}` : ""}` };
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

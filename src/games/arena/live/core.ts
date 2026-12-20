@@ -36,6 +36,8 @@ import { showDuration } from "../ui/timeline";
 import { FORM_WINDOW, formGuide, summarize, type FormGuide, type PastRound } from "./form";
 import { LIVE, LIVE_BETS, LIVE_GAMES, botBets, isLiveGame, liveClientSeed, liveLineup, liveRoundId, liveScriptVersion, roundKey, shortAddr, slotAt, slotInfo, upcomingLocks, type LiveGame, type SlotInfo } from "./schedule";
 import type { LiveBetRecord, LiveBetResponse, LiveCancelResponse, LiveError, LiveMine, LivePayout, LivePublic } from "./types";
+import type { LiveBoost, LiveBoostRecord, LiveBoostResponse } from "./types";
+import { BOOST, BOOST_REQ_RE, BOOST_STAKE, boostCost, boostField, boostFieldOwner, boostName, boostReason, boostRef, boostWindow, cornerOf, isBoostGame, potAndOwn, publicBoosts, type BoostGame } from "./boost";
 
 export type LiveKV = {
   get<T>(key: string): Promise<T | null>;
@@ -100,7 +102,20 @@ const K = {
    * single-slot script on any Redis topology
    */
   betLock: (g: LiveGame, slot: number, addr: string) => `{live:${g}:bets:${slot}}:betlock:${addr}`,
+  /** v0.6: the round's power boosts (`<address>#<k>` → LiveBoostRecord), apart from the stakes: settlement never reads them */
+  boosts: (g: LiveGame, slot: number) => `live:${g}:boosts:${slot}`,
+  /** v0.6: one wallet's boost requests on a round run one at a time; hash-tagged with the boosts hash, like betLock */
+  boostLock: (g: LiveGame, slot: number, addr: string) => `{live:${g}:boosts:${slot}}:boostlock:${addr}`,
 };
+
+/**
+ * v0.6: a round's stakes can't change from lockAt + LIVE_BETS.lockSec (every fenced stake write
+ * has landed by then: a bet request's lock was taken before the lock and lives lockSec) until its
+ * show ends (settlement only starts then). Reads in that stretch (the show-time polls that carry
+ * the boosts, and the boost checks) share one read per instance; this margin keeps clear of clock
+ * skew at both ends.
+ */
+const FROZEN_MARGIN_MS = 2_000;
 
 /**
  * Weekly-board rounds (LIVE.roundsCountAt): a round locking from then on is counted for a wallet
@@ -182,6 +197,25 @@ export function liveArena(d: LiveDeps) {
   }
 
   const settlesAt = (r: Round) => r.info.lockAt + r.showMs;
+
+  /** v0.6: the stakes read while they can't change (FROZEN_MARGIN_MS), one per round per instance */
+  const frozen = new Map<string, Promise<Record<string, LiveBetRecord>>>();
+  /** the round's stakes as stored: one shared read while they're frozen (during the show), else a fresh one */
+  function roundBets(game: LiveGame, slot: number, r: Round): Promise<Record<string, LiveBetRecord>> {
+    const now = d.now();
+    const still = now >= r.info.lockAt + LIVE_BETS.lockSec * 1000 + FROZEN_MARGIN_MS && now < settlesAt(r) - FROZEN_MARGIN_MS;
+    if (!still) return d.kv.hgetall<LiveBetRecord>(K.bets(game, slot)).then((x) => x ?? {});
+    const key = roundKey(game, slot);
+    let p = frozen.get(key);
+    if (!p) {
+      p = d.kv.hgetall<LiveBetRecord>(K.bets(game, slot)).then((x) => x ?? {});
+      p.catch(() => frozen.delete(key));
+      frozen.set(key, p);
+      if (frozen.size > 8) frozen.delete(frozen.keys().next().value!);
+    }
+    return p;
+  }
+
   const botPayouts = (r: Round): LivePayout[] =>
     botBets(r.hash, r.lineup, r.info.slot)
       .map((bb) => ({ name: bb.name, bot: true, pick: bb.pick, stake: bb.stake, win: settle(r.lineup, bb.pick, bb.stake, r.winner, r.info.lockAt).win }))
@@ -336,10 +370,20 @@ export function liveArena(d: LiveDeps) {
     if (opts.sweep) await sweep([slot - 2, slot - 1, slot].map((k) => ({ game, slot: k })));
     let bets: Record<string, LiveBetRecord> = {};
     try {
-      bets = (await d.kv.hgetall<LiveBetRecord>(K.bets(game, slot))) ?? {};
+      // v0.6: during the show (stakes frozen) one read per instance serves every poll
+      bets = await roundBets(game, slot, r);
     } catch (e) {
       d.log("[live] bettors read failed", e);
     }
+    // v0.6: the fight's power boosts, read only while a fight with real stakes is on (a boost needs
+    // a confirmed stake, so a round without one has none: a quiet round costs nothing extra)
+    let boosts: LiveBoost[] = [];
+    if (isBoostGame(game) && now >= r.info.lockAt && now < settlesAt(r) && Object.values(bets).some((b) => BOOST_STAKE.has(b.status)))
+      try {
+        boosts = publicBoosts(await d.kv.hgetall<LiveBoostRecord>(K.boosts(game, slot)), now);
+      } catch (e) {
+        d.log("[live] boosts read failed", e);
+      }
     // one row per wallet and contestant: its confirmed stakes added up, from the first one's time
     const rows = new Map<string, { name: string; pick: number; stake: number; at: number }>();
     for (const [field, b] of Object.entries(bets)) {
@@ -369,6 +413,7 @@ export function liveArena(d: LiveDeps) {
       results: now >= settlesAt(r) ? (doneSeen.get(roundKey(game, slot))?.payouts ?? null) : null,
       previous,
       upcoming: upcomingLocks(now, 4),
+      boosts,
     };
   }
 
@@ -585,6 +630,163 @@ export function liveArena(d: LiveDeps) {
     });
   }
 
+  /* ── v0.6: the fight power boost (live/boost.ts; docs/v0.6/boost.md) ─────────────────────────
+   * Visual and social only. Nothing below reads or writes the round's settlement, payouts or
+   * results, writes its stakes, or counts a played round: a boost lives in the round's boosts hash
+   * (never the bets hash settlement walks) and its debit is a game spend (`countRound: false`, and
+   * its reason never ends in ":bet"). The fight it powers up was fixed by the seed before the bell. */
+
+  const boostBusy = () => new LiveBetError(409, { code: "busy", error: "your last boost is still going through. try again in a moment." });
+  const boostPending = () => new LiveBetError(503, { code: "pending", error: "couldn't confirm your boost yet. try again: you won't be charged twice." });
+  const boostClosed = () => new LiveBetError(409, { code: "closed", error: "boosts are closed: the fight is nearly over." });
+
+  /** what a request can do while it holds a wallet's boost lock on a round */
+  type BoostHeld = {
+    check(fail: () => LiveBetError): void;
+    /** a write to the round's boosts hash, fenced by the lock (null deletes; `nx` only if absent) */
+    write(field: string, value: LiveBoostRecord | null, fail: () => LiveBetError, nx?: boolean): Promise<"ok" | "exists">;
+  };
+
+  /**
+   * Run `fn` holding the wallet's boost lock for the round (refused, not queued, if another request
+   * holds it): the bet lock's pattern (underLock) on the boosts hash. Writes go through `held.write`
+   * (fenced by this request's token), stop once the lock has been held LIVE_BETS.lockBudgetMs, and
+   * the release deletes the lock only while it is still this request's.
+   */
+  async function underBoostLock<T>(game: BoostGame, slot: number, addr: string, fn: (held: BoostHeld) => Promise<T>): Promise<T> {
+    const key = K.boostLock(game, slot, addr);
+    const token = `${d.now().toString(36)}.${randomHex(8)}`;
+    const since = d.now();
+    if (!(await d.kv.setnx(key, token, LIVE_BETS.lockSec))) throw boostBusy();
+    const check = (fail: () => LiveBetError) => {
+      if (d.now() - since >= LIVE_BETS.lockBudgetMs) throw fail();
+    };
+    const held: BoostHeld = {
+      check,
+      async write(field, value, fail, nx) {
+        check(fail);
+        const res = await d.kv.hwriteIf(key, token, K.boosts(game, slot), field, value, nx ? { nx: true } : undefined);
+        if (res === "lost") throw fail();
+        return res;
+      },
+    };
+    try {
+      return await fn(held);
+    } finally {
+      await d.kv.delIf(key, token).catch(() => {});
+    }
+  }
+
+  /**
+   * Buy a power boost for a fighter you back, while its fight is on: { game, slot, pick, requestId,
+   * cost? } (`cost`: the price you were shown; refused with the new one if it's gone up).
+   *
+   * Rules: a fight game; from the bell until BOOST.closeBeforeEndMs before the show ends; you hold
+   * a confirmed stake on that fighter in that round; cost = boostCost(pot, own) (the round's
+   * confirmed real stakes, all wallets; yours on that fighter); at most BOOST.maxPerRound a wallet a
+   * round; idempotent on requestId (its ledger ref).
+   *
+   * A boost is written "pending" before its debit and "on" after it. A refused debit deletes it; a
+   * debit that doesn't answer (after one immediate retry) leaves it pending and answers "pending":
+   * a retry with the same id finishes it (the debit is idempotent per request id: never charged
+   * twice). A pending boost already shows (a boost that was paid for must never go unseen). A retry
+   * that only lands after the window keeps a debit taken in time and hands a fresh one straight back.
+   */
+  async function boost(address: string, req: { game: unknown; slot: unknown; pick: unknown; requestId: unknown; cost?: unknown }): Promise<LiveBoostResponse> {
+    const addr = address.toLowerCase();
+    const { game, pick, requestId } = req;
+    if (!isBoostGame(game)) throw new LiveBetError(400, { code: "bad-request", error: "boosts are for the live fights" });
+    if (typeof requestId !== "string" || !BOOST_REQ_RE.test(requestId)) throw new LiveBetError(400, { code: "bad-request", error: "bad request id" });
+    const quoted = req.cost;
+    if (quoted !== undefined && (typeof quoted !== "number" || !Number.isSafeInteger(quoted) || quoted <= 0)) throw new LiveBetError(400, { code: "bad-request", error: "bad price" });
+    const current = slotAt(game, d.now());
+    const slot = req.slot;
+    if (typeof slot !== "number" || !Number.isInteger(slot) || (slot !== current && slot !== current - 1)) throw new LiveBetError(409, { code: "closed", error: "that fight is over." });
+    const r = await round(game, slot);
+    if (typeof pick !== "number" || !Number.isInteger(pick) || pick < 0 || pick >= r.lineup.entrants.length)
+      throw new LiveBetError(400, { code: "bad-request", error: "pick the red or the blue corner" });
+    const win = boostWindow(r.info.lockAt, r.showMs);
+    if (d.now() < win.from) throw new LiveBetError(409, { code: "closed", error: "boosts open when the fight starts." });
+    const ref = boostRef(game, slot, requestId);
+    const reason = boostReason(game);
+
+    return underBoostLock(game, slot, addr, async (held) => {
+      const all = (await d.kv.hgetall<LiveBoostRecord>(K.boosts(game, slot))) ?? {};
+      const mine = Object.entries(all).filter(([f]) => boostFieldOwner(f) === addr);
+
+      /** take the boost's points (one immediate retry: idempotent per request id) and mark it on */
+      const pay = async (field: string, rec: LiveBoostRecord): Promise<LiveBoostResponse> => {
+        const debit = () => {
+          held.check(boostPending);
+          return d.points.debit(addr, rec.cost, reason, ref, { countRound: false });
+        };
+        let rcpt: unknown;
+        try {
+          try {
+            rcpt = await debit();
+          } catch (e) {
+            if (e instanceof LiveBetError || d.points.isInsufficient(e)) throw e;
+            rcpt = await debit();
+          }
+        } catch (e) {
+          // the lock budget ran out before the ledger answered: the boost stays pending
+          if (e instanceof LiveBetError) throw e;
+          if (d.points.isInsufficient(e)) {
+            await held.write(field, null, boostPending);
+            throw new LiveBetError(402, { code: "insufficient", error: `not enough points: a boost costs ${rec.cost.toLocaleString("en-US")}.`, cost: rec.cost });
+          }
+          d.log(`[live] boost debit for ${game} round ${slot} ${field} failed; left pending`, e);
+          throw boostPending();
+        }
+        // a retry after the window: a debit the ledger took in time stands (a duplicate carries the
+        // original entry's time); one taken only now goes straight back and the boost is dropped
+        const ts = (rcpt as { entry?: { ts?: unknown } } | null | undefined)?.entry?.ts;
+        const at = typeof ts === "number" ? ts : d.now();
+        if (at >= win.to + LIVE_BETS.lockBudgetMs) {
+          try {
+            await d.points.credit(addr, rec.cost, reason, `${ref}:void`);
+          } catch (e) {
+            d.log(`[live] late boost refund for ${game} round ${slot} ${field} failed; a retry pays it`, e);
+            throw boostPending();
+          }
+          await held.write(field, null, boostPending);
+          throw boostClosed();
+        }
+        const on: LiveBoostRecord = { ...rec, status: "on" };
+        await held.write(field, on, boostPending);
+        const bal = (rcpt as { balance?: unknown } | null | undefined)?.balance;
+        return { boost: { name: on.name, pick: on.pick, at: on.at, cost: on.cost }, balance: typeof bal === "number" ? bal : null, boosts: publicBoosts({ ...all, [field]: on }, d.now()) };
+      };
+
+      // a retry: answer with the boost it bought, or finish paying for it
+      const again = mine.find(([, b]) => b.req === requestId);
+      if (again) {
+        const [field, b] = again;
+        if (b.pick !== pick) throw new LiveBetError(409, { code: "already", error: "that request was already used for another boost." });
+        if (b.status === "on") return { boost: { name: b.name, pick: b.pick, at: b.at, cost: b.cost }, balance: null, boosts: publicBoosts(all, d.now()) };
+        return pay(field, b);
+      }
+      if (d.now() >= win.to) throw boostClosed();
+      if (mine.length >= BOOST.maxPerRound) throw new LiveBetError(409, { code: "limit", error: `that's the most boosts one wallet can buy in a fight (${BOOST.maxPerRound}).` });
+      const { pot, own } = potAndOwn(await roundBets(game, slot, r), addr, pick);
+      const who = r.lineup.entrants[pick]?.name ?? `the ${cornerOf(pick).toLowerCase()} corner`;
+      if (own <= 0) throw new LiveBetError(403, { code: "no-stake", error: `only bettors can boost: you need a bet on ${who} this fight.` });
+      const cost = boostCost(pot, own);
+      if (typeof quoted === "number" && cost > quoted)
+        throw new LiveBetError(409, { code: "price", error: `a boost costs ${cost.toLocaleString("en-US")} now (more bets landed). check it and boost again.`, cost });
+      const taken = new Set(mine.map(([f]) => f));
+      let k = 0;
+      while (taken.has(boostField(addr, k))) k++;
+      const field = boostField(addr, k);
+      const rec: LiveBoostRecord = { name: boostName(addr), pick, at: d.now(), cost, req: requestId, status: "pending" };
+      // checked again right before the write: a request that stalled must not buy a boost after the window
+      if (d.now() >= win.to) throw boostClosed();
+      if ((await held.write(field, rec, boostBusy, true)) === "exists") throw boostBusy();
+      if (!Object.keys(all).length) await d.kv.expire(K.boosts(game, slot), BOOST.ttlSec).catch(() => {});
+      return pay(field, rec);
+    });
+  }
+
   async function rememberMine(addr: string, rec: LiveBetRecord) {
     try {
       const list = (await d.kv.get<MineRef[]>(K.mine(addr))) ?? [];
@@ -688,7 +890,7 @@ export function liveArena(d: LiveDeps) {
     return g;
   }
 
-  return { publicState, placeBet, cancelBet, mine, settleSlot, sweepRecent, round, form };
+  return { publicState, placeBet, cancelBet, mine, settleSlot, sweepRecent, round, form, boost };
 }
 
 export type LiveArena = ReturnType<typeof liveArena>;

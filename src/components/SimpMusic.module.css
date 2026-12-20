@@ -20,6 +20,10 @@
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
   transition: border-color 0.2s, color 0.2s;
 }
+/* the live stage's theatre view (LiveArena sets html[data-theatre]): step aside so the commentary strip is clear */
+:global(html[data-theatre="on"]) .btn {
+  display: none;
+}
 .btn:hover {
   border-color: var(--gold);
 }

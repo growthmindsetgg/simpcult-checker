@@ -753,3 +753,96 @@
     gap: 2px;
   }
 }
+
+/* -- Chog Fight v6: the specialties -- */
+.spec {
+  margin-top: 4px;
+  padding: 2px 9px;
+  border: 1px solid color-mix(in oklab, var(--gold, #d9a845) 60%, transparent);
+  border-radius: 999px;
+  background: rgb(217 168 69 / 0.14);
+  color: #f3d38c;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.specCard {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid rgb(255 255 255 / 0.08);
+  border-left: 3px solid var(--c, var(--gold, #d9a845));
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.04);
+}
+.specHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+.specName {
+  color: color-mix(in oklab, var(--c, #fff) 70%, white);
+  font-family: var(--display);
+  font-size: 1rem;
+}
+.specLabel {
+  color: var(--gold, #d9a845);
+  font-size: 0.95rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.specLine {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.specBar {
+  display: flex;
+  gap: 2px;
+  height: 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.06);
+}
+.specBar > i {
+  display: block;
+  height: 100%;
+}
+.specBar > i[data-k="ko"] {
+  background: #ff9db5;
+}
+.specBar > i[data-k="pin"] {
+  background: #9fd2ff;
+}
+.specBar > i[data-k="decision"] {
+  background: #f3d38c;
+}
+.specWins {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  color: var(--mute, #9a8aa8);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.specWins b {
+  color: var(--ink, #fff);
+}
+.specWins > span[data-k="ko"] b {
+  color: #ff9db5;
+}
+.specWins > span[data-k="pin"] b {
+  color: #9fd2ff;
+}
+.specWins > span[data-k="decision"] b {
+  color: #f3d38c;
+}
+.specNote {
+  margin: 4px 0 2px;
+  color: var(--mute, #9a8aa8);
+  font-size: var(--fs-xs);
+}

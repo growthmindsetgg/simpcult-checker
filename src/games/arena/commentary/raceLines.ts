@@ -758,6 +758,142 @@ export const RACE_BANK: Bank = {
       "{b} made a race of it. Second for {b}.",
     ],
   },
+  throw: {
+    0: [
+      "{Col}, how's this one shaping?",
+      "What do we make of the pace, {col}?",
+      "{Col}, who's travelling best?",
+      "{Col}, any early clues?",
+      "{Col}, who catches the eye?",
+      "{Col}, who looks good so far?",
+    ],
+  },
+  "colour.read": {
+    0: [
+      "{a}, {pbp}. Travelling well.",
+      "{a}, for me.",
+      "{a} looks the one to catch, {pbp}. Travelling beautifully.",
+      "Hard to fault {a} so far. Very smooth.",
+      "{a} is in control of the pace, and that's dangerous.",
+      "{a} has everything going right at the moment.",
+      "I like the way {a} is going. Very relaxed.",
+      "{a} is setting it up nicely, but it's a long way home.",
+    ],
+  },
+  "colour.read.level": {
+    0: [
+      "Wide open, {pbp}.",
+      "Anybody's race.",
+      "Too close to call yet, {pbp}. Plenty to unfold.",
+      "It's wide open. Nobody has a real advantage.",
+      "Tight. Anybody's race from here.",
+      "Honestly, {pbp}? I wouldn't split them yet.",
+      "Nobody has shaken anybody off yet.",
+      "Close, and nobody wants to blink first.",
+    ],
+  },
+  "colour.lull": {
+    0: [
+      "Lovely rhythm in this race, {pbp}.",
+      "The pace looks honest to me.",
+      "Somebody will have to make a move soon.",
+      "{a} sets the standard here, {pbp}.",
+      "The ground is riding well today, {pbp}.",
+      "Lovely to watch. Nobody is wasting a stride.",
+      "Who has the most left? That's the question now.",
+      "All eyes on {a}, {pbp}. The one to catch.",
+    ],
+  },
+  "colour.early": {
+    0: [
+      "Good start from {a}, {pbp}. Nicely away.",
+      "{a} jumped well. That's half the battle here.",
+      "Lovely early speed from {a}.",
+      "{a} wants to be handy. Sensible.",
+      "Plenty of time yet. Long way to go, {pbp}.",
+      "Clean start. Nobody lost ground there.",
+    ],
+  },
+  "colour.lead": {
+    0: [
+      "Interesting. {a} has decided to make this a test.",
+      "Tactically, that's a brave decision from {a}.",
+      "There's a long way to go, but {a} looks keen.",
+    ],
+    1: [
+      "Bold move from {a}, {pbp}. Going early.",
+      "{a} wasn't waiting around for anybody.",
+      "That'll sting for {b}.",
+      "{a} is in the mood today.",
+      "Now we've got a race, {pbp}!",
+    ],
+  },
+  "colour.lead.fav": {
+    0: [
+      "{a} came in as the favourite for a reason, {pbp}.",
+      "{a} is the one to catch now.",
+      "Class is showing, {pbp}.",
+    ],
+    1: [
+      "That's the favourite doing what favourites do.",
+      "The money looks right so far. {a} is travelling well.",
+      "The favourite hits the front, and it looks easy.",
+    ],
+  },
+  "colour.lead.outsider": {
+    0: [
+      "Big price, big heart. {a} is having a go.",
+      "{a} has nothing to lose. Why not go for it?",
+    ],
+    1: [
+      "What a run from {a}, {pbp}! Look now!",
+      "What a story this could be for {a}!",
+      "Nobody fancied {a}, and here we are.",
+      "The outsider is having a real go, {pbp}!",
+    ],
+  },
+  "colour.move": {
+    0: [
+      "Nicely timed. {a} was biding time back there.",
+      "{a} has been saving something.",
+      "{a} has picked off a few there. Smooth.",
+    ],
+    1: [
+      "{a} is getting into this now, {pbp}.",
+      "That's a dangerous run from {a}.",
+      "No surprise to me, {pbp}. {a} was waiting.",
+    ],
+  },
+  "colour.gap": {
+    0: [
+      "{a} is stretching this out, {pbp}.",
+      "That's a proper tempo {a} is setting.",
+      "The question is whether {a} can keep this up.",
+      "{a} has turned this into a test of stamina.",
+      "Brave tactics. {a} is daring anybody to follow.",
+    ],
+    1: ["{a} is pulling clear and loving it."],
+  },
+  "colour.surge": {
+    0: ["{a} timed that run nicely."],
+    1: [
+      "{a} has been saving that, {pbp}!",
+      "Oh, {a} is finishing strongly here.",
+      "That's a big turn of foot from {a}.",
+      "{a} still has plenty in the tank.",
+      "Here comes the late charge from {a}!",
+    ],
+  },
+  "colour.fade": {
+    0: [
+      "{a} has run out of petrol, {pbp}.",
+      "That's the early effort catching up with {a}.",
+      "No more gears for {a}, {pbp}.",
+      "Tough luck for {a}. The legs have gone.",
+      "{a} gave it everything, but that's empty now.",
+      "The tank is empty on {a}, I'm afraid.",
+    ],
+  },
   "pick.lead": {
     1: [
       "And that's your pick, {p}, out in front!",

@@ -21,13 +21,25 @@
  * card read high score first and never whose it is, the suspense, then the hand raise, the
  * decision's only line that names anyone: plan.koHit). "The final round" is round three only,
  * and "ten seconds left" only in a round that really gets there.
+ *
+ * Chog Fight v6: a flying move with `top` is off the top rope after climbing the corner: the climb
+ * gets its own line when the beat leaves room before contact (flying.climb, "going up top"), the
+ * landing its own pools (flying.top, flying.top.cover, flying.top.miss) and its {shot} says so; no
+ * other line ever says the top rope.
+ *
+ * The two-person booth (booth.ts): the analyst reacts in the silences after the big shots, the
+ * combinations, a fighter taking over or hurt, a rising, the wrestling and the flying, a kick-out
+ * and each round's bell, reads the fight (and a fighter's specialty) in the lulls, and answers the
+ * play-by-play's hand-over; never during a knockdown's count, a cover, a climb to the top rope or
+ * the finish.
  */
 import type { AnyFight, FightScriptV1, Lineup } from "../engine";
 import { DOWN_COUNT, FIGHT_V3, damageOf, decisionWinner, fightPlan, type FighterStats, type TimedEvent } from "../ui/timeline";
 import { BOXING_KIND_WORD, BOXING_LINES, BOXING_SHOTS, BOXING_TIERS } from "./boxingLines";
 import { COMMENTARY } from "./config";
 import { heatOf, lengthsOf, numWord, ordWord, rng, schedule, seedOf, weavePick, fnv, type Call, type CallKind, type CommentaryOpts, type Draft, type HeatTable, type Intensity, type Slot, type Vars } from "./core";
-import { FIGHT_LINES, FIGHT_TIERS, KIND_WORD, MOVES, SHOTS } from "./fightLines";
+import { FIGHT_LINES, FIGHT_TIERS, KIND_WORD, MOVES, SHOTS, TOP_MOVES } from "./fightLines";
+import { crewVars, specialtiesFor, specPool, stamp, twoHanded, type BoothKey, type Quiet, type Woven } from "./booth";
 
 /** who's on the microphone: fight night (Chog Fight) or the boxing booth (Moncock Fight) */
 export type Booth = "fightNight" | "boxing";
@@ -53,6 +65,40 @@ const UNITS = ["", "-one", "-two", "-three", "-four", "-five", "-six", "-seven",
 const scoreWord = (n: number) => (n >= 20 && n < 40 ? `${n >= 30 ? "thirty" : "twenty"}${UNITS[n % 10]}` : numWord(n));
 /** a clinch this long draws boos (three/crowd/mood.ts's BOO_MS) */
 const BOO_MS = 2200;
+/** the analyst's reaction to a call, by the call's pool (booth.ts weaves it into the silence after it) */
+const REACT: Readonly<Record<string, string>> = {
+  big: "colour.big",
+  combo: "colour.combo",
+  control: "colour.control",
+  "control.still": "colour.control",
+  hurt: "colour.hurt",
+  up: "colour.up",
+  takedown: "colour.takedown",
+  stuffed: "colour.stuffed",
+  flying: "colour.flying",
+  "flying.top": "colour.top",
+  "flying.miss": "colour.wipeout",
+  "flying.top.miss": "colour.wipeout",
+  nearFall: "colour.nearFall",
+  "nearFall.one": "colour.nearFall.one",
+  "roundEnd.kd": "colour.round.kd",
+  "roundEnd.big": "colour.round.edge",
+  "roundEnd.edge": "colour.round.edge",
+  "roundEnd.even": "colour.round.even",
+  taunt: "colour.taunt",
+};
+/** the analyst's own lines that answer the play-by-play's hand-over ("How's it scoring, Leon?") */
+const HAND_OVER: ReadonlySet<string> = new Set(["card", "card.level", "stats", "accuracy"]);
+/** the analyst's fillers: a word after an ordinary moment, only when the play-by-play has run long */
+const FILLER: Readonly<Record<string, string>> = {
+  land: "colour.land",
+  slip: "colour.defence",
+  block: "colour.defence",
+  whiff: "colour.defence",
+  tenSecs: "colour.clock",
+};
+/** the analyst's lull line is about a fighter's specialty (when it has one) this share of the time */
+const SPEC_SHARE = 0.55;
 /** the referee's count over a knockout: "one" 300 ms into the outro, a number every 330 ms (conductor.ts) */
 const KO_COUNT = { firstMs: 300, stepMs: 330 } as const;
 /** a control call by a fighter who scored a knockdown this recently is the finish being smelt (control:kd) */
@@ -72,6 +118,9 @@ export function fightCalls(src: AnyFight | FightScriptV1, lineup: Lineup, opts: 
   const booth: Booth = p.v3 ? "fightNight" : (opts.booth ?? (lineup.game === "moncock-fight" ? "boxing" : "fightNight"));
   const B = BOOTHS[booth];
   const boxing = booth === "boxing";
+  const boothKey: BoothKey = booth;
+  /** the booth's own names, for the lines that say them */
+  const common = crewVars(boothKey);
   const ev = p.events;
   const pace = Math.max(0.25, opts.pace ?? 1);
   const seed = seedOf(p.script);
@@ -91,8 +140,13 @@ export function fightCalls(src: AnyFight | FightScriptV1, lineup: Lineup, opts: 
   const shotRand = rng(fnv("shots", seed));
   // (v3's moves are dealt from their own stream: a v2 show's shots never move)
   const moveRand = rng(fnv("moves", seed));
-  const moveOf = (e: TimedEvent) => (e.k === "takedown" || e.k === "flying" ? MOVES[e.kind][Math.floor(moveRand() * MOVES[e.kind].length)] : "the finish");
-  const shotOf = (e: TimedEvent) => (e.k === "strike" ? B.shots[e.kind][Math.floor(shotRand() * B.shots[e.kind].length)] : e.k === "flying" ? moveOf(e) : "a big shot");
+  // (v6's moves off the top rope from their own: a v3 show's moves never move)
+  const topRand = rng(fnv("top", seed));
+  const pick1 = (xs: readonly string[] | undefined, r: () => number, or: string) => (xs?.length ? xs[Math.floor(r() * xs.length)] : or);
+  const moveOf = (e: TimedEvent) =>
+    e.k === "flying" && e.top ? pick1(TOP_MOVES[e.kind], topRand, "a dive") : e.k === "takedown" || e.k === "flying" ? pick1(MOVES[e.kind], moveRand, "a big move") : "the finish";
+  // a move off the top says so in its {shot} (the knockdown, the KO and the replay lines)
+  const shotOf = (e: TimedEvent) => (e.k === "strike" ? B.shots[e.kind][Math.floor(shotRand() * B.shots[e.kind].length)] : e.k === "flying" ? (e.top ? `${moveOf(e)} off the top` : moveOf(e)) : "a big shot");
   /** the round at show ms t (0-based) */
   const roundAt = (t: number) => {
     let r = 0;
@@ -156,7 +210,9 @@ export function fightCalls(src: AnyFight | FightScriptV1, lineup: Lineup, opts: 
     const vars = { round: numWord(r + 1) };
     // a knockdown straight after the bell: the bell's line is kept short enough for its call
     const kd = ev.find((e) => (e.k === "strike" || e.k === "flying") && (e.down || e.ko) && e.hit >= t && e.hit < t + 8000);
-    const room = kd ? kd.hit - t - COMMENTARY.gapMs * pace : Infinity;
+    // (v6) and a climb to the top rope straight after it: short enough to leave the climb its call
+    const top = ev.find((e) => e.k === "flying" && e.top && e.start >= t && e.start < t + 8000);
+    const room = Math.min(kd ? kd.hit - t - COMMENTARY.gapMs * pace : Infinity, top && top.k === "flying" ? top.start - t - COMMENTARY.gapMs * pace : Infinity);
     const maxMs = Math.max(room / pace, Math.min(...lengthsOf(B.lines, pool, vars)));
     // a round after a knockdown starts with the stakes up (round.mid:kd)
     add(t, "round", 9, 1500, (at) => ({ pool, vars, place: r, intensity: heat(r > 0 && downsAt(at) > 0 ? `${pool}:kd` : pool, at) }), { maxMs });
@@ -398,9 +454,16 @@ export function fightCalls(src: AnyFight | FightScriptV1, lineup: Lineup, opts: 
       add(e.start + 250, "clinch", 2, 800, (t) => ({ pool: "clinch", vars: two(e.by), lane: e.by, intensity: heat("clinch", t) }));
       if (e.d >= BOO_MS) add(e.start + 1100, "clinch", 2, 900, (t) => ({ pool: "clinch.long", vars: {}, intensity: heat("clinch.long", t) }));
     } else if (e.k === "flying") {
-      // v3: off the top (or a flying knee): a knockout, a knockdown, a big move, or a wipeout
+      // v3: off the ropes (or a flying knee): a knockout, a knockdown, a big move, or a wipeout.
+      // v6 (`top`): climbed the corner first: the climb gets its line when the beat leaves room
+      // for one before contact, and the landing is called off the top
       const a = e.by;
       const b = 1 - a;
+      if (e.top) {
+        const room = (e.hit - e.start - gapMs) / pace;
+        const shortest = Math.min(...lengthsOf(B.lines, "flying.climb", { ...common, ...two(a) }));
+        if (room >= shortest) add(e.start, "climb", 6.9, 0, (t) => ({ pool: "flying.climb", vars: two(a), lane: a, other: b, intensity: heat("flying.climb", t) }), { maxMs: room });
+      }
       if (e.out === "hit") {
         if (e.ko) {
           callKo(e, a, b);
@@ -409,11 +472,14 @@ export function fightCalls(src: AnyFight | FightScriptV1, lineup: Lineup, opts: 
         if (e.down) callDown(e, i, a, b);
         else {
           const move = moveOf(e);
-          const pool = covers(i) ? "flying.cover" : "flying";
+          const pool = e.top ? (covers(i) ? "flying.top.cover" : "flying.top") : covers(i) ? "flying.cover" : "flying";
           add(e.hit, "flying", 7, 500, (t) => ({ pool, vars: two(a, { move }), lane: a, other: b, intensity: heat(pool, t) }), { maxMs: roomBeforeCover(i) });
         }
         afterBlow(e, i, a, b);
-      } else add(e.hit, "flying", 4, 500, (t) => ({ pool: "flying.miss", vars: two(a), lane: a, other: b, intensity: heat("flying.miss", t) }));
+      } else {
+        const pool = e.top ? "flying.top.miss" : "flying.miss";
+        add(e.hit, "flying", 4, 500, (t) => ({ pool, vars: two(a), lane: a, other: b, intensity: heat(pool, t) }));
+      }
     } else if (e.k === "takedown") {
       // v3: a takedown or a throw, called at the slam; a stuffed one is the defender's moment
       const a = e.by;
@@ -544,12 +610,73 @@ export function fightCalls(src: AnyFight | FightScriptV1, lineup: Lineup, opts: 
     add(p.koHit, "raise", 10, 0, (t) => ({ pool: raise, vars: two(w), lane: w, other: 1 - w, place: 0, intensity: heat(raise, t) }), { maxMs: Math.max(3000 / pace, shortestOf(raise, two(w))) });
   }
 
-  const calls = schedule(slots, B.lines, seed, p.total, pace, B.tiers);
+  /*
+   * ── the two-person booth: the analyst in the silences (booth.ts), never inside a knockdown's
+   * count, a cover and its count, a climb to the top rope, or from the finish on ──
+   */
+  const clear = COMMENTARY.booth.clearMs * pace;
+  const quiet: Quiet[] = [];
+  ev.forEach((e, i) => {
+    if ((e.k === "strike" || e.k === "flying") && e.out === "hit" && (e.down || e.ko)) {
+      const fall = e.ko ? undefined : ev.slice(i + 1).find((x) => x.k === "down");
+      quiet.push([e.hit - clear, e.ko ? Infinity : (fall?.end ?? e.hit + 6000)]);
+    }
+    if (e.k === "flying" && e.top) quiet.push([e.start - clear, e.hit + 300]);
+    if (e.k === "pin") quiet.push([e.start - clear, e.count === 3 ? Infinity : e.hit]);
+  });
+  if (p.v3 && p.end.how === "decision") quiet.push([p.koStart - clear, Infinity]);
+  const specs = specialtiesFor(lineup, src);
+  const lullRand = rng(fnv("lull", seed));
+  const react = (c: Call, at: number): Woven | null => {
+    const filler = FILLER[c.pool ?? ""];
+    if (filler && B.lines[filler] && at < cut) {
+      const a = c.lane ?? 0;
+      return { line: { pool: filler, vars: two(a), lane: c.pool === "land" ? a : undefined, intensity: heat(filler, at) }, filler: true };
+    }
+    const pool = REACT[c.pool ?? ""];
+    if (!pool || !B.lines[pool] || c.lane === undefined || at >= cut) return null;
+    const a = c.lane;
+    // a takeover's reaction only while it's still true
+    if (pool === "colour.control" && (a === 0 ? momentumAt(at) : -momentumAt(at)) < F.controlAt - 0.1) return null;
+    const line: Draft = { pool, vars: two(a), lane: a, other: 1 - a, intensity: heat(pool, at) };
+    if (!pool.startsWith("colour.round.")) return { line };
+    // a round's bell: the break is the analyst's (the round, or the play-by-play asks how the fight's going)
+    return { line, pair: readPair(at), always: true };
+  };
+  /** the play-by-play asks how it's going and the analyst reads the fight so far (once there's a fight to read) */
+  const readPair = (at: number): readonly [Draft, Draft] | undefined => {
+    const s = statsAt(at);
+    const hp = hpAt(at);
+    if (s[0].landed + s[1].landed + s[0].takedowns + s[1].takedowns < 2) return undefined;
+    // who's doing the better work: three more landed, or well up on HP; else level
+    const ahead = s[0].landed >= s[1].landed + 3 || hp[0] > hp[1] + 15 ? 0 : s[1].landed >= s[0].landed + 3 || hp[1] > hp[0] + 15 ? 1 : -1;
+    const read: Draft = ahead >= 0 ? { pool: "colour.read", vars: two(ahead), lane: ahead, intensity: heat("colour.read", at) } : { pool: "colour.read.level", vars: two(0), intensity: heat("colour.read.level", at) };
+    return [{ pool: "throw", vars: {}, intensity: heat("throw", at) }, read];
+  };
+  const lull = (at: number): Woven | null => {
+    // (two draws whatever happens, so one choice never shifts the next)
+    const [r2, r3] = [lullRand(), lullRand()];
+    if (at < p.roundStart[0] + 4000 || at >= cut - 2500) return null;
+    const pair = readPair(at);
+    // one line: now and then a fighter's specialty (when it has one), else the lull
+    const who = r2 < 0.5 ? 0 : 1;
+    const sp = specs[who] ?? specs[1 - who];
+    const subject = specs[who] ? who : 1 - who;
+    const sPool = specPool(sp, B.lines);
+    const line: Draft =
+      sp && sPool && r3 < SPEC_SHARE
+        ? { pool: sPool, vars: two(subject, { spec: sp.word }), lane: subject, intensity: heat(sPool, at) }
+        : { pool: "colour.lull", vars: two(who), intensity: heat("colour.lull", at) };
+    return { pair, line };
+  };
+  // the analyst's own lines that answer "how's it going?": the play-by-play may hand over to them
+  const handOver = (next: Call, at: number): Draft | null => (HAND_OVER.has(next.pool ?? "") && at < cut ? { pool: "throw", vars: {}, intensity: heat("throw", at) } : null);
+  const calls = twoHanded(schedule(slots, B.lines, seed, p.total, pace, B.tiers, common), { booth: boothKey, pools: B.lines, tiers: B.tiers, seed, end: p.total, pace, quiet, react, lull, handOver });
 
   /* ── the viewer's pick: how it's going, in the quiet moments, and how it ended ── */
   const pick = opts.pick ?? -1;
   if (pick !== 0 && pick !== 1) return calls;
-  return weavePick(
+  const picked = weavePick(
     calls,
     B.lines,
     seed,
@@ -570,6 +697,7 @@ export function fightCalls(src: AnyFight | FightScriptV1, lineup: Lineup, opts: 
     closing(),
     B.tiers,
   );
+  return stamp(picked, boothKey);
 
   /**
    * the closing line on the viewer's pick, after the result (a win on any of the viewer's selections

@@ -15,7 +15,7 @@
 import type { ArenaGameId } from "../config";
 import { PIN_COUNT, type AnyScript } from "../engine";
 import { arenaShow } from "./showStore";
-import { DOWN_COUNT, FIGHT, FIGHT_V3, fightOf, fightPlan, showDuration, type FightPlan } from "./timeline";
+import { DOWN_COUNT, FIGHT, FIGHT_V3, TOP_ROPE, fightOf, fightPlan, showDuration, type FightPlan } from "./timeline";
 import { BOO_MS, fightMood, newMood, raceMood } from "./three/crowd/mood";
 import { LAP, LAPS, distancesAt, planOf } from "./three/molandak/layout";
 import { photoPlanOf } from "./three/molandak/photo";
@@ -68,6 +68,10 @@ export function fightCues(script: AnyScript, game: ArenaGameId, won: boolean | n
  * the KO as v2; the pin (the third slap with the bell and the eruption); the decision (the final
  * bell, a drum roll under the cards and the suspense, a thud per card, then the hand raise's sting
  * and roar). The win or lose sting comes after the deciding moment, never before it.
+ * Chog Fight v6 (script v6) plays through here too; a flying move off the top rope (`top`) gets the
+ * climb (the ropes creaking, the room rising: "rope-climb", as it reaches the corner) and the leap
+ * (the rush of air: "top-leap", as it leaves the top rope) in place of the plain take-off ("fly"),
+ * at timeline.TOP_ROPE's moments.
  */
 function fightCuesV3(p: FightPlan, won: boolean | null): Cue[] {
   const cues: Cue[] = [{ at: 0, name: "walkout", play: () => sfx.walkout() }];
@@ -80,8 +84,14 @@ function fightCuesV3(p: FightPlan, won: boolean | null): Cue[] {
   });
   for (const e of p.events) {
     if (e.k === "strike" || e.k === "flying") {
+      // v6: the climb and the leap (a dive that ends it too: the KO's own cue is its contact)
+      if (e.k === "flying" && e.top) {
+        const T = e.hit - e.start;
+        cues.push({ at: e.start + Math.round(T * TOP_ROPE.corner), name: "rope-climb", play: () => sfx.ropeClimb() });
+        cues.push({ at: e.start + Math.round(T * TOP_ROPE.perch), name: "top-leap", play: () => sfx.topLeap() });
+      }
       if (e.ko) continue; // the KO has its own cue
-      if (e.k === "flying") cues.push({ at: e.start + Math.round((e.hit - e.start) * 0.35), name: "fly", play: () => sfx.takeFlight() });
+      if (e.k === "flying" && !e.top) cues.push({ at: e.start + Math.round((e.hit - e.start) * 0.35), name: "fly", play: () => sfx.takeFlight() });
       if (e.out === "hit") {
         cues.push({ at: e.hit, name: e.down ? "hit:down" : e.dmg >= 10 ? "hit:big" : "hit", play: () => sfx.hit(e.down ? 1 : e.dmg / 15) });
         if (e.down) cues.push({ at: e.hit + 380, name: "knockdown", play: () => sfx.knockdown() });

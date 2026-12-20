@@ -1,9 +1,10 @@
 /**
  * The spectators: one InstancedMesh of people (one draw call, no shadows), shared by the three
  * venues. Each figure is a believable silhouette, standing about 1 unit at scale 1: legs, a torso
- * in dark everyday clothes, two arms, a neck and a head with the venue's species hints (a chog's
- * spikes, a rooster's comb and beak, a molandak's ears), plus an optional flag or phone in the
- * right hand.
+ * in a printed fan tee (v0.6, tees.ts: MONAD, CHOG, SIMP CULT, CRASHMARKET or NAD.FUN, from one
+ * small shared print atlas sampled on the chest), two arms, a neck and a head with the venue's
+ * species hints (a chog's spikes, a rooster's comb and beak, a molandak's ears), plus an optional
+ * flag or phone in the right hand.
  *
  * Every pose is computed in the vertex shader from a handful of uniforms (the crowd's mood, see
  * mood.ts) and per-seat thresholds baked on the CPU from a seeded PRNG, so the reactions are a
@@ -17,6 +18,11 @@
  */
 import {
   BoxGeometry,
+  CanvasTexture,
+  ClampToEdgeWrapping,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  SRGBColorSpace,
   BufferAttribute,
   Color,
   ConeGeometry,
@@ -41,6 +47,7 @@ import type { RaceScript } from "../../../engine";
 import type { FightPlan } from "../../timeline";
 import { installCrowdLab } from "./lab";
 import { bettingMood, fightMood, newMood, raceMood, type CrowdMood } from "./mood";
+import { TEE_ATLAS, TEE_BOX, TEE_CELLS, TEE_SHARE, paintTeeAtlas, teeSeats } from "./tees";
 
 /** a place for one spectator: feet position, facing (yaw, rad, 0 = +z) and size */
 export type Seat = { x: number; y: number; z: number; yaw: number; scale: number; /** stands (no seat behind them) */ standing?: boolean };
@@ -61,6 +68,8 @@ export type CrowdOpts = {
   teams?: [string, string];
   flags?: number;
   phones?: number;
+  /** the share of the crowd in a printed tee (tees.ts: MONAD, CHOG, SIMP CULT, CRASHMARKET, NAD.FUN); default TEE_SHARE */
+  tees?: number;
 };
 
 /** mulberry32 */
@@ -197,6 +206,7 @@ attribute vec3 aPart;
 attribute vec4 aSeat;   // species, flags (1 flag, 2 phone), team, standing room
 attribute vec4 aRand;   // per-seat thresholds and tempo, baked from a seeded PRNG
 attribute vec3 aCloth;
+attribute vec2 aTee;    // the tee's atlas cell (−1: own clothes) and the shirt's shade
 uniform float uT;
 uniform float uMotion;
 uniform vec4 uA;        // stand, arms, clap, hands (now)
@@ -211,6 +221,8 @@ varying vec3 vCol;
 varying vec3 vN;
 varying vec3 vW;
 varying float vEmit;
+varying vec4 vTee;      // chest u, v (the print box), cell, on-the-chest-front mask
+varying float vTeeShade;
 
 mat3 rx(float a) { float c = cos(a), s = sin(a); return mat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c); }
 mat3 ry(float a) { float c = cos(a), s = sin(a); return mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c); }
@@ -220,6 +232,12 @@ float th(float x, float v) { return smoothstep(x * 0.88, x * 0.88 + 0.12, v); }
 void main() {
   float part = aPart.x;
   float kind = aSeat.x;
+  // the tee print: a planar chest UV from the REST pose (before any posing below), so the print
+  // rides the torso through every lean, bounce and sit; only the shirt's front (the torso and the
+  // shoulder yoke, cloth-tinted, z > 0) carries it
+  float onChest = (part == 0.0 && aPart.z == 0.0 && aTee.x >= 0.0 && position.z > 0.0) ? 1.0 : 0.0;
+  vTee = vec4((position.x - TEE_X0) / TEE_W, (position.y - TEE_Y0) / TEE_H, aTee.x, onChest);
+  vTeeShade = aTee.y;
   float flags = aSeat.y;
   bool hasFlag = mod(flags, 2.0) > 0.5;
   bool hasPhone = mod(floor(flags / 2.0), 2.0) > 0.5;
@@ -344,11 +362,24 @@ uniform vec3 uSpillCol;
 uniform float uReach;
 uniform vec3 uAmb;
 uniform vec3 uRim;
+uniform sampler2D uTeeMap;
 varying vec3 vCol;
 varying vec3 vN;
 varying vec3 vW;
 varying float vEmit;
+varying vec4 vTee;
+varying float vTeeShade;
 void main() {
+  // the tee's chest: its atlas cell (the cell's background is the shirt colour, so the box has no seam)
+  vec2 tu = clamp(vTee.xy, 0.012, 0.988);
+  // round the cell first: an interpolated 4.0 arrives as 3.99999 or 4.00001, and flipping between
+  // cells (and rows) pixel to pixel would also blow up the derivatives to the coarsest mip (speckle)
+  float tcell = floor(vTee.z + 0.5);
+  float trow = floor((tcell + 0.5) / TEE_COLS);
+  float tcol = tcell - trow * TEE_COLS;
+  vec4 tx = texture2D(uTeeMap, vec2((tcol + tu.x) / TEE_COLS, (TEE_ROWS - 1.0 - trow + tu.y) / TEE_ROWS));
+  float inBox = step(0.999, vTee.w) * step(0.0, vTee.x) * step(vTee.x, 1.0) * step(0.0, vTee.y) * step(vTee.y, 1.0);
+  vec3 base = mix(vCol, tx.rgb * vTeeShade, inBox);
   vec3 N = normalize(vN);
   if (!gl_FrontFacing) N = -N;
   vec3 toL = uSpillPos - vW;
@@ -357,7 +388,7 @@ void main() {
   vec3 V = normalize(cameraPosition - vW);
   float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
   float top = 0.5 + 0.5 * N.y;
-  vec3 col = vCol * (uAmb * top + uSpillCol * spill) + uRim * rim * (0.35 + 0.65 * top);
+  vec3 col = base * (uAmb * top + uSpillCol * spill) + uRim * rim * (0.35 + 0.65 * top);
   col += vEmit * vec3(0.9, 0.93, 1.0);
   gl_FragColor = vec4(col, 1.0);
   #include <fog_fragment>
@@ -399,9 +430,22 @@ export class Crowd {
       c.set(CLOTH[Math.floor(rnd() * CLOTH.length)]).multiplyScalar(0.75 + rnd() * 0.4);
       cloth.set([c.r, c.g, c.b], i * 3);
     }
+    // the tees (v0.6): drawn from their own stream (tees.ts), so every seat above is unchanged;
+    // a printed tee's shirt (sleeves included) is its cell's colour times the seat's shade
+    const tees = teeSeats(o.seed, n, o.tees ?? TEE_SHARE);
+    const tee = new Float32Array(n * 2);
+    const teeCol = TEE_CELLS.map((t) => new Color(t.tee));
+    for (let i = 0; i < n; i++) {
+      const k = tees.cell[i];
+      tee.set([k, tees.shade[i]], i * 2);
+      if (k < 0) continue;
+      c.copy(teeCol[k]).multiplyScalar(tees.shade[i]);
+      cloth.set([c.r, c.g, c.b], i * 3);
+    }
     this.geo.setAttribute("aSeat", new InstancedBufferAttribute(seat, 4));
     this.geo.setAttribute("aRand", new InstancedBufferAttribute(rand, 4));
     this.geo.setAttribute("aCloth", new InstancedBufferAttribute(cloth, 3));
+    this.geo.setAttribute("aTee", new InstancedBufferAttribute(tee, 2));
     const teams = o.teams ?? ["#c8a24a", "#7a3fb0"];
     this.mat = new ShaderMaterial({
       uniforms: UniformsUtils.merge([
@@ -424,12 +468,19 @@ export class Crowd {
           uRim: { value: lin(o.rim[0]).multiplyScalar(o.rim[1]) },
         },
       ]),
-      vertexShader: vertex.replaceAll("SHOULDER_X", SHOULDER_X.toFixed(3)),
-      fragmentShader: fragment,
+      vertexShader: vertex
+        .replaceAll("SHOULDER_X", SHOULDER_X.toFixed(3))
+        .replaceAll("TEE_X0", TEE_BOX.x0.toFixed(4))
+        .replaceAll("TEE_W", TEE_BOX.w.toFixed(4))
+        .replaceAll("TEE_Y0", TEE_BOX.y0.toFixed(4))
+        .replaceAll("TEE_H", TEE_BOX.h.toFixed(4)),
+      fragmentShader: fragment.replaceAll("TEE_COLS", TEE_ATLAS.cols.toFixed(1)).replaceAll("TEE_ROWS", TEE_ATLAS.rows.toFixed(1)),
       fog: true,
       side: DoubleSide,
     });
     this.u = this.mat.uniforms as Record<string, { value: unknown }>;
+    // set after the merge (UniformsUtils.merge clones textures): every crowd shares one atlas
+    this.u.uTeeMap = { value: acquireTeeAtlas() };
     this.mesh = new InstancedMesh(this.geo, this.mat, n);
     this.mesh.name = "crowd";
     this.mesh.castShadow = false;
@@ -507,5 +558,33 @@ export class Crowd {
     this.mesh.dispose();
     this.geo.dispose();
     this.mat.dispose();
+    releaseTeeAtlas();
+  }
+}
+
+/* ── the shared tee atlas (one upload for every crowd; refcounted) ─────────────────────── */
+
+let teeAtlas: CanvasTexture | null = null;
+let teeUsers = 0;
+
+function acquireTeeAtlas(): CanvasTexture {
+  if (!teeAtlas) {
+    const t = new CanvasTexture(paintTeeAtlas());
+    t.colorSpace = SRGBColorSpace;
+    t.wrapS = t.wrapT = ClampToEdgeWrapping;
+    t.minFilter = LinearMipmapLinearFilter;
+    t.magFilter = LinearFilter;
+    t.anisotropy = 4;
+    teeAtlas = t;
+  }
+  teeUsers++;
+  return teeAtlas;
+}
+
+function releaseTeeAtlas() {
+  teeUsers = Math.max(0, teeUsers - 1);
+  if (teeUsers === 0 && teeAtlas) {
+    teeAtlas.dispose();
+    teeAtlas = null;
   }
 }
