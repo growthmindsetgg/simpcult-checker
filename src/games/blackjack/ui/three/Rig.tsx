@@ -28,14 +28,30 @@ const TRAUMA: Record<TableFx["kind"], number> = { blackjack: 0.5, win: 0.2, bust
 
 type Frame = { pos: THREE.Vector3; target: THREE.Vector3; fov: number; shiftY: number };
 
-/** where the HUD starts and the header ends, as fractions of the canvas height */
-function bands(canvas: HTMLElement): { top: number; bottom: number } {
+type Band = { top: number; bottom: number; /** the dealer's head may rise to here (fraction of the height from the top); default HEAD_TOP */ headTop?: number };
+
+/**
+ * Where the HUD starts and the header ends, as fractions of the canvas height. The dealer's head
+ * may rise behind the header only where the header is empty above her (the middle of a wide one):
+ * when the main nav's links reach over the canvas's middle column (a laptop-width window), her head
+ * stays below the header instead, so no link sits on her face.
+ */
+function bands(canvas: HTMLElement): Band {
   const r = canvas.getBoundingClientRect();
   const hud = document.querySelector<HTMLElement>("[data-bj-hud]");
   const hudTop = hud ? hud.getBoundingClientRect().top : r.bottom - r.height * 0.25;
   const bottom = Math.min(0.6, Math.max(0.12, (r.bottom - hudTop) / r.height));
   const top = r.width < 640 ? 0.15 : 0.1;
-  return { top, bottom };
+  const band: Band = { top, bottom };
+  const header = document.querySelector<HTMLElement>("header nav[aria-label='main']");
+  if (header && r.height > 0) {
+    const h = header.getBoundingClientRect();
+    const mid = r.left + r.width / 2;
+    const half = r.width * 0.09;
+    const overHead = h.width > 0 && h.left < mid + half && h.right > mid - half && h.bottom > r.top;
+    if (overHead) band.headTop = Math.min(top, Math.max(0, (h.bottom - r.top) / r.height + 0.01));
+  }
+  return band;
 }
 
 const corners = (() => {
@@ -45,14 +61,14 @@ const corners = (() => {
   return out;
 })();
 
-export function solveFrame(aspect: number, band: { top: number; bottom: number }): Frame {
+export function solveFrame(aspect: number, band: Band): Frame {
   const a = THREE.MathUtils.clamp((aspect - 0.5) / (1.6 - 0.5), 0, 1);
   const pitch = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(62, 36, a));
   const fov = THREE.MathUtils.lerp(38, 30, a);
   const target = new THREE.Vector3(0, 0, 0.0);
   const dir = new THREE.Vector3(0, Math.sin(pitch), Math.cos(pitch));
   const freeH = 1 - band.top - band.bottom; // fraction of the height the table may use
-  const headTop = aspect < 0.8 ? HEAD_TOP.phone : HEAD_TOP.wide;
+  const headTop = band.headTop ?? (aspect < 0.8 ? HEAD_TOP.phone : HEAD_TOP.wide);
   const bandMidNdc = 1 - 2 * band.top - freeH; // NDC of the free band's centre
   const cam = new THREE.PerspectiveCamera(fov, aspect, 0.05, 40);
   let lo = 0.6;
