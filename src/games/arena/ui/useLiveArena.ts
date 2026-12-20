@@ -4,12 +4,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_BET } from "../config";
 import { settle } from "../engine";
 import { scriptFor, verifyRound } from "../fair";
-import { LIVE, liveScriptVersion, phaseAt, type LiveGame, type LivePhase } from "../live/schedule";
-import type { LiveBetRecord, LiveBetResponse, LiveError, LiveMine, LivePublic } from "../live/types";
+import { LIVE, LIVE_BETS, liveLineup, liveScriptVersion, phaseAt, type LiveGame, type LivePhase } from "../live/schedule";
+import type { LiveBetRecord, LiveBetResponse, LiveCancelResponse, LiveError, LiveMine, LivePublic } from "../live/types";
 import { arenaShow } from "./showStore";
 import { conduct } from "./conductor";
 import { demoOn } from "./demo";
 import { loadMuted, setMuted as persistMuted, sfx, unlock } from "./sound";
+
+/** a short tick under the finger (phones that can) */
+const buzzSoft = () => {
+  try {
+    navigator.vibrate?.(8);
+  } catch {}
+};
 
 /**
  * One live game's client: its shared round, the same for everyone. The server's clock decides everything
@@ -18,8 +25,11 @@ import { loadMuted, setMuted as persistMuted, sfx, unlock } from "./sound";
  * show for results, once when the next round opens), and starts the show at the shared moment, so
  * a viewer who arrives mid-fight joins it where everyone else is.
  *
- * Bets are optimistic: the card locks at once, the server's answer reconciles it (a refusal
- * unlocks it with the reason; a pending debit shows as pending until settlement decides).
+ * Bets are optimistic: a stake shows at once, the server's answer reconciles it (a refusal
+ * takes it back with the reason; a pending debit shows as pending until settlement decides). A
+ * wallet backs up to LIVE_BETS.maxPicks contestants a round and can add to any of them until
+ * betting closes; each stake can be cancelled for LIVE_BETS.cancelMs after it's placed, never in
+ * the last LIVE_BETS.cancelCutoffMs before the off.
  */
 
 export type Verification = "none" | "checking" | "ok" | "fail";
@@ -28,6 +38,17 @@ type Res<T> = { ok: true; data: T; age: number } | { ok: false; status: number; 
 /** the bettors list refreshes this often while betting (the bots arrive on the client's own clock) */
 const POLL_BETTING_MS = 30_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** a fresh id for one bet request: a retry sends the same one, so the server never takes it twice */
+const newReq = () =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID().replace(/-/g, "") : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+/** stakes that hold points on the round (what the pick and size limits count) */
+const HOLDING = new Set(["placing", "placed"]);
+/** stakes that count toward what you have on a contestant (shown on its card and in the result) */
+const COUNTS = new Set(["placing", "placed", "settled", "refunded"]);
+const sameStake = (a: LiveBetRecord, b: LiveBetRecord) => a.game === b.game && a.slot === b.slot && (a.req && b.req ? a.req === b.req : a.n === b.n);
+
+/** what you have on one contestant this round */
+export type MyPick = { pick: number; stake: number; win: number; done: boolean; refunded: boolean };
 
 async function get<T>(url: string, init?: RequestInit): Promise<Res<T>> {
   try {
@@ -51,6 +72,8 @@ export function useLiveArena(game: LiveGame) {
   const [stake, setStake] = useState<number>(DEFAULT_BET);
   const [message, setMessage] = useState<string | null>(null);
   const [placing, setPlacing] = useState(false);
+  /** the stake number being cancelled right now */
+  const [cancelling, setCancelling] = useState<number | null>(null);
   const [verification, setVerification] = useState<Verification>("none");
   const [muted, setMutedState] = useState(false);
   const [now, setNow] = useState(0);
@@ -183,8 +206,57 @@ export function useLiveArena(game: LiveGame) {
     if (phase !== "betting" || muted) return;
     sfx.crowd(0.22);
   }, [phase, muted, t]);
-  const myBet = useMemo(() => (slot && mine ? (mine.bets.find((b) => b.game === slot.game && b.slot === slot.slot && b.status !== "void") ?? null) : null), [mine, slot]);
-  const shownPick = myBet ? myBet.pick : pick;
+  /** your stakes on this round, newest first (a void one, never taken, isn't shown) */
+  const myBets = useMemo(
+    () => (slot && mine ? mine.bets.filter((b) => b.game === slot.game && b.slot === slot.slot && b.status !== "void").sort((a, b) => b.at - a.at) : []),
+    [mine, slot],
+  );
+  /** what you have on each contestant, biggest first */
+  const myPicks = useMemo(() => {
+    const by = new Map<number, MyPick>();
+    for (const b of myBets) {
+      if (!COUNTS.has(b.status)) continue;
+      const p = by.get(b.pick) ?? { pick: b.pick, stake: 0, win: 0, done: true, refunded: false };
+      p.stake += b.stake;
+      p.win += b.win ?? 0;
+      p.done &&= b.status === "settled" || b.status === "refunded";
+      p.refunded ||= b.status === "refunded";
+      by.set(b.pick, p);
+    }
+    return [...by.values()].sort((a, b) => b.stake - a.stake || a.pick - b.pick);
+  }, [myBets]);
+  const backing = useMemo(() => new Set(myBets.filter((b) => HOLDING.has(b.status)).map((b) => b.pick)), [myBets]);
+  /** why a stake on `p` would be refused (the server's limits, checked here first), or null */
+  const limitFor = useCallback(
+    (p: number, amount: number) => {
+      if (p < 0) return null;
+      if (!backing.has(p) && backing.size >= LIVE_BETS.maxPicks) return `you back ${LIVE_BETS.maxPicks} already. add to one of them.`;
+      const on = myBets.filter((b) => b.pick === p && HOLDING.has(b.status)).reduce((a, b) => a + b.stake, 0);
+      if (on + amount > LIVE_BETS.maxPerPick) return `that's over ${LIVE_BETS.maxPerPick.toLocaleString()} on one pick (you have ${on.toLocaleString()} on it).`;
+      if (myBets.length >= LIVE_BETS.maxStakes) return "that's the most bets you can place on one round.";
+      return null;
+    },
+    [backing, myBets],
+  );
+  // the stage lights your pick: the one you're choosing, else the one you have most on
+  const shownPick = pick >= 0 ? pick : (myPicks[0]?.pick ?? -1);
+  const shownPicks = useMemo(() => myPicks.map((p) => p.pick), [myPicks]);
+  /** ms left to cancel a stake (0: it can't be cancelled any more) */
+  const cancelLeft = useCallback(
+    (b: LiveBetRecord) => {
+      if (!slot || b.status !== "placed" || b.n === undefined) return 0;
+      if (slot.lockAt - t <= LIVE_BETS.cancelCutoffMs) return 0;
+      return Math.max(0, b.at + LIVE_BETS.cancelMs - t);
+    },
+    [slot, t],
+  );
+  const cancelOpen = myBets.some((b) => cancelLeft(b) > 0);
+  // while a cancel button is up, tick fast enough for its countdown and its exact end
+  useEffect(() => {
+    if (!cancelOpen) return;
+    const id = window.setInterval(() => setNow(serverNow()), 200);
+    return () => window.clearInterval(id);
+  }, [cancelOpen, serverNow]);
 
   /* the stage: the lineup while betting; the show from the shared start once revealed */
   useEffect(() => {
@@ -195,27 +267,28 @@ export function useLiveArena(game: LiveGame) {
         stopSound.current?.();
         shown.current = null;
       }
-      arenaShow.set({ game: si.game, lineup: pub.lineup, pick: shownPick, round: null });
+      arenaShow.set({ game: si.game, lineup: pub.lineup, pick: shownPick, picks: shownPicks, round: null, closesAt: performance.now() + (si.lockAt - serverNow()) });
       return;
     }
     if (shown.current === si.slot) {
-      arenaShow.set({ pick: shownPick });
+      arenaShow.set({ pick: shownPick, picks: shownPicks });
       return;
     }
     shown.current = si.slot;
     const intoShow = serverNow() - si.lockAt;
-    const won = myBet ? myBet.pick === rv.winner : null;
+    const won = shownPicks.length ? shownPicks.includes(rv.winner) : null;
     arenaShow.set({
       game: si.game,
       lineup: pub.lineup,
       pick: shownPick,
+      picks: shownPicks,
       // performance.now() of the shared start: a late arrival joins the show where everyone is
       round: { script: rv.script, winner: rv.winner, startedAt: performance.now() - intoShow, speed: 1, won: !!won },
     });
     stopSound.current?.();
     stopSound.current = intoShow < rv.showMs ? conduct(si.game, rv.script, won) : null;
     setVerification("checking");
-    const v = myBet ?? { pick: 0, stake: 100 };
+    const v = myBets.find((b) => b.status === "placed" || b.status === "settled") ?? { pick: 0, stake: 100 };
     void verifyRound(
       {
         game: si.game,
@@ -231,54 +304,62 @@ export function useLiveArena(game: LiveGame) {
       pub.lineup,
     )
       .then(async (x) => {
-        // and the show itself: the fight or race you watch re-derives from the same seed
+        // the lineup and odds you bet on re-derive from the commitment, and the show itself (the
+        // fight or race you watch) from the same seed
+        const lineupOk = JSON.stringify(liveLineup(si.game, si.slot, rv.serverSeedHash)) === JSON.stringify(pub.lineup);
         const sc = await scriptFor(si.game, pub.lineup, rv.winner, rv.serverSeed, rv.clientSeed, rv.nonce, liveScriptVersion(si.game, si.slot));
-        setVerification(x.hashOk && x.outcomeOk && JSON.stringify(sc) === JSON.stringify(rv.script) ? "ok" : "fail");
+        setVerification(lineupOk && x.hashOk && x.outcomeOk && JSON.stringify(sc) === JSON.stringify(rv.script) ? "ok" : "fail");
       })
       .catch(() => setVerification("fail"));
-  }, [pub, shownPick, myBet, serverNow]);
+  }, [pub, shownPick, shownPicks, myBets, serverNow]);
 
   /* ── betting ── */
   const bet = useCallback(async () => {
-    if (!pub || placing || myBet || pick < 0) return;
+    if (!pub || placing || pick < 0) return;
     const t = serverNow();
     if (t >= pub.slot.lockAt - LIVE.clientGraceMs) {
       setMessage("bets are closed for this round.");
+      return;
+    }
+    const why = limitFor(pick, stake);
+    if (why) {
+      setMessage(why);
       return;
     }
     unlock();
     sfx.bet();
     setPlacing(true);
     setMessage(null);
-    const body = { game: pub.slot.game, slot: pub.slot.slot, pick, stake, serverSeedHash: pub.serverSeedHash };
-    // optimistic: the card shows your bet now; the server's answer confirms or undoes it
-    const optimistic: LiveBetRecord = { slot: pub.slot.slot, game: pub.slot.game, hash: pub.serverSeedHash, pick, stake, at: t, status: "placing" };
-    const other = (b: LiveBetRecord, o: LiveBetRecord) => b.slot !== o.slot || b.game !== o.game;
-    setMine((m) => (m ? { ...m, bets: [optimistic, ...m.bets.filter((b) => other(b, optimistic))] } : m));
+    const req = newReq();
+    const body = { game: pub.slot.game, slot: pub.slot.slot, pick, stake, serverSeedHash: pub.serverSeedHash, req };
+    // optimistic: your bet shows now; the server's answer confirms or undoes it
+    const optimistic: LiveBetRecord = { slot: pub.slot.slot, game: pub.slot.game, hash: pub.serverSeedHash, pick, stake, at: t, status: "placing", req };
+    setMine((m) => (m ? { ...m, bets: [optimistic, ...m.bets] } : m));
     if (demoOn()) {
-      demoStore.current ??= { balance: 10_000, bets: [] };
-      if (demoStore.current.balance < stake) {
-        setMessage("not enough pretend points for that stake");
-        await loadMine();
-      } else {
-        demoStore.current.balance -= stake;
-        demoStore.current.bets.unshift({ ...optimistic, status: "placed" });
-        await loadMine();
+      const d = (demoStore.current ??= { balance: 10_000, bets: [] });
+      if (d.balance < stake) setMessage("not enough pretend points for that stake");
+      else {
+        d.balance -= stake;
+        const n = d.bets.filter((b) => b.game === optimistic.game && b.slot === optimistic.slot).length;
+        d.bets.unshift({ ...optimistic, n, status: "placed" });
       }
+      await loadMine();
       setPlacing(false);
       return;
     }
     let res: Res<LiveBetResponse> | null = null;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 4; attempt++) {
       res = await get<LiveBetResponse>("/api/games/arena/live/bet", { method: "POST", body: JSON.stringify(body) });
-      // no answer: resend the IDENTICAL bet (the server finishes the same one; never charged twice)
-      if (res.ok || (res.status !== 0 && res.status < 500)) break;
+      // no answer, or your previous try still going through: resend the IDENTICAL bet (same
+      // request id: the server finishes that one stake; never charged twice)
+      if (res.ok || (res.status !== 0 && res.status < 500 && res.err.code !== "busy")) break;
       if (res.err.code === "pending") break;
-      await sleep(700 * (attempt + 1));
+      await sleep(600 * (attempt + 1));
     }
     setPlacing(false);
     if (res && res.ok) {
-      setMine((m) => (m ? { ...m, balance: res.data.balance ?? m.balance, bets: [res.data.bet, ...m.bets.filter((b) => other(b, res.data.bet))] } : m));
+      const got = res.data;
+      setMine((m) => (m ? { ...m, balance: got.balance ?? m.balance, bets: [got.bet, ...m.bets.filter((b) => !sameStake(b, got.bet))] } : m));
       void loadPublic(`mybet-${Date.now()}`);
       return;
     }
@@ -289,7 +370,52 @@ export function useLiveArena(game: LiveGame) {
     }
     // reconcile with what the server actually holds
     await loadMine();
-  }, [pub, placing, myBet, pick, stake, serverNow, loadMine, loadPublic]);
+  }, [pub, placing, pick, stake, limitFor, serverNow, loadMine, loadPublic]);
+
+  /** take back one stake (inside its 5 s): the points come straight back */
+  const cancel = useCallback(
+    async (b: LiveBetRecord) => {
+      if (!pub || b.n === undefined || cancelling !== null || cancelLeft(b) <= 0) return;
+      const n = b.n;
+      setCancelling(n);
+      setMessage(null);
+      buzzSoft();
+      if (demoOn()) {
+        const d = demoStore.current;
+        const x = d?.bets.find((y) => y.game === b.game && y.slot === b.slot && y.n === n && y.status === "placed");
+        if (d && x) {
+          x.status = "cancelled";
+          d.balance += x.stake;
+          setMessage(`cancelled. ${x.stake.toLocaleString()} back.`);
+        }
+        await loadMine();
+        setCancelling(null);
+        return;
+      }
+      const body = { game: b.game, slot: b.slot, n };
+      let res: Res<LiveCancelResponse> | null = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        res = await get<LiveCancelResponse>("/api/games/arena/live/cancel", { method: "POST", body: JSON.stringify(body) });
+        if (res.ok || (res.status !== 0 && res.status < 500 && res.err.code !== "busy")) break;
+        if (res.err.code === "pending") break;
+        await sleep(400 * (attempt + 1));
+      }
+      setCancelling(null);
+      if (res && res.ok) {
+        const got = res.data;
+        setMine((m) => (m ? { ...m, balance: got.balance ?? m.balance, bets: m.bets.map((y) => (y.game === got.bet.game && y.slot === got.bet.slot && y.n === got.bet.n ? got.bet : y)) } : m));
+        setMessage(`cancelled. ${got.bet.stake.toLocaleString()} back.`);
+        void loadPublic(`mybet-${Date.now()}`);
+        return;
+      }
+      if (res && !res.ok) {
+        if (res.status === 401) setSignedIn(false);
+        setMessage(res.err.error);
+      }
+      await loadMine();
+    },
+    [pub, cancelling, cancelLeft, loadMine, loadPublic],
+  );
 
   /* demo: settle your pretend bet when the show ends */
   useEffect(() => {
@@ -309,18 +435,21 @@ export function useLiveArena(game: LiveGame) {
     void Promise.resolve().then(loadMine);
   }, [pub, phase, loadMine]);
 
-  /* who's betting: real wallets and bots, as they arrive */
+  /* who's in the room: everyone's bets as they arrive, one row per bettor and pick */
   const bettors = useMemo(() => {
-    if (!pub) return { list: [], real: 0, bots: 0 };
+    if (!pub) return { list: [] as { name: string; pick: number; stake: number; at: number }[], count: 0 };
     const since = (now || pub.now) - pub.slot.openAt;
-    const real = pub.bettors.map((b) => ({ ...b, bot: false }));
-    // demo: your pretend bet never reaches the server, so count it here
-    if (demoOn() && myBet && myBet.slot === pub.slot.slot && myBet.game === pub.slot.game)
-      real.push({ name: "you", pick: myBet.pick, stake: myBet.stake, at: myBet.at - pub.slot.openAt, bot: false });
-    const bots = pub.bots.filter((b) => b.at <= since).map((b) => ({ name: b.name, pick: b.pick, stake: b.stake, at: b.at, bot: true }));
-    const list = [...real, ...bots].sort((a, b) => b.at - a.at);
-    return { list, real: real.length, bots: bots.length };
-  }, [pub, now, myBet]);
+    const rows = pub.bettors.map((b) => ({ name: b.name, pick: b.pick, stake: b.stake, at: b.at }));
+    // demo: your pretend bets never reach the server, so count them here
+    if (demoOn())
+      for (const p of myPicks) {
+        const first = myBets.filter((b) => b.pick === p.pick && COUNTS.has(b.status)).reduce((a, b) => Math.min(a, b.at), Infinity);
+        rows.push({ name: "you", pick: p.pick, stake: p.stake, at: first - pub.slot.openAt });
+      }
+    const regulars = pub.bots.filter((b) => b.at <= since).map((b) => ({ name: b.name, pick: b.pick, stake: b.stake, at: b.at }));
+    const list = [...rows, ...regulars].sort((a, b) => b.at - a.at);
+    return { list, count: new Set(list.map((b) => b.name)).size };
+  }, [pub, now, myPicks, myBets]);
 
   return {
     pub,
@@ -329,9 +458,16 @@ export function useLiveArena(game: LiveGame) {
     now: t,
     reveal,
     mine,
-    myBet,
+    myBets,
+    myPicks,
+    backing,
+    limitFor,
+    cancelLeft,
+    cancel,
+    cancelling,
     signedIn,
-    pick: shownPick,
+    /** the card you're choosing (-1: none) */
+    pick,
     setPick,
     stake,
     setStake,

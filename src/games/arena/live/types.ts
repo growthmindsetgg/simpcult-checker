@@ -9,19 +9,36 @@ export type LiveBetStatus =
   | "placed"
   /** the stake could not be taken: no bet */
   | "void"
+  /** the bettor cancelled it in time (before the lock): its refund is being paid / has been paid */
+  | "cancelling"
+  | "cancelled"
   | "settled"
   /** the round couldn't be verified against the bet's commitment: stake returned */
   | "refunded";
 
+/**
+ * One stake on a live round. A wallet may back up to LIVE_BETS.maxPicks contestants in a round and
+ * add to any of them until betting closes: every addition is its own stake (its own record, its own
+ * ledger debit), numbered `n` from 0. A stake placed before Derby v4 shipped is a record without
+ * `n` (stored under the bare address): it is stake 0.
+ *
+ * Each stake settles on its own: a winning stake pays floor(stake × multiplier), so a selection
+ * topped up from 100 to 350 at ×2.4 pays 240 + 360 = 600 (never more than one floor's point less
+ * than paying the total in one go).
+ */
 export type LiveBetRecord = {
   slot: number;
   game: ArenaGameId;
   /** the commitment the bet was placed against */
   hash: string;
+  /** which of the wallet's stakes on this round (0 first); absent on a pre-v4 record (= 0) */
+  n?: number;
   pick: number;
   stake: number;
   at: number;
   status: LiveBetStatus;
+  /** the client's id for the request that placed it (a retry with the same id finishes it, never doubles it) */
+  req?: string;
   /** points returned on settlement (stake included); 0 on a loss */
   win?: number;
 };
@@ -66,7 +83,8 @@ export type LiveMine = {
   bets: LiveBetRecord[];
 };
 
-export type LiveErrorCode = "unauthorized" | "bad-request" | "closed" | "stale" | "already" | "insufficient" | "server" | "pending";
+export type LiveErrorCode = "unauthorized" | "bad-request" | "closed" | "stale" | "already" | "insufficient" | "server" | "pending" | "busy" | "limit" | "too-late";
 export type LiveError = { code: LiveErrorCode; error: string; serverSeedHash?: string };
 
 export type LiveBetResponse = { bet: LiveBetRecord; balance: number | null };
+export type LiveCancelResponse = { bet: LiveBetRecord; balance: number | null };

@@ -19,10 +19,15 @@ import { ArenaStage, SpeakerIcon, VERBS, buzz, details, useIdleGate, useReducedM
 import { mmss } from "./LiveBanner";
 import { FormGuidePanel, cardLine, conditionText, useFormGuide } from "./FormGuide";
 import fg from "./form.module.css";
-import { LIVE, LIVE_GAMES, isLiveGame, onStage, phaseAt, roundsAt, upcomingLocks, type LiveGame } from "../live/schedule";
+import { LIVE, LIVE_BETS, LIVE_GAMES, isLiveGame, onStage, phaseAt, roundsAt, upcomingLocks, type LiveGame } from "../live/schedule";
+import type { LiveBetRecord } from "../live/types";
 import s from "./arena.module.css";
 
-const initials = (name: string) => (name.startsWith("0x") ? name.slice(2, 4) : name.slice(0, 2)).toUpperCase();
+const initials = (name: string) => {
+  if (name.startsWith("0x")) return name.slice(2, 4).toUpperCase();
+  const [a, b] = name.split(" ");
+  return ((a?.[0] ?? "") + (b?.[0] ?? a?.[1] ?? "")).toUpperCase();
+};
 /** a stable colour per name, for the little avatars */
 const hueOf = (name: string) => {
   let h = 0;
@@ -120,9 +125,15 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
   }, [haveLineup, focusPicks, onFocused, reduced]);
   const [showForm, setShowForm] = useState(false);
   const closesIn = g.slot ? g.slot.lockAt - g.now : 0;
-  const canBet = g.phase === "betting" && closesIn > 3_000 && !g.myBet && g.signedIn === true;
+  const canBet = g.phase === "betting" && closesIn > LIVE.clientGraceMs && g.signedIn === true;
   const winner = g.phase === "result" && g.reveal ? g.reveal.winner : -1;
-  const myResult = g.phase === "result" && g.myBet && (g.myBet.status === "settled" || g.myBet.status === "refunded") ? g.myBet : null;
+  // your result: every stake settled (or refunded) adds up
+  const settled = g.myPicks.length > 0 && g.myPicks.every((p) => p.done);
+  const myStake = g.myPicks.reduce((a, p) => a + p.stake, 0);
+  const myWin = g.myPicks.reduce((a, p) => a + p.win, 0);
+  const myResult = g.phase === "result" && settled ? { stake: myStake, win: myWin, refunded: g.myPicks.every((p) => p.refunded) } : null;
+  const why = canBet ? g.limitFor(g.pick, g.stake) : null;
+  const have = g.pick >= 0 ? (g.myPicks.find((p) => p.pick === g.pick)?.stake ?? 0) : 0;
 
   // another game still taking bets (with time to pick), closing soonest: one tap away while this one runs
   const elsewhere = g.now
@@ -159,9 +170,7 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
 
       <div className={s.liveBar} role="status" aria-live="polite">
         <strong>{status}</strong>
-        <span>
-          {g.bettors.real + g.bettors.bots} betting{g.bettors.bots ? ` · ${g.bettors.bots} of them bots` : ""}
-        </span>
+        <span>{g.bettors.count} betting</span>
       </div>
 
       <div className={s.stage} data-kind={cfg.kind} ref={stageEl}>
@@ -177,20 +186,20 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
       </div>
 
       {g.phase === "result" && g.reveal && lineup ? (
-        <div className={s.liveResult} data-won={myResult && (myResult.win ?? 0) > 0 ? "1" : undefined}>
+        <div className={s.liveResult} data-won={myResult && myResult.win > 0 && !myResult.refunded ? "1" : undefined}>
           <p>
             <strong>{lineup.entrants[g.reveal.winner]?.name}</strong> {cfg.kind === "race" ? "crossed first" : "took it"}.
           </p>
           {myResult ? (
             <p>
-              {myResult.status === "refunded"
+              {myResult.refunded
                 ? `your ${fmt(myResult.stake)} came back (round re-check).`
-                : (myResult.win ?? 0) > 0
-                  ? `${verbs.won}: +${fmt(myResult.win!)} points.`
+                : myResult.win > 0
+                  ? `${verbs.won}: ${fmt(myResult.win)} back on ${fmt(myResult.stake)} staked (${myResult.win - myResult.stake >= 0 ? "+" : "−"}${fmt(Math.abs(myResult.win - myResult.stake))}).`
                   : `${verbs.lost}: −${fmt(myResult.stake)}.`}
             </p>
-          ) : g.myBet ? (
-            <p>settling your bet…</p>
+          ) : g.myPicks.length ? (
+            <p>settling your bets…</p>
           ) : null}
           {g.pub?.results && g.pub.results.some((p) => p.win > 0) ? (
             <ul className={s.payouts}>
@@ -199,10 +208,7 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
                 .slice(0, 5)
                 .map((p, i) => (
                   <li key={`${p.name}-${i}`}>
-                    <span>
-                      {p.name}
-                      {p.bot ? <em className={s.botTag}>bot</em> : null}
-                    </span>
+                    <span>{p.name}</span>
                     <span>+{fmt(p.win)}</span>
                   </li>
                 ))}
@@ -225,6 +231,7 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
               const chance = lineup ? Math.round((e.weight / lineup.total) * 1000) / 10 : 0;
               const d = info?.[i];
               const backers = g.bettors.list.filter((b) => b.pick === i).length;
+              const mineOn = g.myPicks.find((p) => p.pick === i);
               const fl = cardLine(form.guide?.entries.find((x) => x.id === e.id), cfg.kind === "race");
               return (
                 <button
@@ -234,11 +241,12 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
                   aria-checked={g.pick === i}
                   className={s.entrant}
                   data-picked={g.pick === i ? "1" : undefined}
+                  data-backed={mineOn ? "1" : undefined}
                   data-won={winner === i ? "1" : undefined}
                   disabled={!canBet}
                   onClick={() => {
                     if (g.pick !== i) buzz();
-                    g.setPick(i);
+                    g.setPick(g.pick === i ? -1 : i);
                   }}
                 >
                   <span
@@ -275,6 +283,11 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
                     <i aria-hidden />
                     {chance}%
                   </span>
+                  {mineOn ? (
+                    <span className={s.yourStake}>
+                      you: {fmt(mineOn.stake)}
+                    </span>
+                  ) : null}
                   {g.pick === i && winner !== i ? (
                     <span className={s.pickBadge} aria-hidden>
                       ✓
@@ -290,6 +303,8 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
             </div>
           ) : null}
 
+          {g.myBets.length ? <MyBets g={g} lineup={lineup} /> : null}
+
           {g.signedIn === false ? (
             <div className={s.controls}>
               <p className={s.line}>Watch along, or sign in with your wallet to bet your SIMP Points.</p>
@@ -297,24 +312,27 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
                 Sign in to bet
               </Link>
             </div>
-          ) : g.myBet ? (
-            <p className={s.line}>
-              your bet: {fmt(g.myBet.stake)} on {lineup?.entrants[g.myBet.pick]?.name}
-              {g.myBet.status === "placing" ? " · confirming…" : " ✓"}
-            </p>
-          ) : g.phase === "betting" ? (
+          ) : canBet ? (
             <div className={s.controls}>
               <div className={s.stakes} role="radiogroup" aria-label="Stake">
                 {BET_STEPS.map((b) => (
-                  <button key={b} type="button" role="radio" aria-checked={g.stake === b} className={s.stakeBtn} data-on={g.stake === b ? "1" : undefined} disabled={!canBet} onClick={() => g.setStake(b)}>
+                  <button key={b} type="button" role="radio" aria-checked={g.stake === b} className={s.stakeBtn} data-on={g.stake === b ? "1" : undefined} onClick={() => g.setStake(b)}>
                     {fmt(b)}
                   </button>
                 ))}
               </div>
-              <button type="button" className="btn btn-primary btn-lg" disabled={!canBet || g.pick < 0 || g.placing || (g.mine?.balance ?? 0) < g.stake} onClick={() => void g.bet()}>
-                {g.placing ? "placing…" : g.pick < 0 ? verbs.pick : `bet ${fmt(g.stake)} on ${lineup?.entrants[g.pick]?.name ?? ""}`}
+              <button type="button" className="btn btn-primary btn-lg" disabled={g.pick < 0 || g.placing || !!why || (g.mine?.balance ?? 0) < g.stake} onClick={() => void g.bet()}>
+                {g.placing
+                  ? "placing…"
+                  : g.pick < 0
+                    ? g.myPicks.length
+                      ? "tap a card to add or back another"
+                      : verbs.pick
+                    : `${have ? "add" : "bet"} ${fmt(g.stake)} ${have ? "to" : "on"} ${lineup?.entrants[g.pick]?.name ?? ""}`}
               </button>
             </div>
+          ) : g.phase === "betting" ? (
+            <p className={s.line}>bets are closing…</p>
           ) : (
             <p className={s.line}>
               no more bets on this one. the next {cfg.name} opens in {g.slot ? mmss(g.slot.closeAt - g.now) : "…"}.{" "}
@@ -325,7 +343,18 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
               ) : null}
             </p>
           )}
-          {g.message ? <p className={s.line}>{g.message}</p> : g.phase === "betting" && g.pick >= 0 && lineup && !g.myBet ? <p className={s.line}>a win pays {fmt(Math.floor(g.stake * lineup.entrants[g.pick].multiplier))}.</p> : null}
+          {g.message ? (
+            <p className={s.line} role="status">
+              {g.message}
+            </p>
+          ) : canBet && why ? (
+            <p className={s.line}>{why}</p>
+          ) : canBet && g.pick >= 0 && lineup ? (
+            <p className={s.line}>
+              a win pays {fmt(Math.floor((have + g.stake) * lineup.entrants[g.pick].multiplier))}
+              {have ? ` on your ${fmt(have + g.stake)}` : ""}. back up to {LIVE_BETS.maxPicks} · add until bets close · cancel within {LIVE_BETS.cancelMs / 1000} s.
+            </p>
+          ) : null}
 
           <details className={s.fold}>
             <summary>Fairness {g.verification === "ok" ? "· this round verified ✓" : g.verification === "fail" ? "· check failed" : ""}</summary>
@@ -339,17 +368,15 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
             </dl>
             <p className={s.small}>
               Everyone watches the same round. Its lineup and odds come from the hash above, published before the first bet; the seed is revealed when betting closes and this page re-checks
-              the winner in your browser.
+              the lineup, the winner and the show in your browser. Some names in the room are the house&apos;s regulars, betting house points: your points only ever move with your own bets.
             </p>
           </details>
         </div>
 
         <aside className={s.panel} aria-label="Who's betting">
           <div className={s.lineupHead}>
-            <h2>
-              {g.bettors.real + g.bettors.bots} {g.bettors.real + g.bettors.bots === 1 ? "player" : "players"} betting
-            </h2>
-            <span className={s.hint}>bots are marked; they bet pretend points and never touch yours</span>
+            <h2>{g.bettors.count} in the room</h2>
+            <span className={s.hint}>newest bets first</span>
           </div>
           {g.bettors.list.length === 0 ? (
             <p className={s.small}>nobody yet. be first.</p>
@@ -358,12 +385,9 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
               {g.bettors.list.slice(0, 10).map((b, i) => (
                 <li key={`${b.name}-${b.at}-${i}`} className={s.bettor}>
                   <span className={s.avatar} style={{ ["--h" as string]: hueOf(b.name) }} aria-hidden>
-                    {b.bot ? "🤖" : initials(b.name)}
+                    {initials(b.name)}
                   </span>
-                  <span className={s.bettorName}>
-                    {b.name}
-                    {b.bot ? <em className={s.botTag}>bot</em> : null}
-                  </span>
+                  <span className={s.bettorName}>{b.name}</span>
                   <span>
                     {fmt(b.stake)} on {lineup?.entrants[b.pick]?.name}
                   </span>
@@ -392,5 +416,58 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
         </aside>
       </div>
     </>
+  );
+}
+
+const STATUS: Record<LiveBetRecord["status"], string> = {
+  placing: "confirming…",
+  placed: "placed ✓",
+  void: "not taken",
+  cancelling: "cancelling…",
+  cancelled: "cancelled · refunded",
+  settled: "settled",
+  refunded: "refunded",
+};
+
+/** your bets on this round: each stake, its state, and its cancel button for the first 5 s */
+function MyBets({ g, lineup }: { g: ReturnType<typeof useLiveArena>; lineup: { entrants: { name: string; multiplier: number }[] } | null }) {
+  const live = g.myPicks.filter((p) => !p.done);
+  return (
+    <div className={s.myBets} aria-label="Your bets">
+      <div className={s.myBetsHead}>
+        <h3 className={s.subhead}>your bets</h3>
+        <span className={s.hint}>
+          {g.backing.size}/{LIVE_BETS.maxPicks} picks
+          {live.length && lineup ? ` · a win pays ${live.map((p) => `${fmt(Math.floor(p.stake * (lineup.entrants[p.pick]?.multiplier ?? 0)))} (${lineup.entrants[p.pick]?.name})`).join(" or ")}` : ""}
+        </span>
+      </div>
+      <ul className={s.myBetList}>
+        {g.myBets.map((b) => {
+          const left = g.cancelLeft(b);
+          const name = lineup?.entrants[b.pick]?.name ?? `#${b.pick + 1}`;
+          const result = b.status === "settled" ? ((b.win ?? 0) > 0 ? `won +${fmt(b.win!)}` : "lost") : STATUS[b.status];
+          return (
+            <li key={b.req ?? `${b.n}`} className={s.myBet} data-status={b.status} data-won={b.status === "settled" && (b.win ?? 0) > 0 ? "1" : undefined}>
+              <span className={s.myBetWhat}>
+                <strong>{fmt(b.stake)}</strong> on {name}
+              </span>
+              <span className={s.myBetState}>{result}</span>
+              {left > 0 ? (
+                <button
+                  type="button"
+                  className={s.cancelBtn}
+                  disabled={g.cancelling !== null}
+                  onClick={() => void g.cancel(b)}
+                  style={{ ["--left" as string]: `${(left / LIVE_BETS.cancelMs) * 100}%` }}
+                  aria-label={`cancel your ${fmt(b.stake)} on ${name}, ${Math.ceil(left / 1000)} seconds left`}
+                >
+                  {g.cancelling === b.n ? "cancelling…" : `cancel bet · ${Math.ceil(left / 1000)}s`}
+                </button>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }

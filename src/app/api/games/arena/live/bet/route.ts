@@ -9,14 +9,18 @@ export const dynamic = "force-dynamic";
 const noStore = { "cache-control": "no-store" };
 const MAX_BODY = 1_024;
 
-/** POST { game, slot, pick, stake, serverSeedHash } → your bet on that game's live round. Signed in; JSON; same-origin. */
+/**
+ * POST { game, slot, pick, stake, serverSeedHash, req } → a stake on that game's live round: a new
+ * pick (up to 3 a round) or more on one you back. `req` is the client's id for this request (a retry
+ * with the same id finishes that stake, never adds a second). Signed in; JSON; same-origin.
+ */
 export async function POST(req: NextRequest) {
   if (process.env.VERCEL_ENV === "preview") {
     return NextResponse.json({ code: "server", error: "this is a preview. add ?demo=1 to bet with pretend points." }, { status: 503, headers: noStore });
   }
   const s = await getSession();
   if (!s) return NextResponse.json({ code: "unauthorized", error: "sign in with your wallet to bet" }, { status: 401, headers: noStore });
-  // one bet per wallet per round: a loop of repeats would only burn Redis commands
+  // a few stakes per wallet per round: a loop of repeats would only burn Redis commands
   if (!localLimit("live-bet", s.address.toLowerCase(), 30, 60)) {
     return NextResponse.json({ code: "server", error: "too many tries. wait a minute." }, { status: 429, headers: { ...noStore, "retry-after": "60" } });
   }
@@ -42,7 +46,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ code: "bad-request", error: "invalid JSON" }, { status: 400, headers: noStore });
   }
   try {
-    const r = await live().placeBet(s.address, { game: body.game, slot: body.slot, pick: body.pick, stake: body.stake, serverSeedHash: body.serverSeedHash });
+    const r = await live().placeBet(s.address, { game: body.game, slot: body.slot, pick: body.pick, stake: body.stake, serverSeedHash: body.serverSeedHash, req: body.req });
     return NextResponse.json(r, { headers: noStore });
   } catch (e) {
     if (e instanceof LiveBetError) return NextResponse.json(e.body, { status: e.status, headers: noStore });

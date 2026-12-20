@@ -698,16 +698,117 @@
   font-family: var(--f-mono);
   font-size: 0.85em;
 }
-.botTag {
-  margin-left: 6px;
-  padding: 1px 6px;
+/* a card you have points on: a gold edge and your stake (stays lit when you pick another card) */
+.entrant[data-backed]:not([data-picked]) {
+  box-shadow:
+    0 0 0 1.5px var(--gold-hi),
+    0 10px 30px -14px rgb(246 220 149 / 0.55);
+}
+.yourStake {
+  position: absolute;
+  top: -9px;
+  left: 12px;
+  padding: 1px 8px;
   border-radius: 999px;
-  background: rgb(127 240 184 / 0.15);
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold));
+  color: #1a0f22;
+  font-family: var(--f-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* your bets on the round: each stake, its state, its cancel window */
+.myBets {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgb(255 255 255 / 0.035);
+  box-shadow: 0 0 0 1px rgb(246 220 149 / 0.14);
+}
+.myBetsHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.myBetsHead .subhead {
+  margin-top: 0;
+}
+.myBetList {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: var(--fs-sm);
+}
+.myBet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  font-variant-numeric: tabular-nums;
+  animation: bettorIn 360ms var(--ease) both;
+}
+.myBetWhat {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.myBetState {
+  color: var(--dim);
+  font-size: 0.9em;
+}
+.myBet[data-status="placing"] .myBetState,
+.myBet[data-status="cancelling"] .myBetState {
+  color: var(--gold-hi);
+}
+.myBet[data-status="cancelled"] {
+  opacity: 0.55;
+}
+.myBet[data-status="cancelled"] .myBetWhat {
+  text-decoration: line-through;
+}
+.myBet[data-won] .myBetState {
   color: #7ff0b8;
-  font-style: normal;
-  font-family: inherit;
-  font-size: 0.75em;
-  letter-spacing: 0.04em;
+  font-weight: 700;
+}
+/* the cancel button drains as its 5 s run out */
+.cancelBtn {
+  position: relative;
+  overflow: hidden;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  background: rgb(255 63 174 / 0.16);
+  box-shadow: 0 0 0 1px rgb(255 63 174 / 0.55);
+  touch-action: manipulation;
+}
+.cancelBtn::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--left, 100%);
+  background: rgb(255 63 174 / 0.28);
+  transition: width 200ms linear;
+  z-index: -1;
+}
+.cancelBtn:disabled {
+  opacity: 0.6;
+}
+@media (prefers-reduced-motion: reduce) {
+  .myBet {
+    animation: none;
+  }
+  .cancelBtn::before {
+    transition: none;
+  }
 }
 .subhead {
   margin-top: 16px;

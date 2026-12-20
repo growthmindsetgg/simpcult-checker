@@ -12,6 +12,14 @@ export type ShowState = {
   lineup: Lineup | null;
   /** the entrant the player backs (-1: none yet) */
   pick: number;
+  /** every contestant you back this round (you can back up to 3): the stage marks them all; `pick` leads */
+  picks?: number[];
+  /**
+   * performance.now() when this round's betting closes and its show starts (the bell, the gates);
+   * null when unknown (solo play). A scene can stage its pre-show (ring walks) off it: the lineup
+   * is public while betting, the outcome is not.
+   */
+  closesAt?: number | null;
   /** the round being shown; null while betting */
   round: {
     script: AnyScript;

@@ -18,7 +18,7 @@
  * Each server seed is used for exactly one round.
  */
 import { ARENA_GAMES, type ArenaGameId } from "./config";
-import { SCRIPT_VERSION, fightScript, fightScriptV1, lineupFor, raceScript, raceScriptV1, raceScriptV3, settle, winnerFromDigest, type AnyScript, type Lineup, type Script, type Settlement } from "./engine";
+import { SCRIPT_VERSION, fightScript, fightScriptV1, lineupFor, raceScript, raceScriptV1, raceScriptV3, raceScriptV4, settle, winnerFromDigest, type AnyScript, type Lineup, type Script, type Settlement } from "./engine";
 
 const enc = new TextEncoder();
 
@@ -69,8 +69,9 @@ export async function winnerFor(game: ArenaGameId, lineup: Lineup, serverSeed: s
 /**
  * The show for a decided round, from its own HMAC message (never the winner's). `version` picks
  * the generator: the current one for new rounds; 1 or 2 re-derives a script made before (same
- * message, same seed). A stored script says which it is: it carries `v: 2` or `v: 3`. Version 3
- * changes races only; a v3 fight is the v2 fight.
+ * message, same seed). A stored script says which it is: it carries `v: 2`, `v: 3` or `v: 4`.
+ * Versions 3 and 4 change races only; a v3/v4 fight is the v2 fight. v4 races read the lineup's
+ * running styles (a v4 lineup: engine.lineupForDerbyV4).
  */
 export async function scriptFor(game: ArenaGameId, lineup: Lineup, winner: number, serverSeed: string, clientSeed: string, nonce: number): Promise<Script>;
 export async function scriptFor(game: ArenaGameId, lineup: Lineup, winner: number, serverSeed: string, clientSeed: string, nonce: number, version: number): Promise<AnyScript>;
@@ -80,11 +81,13 @@ export async function scriptFor(game: ArenaGameId, lineup: Lineup, winner: numbe
   const fight = ARENA_GAMES[game].kind === "fight";
   if (version === 1) return fight ? fightScriptV1(bytes, winner) : raceScriptV1(bytes, winner, lineup.entrants.length);
   if (fight) return fightScript(bytes, winner);
-  return version === 2 ? raceScript(bytes, winner, lineup.entrants.length) : raceScriptV3(bytes, winner, lineup.entrants.length);
+  if (version === 2) return raceScript(bytes, winner, lineup.entrants.length);
+  if (version === 3) return raceScriptV3(bytes, winner, lineup.entrants.length);
+  return raceScriptV4(bytes, winner, lineup.entrants.length, lineup.entrants.map((e) => e.style ?? "stalker"));
 }
 
 /** the generator version a stored script came from */
-export const scriptVersionOf = (s: AnyScript): number => (s.v === 3 ? 3 : s.v === 2 ? 2 : 1);
+export const scriptVersionOf = (s: AnyScript): number => (s.v === 4 ? 4 : s.v === 3 ? 3 : s.v === 2 ? 2 : 1);
 
 export type VerifyInput = {
   game: ArenaGameId;
