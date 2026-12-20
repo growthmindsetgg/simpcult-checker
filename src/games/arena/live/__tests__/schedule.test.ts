@@ -2,12 +2,19 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 import { BET_STEPS } from "../../config";
-import { lineupFor } from "../../engine";
 import {
-  BOTS,
+  BOT_FIRST,
+  BOT_LAST,
+  BOT_MAX,
   LIVE,
   LIVE_GAMES,
+  betMsOf,
   botBets,
+  botName,
+  derbyV4Slot,
+  isDerbyV4,
+  liveLineup,
+  showMaxOf,
   featuredGame,
   liveClientSeed,
   liveRoundId,
@@ -38,9 +45,9 @@ describe("live schedule: rounds", () => {
         const b = slotInfo(g, k + 1);
         assert.equal(b.lockAt - a.lockAt, LIVE.cycleMs);
         assert.equal(a.closeAt, b.openAt, "no gap and no overlap between a game's rounds");
-        assert.equal(a.lockAt - a.openAt, LIVE.betMs[g]);
-        assert.ok(a.lockAt + LIVE.showMaxMs[g] + 10_000 <= a.closeAt, "the result stays up at least 10 s");
-        assert.ok(LIVE.betMs[g] > LIVE.clientGraceMs + 60_000, "a real betting window");
+        assert.equal(a.lockAt - a.openAt, betMsOf(g, k));
+        assert.ok(a.lockAt + showMaxOf(g, k) + 10_000 <= a.closeAt, "the result stays up at least 10 s");
+        assert.ok(betMsOf(g, k) > LIVE.clientGraceMs + 60_000, "a real betting window");
       }
     });
 
@@ -55,8 +62,8 @@ describe("live schedule: rounds", () => {
         assert.equal(slotAt(g, s.closeAt), k + 1);
         assert.equal(phaseAt(s, s.lockAt - 1), "betting");
         assert.equal(phaseAt(s, s.lockAt), "showing");
-        assert.equal(phaseAt(s, s.lockAt + LIVE.showMaxMs[g] - 1), "showing");
-        assert.equal(phaseAt(s, s.lockAt + LIVE.showMaxMs[g]), "result");
+        assert.equal(phaseAt(s, s.lockAt + showMaxOf(g, k) - 1), "showing");
+        assert.equal(phaseAt(s, s.lockAt + showMaxOf(g, k)), "result");
         assert.equal(phaseAt(s, s.lockAt + 5_000, 4_000), "result", "a known shorter show ends sooner");
       }
     });
@@ -75,7 +82,7 @@ describe("live schedule: the three games together", () => {
     for (const g of LIVE_GAMES)
       for (let k = -2; k <= 3; k++) {
         const s = slotInfo(g, k);
-        shows.push([s.lockAt, s.lockAt + LIVE.showMaxMs[g], g]);
+        shows.push([s.lockAt, s.lockAt + showMaxOf(g, k), g]);
       }
     shows.sort((a, b) => a[0] - b[0]);
     for (let i = 1; i < shows.length; i++) assert.ok(shows[i][0] - shows[i - 1][1] >= 5_000, `${shows[i - 1][2]} → ${shows[i][2]}`);
@@ -106,7 +113,7 @@ describe("live schedule: the three games together", () => {
         const s = slotInfo(g, slotAt(g, t));
         if (phaseAt(s, t) === "betting") open += STEP;
       }
-      assert.equal(open, LIVE.betMs[g]);
+      assert.equal(open, betMsOf(g, slotAt(g, LIVE.epoch)));
     }
   });
 
@@ -138,23 +145,108 @@ describe("live schedule: the three games together", () => {
   });
 });
 
-describe("live bots", () => {
-  for (const g of LIVE_GAMES)
-    it(`${g}: bot bets are a pure function of the round hash, legal and inside the betting window`, () => {
-      for (let i = 0; i < 300; i++) {
-        const hash = createHash("sha256").update(`bots-${g}-${i}`).digest("hex");
-        const L = lineupFor(g, hash);
-        const bets = botBets(hash, L);
-        assert.deepEqual(botBets(hash, L), bets);
-        assert.ok(bets.length >= 3 && bets.length <= BOTS.length);
-        assert.equal(new Set(bets.map((b) => b.bot)).size, bets.length, "one bet per bot");
-        for (const b of bets) {
-          assert.ok(BOTS.some((x) => x.id === b.bot && x.name === b.name && x.style === b.style));
-          assert.ok(Number.isInteger(b.pick) && b.pick >= 0 && b.pick < L.entrants.length);
-          assert.ok((BET_STEPS as readonly number[]).includes(b.stake));
-          assert.ok(b.at >= 0 && b.at < LIVE.betMs[g] - LIVE.clientGraceMs, `bot bet at ${b.at}`);
-        }
-        bets.forEach((b, k) => k && assert.ok(b.at >= bets[k - 1].at, "in arrival order"));
+describe("live schedule: the Derby's v4 handover and the v4 cycle", () => {
+  const D = "molandak-race" as const;
+  const K = derbyV4Slot;
+  it("the cutover is a whole Derby round, after the v3 rounds already shown", () => {
+    assert.ok(Number.isInteger(K) && K > 0);
+    assert.ok(!isDerbyV4(D, K - 1) && isDerbyV4(D, K));
+    assert.ok(slotInfo(D, K).lockAt >= LIVE.derbyV4.at && slotInfo(D, K - 1).lockAt < LIVE.derbyV4.at + LIVE.cycleMs);
+    for (const g of ["chog-fight", "moncock-fight"] as const) assert.ok(!isDerbyV4(g, K + 5), "fights never change");
+  });
+
+  it("every ms across the handover belongs to exactly one Derby round, in order, with no gap or overlap", () => {
+    assert.equal(slotInfo(D, K - 1).closeAt, slotInfo(D, K).openAt);
+    assert.ok(slotInfo(D, K - 1).lockAt + showMaxOf(D, K - 1) + 10_000 <= slotInfo(D, K - 1).closeAt, "the last v3 result stays up 10 s");
+    let prev = slotAt(D, slotInfo(D, K - 3).openAt);
+    for (let t = slotInfo(D, K - 3).openAt; t < slotInfo(D, K + 3).closeAt; t += 50) {
+      const s = slotAt(D, t);
+      const i = slotInfo(D, s);
+      assert.ok(i.openAt <= t && t < i.closeAt, `t=${t - LIVE.epoch}: round ${s} [${i.openAt - LIVE.epoch}, ${i.closeAt - LIVE.epoch})`);
+      assert.ok(s === prev || s === prev + 1, "rounds go one by one");
+      prev = s;
+    }
+    for (const k of [K - 2, K - 1, K, K + 1, K + 400]) {
+      const s = slotInfo(D, k);
+      assert.equal(slotAt(D, s.openAt), k);
+      assert.equal(slotAt(D, s.openAt - 1), k - 1);
+      assert.equal(slotAt(D, s.closeAt - 1), k);
+      assert.equal(phaseAt(s, s.lockAt + showMaxOf(D, k) - 1), "showing");
+      assert.equal(phaseAt(s, s.lockAt + showMaxOf(D, k)), "result");
+    }
+  });
+
+  it("v4 rounds: a round every 5 minutes, the gates at 1:54, 232 s of betting, the result up ≥ 10 s", () => {
+    for (let k = K; k < K + 300; k++) {
+      const a = slotInfo(D, k);
+      const b = slotInfo(D, k + 1);
+      assert.equal(b.lockAt - a.lockAt, LIVE.cycleMs);
+      assert.equal(a.closeAt, b.openAt);
+      assert.equal((a.lockAt - LIVE.epoch) % LIVE.cycleMs, LIVE.derbyV4.lockOffsetMs);
+      assert.equal(a.lockAt - a.openAt, LIVE.derbyV4.betMs);
+      assert.ok(a.lockAt + showMaxOf(D, k) + 10_000 <= a.closeAt);
+    }
+  });
+
+  // a few whole cycles well inside the v4 era
+  const V_FROM = slotInfo("chog-fight", K + 10).lockAt;
+  const V_TO = V_FROM + 4 * LIVE.cycleMs;
+  it("v4 cycle: never two shows at once, at least 3.5 s between shows", () => {
+    for (let t = V_FROM; t < V_TO; t += STEP) assert.ok(showing(t).length <= 1, `two shows at ${(t - V_FROM) % LIVE.cycleMs} ms`);
+    const shows: [number, number, LiveGame][] = [];
+    for (const g of LIVE_GAMES) {
+      const k0 = slotAt(g, V_FROM);
+      for (let k = k0 - 1; k <= k0 + 4; k++) {
+        const s = slotInfo(g, k);
+        shows.push([s.lockAt, s.lockAt + showMaxOf(g, k), g]);
       }
-    });
+    }
+    shows.sort((a, b) => a[0] - b[0]);
+    for (let i = 1; i < shows.length; i++) assert.ok(shows[i][0] - shows[i - 1][1] >= 3_500, `${shows[i - 1][2]} → ${shows[i][2]}: ${shows[i][0] - shows[i - 1][1]} ms`);
+  });
+
+  it("v4 cycle: at every moment at least one game takes bets; during a show, at most one game sits out, for ≤ 12 s", () => {
+    for (let t = V_FROM; t < V_TO; t += STEP) {
+      const open = roundsAt(t).filter((r) => phaseAt(r, t) === "betting" && t < r.lockAt - LIVE.clientGraceMs);
+      assert.ok(open.length >= 1, `nothing to bet on at ${(t - V_FROM) % LIVE.cycleMs} ms`);
+      const on = showing(t)[0];
+      if (!on) continue;
+      const closed = roundsAt(t).filter((r) => r.game !== on.game && !open.some((o) => o.game === r.game));
+      assert.ok(closed.length <= 1, `${closed.map((r) => r.game)} closed during the ${on.game} show`);
+      if (closed.length) assert.ok(t - on.lockAt < 12_000, `${closed[0].game} closed ${t - on.lockAt} ms into the ${on.game} show`);
+    }
+  });
+});
+
+describe("live bots (the house crowd)", () => {
+  it("1,000 distinct everyday names", () => {
+    const all = new Set<string>();
+    for (let i = 0; i < BOT_FIRST.length * BOT_LAST.length; i++) all.add(botName(i));
+    assert.equal(all.size, 1000);
+    for (const n of all) assert.match(n, /^[A-Z][a-z]+ [A-Z][a-z]+$/);
+  });
+  for (const g of LIVE_GAMES)
+    for (const era of ["v3", "v4"] as const)
+      it(`${g} (${era}): the crowd's bets are a pure function of the round hash, 2–10 of them, legal and inside the betting window`, () => {
+        const sizes = new Set<number>();
+        for (let i = 0; i < 300; i++) {
+          const hash = createHash("sha256").update(`bots-${g}-${i}`).digest("hex");
+          const slot = era === "v3" ? 100 : derbyV4Slot + 100;
+          const L = liveLineup(g, slot, hash);
+          const bets = botBets(hash, L, slot);
+          assert.deepEqual(botBets(hash, L, slot), bets);
+          assert.ok(bets.length >= 2 && bets.length <= BOT_MAX);
+          sizes.add(bets.length);
+          assert.equal(new Set(bets.map((b) => b.bot)).size, bets.length, "one bet each");
+          assert.equal(new Set(bets.map((b) => b.name)).size, bets.length, "distinct names");
+          for (const b of bets) {
+            assert.ok(!/bot|ai\b|cpu|computer/i.test(b.name), b.name);
+            assert.ok(Number.isInteger(b.pick) && b.pick >= 0 && b.pick < L.entrants.length);
+            assert.ok((BET_STEPS as readonly number[]).includes(b.stake));
+            assert.ok(b.at >= 0 && b.at < betMsOf(g, slot) - LIVE.clientGraceMs, `crowd bet at ${b.at}`);
+          }
+          bets.forEach((b, k) => k && assert.ok(b.at >= bets[k - 1].at, "in arrival order"));
+        }
+        assert.ok(sizes.has(2) && sizes.has(10) && sizes.size >= 8, `room sizes seen: ${[...sizes].sort((a, b) => a - b)}`);
+      });
 });

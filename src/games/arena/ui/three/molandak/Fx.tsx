@@ -28,7 +28,7 @@ import {
   type PerspectiveCamera,
 } from "three";
 import type { ShowFrame } from "./frame";
-import { LANES, RACER_SCALE, clamp01, distancesAt, makePoint, pathAt, planOf, rng, setValue, speedsAt } from "./layout";
+import { MAX_FIELD, RACER_SCALE, clamp01, distancesAt, makePoint, pathAt, planOf, rng, setValue, speedsAt } from "./layout";
 import { lateralAt, makeLatFrame } from "./lateral";
 import { STAND } from "./Track";
 import { softDot } from "./textures";
@@ -50,9 +50,9 @@ const hash = (a: number, b: number, c: number) => {
 export function Fx({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier: Tier; reduced: boolean }) {
   const perLane = tier.quality === "high" ? 16 : tier.constrained ? 7 : 11;
   const clodsPer = tier.quality === "high" ? 14 : tier.constrained ? 5 : 9;
-  const clodN = clodsPer * LANES;
+  const clodN = clodsPer * MAX_FIELD;
   const confettiN = tier.quality === "high" ? 240 : tier.constrained ? 80 : 140;
-  const dustN = perLane * LANES;
+  const dustN = perLane * MAX_FIELD;
   const pointsN = dustN + GLITTER + FLASHES;
 
   const res = useMemo(() => {
@@ -145,9 +145,9 @@ export function Fx({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier
   const confetti = useRef<InstancedMesh>(null);
   const tmp = useMemo(
     () => ({
-      xb: new Array<number>(LANES).fill(0),
+      xb: new Array<number>(MAX_FIELD).fill(0),
       lat: makeLatFrame(),
-      vb: new Array<number>(LANES).fill(0),
+      vb: new Array<number>(MAX_FIELD).fill(0),
       fwd: new Vector3(),
       m: new Matrix4(),
       q: new Quaternion(),
@@ -175,7 +175,8 @@ export function Fx({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier
     const size = res.geo.getAttribute("aSize") as BufferAttribute;
     const s = f.script;
 
-    /* dust */
+    /* dust (lanes past the field stay dark) */
+    const n = f.n;
     const runStart = s ? planOf(s).runStart : Infinity;
     for (let j = 0; j < perLane; j++) {
       const o = (j / perLane) * DUST_PERIOD;
@@ -194,9 +195,9 @@ export function Fx({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier
           ok = true;
         }
       }
-      for (let i = 0; i < LANES; i++) {
+      for (let i = 0; i < MAX_FIELD; i++) {
         const k = i * perLane + j;
-        if (!ok) {
+        if (!ok || i >= n) {
           col.setXYZ(k, 0, 0, 0);
           size.setX(k, 0);
           continue;
@@ -236,11 +237,11 @@ export function Fx({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier
             ok = true;
           }
         }
-        for (let i = 0; i < LANES; i++) {
+        for (let i = 0; i < MAX_FIELD; i++) {
           const k = i * clodsPer + j;
           const h1 = hash(i + 11, j, cycle);
           const h2 = hash(j + 5, cycle, i);
-          const spd = ok ? clamp01((tmp.vb[i] - 1.2) / 3) : 0;
+          const spd = ok && i < n ? clamp01((tmp.vb[i] - 1.2) / 3) : 0;
           if (!ok || spd <= 0 || h2 < 0.25) {
             ca.setX(k, 0);
             cs.setX(k, 0);

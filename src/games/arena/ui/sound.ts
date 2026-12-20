@@ -128,11 +128,13 @@ const VENUES: Record<Venue, Profile> = {
 /* ── the context ────────────────────────────────────────────────────────────────────────── */
 
 export function loadMuted(): boolean {
+  const was = muted;
   try {
     muted = localStorage.getItem(MUTE_KEY) === "1";
   } catch {
     muted = false;
   }
+  if (muted !== was) muteListeners.forEach((f) => f(muted));
   return muted;
 }
 
@@ -143,6 +145,28 @@ export function setMuted(m: boolean) {
   } catch {}
   if (ctx) ctx.out.gain.setTargetAtTime(m ? 0 : LEVEL, ctx.ac.currentTime, 0.02);
   if (m) stopAll();
+  muteListeners.forEach((f) => f(m));
+}
+
+/** the arena's sound switch, for other voices on the page (ui/speech.ts, the English commentary) */
+export const isMuted = () => muted;
+const muteListeners = new Set<(m: boolean) => void>();
+/** called with the new state whenever the sound is switched on or off; returns the unsubscribe */
+export function onMuteChange(f: (m: boolean) => void): () => void {
+  muteListeners.add(f);
+  return () => void muteListeners.delete(f);
+}
+
+/**
+ * The game whose show has a real English commentator speaking (ui/speech.ts sets it while a voice
+ * is live for that show; null when none is). The synthetic PA voices (the ring announcer's
+ * walk-out, the race caller) stay quiet for that game's venue so the two don't talk over each
+ * other; the crowd, bells, impacts and the referee's count are untouched. Moncock Fight never has
+ * one, so its pit always keeps its PA.
+ */
+let commentatorFor: ArenaGameId | null = null;
+export function setCommentator(g: ArenaGameId | null) {
+  commentatorFor = g && g !== "moncock-fight" ? g : null;
 }
 
 /** a phone or a small device: shorter reverbs, fewer voices */
@@ -703,6 +727,8 @@ export function stopAll() {
 function pa(at: number, syl: { v: Vowel; on?: Onset; d: number; f: number }[], level: number, f0: number) {
   const c = live();
   if (!c || PA_LEVEL <= 0) return;
+  // a real commentator has the microphone (setCommentator)
+  if (commentatorFor && venue !== "pit" && venueOf(commentatorFor) === venue) return;
   const gain = level * PA_LEVEL;
   const ac = c.ac;
   let t = ac.currentTime + at;

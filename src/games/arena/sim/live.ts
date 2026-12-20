@@ -1,22 +1,41 @@
 /**
  * Live arena simulation: runs the three staggered live games (each a round every 5 minutes) for an
- * hour of fake time with concurrent real bettors on all three, the bots, viewers polling, duplicate
- * requests, debits that time out, racing settlements and a secret rotated mid-round, then checks
- * the books.
+ * hour of fake time with concurrent real bettors on all three (old clients with one bet a round,
+ * and new ones backing several picks, topping up and cancelling), the house crowd, viewers polling,
+ * duplicate requests, debits that time out, racing settlements and a secret rotated mid-round,
+ * then checks the books.
  *
  *   node src/games/arena/sim/run.mjs --live
  *
- * Checks: every bet ends final exactly once; no stake taken twice; no win paid twice; every
- * wallet's balance = start − stakes taken + wins paid; every round's result re-verifies from its
+ * Checks: every stake ends final exactly once; no stake taken twice; no win or refund paid twice;
+ * a cancel is refunded once and never wins; every wallet's balance = start − stakes taken + paid; every round's result re-verifies from its
  * revealed seed; everyone polling sees the same lineup, reveal and winner; bets after the lock
  * are refused; the cycle order and timing hold.
  */
 import { webcrypto } from "node:crypto";
 import assert from "node:assert/strict";
-import { lineupFor, settle } from "../engine";
+import { settle } from "../engine";
 import { randomHex, toHex, verifyRound } from "../fair";
 import { liveArena, LiveBetError, type LiveKV } from "../live/core";
-import { LIVE, LIVE_GAMES, botBets, onStage, phaseAt, roundKey, roundsAt, slotAt, slotInfo, upcomingLocks, type LiveGame } from "../live/schedule";
+import {
+  BOT_MAX,
+  LIVE,
+  LIVE_BETS,
+  LIVE_GAMES,
+  betMsOf,
+  botBets,
+  liveLineup,
+  lockOffsetOf,
+  onStage,
+  phaseAt,
+  roundKey,
+  roundsAt,
+  showMaxOf,
+  slotAt,
+  slotInfo,
+  upcomingLocks,
+  type LiveGame,
+} from "../live/schedule";
 import { showDuration } from "../ui/timeline";
 import type { LiveBetRecord, LivePublic } from "../live/types";
 
@@ -149,6 +168,9 @@ const rotatedKey = roundKey("molandak-race", slotAt("molandak-race", t0 + 7 * LI
 let refusedLate = 0;
 let dupes = 0;
 let pending = 0;
+let limited = 0;
+let busy = 0;
+let cancels = 0;
 let rotated = false;
 /** the rounds open when the secret rotated (their commitment changed under them; checked below) */
 const rotatedKeys = new Set<string>();
@@ -178,25 +200,40 @@ for (let t = t0; t < tEnd; t += 5_000) {
             (views.get(k) ?? views.set(k, []).get(k)!).push(p);
           }),
       );
-  for (const w of wallets) {
-    if (Math.random() > 0.06) continue;
+  const refused = (e: unknown) => {
+    if (!(e instanceof LiveBetError)) throw e;
+    if (e.body.code === "closed") refusedLate++;
+    else if (e.body.code === "already") dupes++;
+    else if (e.body.code === "pending") pending++;
+    else if (e.body.code === "limit") limited++;
+    else if (e.body.code === "busy") busy++;
+  };
+  for (const [wi, w] of wallets.entries()) {
+    // the first half are old clients (one bet a round, no request id); the rest are new ones:
+    // several picks, top-ups, now and then a cancel
+    const modern = wi >= 7;
+    if (Math.random() > (modern ? 0.1 : 0.06)) continue;
     const game = LIVE_GAMES[Math.floor(Math.random() * 3)];
     const pub = await srv().publicState(game, { sweep: false });
     const pick = Math.floor(Math.random() * pub.lineup.entrants.length);
     const stake = [10, 25, 50, 100, 250, 500, 1000][Math.floor(Math.random() * 7)];
     if (Math.random() < 0.15) failNextDebit.set(w, Math.random() < 0.5 ? 1 : 2); // 1: the retry rescues it; 2: it's left pending
-    const req = { game, slot: pub.slot.slot, pick, stake, serverSeedHash: pub.serverSeedHash };
-    const copies = Math.random() < 0.3 ? 3 : 1; // a double-tap / retry storm
+    const req = { game, slot: pub.slot.slot, pick, stake, serverSeedHash: pub.serverSeedHash, ...(modern ? { req: randomHex(8) } : {}) };
+    const copies = Math.random() < 0.3 ? 3 : 1; // a double-tap / retry storm (the same request id)
     for (let c = 0; c < copies; c++)
       work.push(
         srv()
           .placeBet(w, req)
-          .catch((e) => {
-            if (!(e instanceof LiveBetError)) throw e;
-            if (e.body.code === "closed") refusedLate++;
-            else if (e.body.code === "already") dupes++;
-            else if (e.body.code === "pending") pending++;
-          }),
+          .then(async (r) => {
+            // a new client sometimes thinks better of it inside the 5 s
+            if (modern && c === 0 && Math.random() < 0.25) {
+              await srv()
+                .cancelBet(w, { game, slot: req.slot, n: r.bet.n })
+                .then(() => cancels++)
+                .catch(refused);
+            }
+          })
+          .catch(refused),
       );
   }
   // bettors check in now and then (settlement racing the viewers')
@@ -211,6 +248,40 @@ for (const game of LIVE_GAMES) {
   await assert.rejects(srv().placeBet(wallets[0], { game, slot: info.slot, pick: 0, stake: 10, serverSeedHash: pub.serverSeedHash }), (e: unknown) => e instanceof LiveBetError && ["closed", "already"].includes(e.body.code));
   await assert.rejects(srv().placeBet(wallets[0], { game: "slot", slot: info.slot, pick: 0, stake: 10, serverSeedHash: pub.serverSeedHash }), (e: unknown) => e instanceof LiveBetError && e.body.code === "bad-request");
 }
+// one new client's whole round on each game: three picks, a fourth refused, top-ups sent at once,
+// a cancel, a double cancel, a re-bet on the cancelled pick, and a cancel that races the lock
+const probe = `0x${randomHex(20)}`;
+wallets.push(probe);
+for (const game of LIVE_GAMES) {
+  const info = slotInfo(game, slotAt(game, clock) + 1);
+  clock = info.openAt + 15_000;
+  const pub = await srv().publicState(game, { sweep: false });
+  const k = pub.lineup.entrants.length;
+  const B = (pick: number, stake: number) => srv().placeBet(probe, { game, slot: info.slot, pick, stake, serverSeedHash: pub.serverSeedHash, req: randomHex(8) });
+  const picks = Array.from({ length: Math.min(k, LIVE_BETS.maxPicks) }, (_, i) => i);
+  for (const p of picks) await B(p, 100);
+  if (k > LIVE_BETS.maxPicks) await assert.rejects(B(LIVE_BETS.maxPicks, 10), (e: unknown) => e instanceof LiveBetError && e.body.code === "limit");
+  // three top-ups at once: each is either taken or told to wait, never doubled
+  const tops = await Promise.allSettled([B(0, 50), B(0, 50), B(0, 50)]);
+  const took = tops.filter((x) => x.status === "fulfilled").length;
+  assert.ok(took >= 1 && tops.every((x) => x.status === "fulfilled" || (x.reason as LiveBetError).body.code === "busy"));
+  const c = await B(1, 250);
+  const [x, y] = await Promise.allSettled([srv().cancelBet(probe, { game, slot: info.slot, n: c.bet.n }), srv().cancelBet(probe, { game, slot: info.slot, n: c.bet.n })]);
+  assert.ok([x, y].some((r) => r.status === "fulfilled" && r.value.bet.status === "cancelled"));
+  assert.equal((await srv().cancelBet(probe, { game, slot: info.slot, n: c.bet.n })).bet.status, "cancelled", "a second cancel is the same cancel");
+  await B(1, 25); // the cancelled pick can be backed again
+  // a cancel sent in the last seconds before the off is refused, inside its 5 s or not
+  clock = info.lockAt - LIVE_BETS.serverCancelCutoffMs - 1_000;
+  const late = await B(2 % k, 10);
+  clock = info.lockAt - LIVE_BETS.serverCancelCutoffMs + 1;
+  await assert.rejects(srv().cancelBet(probe, { game, slot: info.slot, n: late.bet.n }), (e: unknown) => e instanceof LiveBetError && e.body.code === "too-late");
+  cancels++;
+  const m = await srv().mine(probe);
+  const mineHere = m.bets.filter((b) => b.game === game && b.slot === info.slot);
+  assert.equal(mineHere.length, picks.length + took + 3);
+  assert.equal(mineHere.filter((b) => b.status === "cancelled").length, 1);
+}
+ok(`a new client's round on each game: ${LIVE_BETS.maxPicks} picks then a refused one, top-ups at once never doubled, cancel + double cancel refunded once, re-bet after a cancel, no cancel in the last ${LIVE_BETS.serverCancelCutoffMs / 1000} s`);
 // let everything settle the way production does: nobody looks again; a day later the daily cron
 // runs on fresh instances (no memory of the run) and reaches back only 24 rounds (2 h) per game, so
 // every older round with a bet must be found through the to-do list alone
@@ -240,13 +311,14 @@ ok(`the daily cron alone settles every round older than its 2 h reach: ${listedB
   for (const [, vs] of views) {
     const v = vs.find((x) => x.reveal);
     if (!v) continue;
-    assert.ok(v.reveal!.showMs <= LIVE.showMaxMs[v.slot.game], `${v.slot.game} show ${v.reveal!.showMs} ms is longer than its window`);
+    assert.ok(v.reveal!.showMs <= showMaxOf(v.slot.game, v.slot.slot), `${v.slot.game} show ${v.reveal!.showMs} ms is longer than its window`);
     assert.equal(v.reveal!.showMs, Math.ceil(showDuration(v.reveal!.script)));
   }
   let minOpen = Infinity;
   let maxShowing = 0;
   // while a show is on, the other two games both take bets, bar a short handover after each bell
-  const HANDOVER = 3_000;
+  // (since Derby v4: Chog's round reopens ~11 s into the Derby's show)
+  const HANDOVER = 12_000;
   let handover = 0;
   for (let t = t0; t < t0 + LIVE.cycleMs; t += 250) {
     const rs = roundsAt(t);
@@ -265,12 +337,16 @@ ok(`the daily cron alone settles every round older than its 2 h reach: ${listedB
   assert.ok(minOpen >= 1, "at every moment at least one game is taking bets");
   // each game's result stays up a while before its next round opens
   for (const g of LIVE_GAMES) {
-    const i = slotInfo(g, 500);
-    assert.ok(i.closeAt - (i.lockAt + LIVE.showMaxMs[g]) >= 10_000, `${g}: result shows at least 10 s`);
+    const k = slotAt(g, t0);
+    const i = slotInfo(g, k);
+    assert.ok(i.closeAt - (i.lockAt + showMaxOf(g, k)) >= 10_000, `${g}: result shows at least 10 s`);
   }
-  const ends = LIVE_GAMES.map((g) => ({ g, start: LIVE.lockOffsetMs[g], end: LIVE.lockOffsetMs[g] + LIVE.showMaxMs[g] })).sort((a, b) => a.start - b.start);
+  const ends = LIVE_GAMES.map((g) => {
+    const k = slotAt(g, t0);
+    return { g, start: lockOffsetOf(g, k), end: lockOffsetOf(g, k) + showMaxOf(g, k) };
+  }).sort((a, b) => a.start - b.start);
   const gaps = ends.map((e, i) => (i + 1 < ends.length ? ends[i + 1].start : ends[0].start + LIVE.cycleMs) - e.end);
-  assert.ok(Math.min(...gaps) >= 10_000, "at least 10 s between shows");
+  assert.ok(Math.min(...gaps) >= 3_500, "at least 3.5 s between shows");
   ok(`schedule: each game every ${LIVE.cycleMs / 60000} min; shows back to back with ${gaps.map((x) => (x / 1000).toFixed(1)).join(" / ")} s between; one show at a time; while one is on the other two take bets (handovers ${(handover / 1000).toFixed(1)} s a cycle in all)`);
 }
 
@@ -295,7 +371,9 @@ for (const [, vs] of views) {
   const v = vs.find((x) => x.reveal);
   if (!v) continue;
   const r = v.reveal!;
-  const check = await verifyRound({ game: v.slot.game, serverSeed: r.serverSeed, serverSeedHash: r.serverSeedHash, clientSeed: r.clientSeed, nonce: r.nonce, pick: 0, stake: 100, winner: r.winner, win: settle(v.lineup, 0, 100, r.winner).win }, lineupFor(v.slot.game, r.serverSeedHash));
+  const L = liveLineup(v.slot.game, v.slot.slot, r.serverSeedHash);
+  assert.deepEqual(v.lineup, L, "the lineup re-derives from the commitment");
+  const check = await verifyRound({ game: v.slot.game, serverSeed: r.serverSeed, serverSeedHash: r.serverSeedHash, clientSeed: r.clientSeed, nonce: r.nonce, pick: 0, stake: 100, winner: r.winner, win: settle(v.lineup, 0, 100, r.winner).win }, L);
   assert.ok(check.hashOk && check.outcomeOk);
 }
 ok("every round re-verifies from its revealed seed");
@@ -306,13 +384,19 @@ let winsPaid = 0;
 let bets = 0;
 let refunded = 0;
 let voided = 0;
+let cancelled = 0;
+let cancelledStakes = 0;
 for (const [k, v] of store.dump()) {
   if (!/^live:[a-z-]+:bets:/.test(k)) continue;
   for (const [addr, b] of (v as { v: Map<string, LiveBetRecord> }).v) {
     bets++;
-    assert.ok(["settled", "void", "refunded"].includes(b.status), `bet ${k} ${addr} left ${b.status}`);
+    assert.ok(["settled", "void", "refunded", "cancelled"].includes(b.status), `bet ${k} ${addr} left ${b.status}`);
     if (b.status === "void") voided++;
-    else {
+    else if (b.status === "cancelled") {
+      cancelled++;
+      cancelledStakes += b.stake;
+      assert.equal(b.win, undefined, "a cancelled stake never wins");
+    } else {
       stakesTaken += b.stake;
       winsPaid += b.win ?? 0;
       if (b.status === "refunded") refunded++;
@@ -321,42 +405,47 @@ for (const [k, v] of store.dump()) {
 }
 // a bet whose debit landed only after the lock (settlement's retry) is void, its stake handed back
 const voidRefunds = [...receipts].filter(([id]) => id.startsWith("c:") && id.endsWith(":void")).reduce((s, [, a]) => s + a, 0);
-assert.equal(stakesTaken + voidRefunds, taken, "every stake taken belongs to exactly one standing bet, or was handed back");
-assert.equal(winsPaid + voidRefunds, paid, "every win paid exactly once");
+const cancelRefunds = [...receipts].filter(([id]) => id.startsWith("c:") && id.endsWith(":cancel")).reduce((s, [, a]) => s + a, 0);
+assert.equal(cancelRefunds, cancelledStakes, "every cancelled stake came back exactly once");
+assert.equal(stakesTaken + voidRefunds + cancelRefunds, taken, "every stake taken belongs to exactly one standing bet, or was handed back");
+assert.equal(winsPaid + voidRefunds + cancelRefunds, paid, "every win paid exactly once");
 for (const w of wallets) {
   const debits = [...receipts].filter(([id]) => id.startsWith(`d:${w}:`)).reduce((s, [, a]) => s + a, 0);
   const credits = [...receipts].filter(([id]) => id.startsWith(`c:${w}:`)).reduce((s, [, a]) => s + a, 0);
   const start = w === wallets[13] ? 30 : START;
   assert.equal(balances.get(w) ?? start, start - debits + credits);
 }
-ok(`books balance: ${bets} bets (${voided} voided, ${refunded} refunded after the secret rotation), ${stakesTaken} staked, ${winsPaid} paid, no double charge or pay`);
-assert.ok(dupes > 0 && pending > 0);
+ok(`books balance: ${bets} stakes (${voided} voided, ${cancelled} cancelled, ${refunded} refunded after the secret rotation), ${stakesTaken} staked, ${winsPaid} paid, ${cancelRefunds} cancelled back, no double charge or pay`);
+assert.ok(dupes > 0 && pending > 0 && cancelled > 3);
+ok(`new clients: ${cancels} stakes cancelled in time, ${limited} stakes over a limit refused, ${busy} overlapping requests told to wait`);
 ok(`repeat requests absorbed (identical retries finish the same bet; ${dupes} second bets refused); ${pending} timed-out debits reconciled (${voidRefunds} points handed back for debits that only landed after the lock)`);
 assert.ok(refunded > 0, "the rotated secret's in-flight bets were refunded");
 assert.ok(logs.some((l) => l.includes("settlement mismatch")), "mismatch logged");
 ok("a secret rotated mid-round refunds that round's bets and logs the mismatch");
 ok(`late bets refused at the lock (${refusedLate} during the run, plus one probe per round)`);
 
-// bots: deterministic, marked, never touch points
+// the house crowd: deterministic, 2–10 a round, inside the window, never touching points
 {
+  const slot = slotAt("molandak-race", clock);
   const h = randomHex(32);
-  const L = lineupFor("chog-fight", h);
-  assert.deepEqual(botBets(h, L), botBets(h, L));
+  const L = liveLineup("chog-fight", slot, h);
+  assert.deepEqual(botBets(h, L, slot), botBets(h, L, slot));
   const all = Array.from({ length: 300 }, () => {
     const hh = randomHex(32);
-    return botBets(hh, lineupFor("molandak-race", hh));
+    return botBets(hh, liveLineup("molandak-race", slot, hh), slot);
   });
   const perRound = all.map((b) => b.length);
-  assert.ok(Math.min(...perRound) >= 3 && Math.max(...perRound) <= 5, "3 to 5 bots every round");
-  assert.ok(perRound.reduce((a, b) => a + b, 0) / perRound.length >= 3, "3+ bots per round on average");
-  assert.ok(all.flat().every((b) => b.at >= 0 && b.at < LIVE.betMs["molandak-race"]));
+  assert.ok(Math.min(...perRound) >= 2 && Math.max(...perRound) <= BOT_MAX, `2 to ${BOT_MAX} in the room every round`);
+  assert.ok(new Set(perRound).size >= 6, "the room's size varies");
+  assert.ok(all.flat().every((b) => b.at >= 0 && b.at < betMsOf("molandak-race", slot)));
+  const chogSlot = slotAt("chog-fight", clock);
   const chogBots = Array.from({ length: 200 }, () => {
     const hh = randomHex(32);
-    return botBets(hh, lineupFor("chog-fight", hh));
+    return botBets(hh, liveLineup("chog-fight", chogSlot, hh), chogSlot);
   });
-  assert.ok(chogBots.flat().every((b) => b.at >= 0 && b.at < LIVE.betMs["chog-fight"]), "each game's bots bet inside its own window");
-  assert.ok(![...receipts.keys()].some((id) => id.includes("bot")), "bots never touch points");
-  ok(`bots: deterministic per round, ${(perRound.reduce((a, b) => a + b, 0) / perRound.length).toFixed(1)} bets a round on average, all inside the betting window, no points moved`);
+  assert.ok(chogBots.flat().every((b) => b.at >= 0 && b.at < betMsOf("chog-fight", chogSlot)), "each game's crowd bets inside its own window");
+  assert.ok(![...receipts.keys()].some((id) => id.includes("crowd") || id.includes("bot")), "the crowd never touches points");
+  ok(`house crowd: deterministic per round, ${(perRound.reduce((a, b) => a + b, 0) / perRound.length).toFixed(1)} a round on average (${Math.min(...perRound)}–${Math.max(...perRound)}), all inside the betting window, no points moved`);
 }
 
 // the Redis budget: what one viewer, one bet and one settlement cost, in commands
@@ -390,7 +479,7 @@ ok(`late bets refused at the lock (${refusedLate} during the run, plus one probe
   const perMine = commands - c0;
   // one viewer with a room open all month: ~9 public calls a round (every 30 s while betting,
   // then the lock, the results, the next round); the CDN shares those between viewers
-  const pollsPerRound = Math.ceil(LIVE.betMs[G] / 30_000) + 3;
+  const pollsPerRound = Math.ceil(betMsOf(G, quiet) / 30_000) + 3;
   const roundsPerMonth = (30 * 24 * 60 * 60_000) / LIVE.cycleMs;
   const viewerMonth = roundsPerMonth * (pollsPerRound * perPoll + emptySettle);
   console.log(`  cost  one public poll ${perPoll} cmd (after settle ${afterDone}); an empty round settles in ${emptySettle}; a bet ${perBet}; your bets ${perMine}`);

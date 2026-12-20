@@ -461,8 +461,8 @@ function floored(o: Pose, amount: number, t: number) {
   o.look *= 1 - a;
 }
 
-/** the corner between rounds: back on the ropes, arms along the top rope, breathing hard */
-function corner(o: Pose, c: number, t: number, side: number, tired: number) {
+/** the corner between rounds: back on the ropes, arms along the top rope, breathing hard (the ring walks end on it) */
+export function corner(o: Pose, c: number, t: number, side: number, tired: number) {
   const breath = Math.sin(t * (3.2 + 1.6 * tired) + side);
   o.fwd += c * (-0.8 - o.fwd);
   o.back += c * (0.78 - o.back);

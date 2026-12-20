@@ -3,13 +3,20 @@
 /**
  * The form guide in a live room: a short line on every contestant card (record, rest) and, on
  * demand, the full guide: what sets the odds (rating × this round's condition) and each one's
- * history in the game's recent rounds. Fights get a tale of the tape and their head-to-head; the
- * Derby gets a form table. Data: /api/games/arena/live/form (computed from revealed rounds only).
+ * history in the game's recent rounds. Data: /api/games/arena/live/form (computed from revealed
+ * rounds only).
+ *  - Chog Fight: a fight-week card: profiles, what decides it, key rates, recent fights, the matchup.
+ *  - the Derby: a race preview (field, pace, draw, the favourite's grip) over a form table whose
+ *    rows open into a runner card.
+ *  - Moncock Fight: the original tale of the tape, unchanged.
+ * Profiles (../profiles.ts) are character; only rating × condition sets a chance.
  */
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { DERBY_V4 } from "../config";
 import type { Lineup } from "../engine";
-import type { FormEntry, FormGuide, RestState } from "../live/form";
+import type { FormEntry, FormGuide, FormResult, RacePreview, RestState } from "../live/form";
 import type { LiveGame } from "../live/schedule";
+import { RUN_STYLE_LABEL, fighterProfile, runnerProfile, type FighterProfile } from "../profiles";
 import f from "./form.module.css";
 
 const cache = new Map<string, FormGuide>();
@@ -206,70 +213,569 @@ function finishes(e: FormEntry) {
   return list.map(([k, n]) => `${k} ×${n}`).join(", ");
 }
 
-/** after lap 1: how often it led, and where it usually was */
-function earlyText(r: { earlyAvg: number | null; ledEarly: number; earlyRuns: number } | undefined, field: number) {
-  if (!r || r.earlyAvg === null || !r.earlyRuns) return "—";
-  const third = field / 3;
-  const x = r.earlyAvg;
-  const where = x <= third + 0.5 ? "up front" : x <= 2 * third + 0.5 ? "mid-pack" : "from behind";
-  return `led ${r.ledEarly} of ${r.earlyRuns} · ${where} (${x.toFixed(1)})`;
+/* ── shared bits for the Chog card and the Derby guide ──────────────────────────────────── */
+
+const whole = (x: number) => `${Math.round(x * 100)}%`;
+const one = (x: number) => (Math.round(x * 10) / 10).toFixed(1);
+const plusMinus = (x: number) => `${x > 0.05 ? "+" : x < -0.05 ? "−" : ""}${one(Math.abs(x))}`;
+const split = (s: { starts: number; wins: number } | undefined) => (!s || !s.starts ? "—" : `${s.wins} win${s.wins === 1 ? "" : "s"} from ${s.starts}`);
+/** wins/runs, compact */
+const frac = (s: { starts: number; wins: number } | undefined) => (!s || !s.starts ? "—" : `${s.wins}/${s.starts}`);
+const better = (x: number | null | undefined, y: number | null | undefined, hi = true): [boolean, boolean] =>
+  x == null || y == null || Math.abs(x - y) < 1e-9 ? [false, false] : hi ? [x > y, y > x] : [x < y, y < x];
+const accent = (lineup: Lineup, i: number) => lineup.entrants[i]?.colors.accent;
+
+/** a 0–1 bar */
+function Bar({ v, c, side }: { v: number | null | undefined; c?: string; side?: "a" | "b" }) {
+  const w = v == null ? 0 : Math.max(0.03, Math.min(1, v));
+  return (
+    <span className={f.bar} data-side={side} aria-hidden>
+      <i style={{ width: `${w * 100}%`, ...(c ? { background: c } : {}) }} />
+    </span>
+  );
 }
 
-/** the Derby: a form table */
-function Table({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
-  const field = lineup.entrants.length;
+/** an honest line on where chances come from */
+function OddsLine({ children }: { children: ReactNode }) {
+  return <p className={f.oddsLine}>{children}</p>;
+}
+
+/* ── Chog Fight: the fight-week card ────────────────────────────────────────────────────── */
+
+const STORY: Record<string, [won: string, lost: string]> = {
+  domination: ["dominant", "outclassed"],
+  comeback: ["off the canvas", "let it slip"],
+  seesaw: ["back and forth", "back and forth"],
+  slugfest: ["a war", "a war"],
+};
+
+/** a mirrored key-rate row: A's bar grows from the middle to the left, B's to the right */
+function Duel({ label, a, b, fmt, scale = 1, hi = true, ca, cb, hint }: {
+  label: string;
+  a: number | null | undefined;
+  b: number | null | undefined;
+  fmt: (x: number) => string;
+  scale?: number;
+  hi?: boolean;
+  ca?: string;
+  cb?: string;
+  hint?: string;
+}) {
+  const [wa, wb] = better(a, b, hi);
+  return (
+    <div className={f.duel} title={hint}>
+      <span className={f.duelSide} data-best={wa ? "1" : undefined}>
+        <span className={f.duelVal}>{a == null ? "—" : fmt(a)}</span>
+        <Bar v={a == null ? null : a / scale} c={ca} side="a" />
+      </span>
+      <span className={f.label}>{label}</span>
+      <span className={f.duelSide} data-best={wb ? "1" : undefined}>
+        <Bar v={b == null ? null : b / scale} c={cb} side="b" />
+        <span className={f.duelVal}>{b == null ? "—" : fmt(b)}</span>
+      </span>
+    </div>
+  );
+}
+
+function Bio({ e, p, c }: { e: FormEntry; p: FighterProfile | null; c?: string }) {
+  return (
+    <div className={f.bio} style={{ ["--c" as string]: c }}>
+      <div className={f.bioHead}>
+        <strong>{e.name}</strong>
+        {p ? <span className={f.dim}>{`${p.type} · ${p.stance}`}</span> : null}
+      </div>
+      {p ? (
+        <>
+          <ul className={f.traits}>
+            {p.strengths.map((s) => (
+              <li key={s} data-t="plus">
+                {s}
+              </li>
+            ))}
+            {p.weaknesses.map((s) => (
+              <li key={s} data-t="minus">
+                {s}
+              </li>
+            ))}
+          </ul>
+          <p className={f.blurb}>{p.blurb}</p>
+        </>
+      ) : (
+        <p className={f.dim}>no profile yet</p>
+      )}
+    </div>
+  );
+}
+
+/** a fighter's last six, one line each: result, opponent, method, how it went, when, its chance */
+function FightLog({ e, c }: { e: FormEntry; c?: string }) {
+  return (
+    <div className={f.log} style={{ ["--c" as string]: c }}>
+      <div className={f.logHead}>{e.name}</div>
+      {!e.last.length ? (
+        <p className={f.dim}>no fights in the last 4 hours</p>
+      ) : (
+        <ol className={f.logList}>
+          {e.last.map((r: FormResult) => {
+            const won = r.place === 1;
+            const story = r.story ? STORY[r.story]?.[won ? 0 : 1] : undefined;
+            return (
+              <li key={r.slot}>
+                <span className={f.chip} data-won={won ? "1" : undefined}>
+                  {won ? "W" : "L"}
+                </span>
+                <span className={f.logText}>
+                  <span>
+                    {won ? "beat" : "lost to"} {r.vs}
+                  </span>
+                  <span className={f.dim}>{[r.how, story, `${whole(r.chance)} going in`, ago(r.ago)].filter(Boolean).join(" · ")}</span>
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+function FightCard({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
+  const [a, b] = guide.entries;
+  if (!a || !b) return null;
+  const ca = accent(lineup, 0);
+  const cb = accent(lineup, 1);
+  const pa = fighterProfile(a.id);
+  const pb = fighterProfile(b.id);
+  const A = a.fighter;
+  const B = b.fighter;
+  const n = guide.window.rounds;
+  const decides =
+    guide.matchup?.decides ?? `Power today (rating × condition): ${Math.round(a.rating * a.condition)} to ${Math.round(b.rating * b.condition)}, so ${a.name} ${pct(a.chance)}, ${b.name} ${pct(b.chance)}.`;
+  const rows: { label: string; v: [ReactNode, ReactNode]; win?: [boolean, boolean] }[] = [
+    { label: "record", v: [record(a, false), record(b, false)], win: better(a.rates?.win, b.rates?.win) },
+    { label: "streak", v: [streakText(a, false), streakText(b, false)] },
+    { label: "as favourite", v: [split(a.rates?.asFav), split(b.rates?.asFav)] },
+    { label: "upsets as the outsider", v: [split(a.rates?.asDog), split(b.rates?.asDog)] },
+    { label: "wins by", v: [finishes(a), finishes(b)] },
+    { label: "knockdowns scored · taken", v: [a.fight ? `${a.fight.kdFor} · ${a.fight.kdAgainst}` : "—", b.fight ? `${b.fight.kdFor} · ${b.fight.kdAgainst}` : "—"] },
+    { label: "first knockdown, on average", v: [A?.firstKdRound == null ? "—" : `round ${one(A.firstKdRound)}`, B?.firstKdRound == null ? "—" : `round ${one(B.firstKdRound)}`] },
+    {
+      label: "damage by round",
+      v: [A?.byRound ? A.byRound.map(whole).join(" · ") : "—", B?.byRound ? B.byRound.map(whole).join(" · ") : "—"],
+    },
+    { label: "won off the canvas", v: [A ? A.offTheCanvas || "—" : "—", B ? B.offTheCanvas || "—" : "—"] },
+    { label: "rest", v: [restText(a, "fight"), restText(b, "fight")] },
+  ];
+  const h = guide.h2h;
+  return (
+    <div className={f.fc}>
+      <div className={f.bill} style={{ ["--ca" as string]: ca, ["--cb" as string]: cb }}>
+        <div className={f.corner}>
+          <span className={f.fighterName} style={{ ["--c" as string]: ca }}>
+            {a.name}
+          </span>
+          {pa ? <span className={f.nick}>&ldquo;{pa.nickname}&rdquo;</span> : null}
+          {pa ? <span className={f.sub}>{pa.style}</span> : null}
+        </div>
+        <span className={f.vsBig}>vs</span>
+        <div className={f.corner}>
+          <span className={f.fighterName} style={{ ["--c" as string]: cb }}>
+            {b.name}
+          </span>
+          {pb ? <span className={f.nick}>&ldquo;{pb.nickname}&rdquo;</span> : null}
+          {pb ? <span className={f.sub}>{pb.style}</span> : null}
+        </div>
+      </div>
+
+      <div className={f.oddsBar} role="img" aria-label={`win chance: ${a.name} ${pct(a.chance)}, ${b.name} ${pct(b.chance)}`}>
+        <i style={{ width: `${a.chance * 100}%`, background: ca }} />
+        <i style={{ width: `${b.chance * 100}%`, background: cb }} />
+      </div>
+      <div className={f.oddsLegend}>
+        <span>
+          <strong>{pct(a.chance)}</strong> · pays ×{a.multiplier.toFixed(2)}
+        </span>
+        <span className={f.label}>win chance</span>
+        <span>
+          <strong>{pct(b.chance)}</strong> · pays ×{b.multiplier.toFixed(2)}
+        </span>
+      </div>
+      <div className={f.row}>
+        <span className={f.val} data-best={better(a.rating, b.rating)[0] ? "1" : undefined}>
+          {a.rating}
+        </span>
+        <span className={f.label}>rating</span>
+        <span className={f.val} data-best={better(a.rating, b.rating)[1] ? "1" : undefined}>
+          {b.rating}
+        </span>
+      </div>
+      <div className={f.row}>
+        <span className={f.val} data-best={better(a.condition, b.condition)[0] ? "1" : undefined}>
+          {conditionText(a.condition)}
+        </span>
+        <span className={f.label}>condition this round</span>
+        <span className={f.val} data-best={better(a.condition, b.condition)[1] ? "1" : undefined}>
+          {conditionText(b.condition)}
+        </span>
+      </div>
+      <p className={f.decides}>
+        <strong>What decides it</strong> {decides}
+      </p>
+
+      <div className={f.group}>the fighters</div>
+      <div className={f.pair}>
+        <Bio e={a} p={pa} c={ca} />
+        <Bio e={b} p={pb} c={cb} />
+      </div>
+
+      <div className={f.group}>{`key rates · last ${n} fights`}</div>
+      <Duel label="win rate" a={a.rates?.win} b={b.rates?.win} fmt={whole} ca={ca} cb={cb} />
+      <Duel label="consistency" a={a.rates?.consistency} b={b.rates?.consistency} fmt={whole} ca={ca} cb={cb} hint="share of its fights in which it landed at least 85% of its usual output" />
+      <Duel label="drops opponents" a={A?.dropRate} b={B?.dropRate} fmt={whole} ca={ca} cb={cb} hint="share of its fights in which it scored a knockdown" />
+      <Duel label="been dropped" a={A?.droppedRate} b={B?.droppedRate} fmt={whole} hi={false} ca={ca} cb={cb} hint="share of its fights in which it was knocked down" />
+      <Duel label="accuracy" a={a.fight?.accuracy} b={b.fight?.accuracy} fmt={whole} ca={ca} cb={cb} hint="landed ÷ thrown" />
+      <Duel label="landed a fight" a={A?.landed} b={B?.landed} fmt={one} scale={15} ca={ca} cb={cb} />
+      <Duel label="damage a landed blow" a={A?.power} b={B?.power} fmt={one} scale={12} ca={ca} cb={cb} />
+
+      <div className={f.group}>recent fights · newest first</div>
+      <div className={f.pair}>
+        <FightLog e={a} c={ca} />
+        <FightLog e={b} c={cb} />
+      </div>
+
+      <div className={f.group}>the record</div>
+      {rows.map((r) => (
+        <div key={r.label} className={f.row}>
+          <span className={f.val} data-best={r.win?.[0] ? "1" : undefined}>
+            {r.v[0]}
+          </span>
+          <span className={f.label}>{r.label}</span>
+          <span className={f.val} data-best={r.win?.[1] ? "1" : undefined}>
+            {r.v[1]}
+          </span>
+        </div>
+      ))}
+
+      {guide.matchup?.notes.length ? (
+        <>
+          <div className={f.group}>the matchup</div>
+          <ul className={f.notes}>
+            {guide.matchup.notes.map((x) => (
+              <li key={x.k}>
+                <strong>{x.title}</strong> {x.text}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      <p className={f.h2h}>
+        <strong>Head to head:</strong>{" "}
+        {!h || !h.meetings
+          ? "they haven't met in the last 4 hours."
+          : `${h.wins[0] === h.wins[1] ? `level at ${h.wins[0]}–${h.wins[1]}` : `${h.wins[0] > h.wins[1] ? a.name : b.name} leads ${Math.max(...h.wins)}–${Math.min(...h.wins)}`} in ${h.meetings} meeting${h.meetings === 1 ? "" : "s"}. Last time: ${[a.name, b.name][h.last[0].winner]} won${h.last[0].how ? ` by ${h.last[0].how}` : ""}, ${ago(h.last[0].ago)}.`}
+      </p>
+      <OddsLine>
+        Chances come from rating × today&apos;s condition, nothing else. Every fight here goes to the third and ends by stoppage; styles, profiles and history tell you how it
+        might go, not who wins it.
+      </OddsLine>
+      <FootNote guide={guide} unit="fight" />
+    </div>
+  );
+}
+
+/* ── the Derby: race preview, form table and runner cards ───────────────────────────────── */
+
+function Preview({ p, guide, lineup }: { p: RacePreview; guide: FormGuide; lineup: Lineup }) {
+  const name = (i: number) => guide.entries[i]?.name ?? `lane ${i + 1}`;
+  const chip = (i: number) => (
+    <span key={i} className={f.styleChip} style={{ ["--c" as string]: accent(lineup, i) }}>
+      <b>{i + 1}</b>
+      {name(i)}
+    </span>
+  );
+  return (
+    <section className={f.preview} aria-label="Race preview">
+      <div className={f.previewHead}>
+        <span>race preview</span>
+        <span className={f.dim}>{`${p.field} runner${p.field === 1 ? "" : "s"}`}</span>
+      </div>
+      <dl className={f.previewList}>
+        <div>
+          <dt>the field</dt>
+          <dd>{p.fieldNote}</dd>
+        </div>
+        {p.pace ? (
+          <div>
+            <dt>the pace</dt>
+            <dd>
+              {p.pace.text}
+              <span className={f.styleRow}>
+                {(["front", "stalker", "closer"] as const).map((s) =>
+                  p.pace![s].length ? (
+                    <span key={s} className={f.styleGroup}>
+                      <span className={f.styleTag} data-style={s}>{`${RUN_STYLE_LABEL[s]}${p.pace![s].length === 1 ? "" : "s"}`}</span>
+                      {p.pace![s].map(chip)}
+                    </span>
+                  ) : null,
+                )}
+              </span>
+            </dd>
+          </div>
+        ) : null}
+        <div>
+          <dt>the draw</dt>
+          <dd>{p.draw}</dd>
+        </div>
+        <div>
+          <dt>the favourite</dt>
+          <dd>
+            <span className={f.grip} data-grip={p.favourite.grip}>
+              {p.favourite.grip}
+            </span>{" "}
+            {p.favourite.text}
+          </dd>
+        </div>
+        {p.notes.map((x) => (
+          <div key={x.k}>
+            <dt>{x.title.toLowerCase()}</dt>
+            <dd>{x.text}</dd>
+          </div>
+        ))}
+      </dl>
+      <OddsLine>
+        <ClassLine k={p.k} field={p.field} />
+      </OddsLine>
+    </section>
+  );
+}
+
+/**
+ * Where a Derby chance comes from, honestly for this race. v4: chance ∝ (rating × condition)^k with
+ * the favourite held to DERBY_V4.fav (a match race: favMatch), so k is above 1 when the field is
+ * close (class tells) and below 1 when the favourite is far clear (the gap is squeezed); every
+ * runner is floored at DERBY_V4.minChance.
+ */
+function ClassLine({ k, field }: { k: number | null; field: number }) {
+  if (k === null) return <>Chances come from rating × today&apos;s condition, nothing else.</>;
+  const band = field <= 2 ? DERBY_V4.favMatch : DERBY_V4.fav;
+  const x = 1.1 ** k;
+  const worth = `today, 10% more power is worth ${x > 20 ? "over 20" : x.toFixed(1)}× the chance; nobody is given less than ${pct(DERBY_V4.minChance)}`;
+  const tail = " Running styles shape how the race is run, never who wins it.";
+  if (k > 1.05) return <>{`Chances come from rating × today's condition; class tells: a small edge in power is a bigger edge in chance (${worth}).${tail}`}</>;
+  if (k < 0.95)
+    return (
+      <>{`Chances come from rating × today's condition, with the favourite held to ${Math.round(band[0] * 100)}–${whole(band[1])}${field <= 2 ? " in a match race" : ""}: today the favourite is far clear on power, so its big edge in power is a smaller edge in chance.${tail}`}</>
+    );
+  return <>{`Chances come from rating × today's condition, about one for one today (${worth}).${tail}`}</>;
+}
+
+/** a runner's card, opened from its row: profile, key rates, records and its last six */
+function RunnerCard({ e, id, v4 }: { e: FormEntry; id: string; v4: boolean }) {
+  const p = v4 ? runnerProfile(e.id) : null;
+  const r = e.rates;
+  const x = e.runner;
+  const rate = (label: string, v: number | null | undefined, text?: string) => (
+    <div className={f.mini}>
+      <span className={f.label}>{label}</span>
+      <Bar v={v} />
+      <span className={f.miniVal}>{text ?? (v == null ? "—" : whole(v))}</span>
+    </div>
+  );
+  return (
+    <div className={f.runnerCard} id={id}>
+      {p ? (
+        <div className={f.rcProfile}>
+          <p className={f.rcRaces}>
+            <span className={f.styleTag} data-style={p.style}>
+              {RUN_STYLE_LABEL[p.style]}
+            </span>{" "}
+            {p.races}
+          </p>
+          <p>
+            <span className={f.dim}>best trip:</span> {p.trip === "any" ? "any size of field" : `${p.trip} fields`}, {p.tripNote}.
+          </p>
+          <p>
+            <span className={f.dim}>quirk:</span> {p.quirk}
+          </p>
+          <p className={f.blurb}>{p.blurb}</p>
+        </div>
+      ) : null}
+      <div className={f.rcGrid}>
+        <div>
+          <div className={f.rcHead}>key rates</div>
+          {rate("win rate", r?.win)}
+          {rate("top 3 (fields of 4+)", x && x.top3.starts ? x.top3.placed / x.top3.starts : null, x && x.top3.starts ? `${x.top3.placed}/${x.top3.starts}` : "—")}
+          {rate("rivals beaten", x?.beat)}
+          {rate("consistency", r?.consistency)}
+          {rate("early speed", x?.early)}
+          {rate("late kick", x?.gained == null ? null : Math.max(0, Math.min(1, x.gained / 3)), x?.gained == null ? "—" : `${plusMinus(x.gained)} pl`)}
+        </div>
+        <div>
+          <div className={f.rcHead}>the record</div>
+          <p>
+            <span className={f.dim}>as favourite:</span> {split(r?.asFav)}
+          </p>
+          <p>
+            <span className={f.dim}>as an outsider:</span> {split(r?.asDog)}
+          </p>
+          <p>
+            <span className={f.dim}>wins/runs by field size:</span> 2–4: {frac(x?.bySize.small)} · 5–7: {frac(x?.bySize.mid)} · 8–10: {frac(x?.bySize.big)}
+          </p>
+          <p>
+            <span className={f.dim}>photo finishes:</span> {x && x.photos.won + x.photos.lost ? `won ${x.photos.won}, lost ${x.photos.lost}` : "—"}
+          </p>
+          <p>
+            <span className={f.dim}>won from the back half after lap 1:</span> {x ? x.fromBehind || "—" : "—"}
+          </p>
+          <p>
+            <span className={f.dim}>rest:</span> {restText(e, "race")}
+          </p>
+        </div>
+        <div>
+          <div className={f.rcHead}>last 6 · newest first</div>
+          {!e.last.length ? (
+            <p className={f.dim}>no runs in the last 4 hours</p>
+          ) : (
+            <ol className={f.runs}>
+              {e.last.map((res) => (
+                <li key={res.slot}>
+                  <span className={f.chip} data-won={res.place === 1 ? "1" : undefined} data-place={Math.min(res.place, 4)}>
+                    {res.place}
+                  </span>
+                  <span>
+                    {`${ord(res.place)} of ${res.of}`}
+                    {res.photo ? <em className={f.photo}>photo</em> : null}
+                  </span>
+                  <span className={f.dim}>{res.early ? `lap 1: ${ord(res.early)}` : ""}</span>
+                  <span className={f.dim}>{`${whole(res.chance)} · ${ago(res.ago)}`}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** after lap 1: how often it led, and where it usually was (v3 rounds: history, not a running style) */
+function earlyText(e: FormEntry) {
+  const r = e.race;
+  if (!r || r.earlyAvg === null || !r.earlyRuns) return "—";
+  const share = e.runner?.early;
+  if (share == null) return `led ${r.ledEarly} of ${r.earlyRuns}`;
+  return `${whole(share)} · led ${r.ledEarly}/${r.earlyRuns}`;
+}
+
+/** the Derby: preview, then the form table (a row opens its runner card) */
+function RaceGuide({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  // v4 by the guide's own data (every entry has a running style), not by the lineup prop's shape
+  const v4 = guide.entries.length > 0 && guide.entries.every((e) => !!e.runner?.style);
+  const cols = v4 ? 13 : 12;
+  const toggle = (id: string) =>
+    setOpen((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const favI = guide.preview?.favourite.i ?? -1;
   return (
     <div className={f.tableWrap}>
+      {guide.preview ? <Preview p={guide.preview} guide={guide} lineup={lineup} /> : null}
       <div className={f.scroll} role="region" aria-label="Form table" tabIndex={0}>
-        <table className={f.table}>
+        <table className={f.table} data-rich="1">
           <thead>
             <tr>
               <th scope="col">runner</th>
               <th scope="col">chance</th>
               <th scope="col">pays</th>
-              <th scope="col">rating</th>
+              {v4 ? <th scope="col">style</th> : null}
               <th scope="col">condition</th>
+              <th scope="col">rating</th>
               <th scope="col">last 6</th>
               <th scope="col">wins</th>
               <th scope="col">top 3</th>
-              <th scope="col">avg finish</th>
-              <th scope="col">lap 1</th>
+              <th scope="col">consistency</th>
+              <th scope="col">early speed</th>
+              <th scope="col">late kick</th>
               <th scope="col">rest</th>
             </tr>
           </thead>
           <tbody>
-            {guide.entries.map((e, i) => (
-              <tr key={e.id}>
-                <th scope="row">
-                  <span className={f.lane} style={{ ["--c" as string]: lineup.entrants[i]?.colors.accent }}>
-                    {i + 1}
-                  </span>
-                  {e.name}
-                </th>
-                <td>{pct(e.chance)}</td>
-                <td>×{e.multiplier.toFixed(2)}</td>
-                <td>{e.rating}</td>
-                <td data-cond={e.condition >= 1.05 ? "up" : e.condition <= 0.95 ? "down" : undefined}>{conditionText(e.condition)}</td>
-                <td>
-                  <Chips e={e} race />
-                </td>
-                <td>{record(e, true)}</td>
-                <td>{e.starts ? pct(e.placed / e.starts) : "—"}</td>
-                <td>{e.race?.avgFinish == null ? "—" : e.race.avgFinish.toFixed(1)}</td>
-                <td>{earlyText(e.race, field)}</td>
-                <td>
-                  <span className={f.rest} data-rest={e.rest.state} title={restText(e, "race")}>
-                    {e.rest.state}
-                  </span>
-                  <span className={f.dim}>{e.rest.lastAgo === null ? "" : ` ${ago(e.rest.lastAgo)}`}</span>
-                </td>
-              </tr>
-            ))}
+            {guide.entries.map((e, i) => {
+              const isOpen = open.has(e.id);
+              const cardId = `runner-card-${e.id}`;
+              const t3 = e.runner?.top3;
+              return (
+                <Fragment key={e.id}>
+                  <tr data-open={isOpen ? "1" : undefined}>
+                    <th scope="row">
+                      <button type="button" className={f.runnerBtn} aria-expanded={isOpen} aria-controls={isOpen ? cardId : undefined} onClick={() => toggle(e.id)}>
+                        <span className={f.lane} style={{ ["--c" as string]: accent(lineup, i) }}>
+                          {i + 1}
+                        </span>
+                        <span className={f.runnerName}>{e.name}</span>
+                        {i === favI ? <span className={f.favTag}>fav</span> : null}
+                        <span className={f.chev} aria-hidden>
+                          ▾
+                        </span>
+                      </button>
+                    </th>
+                    <td>
+                      <span className={f.chanceCell}>
+                        {pct(e.chance)}
+                        <Bar v={e.chance / Math.max(0.01, guide.entries.reduce((m, x) => Math.max(m, x.chance), 0))} c={accent(lineup, i)} />
+                      </span>
+                    </td>
+                    <td>×{e.multiplier.toFixed(2)}</td>
+                    {v4 ? (
+                      <td>
+                        {e.runner?.style ? (
+                          <span className={f.styleTag} data-style={e.runner.style}>
+                            {RUN_STYLE_LABEL[e.runner.style]}
+                          </span>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                    ) : null}
+                    <td data-cond={e.condition >= 1.05 ? "up" : e.condition <= 0.95 ? "down" : undefined}>{conditionText(e.condition)}</td>
+                    <td>{e.rating}</td>
+                    <td>
+                      <Chips e={e} race />
+                    </td>
+                    <td>{record(e, true)}</td>
+                    <td title={t3 && t3.starts ? `${t3.placed} of ${t3.starts} in fields of 4 or more` : undefined}>{t3 ? (t3.starts ? whole(t3.placed / t3.starts) : "—") : e.starts ? pct(e.placed / e.starts) : "—"}</td>
+                    <td>{e.rates?.consistency == null ? "—" : whole(e.rates.consistency)}</td>
+                    <td>{earlyText(e)}</td>
+                    <td>{e.runner?.gained == null ? "—" : `${plusMinus(e.runner.gained)} places`}</td>
+                    <td>
+                      <span className={f.rest} data-rest={e.rest.state} title={restText(e, "race")}>
+                        {e.rest.state}
+                      </span>
+                      <span className={f.dim}>{e.rest.lastAgo === null ? "" : ` ${ago(e.rest.lastAgo)}`}</span>
+                    </td>
+                  </tr>
+                  {isOpen ? (
+                    <tr className={f.cardRow}>
+                      <td colSpan={cols}>
+                        <RunnerCard e={e} id={cardId} v4={v4} />
+                      </td>
+                    </tr>
+                  ) : null}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
       </div>
       <p className={f.legend}>
-        last 6: finishing positions, newest first · lap 1: how often it led after the first lap, and where it usually was (how a race is run changes every race, so this is history, not a running style) · rest: fresh = 3+ rounds off, back-to-back = ran the last round
+        tap a runner for its card · last 6: finishing positions, newest first · top 3: in fields of 4 or more · consistency: how tight its finishing positions are · early
+        speed: the share of its rivals it was ahead of after lap 1
+        {v4 ? " · style: how it races (it shapes the running, not the result)" : " (how a race is run changes every race, so this is history, not a running style)"} · late
+        kick: places gained from lap 1 to the line · rest: fresh = 3+ rounds off, back-to-back = ran the last round
       </p>
       <FootNote guide={guide} unit="race" />
     </div>
@@ -292,5 +798,9 @@ export function FormGuidePanel({ guide, failed, retry, lineup, kind }: { guide: 
         )}
       </div>
     );
-  return <div className={f.panel}>{kind === "fight" ? <Tape guide={guide} lineup={lineup} /> : <Table guide={guide} lineup={lineup} />}</div>;
+  return (
+    <div className={f.panel}>
+      {kind === "race" ? <RaceGuide guide={guide} lineup={lineup} /> : guide.game === "chog-fight" ? <FightCard guide={guide} lineup={lineup} /> : <Tape guide={guide} lineup={lineup} />}
+    </div>
+  );
 }

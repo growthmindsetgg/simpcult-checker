@@ -1,0 +1,379 @@
+/**
+ * The commentary engine's shared parts: the call type, the seed, the template dealer, the
+ * speaking-time estimate and the scheduler. Pure and isomorphic (no React, no three, no DOM).
+ *
+ * How a show's calls are made (race.ts, fight.ts):
+ *  1. detect the moments worth a line from the show's own clock (raceFrame / fightPlan), each a
+ *     Slot: when, how important, how long it may wait, and a `write(at)` that reads the show AT
+ *     THAT MOMENT and returns the facts for the line (or null when the moment has passed);
+ *  2. schedule: the most important slots are placed first, each at its moment or a little later
+ *     (re-written at the later time, so a deferred "X leads" is still true on air), never over
+ *     another line, so important moments pre-empt chatter and nothing piles up;
+ *  3. write: in time order, each placed line deals a template from its pool (a per-show shuffled
+ *     deck, so lines don't repeat within a show and vary between shows), fills in the names and
+ *     numbers, and gets its speaking time.
+ * Lines about the viewer's pick are added last, only into silence, so a pick never changes the
+ * lines everyone else hears.
+ */
+import { COMMENTARY } from "./config";
+
+export type CallKind =
+  // the race
+  | "off"
+  | "early"
+  | "order"
+  | "lead"
+  | "duel"
+  | "pass"
+  | "move"
+  | "gap"
+  | "closing"
+  | "bunch"
+  | "lap"
+  | "bell"
+  | "turn"
+  | "straight"
+  | "surge"
+  | "fade"
+  | "nearLine"
+  | "photo"
+  | "line"
+  | "result"
+  | "placings"
+  // the fight
+  | "intro"
+  | "round"
+  | "feel"
+  | "big"
+  | "combo"
+  | "slip"
+  | "whiff"
+  | "block"
+  | "land"
+  | "clinch"
+  | "taunt"
+  | "control"
+  | "hurt"
+  | "stats"
+  | "tenSecs"
+  | "down"
+  | "up"
+  | "roundEnd"
+  | "ko"
+  | "winner"
+  | "replay"
+  | "verdict"
+  // either
+  | "pick";
+
+export type Call = {
+  /** show ms the line starts */
+  at: number;
+  /** the line, in plain English */
+  text: string;
+  kind: CallKind;
+  /** 0 colour … 10 the result: the voice lets a higher one cut in */
+  priority: number;
+  /** ms it takes to say (estimate, on the show clock): the next line never starts before at + hold */
+  hold: number;
+  /** the entrant the line is mainly about, and a second one (the one passed, the one chasing…) */
+  lane?: number;
+  other?: number;
+  /** the gap or margin the line states, in lengths (races) */
+  lengths?: number;
+  /** a place the line states (0 = first) */
+  place?: number;
+  /** the line is about the viewer's pick */
+  pick?: true;
+};
+
+export type CommentaryOpts = {
+  /** the viewer's entrant (-1 or absent: none); a few lines mention it */
+  pick?: number;
+  /**
+   * every entrant the viewer backs (up to three, `pick` among them): the closing line, after the
+   * result, is about the best of them, so a win on any selection is called a win
+   */
+  picks?: readonly number[];
+  /** the show's speed (1 live; reduced motion runs the show faster): lines are spaced in real time */
+  pace?: number;
+  /** races: the whole distance in lengths (the scene's track; COMMENTARY.race.lengthsPerRace by default) */
+  lengthsPerRace?: number;
+};
+
+export type Vars = Record<string, string | undefined>;
+/** what a slot says, before a template is chosen (`kind` overrides the slot's: a lead change that turns out level is a "duel") */
+export type Draft = { pool: string; vars: Vars; kind?: CallKind; lane?: number; other?: number; lengths?: number; place?: number };
+export type Slot = {
+  at: number;
+  kind: CallKind;
+  priority: number;
+  /** how much later (ms) it may start when the moment is taken */
+  defer?: number;
+  /** lines with the same key (e.g. one runner's surges) are kept `keyGap` ms apart */
+  key?: string;
+  keyGap?: number;
+  /** only lines this short (ms, real time) */
+  maxMs?: number;
+  /** the facts at show ms `at`, or null when there's nothing true to say then */
+  write: (at: number) => Draft | null;
+};
+export type Pools = Readonly<Record<string, readonly string[]>>;
+
+/* ── seed and dealing ─────────────────────────────────────────────────────────────────── */
+
+/** FNV-1a over a string */
+export function fnv(s: string, h = 0x811c9dc5): number {
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+}
+
+/** a show's seed: a hash of its numbers (every viewer computes the same) */
+export function seedOf(script: unknown): number {
+  return fnv(JSON.stringify(script));
+}
+
+/** mulberry32 */
+export function rng(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const HOLE = /\{([A-Za-z]+)\}/g;
+/** the placeholders a template needs (lower-cased: {Gap} needs `gap`) */
+export const needs = (t: string): string[] => [...t.matchAll(HOLE)].map((m) => m[1][0].toLowerCase() + m[1].slice(1));
+const fits = (t: string, v: Vars) => needs(t).every((k) => v[k] !== undefined && v[k] !== "");
+
+/** fill a template: {name} → vars.name; {Name} capitalises the value's first letter */
+export function fill(t: string, v: Vars): string {
+  return t.replace(HOLE, (_, k: string) => {
+    const key = k[0].toLowerCase() + k.slice(1);
+    const val = v[key] ?? "";
+    return k[0] === k[0].toUpperCase() && k[0] !== k[0].toLowerCase() ? val.charAt(0).toUpperCase() + val.slice(1) : val;
+  });
+}
+
+/**
+ * Per pool, a deck of its templates shuffled by the show's seed, dealt in order, skipping ones
+ * whose facts are missing or that run too long. A template is used at most once per show (null
+ * when the pool has nothing left that fits: the line is dropped rather than repeated).
+ */
+export function dealer(pools: Pools, seed: number) {
+  const used = new Set<string>();
+  const decks = new Map<string, { order: number[]; next: number }>();
+  const deck = (pool: string) => {
+    let d = decks.get(pool);
+    if (!d) {
+      const n = pools[pool]?.length ?? 0;
+      const order = Array.from({ length: n }, (_, i) => i);
+      const r = rng(fnv(pool, seed));
+      for (let i = n - 1; i > 0; i--) {
+        const j = Math.floor(r() * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+      d = { order, next: 0 };
+      decks.set(pool, d);
+    }
+    return d;
+  };
+  /** the next template of `pool` that has its facts and takes at most `maxMs` to say */
+  return (pool: string, vars: Vars, maxMs = Infinity): string | null => {
+    const list = pools[pool];
+    if (!list?.length) return null;
+    const d = deck(pool);
+    for (let k = 0; k < d.order.length; k++) {
+      const i = d.order[(d.next + k) % d.order.length];
+      if (used.has(list[i]) || !fits(list[i], vars)) continue;
+      const text = fill(list[i], vars);
+      if (speakMs(text) > maxMs + 0.5) continue;
+      d.next = (d.next + k + 1) % d.order.length;
+      used.add(list[i]);
+      return text;
+    }
+    return null;
+  };
+}
+
+/** how long each of a pool's usable lines takes to say with these facts (ms, longest first) */
+export function lengthsOf(pools: Pools, pool: string, vars: Vars): number[] {
+  const out: number[] = [];
+  for (const t of pools[pool] ?? []) if (fits(t, vars)) out.push(speakMs(fill(t, vars)));
+  return out.sort((a, b) => b - a);
+}
+
+/** the longest a pool's lines run with these facts (ms) */
+export const longest = (pools: Pools, pool: string, vars: Vars): number => lengthsOf(pools, pool, vars)[0] ?? 0;
+
+/* ── speaking time ────────────────────────────────────────────────────────────────────── */
+
+/** about how long (ms, real time) the voice takes to say `text` */
+export function speakMs(text: string): number {
+  const S = COMMENTARY.speech;
+  const words = text.split(/\s+/).filter(Boolean).length;
+  const stops = (text.match(/[.!?](?=\s|$)/g) ?? []).length;
+  const commas = (text.match(/[,;:—]/g) ?? []).length;
+  const dots = (text.match(/…/g) ?? []).length;
+  return Math.round(S.baseMs + words * S.wordMs + Math.max(0, stops - 1) * S.stopMs + commas * S.commaMs + dots * S.ellipsisMs);
+}
+
+/* ── numbers in words ─────────────────────────────────────────────────────────────────── */
+
+const NUM = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+export const numWord = (n: number) => NUM[n] ?? String(n);
+const ORD = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth"];
+/** 0 → "first" */
+export const ordWord = (k: number) => ORD[k] ?? `${k + 1}th`;
+
+/* ── the scheduler ────────────────────────────────────────────────────────────────────── */
+
+/** `book`: the show ms reserved for it (its longest line that fits there) */
+type Placed = { at: number; slot: Slot; draft: Draft; book: number };
+
+/**
+ * Place the slots (most important first) and write the lines (in time order). `end` is the show's
+ * length: no line starts before 0 or runs past end + COMMENTARY.tailMs.
+ */
+export function schedule(slots: Slot[], pools: Pools, seed: number, end: number, pace = 1): Call[] {
+  const gap = COMMENTARY.gapMs * pace;
+  const kindGap = COMMENTARY.kindGapMs;
+  const limit = end + COMMENTARY.tailMs * pace;
+  const placed: Placed[] = [];
+  const order = slots
+    .map((s, i) => ({ s, i }))
+    .sort((a, b) => b.s.priority - a.s.priority || a.s.at - b.s.at || a.i - b.i)
+    .map((x) => x.s);
+  const groupOf = (k: CallKind) => COMMENTARY.kindGroup[k] ?? k;
+  const resultLimit = end + Math.max(COMMENTARY.tailMs, COMMENTARY.resultTailMs) * pace;
+  const free = (t: number, book: number, s: Slot) => {
+    if (t < 0 || t + book > (s.priority >= 10 ? resultLimit : limit)) return false;
+    const group = groupOf(s.kind);
+    const kg = (kindGap[group] ?? 0) * Math.max(1, pace);
+    const keyGap = (s.keyGap ?? 0) * Math.max(1, pace);
+    for (const p of placed) {
+      if (t < p.at + p.book + gap && p.at < t + book + gap) return false;
+      if (kg && groupOf(p.slot.kind) === group && Math.abs(p.at - t) < kg) return false;
+      if (s.key && p.slot.key === s.key && Math.abs(p.at - t) < keyGap) return false;
+    }
+    return true;
+  };
+  for (const s of order) {
+    const step = 125 * pace;
+    const last = s.at + (s.defer ?? 0) * pace;
+    search: for (let t = s.at; t <= last + 1e-6; t += step) {
+      const d = s.write(t);
+      if (!d) continue;
+      // the longest line that fits here: a tight moment gets one of the pool's shorter lines
+      for (const len of lengthsOf(pools, d.pool, d.vars)) {
+        if (len > (s.maxMs ?? Infinity)) continue;
+        const book = len * pace;
+        if (free(t, book, s)) {
+          placed.push({ at: Math.round(t), slot: s, draft: d, book });
+          break search;
+        }
+      }
+    }
+  }
+  placed.sort((a, b) => a.at - b.at || b.slot.priority - a.slot.priority);
+  const deal = dealer(pools, seed);
+  const calls: Call[] = [];
+  for (const p of placed) {
+    const text = deal(p.draft.pool, p.draft.vars, p.book / pace);
+    if (!text) continue;
+    const c: Call = { at: p.at, text, kind: p.draft.kind ?? p.slot.kind, priority: p.slot.priority, hold: Math.round(speakMs(text) * pace) };
+    if (p.draft.lane !== undefined) c.lane = p.draft.lane;
+    if (p.draft.other !== undefined) c.other = p.draft.other;
+    if (p.draft.lengths !== undefined) c.lengths = p.draft.lengths;
+    if (p.draft.place !== undefined) c.place = p.draft.place;
+    calls.push(c);
+  }
+  return calls;
+}
+
+/**
+ * Lines about the viewer's pick, only into silence: after a line of one of `after`'s kinds, when
+ * the gap to the next line has room. `write(at)` gives the facts at that moment. A last one may
+ * follow the final line (`closing`: no earlier than `from`, written at its own moment). Base
+ * lines are never moved or changed.
+ */
+export function weavePick(
+  calls: Call[],
+  pools: Pools,
+  seed: number,
+  end: number,
+  pace: number,
+  after: ReadonlySet<CallKind>,
+  write: (at: number) => Draft | null,
+  closing?: { from: number; write: (at: number) => Draft | null },
+): Call[] {
+  const gap = COMMENTARY.gapMs * pace;
+  const limit = end + COMMENTARY.tailMs * pace;
+  const deal = dealer(pools, fnv("pick", seed));
+  const out: Call[] = [];
+  let lastPick = -Infinity;
+  let mentions = 0;
+  const make = (at: number, d: Draft, maxMs = Infinity): Call | null => {
+    const text = deal(d.pool, d.vars, maxMs);
+    if (!text) return null;
+    const c: Call = { at: Math.round(at), text, kind: "pick", priority: 1, hold: Math.round(speakMs(text) * pace), pick: true };
+    if (d.lane !== undefined) c.lane = d.lane;
+    if (d.place !== undefined) c.place = d.place;
+    if (d.lengths !== undefined) c.lengths = d.lengths;
+    return c;
+  };
+  for (let i = 0; i < calls.length; i++) {
+    const c = calls[i];
+    out.push(c);
+    const next = calls[i + 1];
+    if (!next || mentions >= COMMENTARY.pick.max || !after.has(c.kind)) continue;
+    const at = c.at + c.hold + gap;
+    if (at - lastPick < COMMENTARY.pick.spacingMs * pace) continue;
+    const d = write(at);
+    if (!d) continue;
+    const room = Math.min(next.at - gap, limit) - at;
+    if (room <= 0) continue;
+    const p = make(at, d, room / pace);
+    if (!p) continue;
+    out.push(p);
+    lastPick = at;
+    mentions++;
+  }
+  if (closing && out.length) {
+    // the first silence after `from` with room for it (between two lines, or after the last)
+    for (let i = 0; i < out.length; i++) {
+      const c = out[i];
+      const at = Math.max(closing.from, c.at + c.hold + gap);
+      const until = Math.min(out[i + 1] ? out[i + 1].at - gap : limit, limit);
+      if (until <= at || (out[i + 1] && out[i + 1].at <= closing.from)) continue;
+      const d = closing.write(at);
+      if (!d) continue;
+      const p = make(at, d, (until - at) / pace);
+      if (p) {
+        out.splice(i + 1, 0, p);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/** the index of the line on air at show ms (the last that has started), -1 before the first */
+export function callIndexAt(calls: readonly Call[], ms: number): number {
+  let lo = 0;
+  let hi = calls.length - 1;
+  if (hi < 0 || ms < calls[0].at) return -1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (calls[mid].at <= ms) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}

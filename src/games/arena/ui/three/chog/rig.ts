@@ -21,6 +21,7 @@ import {
   BufferGeometry,
   CapsuleGeometry,
   Color,
+  ConeGeometry,
   CylinderGeometry,
   Group,
   LatheGeometry,
@@ -36,8 +37,8 @@ import {
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { CHOG_ACCESSORIES, CORNER, type ChogAccessory, type Look } from "../looks";
-import { EYE, FACE, HEAD, NOSE, STANCE_X } from "./palette";
+import { CHOG_ACCESSORIES, CHOG_GEAR, CORNER, type ChogAccessory, type ChogAward, type ChogWalkout, type Look } from "../looks";
+import { EYE, FACE, HEAD, MOUTH, NOSE, STANCE_X } from "./palette";
 import { brassMaterial, creamMaterial, eyeMaterial, scleraMaterial, faceMaterial, furMaterial, gearColor, glintMaterial, glossPinkMaterial, lacquerMaterial, laceMaterial, pinkMaterial, satinMaterial, tintFur } from "./materials";
 import { EXPR, faceTextures, furNormal } from "./textures";
 import type { Pose } from "./pose";
@@ -299,9 +300,10 @@ function spikeFrame([a, tilt]: SpikeSpec) {
 
 /**
  * Accessory geometry in chog space (feet at 0). `main` is painted in the fighter's accent; `metal`
- * (optional) is brass. Head pieces ride the head, the others the torso.
+ * (optional) is brass. Head pieces ride the head, arm pieces both arms (in the arm's own space:
+ * the shoulder at 0, the glove 0.3 down), the others the torso.
  */
-type AccessoryGeo = { on: "head" | "torso"; main: BufferGeometry; metal?: BufferGeometry };
+type AccessoryGeo = { on: "head" | "torso" | "arms"; main: BufferGeometry; metal?: BufferGeometry };
 function accessoryGeometry(kind: ChogAccessory): AccessoryGeo {
   switch (kind) {
     case "headband": {
@@ -396,6 +398,69 @@ function accessoryGeometry(kind: ChogAccessory): AccessoryGeo {
       beads.push(new SphereGeometry(0.03, 14, 10).translate(0, 0.69, 0.218));
       const tassel = at(new CylinderGeometry(0.008, 0.022, 0.07, 10), 0, 0.64, 0.22);
       return { on: "torso", main: mergeParts(beads), metal: tassel };
+    }
+    case "wraps": {
+      // heavy hand wraps taped up the forearm above the glove cuff, a criss-cross over the top band
+      const lo = new CylinderGeometry(0.073, 0.075, 0.05, 20, 1).translate(0, -0.132, 0);
+      const hi = new CylinderGeometry(0.07, 0.072, 0.03, 20, 1).translate(0, -0.078, 0);
+      const cross = [-1, 1].map((s) => at(new CapsuleGeometry(0.008, 0.07, 2, 6), 0, -0.105, 0.068, 0, 0, s * 0.6));
+      return { on: "arms", main: mergeParts([lo, hi, ...cross]) };
+    }
+    case "collar": {
+      // a studded leather collar round the neck, brass studs across the front
+      const band = new TorusGeometry(0.196, 0.026, 10, 44).rotateX(Math.PI / 2).scale(1, 1.25, 0.93).translate(0, 0.8, 0.004);
+      const studs: BufferGeometry[] = [];
+      for (let i = 0; i < 9; i++) {
+        const a = -1.6 + (i / 8) * 3.2;
+        const g = new ConeGeometry(0.013, 0.032, 8, 1).rotateX(Math.PI / 2);
+        g.rotateY(a).translate(Math.sin(a) * 0.22, 0.8, Math.cos(a) * 0.205);
+        studs.push(g);
+      }
+      return { on: "torso", main: band, metal: mergeParts(studs) };
+    }
+    case "mouthguard": {
+      // a bright gumshield showing across the mouth (the brawler's grin)
+      const p = onHead(0, MOUTH.theta - 0.02);
+      const n = headNormal(p);
+      const g = new CapsuleGeometry(0.017, 0.07, 4, 12).rotateZ(Math.PI / 2).scale(1, 1, 0.55);
+      g.applyMatrix4(new Matrix4().makeRotationFromQuaternion(new Quaternion().setFromUnitVectors(ZAX, n)));
+      g.translate(p.x + n.x * 0.01, p.y + HEAD.cy + n.y * 0.01, p.z + n.z * 0.01);
+      return { on: "head", main: g };
+    }
+    case "robe": {
+      // the walk-out robe: satin, open down the front, a sash at the waist, the hood bunched behind
+      // the neck and a gold trim on the hem
+      const prof = [
+        [0.15, 0.9],
+        [0.21, 0.86],
+        [0.258, 0.79],
+        [0.266, 0.7],
+        [0.26, 0.58],
+        [0.255, 0.46],
+        [0.268, 0.34],
+        [0.29, 0.22],
+        [0.305, 0.13],
+      ].map(([r, y]) => new Vector2(r, y));
+      const open = 0.42;
+      const shell = new LatheGeometry(prof, 36, open, Math.PI * 2 - 2 * open).scale(1, 1, 0.94);
+      const lining = insideOut(shell.clone().scale(0.985, 1, 0.985));
+      const sash = new TorusGeometry(0.262, 0.022, 8, 40).rotateX(Math.PI / 2).scale(1, 1, 0.94).translate(0, 0.45, 0);
+      const hood = new TorusGeometry(0.19, 0.055, 8, 18, Math.PI).rotateX(-Math.PI / 2).scale(1, 1, 0.82).translate(0, 0.85, -0.02);
+      const trim = new TorusGeometry(0.305, 0.011, 6, 40, Math.PI * 2 - 2 * open).rotateZ(Math.PI / 2 + open).rotateX(Math.PI / 2).scale(1, 1, 0.94).translate(0, 0.13, 0);
+      return { on: "torso", main: mergeParts([shell, lining, sash, hood]), metal: trim };
+    }
+    case "towel": {
+      // a towel round the neck, both ends hanging down the chest
+      const ring = new TorusGeometry(0.205, 0.042, 10, 40).rotateX(Math.PI / 2).scale(1, 0.6, 0.93).translate(0, 0.795, 0.006);
+      const ends = [-1, 1].map((s) => at(new RoundedBoxGeometry(0.085, 0.26, 0.024, 2, 0.01), s * 0.092, 0.64, 0.214, -0.14, 0, s * 0.06));
+      return { on: "torso", main: mergeParts([ring, ...ends]) };
+    }
+    case "beltCarry": {
+      // the title belt carried over the shoulder down the aisle (handed to the corner before the bell)
+      const strap = new TorusGeometry(0.207, 0.04, 10, 48).rotateX(Math.PI / 2).scale(1.55, 0.9, 0.98).rotateZ(0.9).translate(0, 0.6, 0);
+      const plate = new RoundedBoxGeometry(0.19, 0.12, 0.026, 3, 0.012).rotateZ(0.9).translate(0, 0.6, 0.216);
+      const gem = new SphereGeometry(0.028, 16, 10).scale(1, 1, 0.5).translate(0, 0.6, 0.232);
+      return { on: "torso", main: mergeParts([strap, gem]), metal: plate };
     }
     case "champBelt": {
       // a title belt over the waistband: a wide strap in the accent and a big brass plate in front
@@ -581,6 +646,9 @@ export class ChogFighter {
   accMat: MeshPhysicalMaterial;
   trim: MeshPhysicalMaterial;
   private gearOf = {} as Record<ChogAccessory, Mesh[]>;
+  /** each accessory mesh's resting height (the award drops in from above it) */
+  private restY = new Map<Mesh, number>();
+  private gearKind: ChogAccessory | null = null;
   private accent = new Color();
   private owned: Material[];
 
@@ -684,19 +752,24 @@ export class ChogFighter {
     this.lidsG.add(lids);
     this.head.add(headMesh, face, nose, nostrils, this.eyesG, this.lidsG);
 
-    // every accessory is mounted (hidden) once, so the environment binding reaches it; a look shows one
+    // every accessory is mounted (hidden) once, so the environment binding reaches it; a look shows
+    // its gear, the walk-out item and the award are switched per frame (extras)
     for (const k of CHOG_ACCESSORIES) {
       const a = kit.accessories[k];
-      const parent = a.on === "head" ? this.head : this.torso;
-      const y = a.on === "head" ? -NECK_Y : -HIP_Y;
-      const ms = [mesh(a.main, this.accMat, false), ...(a.metal ? [mesh(a.metal, kit.brass, false)] : [])];
-      for (const m of ms) {
-        m.position.y = y;
-        // one-sided pieces (the eyepatch, the crown's rake) are modelled on +x, the camera side of
-        // the right-hand fighter; the left-hand one wears them mirrored so the camera still sees them
-        if (side === 0) m.scale.x = -1;
-        m.visible = false;
-        parent.add(m);
+      const ms: Mesh[] = [];
+      const parents = a.on === "head" ? [this.head] : a.on === "arms" ? [this.armL.g, this.armR.g] : [this.torso];
+      for (const parent of parents) {
+        const y = a.on === "head" ? -NECK_Y : a.on === "arms" ? 0 : -HIP_Y;
+        for (const m of [mesh(a.main, this.accMat, false), ...(a.metal ? [mesh(a.metal, kit.brass, false)] : [])]) {
+          m.position.y = y;
+          this.restY.set(m, y);
+          // one-sided pieces (the eyepatch, the crown's rake) are modelled on +x, the camera side of
+          // the right-hand fighter; the left-hand one wears them mirrored so the camera still sees them
+          if (side === 0 && a.on !== "arms") m.scale.x = -1;
+          m.visible = false;
+          parent.add(m);
+          ms.push(m);
+        }
       }
       this.gearOf[k] = ms;
     }
@@ -708,11 +781,51 @@ export class ChogFighter {
     gearColor(accent, this.belt.color);
     gearColor(accent, this.accMat.color);
     this.accent.set(accent);
-    for (const k of CHOG_ACCESSORIES) for (const m of this.gearOf[k]) m.visible = look?.chog === k;
+    // in the ring a chog only ever wears fight gear (never an award)
+    this.gearKind = look && (CHOG_GEAR as readonly string[]).includes(look.chog) ? look.chog : null;
+    for (const k of CHOG_ACCESSORIES) for (const m of this.gearOf[k]) m.visible = this.gearKind === k;
     this.root.scale.setScalar(look?.scale ?? 1);
   }
 
-  /** world position of the head centre (for flashes and the dizzy stars) */
+  /**
+   * Per frame: the walk-out item (`walk` 1 worn, shrinking to 0 as the corner takes it) and the
+   * award (`drop` 0 not won, 0..1 dropping in over the head, 1 hung). The gear stays as the look set it.
+   */
+  extras(walkout: ChogWalkout | null, walk: number, award: ChogAward | null, drop: number) {
+    for (const k of ["robe", "towel", "beltCarry"] as const) {
+      const on = walkout === k && walk > 0.001;
+      for (const m of this.gearOf[k]) {
+        m.visible = on;
+        if (on) m.scale.set((this.side === 0 ? -1 : 1) * walk, walk, walk);
+      }
+    }
+    for (const k of ["medal", "crown", "champBelt"] as const) {
+      const on = award === k && drop > 0.001;
+      for (const m of this.gearOf[k]) {
+        m.visible = on || this.gearKind === k;
+        if (!on) continue;
+        // it comes down over the head with a little overshoot, a touch large until it lands
+        const fall = 1 - drop;
+        m.position.y = (this.restY.get(m) ?? 0) + 0.55 * fall * fall - 0.02 * Math.sin(Math.min(1, drop) * Math.PI) * (drop > 0.7 ? 1 : 0);
+        const sc = 1 + 0.25 * fall;
+        m.scale.set((this.side === 0 ? -1 : 1) * sc, sc, sc);
+      }
+    }
+  }
+
+  /**
+   * Sitting on the stool between rounds, laid over the corner pose after `apply` (`k` 0..1): the
+   * hips drop onto the seat and the legs come out in front of the body (not down the fight line).
+   */
+  sit(k: number) {
+    if (k <= 0) return;
+    this.base.position.y -= 0.12 * k;
+    for (const l of [this.legL, this.legR]) {
+      l.g.rotation.y *= 1 - k;
+      l.g.rotation.x -= 1.15 * k;
+    }
+  }
+
   /** a glove's world position: the arm nearer the camera (`near`) or the far one */
   gloveWorld(near: boolean, out: Vector3) {
     const a = (this.side === 0) === near ? this.armR : this.armL;

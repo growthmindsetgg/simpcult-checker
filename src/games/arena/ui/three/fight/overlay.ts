@@ -30,7 +30,7 @@ function font(): string {
 }
 
 /** one canvas-textured plane; `aspect` is its width / height */
-class Plate {
+export class Plate {
   mesh: Mesh<PlaneGeometry, MeshBasicMaterial>;
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -79,7 +79,7 @@ class Plate {
 
 /* ── drawing ────────────────────────────────────────────────────────────────────────────── */
 
-function brassText(c: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, weight = 900) {
+export function brassText(c: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, weight = 900) {
   c.font = `${weight} ${size}px ${font()}`;
   c.textAlign = "center";
   c.textBaseline = "middle";
@@ -96,7 +96,7 @@ function brassText(c: CanvasRenderingContext2D, text: string, x: number, y: numb
   c.fillText(text, x, y);
 }
 
-function plainText(c: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, fill: string, weight = 800, stroke = 0.14) {
+export function plainText(c: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, fill: string, weight = 800, stroke = 0.14) {
   c.font = `${weight} ${size}px ${font()}`;
   c.textAlign = "center";
   c.textBaseline = "middle";
@@ -110,7 +110,7 @@ function plainText(c: CanvasRenderingContext2D, text: string, x: number, y: numb
   c.fillText(text, x, y);
 }
 
-function ribbon(c: CanvasRenderingContext2D, w: number, h: number, inset: number) {
+export function ribbon(c: CanvasRenderingContext2D, w: number, h: number, inset: number) {
   // a dark velvet plate with a brass rule top and bottom
   const y0 = h * inset;
   const y1 = h * (1 - inset);
@@ -236,6 +236,11 @@ export class FightOverlay {
   private accent = [new Color(), new Color()];
   /** show the round/clock bug (the shell may draw its own HUD instead) */
   clock = true;
+  /** show the round cards and the winner's card (Chog Fight draws its own broadcast versions) */
+  cards = true;
+  winCard = true;
+  /** one more on-screen box the knockdown count and the K.O. plate keep off (Chog Fight's referee); none by default */
+  avoidAlso: ScreenBox | null = null;
   /** where the KO and knockdown plates sit now (eased toward their chosen spots) */
   private koAt: Spot | null = null;
   private koGoal: Spot | null = null;
@@ -275,7 +280,7 @@ export class FightOverlay {
     this.accent[1].set(info.colors[1]);
 
     /* the round card */
-    if (f.cardT > 0 && f.phase !== "ko") {
+    if (this.cards && f.cardT > 0 && f.phase !== "ko") {
       const n = f.phase === "break" ? f.nextRound : f.round;
       const last = n === f.rounds;
       this.card.draw(`card${n}${info.names.join()}`, (c, w, h) => {
@@ -335,7 +340,7 @@ export class FightOverlay {
         { x: -side * (aspect - 0.3), y: -0.55, s: 0.7 },
       ];
       const on = f.down.who;
-      this.downGoal = bodies ? bestSpot(this.downGoal, spots, W * 0.8, W * 0.85, aspect, [{ b: bodies[on], k: 3 }, { b: bodies[1 - on], k: 1 }]) : spots[0];
+      this.downGoal = bodies ? bestSpot(this.downGoal, spots, W * 0.8, W * 0.85, aspect, [{ b: bodies[on], k: 3 }, { b: bodies[1 - on], k: 1 }, { b: this.avoidAlso, k: 1 }]) : spots[0];
       this.downAt = this.ease(this.downAt, this.downGoal, dt);
       this.count.show(1, this.downAt.x, this.downAt.y, W * this.downAt.s, H);
     } else {
@@ -369,10 +374,10 @@ export class FightOverlay {
         ];
         // the lettering ("K.O.!" and the count under it) fills about 70% × 85% of the plate
         const loser = 1 - w;
-        this.koGoal = bodies ? bestSpot(this.koGoal, spots, W * 0.7, W * (420 / 1024) * 0.85, aspect, [{ b: bodies[loser], k: 3 }, { b: bodies[w], k: 1 }]) : spots[0];
+        this.koGoal = bodies ? bestSpot(this.koGoal, spots, W * 0.7, W * (420 / 1024) * 0.85, aspect, [{ b: bodies[loser], k: 3 }, { b: bodies[w], k: 1 }, { b: this.avoidAlso, k: 1 }]) : spots[0];
         this.koAt = this.ease(this.koAt, this.koGoal, dt);
         this.ko.show(clamp01(f.koMs / 160), this.koAt.x, this.koAt.y, W * this.koAt.s * (0.7 + 0.3 * pop), H, reduced ? 0 : -0.05 * (1 - clamp01(f.koMs / 380)));
-      } else if (f.koPart === "celebrate") {
+      } else if (f.koPart === "celebrate" && this.winCard) {
         const name = info.names[w].toUpperCase();
         this.ko.draw(`win${name}${info.colors[w]}`, (c, cw, ch) => {
           ribbon(c, cw, ch, 0.18);

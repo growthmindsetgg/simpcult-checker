@@ -16,16 +16,18 @@
  * second compares with the field's, and whether it is speeding up or fading.
  */
 import type { RaceScript } from "../../../engine";
-import { HOME_RUN, LANES, S_END, TRACK_W, clamp01, distancesAt, gateD, lerp, planOf, rng, smooth } from "./layout";
+import { HOME_RUN, MAX_FIELD, S_END, TRACK_W, clamp01, distancesAt, gateD, lerp, planOf, rng, smooth } from "./layout";
 
 /** sim step (ms) */
 const DT = 50;
 /** body length along the track and body width across it, quills and all (m, at RACER_SCALE) */
 export const SEP_L = 1.1;
 export const SEP_W = 0.72;
-/** the lines a racer may run between (centre, out from the inside rail) */
-const RAIL = 0.42;
-const OUT = TRACK_W - 0.32;
+/** the lines a racer may run between (centre, out from the inside rail): ten abreast fit, (MAX_FIELD - 1) × SEP_W ≤ OUT - RAIL */
+export const RAIL = 0.42;
+export const OUT = TRACK_W - 0.32;
+/** out of the stalls the field tucks in toward the rail over this much track (m) */
+const TUCK_M = 20;
 /** lateral speed and acceleration limits for a planned move (m/s, m/s²) */
 const VMAX = 1.3;
 const AMAX = 4.5;
@@ -108,9 +110,9 @@ export function lateralOf(s: RaceScript): Lateral {
         const crossed = ms >= plan.cross[i];
         // where it would like to be: the rail (each with a touch of its own line), not pulled in
         // once it's on the run-in or past the post
-        const tuck = smooth(1.2, 14, si);
+        const tuck = smooth(1.2, TUCK_M, si);
         let pref = lerp(gateD(i), RAIL + bias[i], tuck);
-        if (si > runIn - 4 || crossed) pref = Math.max(pref, d[i]);
+        if (si > runIn - 6 || crossed) pref = Math.max(pref, d[i]);
         // the jostle out of the stalls
         const brk = (ms - plan.runStart) / 1000;
         if (brk < 2.2) pref += jog[i].a * Math.sin(brk * jog[i].f * Math.PI + jog[i].p) * (1 - brk / 2.2);
@@ -284,10 +286,10 @@ export function lateralOf(s: RaceScript): Lateral {
 
 export type LatFrame = { d: number[]; vd: number[]; push: number[]; effort: number[] };
 export const makeLatFrame = (): LatFrame => ({
-  d: new Array(LANES).fill(0),
-  vd: new Array(LANES).fill(0),
-  push: new Array(LANES).fill(0),
-  effort: new Array(LANES).fill(0),
+  d: new Array(MAX_FIELD).fill(0),
+  vd: new Array(MAX_FIELD).fill(0),
+  push: new Array(MAX_FIELD).fill(0),
+  effort: new Array(MAX_FIELD).fill(0),
 });
 
 /** every lane's lateral line, lateral speed, shove (0..1) and effort at `ms` (writes into `o`) */

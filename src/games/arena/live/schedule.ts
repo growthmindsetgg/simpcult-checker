@@ -1,13 +1,14 @@
 /**
- * The live arena's clock and its bots. Pure and isomorphic (server, browser, the sim), no I/O.
+ * The live arena's clock, its betting limits and its house crowd. Pure and isomorphic (server,
+ * browser, the sim), no I/O.
  *
  * Three live games, each with its own round every 5 minutes, staggered so their shows follow one
  * another: Chog Fight's bell at 0:00 of the cycle (a 110 s show), the Molandak Derby's gates at
- * 2:03 (≤ 40 s), Moncock Fight's bell at 2:56 (110 s), about 13 s between shows. Each game's
- * betting opens ~15 s after its own show ends (the result stays up that long), so at most one show
- * is on at a time and, while it runs, the other two games are both taking bets (bar a couple of
- * seconds at each handover). No scheduler to fail: any server or browser derives every round from
- * the clock.
+ * 2:03 (≤ 40 s; from Derby v4, 1:54 and ≤ 57.5 s), Moncock Fight's bell at 2:56 (110 s). Each
+ * game's betting opens 10–15 s after its own show ends (the result stays up that long), so at most
+ * one show is on at a time and, while it runs, the other two games are both taking bets (bar a
+ * short handover: since v4, Chog reopens ~11 s into the Derby's show). No scheduler to fail: any
+ * server or browser derives every round from the clock.
  *
  *   openAt ─── betting (betMs) ─── lockAt ─── the show ─── result (~15 s) ─── closeAt = the game's next openAt
  *
@@ -18,7 +19,7 @@
  * when betting has closed, so anyone can re-check the round with fair.verifyRound.
  */
 import { BET_STEPS, type ArenaGameId } from "../config";
-import type { Lineup } from "../engine";
+import { lineupFor, lineupForDerbyV4, type Lineup } from "../engine";
 
 export const LIVE_GAMES = ["chog-fight", "molandak-race", "moncock-fight"] as const satisfies readonly ArenaGameId[];
 export type LiveGame = (typeof LIVE_GAMES)[number];
@@ -44,11 +45,55 @@ export const LIVE = {
    * earlier rounds re-derive the v2 race they were shown with. Fights are the same either way.
    */
   raceV3At: Date.UTC(2026, 11, 18, 18, 0, 0),
+  /**
+   * Derby v4, for Derby rounds from slot `derbyV4Slot` (the first whose v4 gates are at or after
+   * `at`): 2–10 runners, the bigger track (a 1.5× longer race), a favourite that wins about 2–3
+   * races in 5 (config.DERBY_V4). The longer show moves the Derby's gates to 1:54 of the cycle
+   * (from 2:03), so it still ends before Moncock's bell at 2:56; its betting runs 232 s (opening
+   * 6 s into Moncock's show, the result up ≥ 10 s).
+   * Earlier rounds keep their own lineup, race and times. Never move `at` earlier than a deploy.
+   * Set to 06:30 UTC on 2026-12-20, about 100 minutes after this was committed, so production
+   * runs the new code well before the first v4 round opens.
+   */
+  derbyV4: { at: Date.UTC(2026, 11, 20, 6, 30, 0), lockOffsetMs: 114_000, betMs: 232_000, showMaxMs: 57_500 },
 } as const;
 
+/**
+ * Betting on a live round (all three games): up to `maxPicks` different contestants, each topped up
+ * as often as you like until betting closes (each top-up a bet step, `maxPerPick` points per
+ * contestant in all, `maxStakes` stakes a round in all). Any stake can be cancelled for
+ * `cancelMs` after it's placed, but never in the last stretch: the button goes `cancelCutoffMs`
+ * before the lock (3 s before the page stops taking bets); the server takes a cancel until
+ * `serverCancelCutoffMs` before the lock and up to `cancelGraceMs` after the 5 s (network).
+ */
+export const LIVE_BETS = {
+  maxPicks: 3,
+  maxPerPick: 5_000,
+  maxStakes: 20,
+  cancelMs: 5_000,
+  cancelCutoffMs: 6_000,
+  serverCancelCutoffMs: 5_000,
+  cancelGraceMs: 1_500,
+  /** one wallet's bet requests on a round run one at a time (a short lock; a stuck one expires) */
+  lockSec: 10,
+} as const;
+
+/** the first Derby round on the v4 rules */
+export const derbyV4Slot = Math.ceil((LIVE.derbyV4.at - LIVE.epoch - LIVE.derbyV4.lockOffsetMs) / LIVE.cycleMs);
+/** a Derby round on the v4 rules (lineup, race and times) */
+export const isDerbyV4 = (game: string, slot: number) => game === "molandak-race" && slot >= derbyV4Slot;
+
+/** where in the cycle a round's betting closes, how long it was open, and its longest show */
+export const lockOffsetOf = (game: LiveGame, slot: number): number => (isDerbyV4(game, slot) ? LIVE.derbyV4.lockOffsetMs : LIVE.lockOffsetMs[game]);
+export const betMsOf = (game: LiveGame, slot: number): number => (isDerbyV4(game, slot) ? LIVE.derbyV4.betMs : LIVE.betMs[game]);
+export const showMaxOf = (game: LiveGame, slot: number): number => (isDerbyV4(game, slot) ? LIVE.derbyV4.showMaxMs : LIVE.showMaxMs[game]);
+
 /** the show generator version for a round (fair.scriptFor's `version`) */
-export const liveScriptVersion = (game: LiveGame, slot: number): 2 | 3 =>
-  game === "molandak-race" && slotInfo(game, slot).lockAt < LIVE.raceV3At ? 2 : 3;
+export const liveScriptVersion = (game: LiveGame, slot: number): 2 | 3 | 4 =>
+  game !== "molandak-race" ? 3 : isDerbyV4(game, slot) ? 4 : slotInfo(game, slot).lockAt < LIVE.raceV3At ? 2 : 3;
+
+/** a live round's lineup and odds, from its public commitment (v4 Derby rounds draw theirs from the v4 stable) */
+export const liveLineup = (game: LiveGame, slot: number, hash: string): Lineup => (isDerbyV4(game, slot) ? lineupForDerbyV4(hash) : lineupFor(game, hash));
 
 export const isLiveGame = (g: unknown): g is LiveGame => typeof g === "string" && (LIVE_GAMES as readonly string[]).includes(g);
 
@@ -62,13 +107,22 @@ export type SlotInfo = {
   closeAt: number;
 };
 
-/** the game's round that is open (betting, showing or showing its result) at `now` */
-export const slotAt = (game: LiveGame, now: number): number => Math.floor((now - LIVE.epoch - LIVE.lockOffsetMs[game] + LIVE.betMs[game]) / LIVE.cycleMs);
+/** the game's round that is open (betting, showing or showing its result) at `now`: the latest one whose betting has opened */
+export function slotAt(game: LiveGame, now: number): number {
+  const at = (off: number, bet: number) => Math.floor((now - LIVE.epoch - off + bet) / LIVE.cycleMs);
+  if (game !== "molandak-race") return at(LIVE.lockOffsetMs[game], LIVE.betMs[game]);
+  const k4 = at(LIVE.derbyV4.lockOffsetMs, LIVE.derbyV4.betMs);
+  if (k4 >= derbyV4Slot) return k4;
+  return Math.min(at(LIVE.lockOffsetMs[game], LIVE.betMs[game]), derbyV4Slot - 1);
+}
+
+const openOf = (game: LiveGame, slot: number) => LIVE.epoch + slot * LIVE.cycleMs + lockOffsetOf(game, slot) - betMsOf(game, slot);
 
 export function slotInfo(game: LiveGame, slot: number): SlotInfo {
-  const lockAt = LIVE.epoch + slot * LIVE.cycleMs + LIVE.lockOffsetMs[game];
-  const openAt = lockAt - LIVE.betMs[game];
-  return { game, slot, openAt, lockAt, closeAt: openAt + LIVE.cycleMs };
+  const lockAt = LIVE.epoch + slot * LIVE.cycleMs + lockOffsetOf(game, slot);
+  const openAt = lockAt - betMsOf(game, slot);
+  // the result shows until the game's next round opens (one cycle later, bar the Derby's v4 handover)
+  return { game, slot, openAt, lockAt, closeAt: openOf(game, slot + 1) };
 }
 
 export const liveClientSeed = (game: LiveGame, slot: number) => `live-${game}-${slot}`;
@@ -80,7 +134,7 @@ export type LivePhase = "betting" | "showing" | "result";
 /** the phase at `now` for a round whose show lasts `showMs` (unknown before the reveal: the game's longest is assumed) */
 export function phaseAt(info: SlotInfo, now: number, showMs?: number): LivePhase {
   if (now < info.lockAt) return "betting";
-  if (now < info.lockAt + (showMs ?? LIVE.showMaxMs[info.game])) return "showing";
+  if (now < info.lockAt + (showMs ?? showMaxOf(info.game, info.slot))) return "showing";
   return "result";
 }
 
@@ -125,18 +179,21 @@ export function featuredGame(now: number): LiveGame {
   return upcomingLocks(now, 1)[0]?.game ?? LIVE_GAMES[0];
 }
 
-/** how long a game's betting runs, for its bots (any other game id: the shortest window) */
-const botWindow = (g: string) => (isLiveGame(g) ? LIVE.betMs[g] : Math.min(...Object.values(LIVE.betMs)));
+/** how long a round's betting runs, for its bots (an unknown game id: the shortest window) */
+const botWindow = (g: string, slot?: number) =>
+  isLiveGame(g) ? (slot === undefined ? Math.min(LIVE.betMs[g], g === "molandak-race" ? LIVE.derbyV4.betMs : Infinity) : betMsOf(g, slot)) : Math.min(...Object.values(LIVE.betMs), LIVE.derbyV4.betMs);
 
-/* ── bots ────────────────────────────────────────────────────────────────────────────────────
- * A handful of computer bettors so a quiet room still feels alive. They are marked as bots
- * everywhere they appear, they never touch SIMP Points (nothing is debited or credited), and
- * their bets are a pure function of the slot's public hash, so every viewer sees the same ones
- * arrive at the same moments.
+/* ── the house crowd ─────────────────────────────────────────────────────────────────────────
+ * Simulated bettors so a quiet room still feels alive: 2–10 a round, each with an everyday name
+ * from a pool of 1,000 (BOT_FIRST × BOT_LAST). They never touch SIMP Points (nothing is debited or
+ * credited) and their bets are a pure function of the slot's public hash, so every viewer sees the
+ * same ones arrive at the same moments. The data keeps them flagged (`bot`), so they can be told
+ * apart in settlement and results; the room shows them like anyone else.
  */
 
 export type BotStyle = "safe" | "steady" | "degen" | "chalk" | "wild";
 export type Bot = { id: string; name: string; style: BotStyle };
+/** the solo tables' regulars (slot, roulette, 21: src/games/bots), unchanged */
 export const BOTS: readonly Bot[] = [
   { id: "bot-penny", name: "penny", style: "safe" },
   { id: "bot-grinder", name: "grinder", style: "steady" },
@@ -144,6 +201,27 @@ export const BOTS: readonly Bot[] = [
   { id: "bot-chalk", name: "chalk", style: "chalk" },
   { id: "bot-moonboy", name: "moonboy", style: "wild" },
 ];
+
+/** first and last names for the house crowd: 50 × 20 = 1,000 distinct names */
+export const BOT_FIRST = [
+  "Marcus", "Elena", "Jamal", "Priya", "Diego", "Hannah", "Kenji", "Amara", "Lucas", "Sofia",
+  "Omar", "Chloe", "Mateo", "Aisha", "Ryan", "Yuki", "Daniel", "Fatima", "Leo", "Grace",
+  "Andre", "Mia", "Victor", "Nadia", "Samuel", "Isla", "Rafael", "Zara", "Tom", "Lena",
+  "Kofi", "Ava", "Ivan", "Maya", "Ethan", "Noor", "Felix", "Ruby", "Carlos", "Ines",
+  "Ben", "Leila", "Aaron", "Sienna", "Jonas", "Talia", "Hugo", "Freya", "Dev", "Camila",
+] as const;
+export const BOT_LAST = [
+  "Hale", "Okafor", "Moreno", "Sato", "Patel", "Becker", "Novak", "Reyes", "Lindqvist", "Adeyemi",
+  "Costa", "Murphy", "Kowalski", "Haddad", "Tanaka", "Fischer", "Silva", "Brennan", "Mensah", "Duarte",
+] as const;
+export const BOT_NAME_COUNT = BOT_FIRST.length * BOT_LAST.length;
+/** the house crowd member with this number (0 … BOT_NAME_COUNT-1) */
+export const botName = (i: number) => `${BOT_FIRST[i % BOT_FIRST.length]} ${BOT_LAST[Math.floor(i / BOT_FIRST.length) % BOT_LAST.length]}`;
+
+const BOT_STYLES: readonly BotStyle[] = ["safe", "steady", "degen", "chalk", "wild"];
+/** how many of the crowd bet on a round (out of 100): sometimes two or three, sometimes a busy room */
+export const BOT_COUNT_ODDS: Readonly<Record<number, number>> = { 2: 9, 3: 13, 4: 14, 5: 14, 6: 13, 7: 11, 8: 10, 9: 8, 10: 8 };
+export const BOT_MAX = 10;
 
 export type BotBet = { bot: string; name: string; style: BotStyle; pick: number; stake: number; /** ms after the slot opens */ at: number };
 
@@ -166,32 +244,45 @@ const STAKES: Record<BotStyle, readonly number[]> = {
   wild: [10, 50, 100, 250, 500],
 };
 
-export function botBets(hash: string, lineup: Lineup): BotBet[] {
+/** the house crowd's bets on a round; `slot` sizes their betting window (its game's, by era) */
+export function botBets(hash: string, lineup: Lineup, slot?: number): BotBet[] {
   const n = lineup.entrants.length;
   const byWeight = lineup.entrants.map((e, i) => ({ i, w: e.weight })).sort((a, b) => b.w - a.w);
-  const out: BotBet[] = [];
-  // two of the five may sit a round out: there are always at least three bots betting
-  const sitOut = new Set<number>();
-  {
-    const r = rng(parseInt(hash.slice(56, 64), 16));
-    for (let k = 0; k < 2; k++) if (r() < 0.3) sitOut.add(Math.floor(r() * BOTS.length));
+  const top = rng(parseInt(hash.slice(56, 64), 16));
+  // how many, and who (distinct names)
+  let roll = Math.floor(top() * 100);
+  let count = 5;
+  for (const [k, w] of Object.entries(BOT_COUNT_ODDS)) {
+    if (roll < w) {
+      count = Number(k);
+      break;
+    }
+    roll -= w;
   }
-  BOTS.forEach((b, k) => {
-    const r = rng(parseInt(hash.slice(k * 8, k * 8 + 8), 16) ^ (k * 0x9e3779b9));
-    if (sitOut.has(k)) return;
+  const who = new Set<number>();
+  while (who.size < count) who.add(Math.floor(top() * BOT_NAME_COUNT));
+  const window = botWindow(lineup.game, slot);
+  const out: BotBet[] = [];
+  [...who].forEach((id, k) => {
+    const r = rng(parseInt(hash.slice((k % 7) * 8, (k % 7) * 8 + 8), 16) ^ Math.imul(id + 1, 0x9e3779b9));
+    const style = BOT_STYLES[Math.floor(r() * BOT_STYLES.length)];
     let pick: number;
-    if (b.style === "chalk" || b.style === "safe") pick = r() < 0.8 ? byWeight[0].i : byWeight[Math.min(1, n - 1)].i;
-    else if (b.style === "degen") pick = r() < 0.7 ? byWeight[n - 1].i : byWeight[Math.floor(r() * n)].i;
-    else if (b.style === "steady") {
+    if (style === "chalk" || style === "safe") pick = r() < 0.8 ? byWeight[0].i : byWeight[Math.min(1, n - 1)].i;
+    else if (style === "degen") pick = r() < 0.7 ? byWeight[n - 1].i : byWeight[Math.floor(r() * n)].i;
+    else if (style === "steady") {
       // in proportion to the chances
       let x = r() * lineup.total;
       pick = 0;
-      for (let i = 0; i < n; i++) if ((x -= lineup.entrants[i].weight) < 0) { pick = i; break; }
+      for (let i = 0; i < n; i++)
+        if ((x -= lineup.entrants[i].weight) < 0) {
+          pick = i;
+          break;
+        }
     } else pick = Math.floor(r() * n);
-    const choices = STAKES[b.style];
+    const choices = STAKES[style];
     const stake = choices[Math.floor(r() * choices.length)];
     if (!(BET_STEPS as readonly number[]).includes(stake)) throw new Error(`bot stake ${stake} is not a bet step`);
-    out.push({ bot: b.id, name: b.name, style: b.style, pick, stake, at: Math.round(4_000 + r() * (botWindow(lineup.game) - 12_000)) });
+    out.push({ bot: `crowd-${id}`, name: botName(id), style, pick, stake, at: Math.round(4_000 + r() * (window - 12_000)) });
   });
   return out.sort((a, b) => a.at - b.at);
 }

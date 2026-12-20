@@ -5,7 +5,7 @@
  * Pure and isomorphic (no server-only, no node:crypto, no `@/` imports): the play route, the
  * browser verifier and the RTP sim run this exact code.
  */
-import { ARENA_GAMES, FORM_SPREAD, MIN_MULTIPLIER, TARGET_RTP, type ArenaGameId, type Contestant } from "./config";
+import { ARENA_GAMES, DERBY_V4, DERBY_V4_ROSTER, FORM_SPREAD, MIN_MULTIPLIER, TARGET_RTP, type ArenaGameId, type Contestant, type RunStyle } from "./config";
 
 export type Entrant = {
   id: string;
@@ -16,6 +16,9 @@ export type Entrant = {
   weight: number;
   /** what a 1-point pick on it returns on a win (stake included) */
   multiplier: number;
+  /** Derby v4: its condition this round (× its rating; 0.65–1.35) and its running style */
+  form?: number;
+  style?: RunStyle;
 };
 
 export type Lineup = { game: ArenaGameId; entrants: Entrant[]; total: number };
@@ -83,6 +86,81 @@ export function lineupFor(game: ArenaGameId, commitHash: string, roster: readonl
       ...(c.owner ? { owner: c.owner } : {}),
       weight: weights[i],
       multiplier: multiplierFor(weights[i], total),
+    })),
+  };
+}
+
+/**
+ * A v4 Derby lineup (live Derby rounds from LIVE.derbyV4.at), a public function of the commitment:
+ *  - the field is 2–10 runners (DERBY_V4.fieldOdds) drawn from DERBY_V4_ROSTER;
+ *  - each runner's power is rating × condition (condition 0.65–1.35 this round, shown in the form
+ *    guide); chances are proportional to power^k, one k per race, chosen so the strongest runner's
+ *    chance lands on a target drawn in DERBY_V4.fav (40–60%; a match race 52–62%). Class tells: a
+ *    small edge in power is a bigger edge in chance, and the favourite wins about 2–3 races in 5.
+ *    k never exceeds 12 (if the top two are nearly level the favourite gets what k = 12 gives);
+ *  - odds are exact as always: every pick returns ≤ TARGET_RTP (multiplierFor).
+ */
+export function lineupForDerbyV4(commitHash: string): Lineup {
+  const b = hexBytes(commitHash.toLowerCase());
+  const next = stream(((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0);
+  const u = () => next() / 4294967296;
+  // the field size
+  let roll = next() % 100;
+  let n = 6;
+  for (const [k, w] of Object.entries(DERBY_V4.fieldOdds)) {
+    if (roll < w) {
+      n = Number(k);
+      break;
+    }
+    roll -= w;
+  }
+  const pool = [...DERBY_V4_ROSTER];
+  n = Math.max(2, Math.min(n, DERBY_V4.maxField, pool.length));
+  for (let i = 0; i < n; i++) {
+    const j = i + (next() % (pool.length - i));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  const picked = pool.slice(0, n);
+  const form = picked.map(() => Math.round((1 - FORM_SPREAD + ((next() % 1001) / 1000) * 2 * FORM_SPREAD) * 1000) / 1000);
+  const power = picked.map((c, i) => c.rating * form[i]);
+  let fav = 0;
+  for (let i = 1; i < n; i++) if (power[i] > power[fav]) fav = i;
+  const [lo, hi] = n === 2 ? DERBY_V4.favMatch : DERBY_V4.fav;
+  const target = lo + u() * (hi - lo);
+  // relative powers (≤ 1), so power^k never overflows; everyone else is floored at a share of the
+  // favourite's weight that comes to DERBY_V4.minChance once the favourite sits on its target, so
+  // no runner is a hopeless 1,000-to-1 shot (the longest price is about ×64)
+  const rel = power.map((p) => p / power[fav]);
+  const floor = DERBY_V4.minChance / target;
+  const relAt = (k: number) => rel.map((x, i) => (i === fav ? 1 : Math.max(x ** k, floor)));
+  const shareAt = (k: number) => 1 / relAt(k).reduce((a, x) => a + x, 0);
+  const K_MAX: number = DERBY_V4.kMax;
+  let k = K_MAX;
+  if (shareAt(K_MAX) > target) {
+    let a = 0;
+    let z = K_MAX;
+    for (let it = 0; it < 60; it++) {
+      const m = (a + z) / 2;
+      if (shareAt(m) < target) a = m;
+      else z = m;
+    }
+    k = (a + z) / 2;
+  }
+  const raw = relAt(k);
+  const sum = raw.reduce((a, x) => a + x, 0);
+  const weights = raw.map((x) => Math.max(1, Math.round((x / sum) * DERBY_V4.total)));
+  const total = weights.reduce((a, w) => a + w, 0);
+  return {
+    game: "molandak-race",
+    total,
+    entrants: picked.map((c, i) => ({
+      id: c.id,
+      name: c.name,
+      colors: c.colors,
+      weight: weights[i],
+      multiplier: multiplierFor(weights[i], total),
+      form: form[i],
+      style: c.style ?? "stalker",
     })),
   };
 }
@@ -178,7 +256,16 @@ export type FightScript = {
  */
 /** how a v3 race is run (see raceScriptV3) */
 export type RaceShape = "wire" | "stalk" | "closer" | "duel";
-export type RaceScript = { kind: "race"; v?: 2 | 3; laps?: number; shape?: RaceShape; order: number[]; splits: number[][] };
+export type RaceScript = {
+  kind: "race";
+  v?: 2 | 3 | 4;
+  laps?: number;
+  shape?: RaceShape;
+  /** v4: decided by a nose or a short head */
+  photo?: boolean;
+  order: number[];
+  splits: number[][];
+};
 export type Script = FightScript | RaceScript;
 /** what a stored round may hold: a current script or a v1 fight */
 export type AnyScript = Script | FightScriptV1;
@@ -639,6 +726,140 @@ export function raceScriptV3(bytes: Uint8Array, winner: number, field: number): 
     splits[lane][N - 1] = Math.round(F * 10000) / 10000;
   });
   return { kind: "race", v: 3, laps, shape, order, splits };
+}
+
+/**
+ * v4: how likely each shape is, given the WINNER's running style (out of 100). A front-runner
+ * mostly makes all, a closer mostly comes late; any of them can win any way. The winner is drawn
+ * first and in secret, so this tells nobody anything before the off.
+ */
+export const RACE_SHAPE_ODDS_V4: Readonly<Record<RunStyle, Readonly<Record<RaceShape, number>>>> = {
+  front: { wire: 44, stalk: 22, closer: 12, duel: 22 },
+  stalker: { wire: 16, stalk: 44, closer: 18, duel: 22 },
+  closer: { wire: 6, stalk: 18, closer: 60, duel: 16 },
+};
+
+/**
+ * v4 races (Derby rounds from LIVE.derbyV4.at): 2–10 runners on the bigger track (DERBY_V4.runMs).
+ * Like v3, from the round's own script bytes (never the winner's), but:
+ *  - the field finishes within DERBY_V4.maxSpread of the winner, and about one race in six is a
+ *    photo (DERBY_V4.photo): a nose or a short head;
+ *  - the shape follows the winner's running style (RACE_SHAPE_ODDS_V4), and everyone else runs to
+ *    theirs: front-runners show early and tire, closers sit last and come with a late run, so the
+ *    form guide's styles are how they really race;
+ *  - in a photo the runner-up comes with a late surge to the winner's girth.
+ */
+export function raceScriptV4(bytes: Uint8Array, winner: number, field: number, styles: readonly RunStyle[]): RaceScript {
+  const r = rand(bytes);
+  const { laps, splitsPerLap } = RACE_FORMAT;
+  const N = laps * splitsPerLap;
+  const styleOf = (lane: number): RunStyle => styles[lane] ?? "stalker";
+  const rest = Array.from({ length: field }, (_, i) => i).filter((i) => i !== winner);
+  for (let i = rest.length - 1; i > 0; i--) {
+    const j = r.int(0, i);
+    [rest[i], rest[j]] = [rest[j], rest[i]];
+  }
+  const order = [winner, ...rest];
+  const photo = field > 1 && r.u() < DERBY_V4.photo;
+  const gaps: number[] = [];
+  for (let p = 2; p < field; p++) gaps.push(0.004 + r.u() * 0.016);
+  // a photo: a nose to a short head (≈ 0.03–0.17 m at the line); otherwise ¾ of a length or more
+  const gap1 = photo ? 0.0001 + r.u() * 0.00055 : 0.006 + r.u() * 0.014;
+  const behind = gaps.reduce((a, g) => a + g, 0);
+  const room = DERBY_V4.maxSpread - gap1;
+  const scale = behind > room ? room / behind : 1;
+  const finish: number[] = [1];
+  if (field > 1) finish.push(1 + gap1);
+  for (let p = 2; p < field; p++) finish.push(finish[p - 1] + gaps[p - 2] * scale);
+  // how the race is run, from the winner's style
+  const odds = RACE_SHAPE_ODDS_V4[styleOf(winner)];
+  let roll = r.u() * 100;
+  let shape: RaceShape = "closer";
+  for (const k of Object.keys(odds) as RaceShape[]) {
+    if (roll < odds[k]) {
+      shape = k;
+      break;
+    }
+    roll -= odds[k];
+  }
+  // the rival from places 2–4, preferring the style its part calls for: a front-runner to set the
+  // pace (stalk) or to lead and fade (closer), a closer to run on (wire); in a photo the runner-up
+  const drawn = Math.min(field - 1, r.int(1, 3));
+  const want: RunStyle | null = shape === "stalk" || shape === "closer" ? "front" : shape === "wire" ? "closer" : null;
+  let rivalPlace = drawn;
+  if (want && field > 2) {
+    const near = [drawn, drawn - 1, drawn + 1, drawn - 2, drawn + 2].filter((p) => p >= 1 && p <= Math.min(3, field - 1));
+    const hit = near.find((p) => styleOf(order[p]) === want);
+    if (hit !== undefined) rivalPlace = hit;
+  }
+  if (photo && shape !== "duel") rivalPlace = 1;
+  const noise = (): number[] => {
+    const c = Array.from({ length: 9 }, () => (r.u() - 0.5) * 0.016);
+    c[1] *= 0.5;
+    c[2] *= 0.6;
+    return c;
+  };
+  const shaped = (c: number[], m: number, w: number[]) => w.forEach((f, i) => (c[i + 1] = m * f));
+  // a runner's own way of going (everyone but the winner and the rival): negative = ahead of its average pace
+  const STYLE_BIAS: Record<RunStyle, number[]> = {
+    front: [0, -0.5, -0.9, -1, -0.7, -0.2, 0.35, 0.5, 0],
+    stalker: [0, -0.15, -0.3, -0.3, -0.2, 0, 0.1, 0.1, 0],
+    closer: [0, 0.5, 0.9, 1, 0.8, 0.4, -0.1, -0.4, 0],
+  };
+  let winnerCtrl: number[] = [];
+  const ctrlFor = (place: number): number[] => {
+    const c = noise();
+    if (place === 0) {
+      if (shape === "wire") shaped(c, -(0.014 + r.u() * 0.008), [0.55, 0.85, 1, 1, 0.9, 0.7, 0.35]);
+      else if (shape === "stalk") shaped(c, -(0.012 + r.u() * 0.008), [0.15, 0.3, 0.45, 0.8, 1, 0.85, 0.45]);
+      else if (shape === "closer") {
+        const back = 0.022 + r.u() * 0.014;
+        const k = 0.85 + r.u() * 0.15;
+        [0.55, 0.85, 1, k, 0.45].forEach((f, i) => (c[i + 3] = back * f));
+      } else shaped(c, -(0.016 + r.u() * 0.008), [0.4, 0.75, 1, 1, 1, 1, 0.55]);
+      winnerCtrl = c;
+    } else if (place === rivalPlace) {
+      if (photo && shape !== "duel") {
+        // sits off the pace, then a late surge that just fails: level with the winner's line into the last furlong
+        const gap = finish[place] - 1;
+        const back = 0.01 + r.u() * 0.01;
+        [0.4, 0.8, 1, 1, 0.7, 0.2].forEach((f, i) => (c[i + 1] = back * f));
+        c[7] = winnerCtrl[7] - gap * (7 / 8) + 0.0012 + r.u() * 0.0015;
+      } else if (shape === "wire") shaped(c, 0.012 + r.u() * 0.01, [0, 0.5, 0.8, 1, 1, 0.8, 0.35]);
+      else if (shape === "stalk") shaped(c, -(0.026 + r.u() * 0.014), [0.4, 0.8, 1, 0.95, 0.7, 0.4, 0.15]);
+      else if (shape === "closer") {
+        const go = -(0.03 + r.u() * 0.015);
+        [0.4, 0.85, 1, 0.95, 0.7, 0.3].forEach((f, i) => (c[i + 2] = go * f));
+      } else {
+        const gap = finish[place] - 1;
+        const first = r.chance(0.5) ? 1 : -1;
+        const swing = [0, first, first, -first, -first, first, first, r.chance(0.5) ? 1 : -1];
+        for (let i = 1; i <= 7; i++) c[i] = winnerCtrl[i] - gap * (i / 8) - swing[i] * (0.0015 + r.u() * 0.0025) * (i === 1 ? 0.4 : 1);
+      }
+    } else {
+      const amp = 0.008 + r.u() * 0.008;
+      STYLE_BIAS[styleOf(order[place])].forEach((f, i) => (c[i] += amp * f));
+    }
+    c[0] = 0;
+    c[8] = 0;
+    return c;
+  };
+  const splits: number[][] = Array.from({ length: field }, () => []);
+  order.forEach((lane, place) => {
+    const F = finish[place];
+    const c = ctrlFor(place);
+    let prev = 0;
+    const min = (F / N) * 0.55;
+    for (let k = 1; k <= N; k++) {
+      let t = (F * k) / N + curve(c, k, N);
+      if (k === N) t = F;
+      t = Math.max(t, prev + min);
+      prev = t;
+      splits[lane].push(Math.round(t * 100000) / 100000);
+    }
+    splits[lane][N - 1] = Math.round(F * 100000) / 100000;
+  });
+  return { kind: "race", v: 4, laps, shape, photo, order, splits };
 }
 
 /** v1 race generator (8 splits, one dash), kept so a round settled before v2 can be re-derived */

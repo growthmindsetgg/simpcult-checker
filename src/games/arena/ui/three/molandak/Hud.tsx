@@ -2,19 +2,25 @@
 /**
  * The race's live graphics, laid over the canvas as plain DOM (no React re-render per frame):
  *   lap      "LAP 2/3", the bell on the last lap, "FINISH" after the post
- *   board    the running order, 1st..6th: lane chip in the racer's colours, name, the gap in
- *            lengths (frozen at the line once a racer has finished); rows glide when places swap
+ *   board    the running order, 1st..last (2–10 runners): lane chip in the racer's colours, name,
+ *            the gap in lengths (frozen at the line once a racer has finished); rows glide when
+ *            places swap. A short stage shows the top few, and always your lead pick in the last
+ *            row; your runners' rows are lit gold (the lead pick brightest) with a star
  *   ticker   one commentary line from the story (the off, lead changes, surges, the bell, the run-in,
  *            the finish with its true margin)
- *   photo    a white flash and a "photo" frame as the winner hits the line, then the winner's card
+ *   photo    a white flash and a "finish" frame as the winner hits the line, then the winner's card.
+ *            A photo finish (photo.ts) lights a blinking PHOTO lamp, slides in the photo-finish
+ *            print (the noses at the line, true margins) and holds the result (the card, the
+ *            board's WIN) until the judge's call, which the print stamps
  * Text only changes when its value does; the board's gaps tick at most ~7 times a second. Sized for
  * a 390 px phone (compact: smaller rows, no gap column) up to the desktop stage.
  */
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import type { ShowFrame } from "./frame";
-import { LANES, LAP, LAPS, LENGTH_M, lapOf } from "./layout";
+import { LAP, LAPS, LENGTH_M, MAX_FIELD, lapOf } from "./layout";
 import { eventAt, eventText, lengthsText } from "./story";
+import { drawPhotoPrint } from "./textures";
 
 const FONT = `var(--f-sans, "Helvetica Neue", Arial, sans-serif)`;
 const MONO = `var(--f-mono, ui-monospace, Menlo, monospace)`;
@@ -25,12 +31,17 @@ type Els = {
   lapNum: HTMLSpanElement;
   lapSub: HTMLSpanElement;
   board: HTMLDivElement;
-  rows: { el: HTMLDivElement; chip: HTMLSpanElement; name: HTMLSpanElement; gap: HTMLSpanElement; place: HTMLSpanElement }[];
+  rows: { el: HTMLDivElement; chip: HTMLSpanElement; name: HTMLSpanElement; gap: HTMLSpanElement; place: HTMLSpanElement; star: HTMLSpanElement }[];
   ticker: HTMLDivElement;
   tickerText: HTMLSpanElement;
   flash: HTMLDivElement;
   photo: HTMLDivElement;
+  photoLabel: HTMLSpanElement;
   card: HTMLDivElement;
+  /** the PHOTO lamp, and the photo-finish print */
+  sign: HTMLDivElement;
+  print: HTMLDivElement;
+  printCanvas: HTMLCanvasElement;
 };
 
 const css = (el: HTMLElement, s: Partial<CSSStyleDeclaration>) => Object.assign(el.style, s);
@@ -78,13 +89,15 @@ function build(host: HTMLElement): Els {
 
   const board = div(root, { position: "absolute", right: "10px", top: "10px", ...glass, padding: "4px", transition: "opacity 300ms" });
   const rows: Els["rows"] = [];
-  for (let i = 0; i < LANES; i++) {
-    const el = div(board, { position: "absolute", left: "4px", right: "4px", top: "4px", display: "flex", alignItems: "center", gap: "6px", transition: "transform 380ms cubic-bezier(.2,.8,.2,1)", whiteSpace: "nowrap" });
+  for (let i = 0; i < MAX_FIELD; i++) {
+    const el = div(board, { position: "absolute", left: "4px", right: "4px", top: "4px", display: "flex", alignItems: "center", gap: "6px", transition: "transform 380ms cubic-bezier(.2,.8,.2,1), opacity 250ms", whiteSpace: "nowrap", boxSizing: "border-box" });
     const place = span(el, { fontFamily: MONO, fontWeight: "700", opacity: "0.75", textAlign: "right", fontVariantNumeric: "tabular-nums" });
     const chip = span(el, { display: "inline-grid", placeItems: "center", borderRadius: "50%", fontFamily: MONO, fontWeight: "800", boxSizing: "border-box", flex: "none" });
+    const star = span(el, { display: "none", color: "#ffd36e", fontWeight: "900", flex: "none", lineHeight: "1", textShadow: "0 0 6px rgba(255, 190, 90, 0.8)" });
+    star.textContent = "★";
     const name = span(el, { fontWeight: "600", overflow: "hidden", textOverflow: "ellipsis", flex: "1" });
     const gap = span(el, { fontFamily: MONO, opacity: "0.8", textAlign: "right", fontVariantNumeric: "tabular-nums" });
-    rows.push({ el, chip, name, gap, place });
+    rows.push({ el, chip, name, gap, place, star });
   }
 
   const ticker = div(root, { position: "absolute", left: "50%", bottom: "10px", transform: "translateX(-50%)", maxWidth: "calc(100% - 20px)", padding: "6px 12px", ...glass, borderRadius: "999px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", transition: "opacity 250ms" });
@@ -93,16 +106,24 @@ function build(host: HTMLElement): Els {
   const flash = div(root, { position: "absolute", inset: "0", background: "#fff", opacity: "0" });
   const photo = div(root, { position: "absolute", inset: "14%", border: "2px solid rgba(255,255,255,0.0)", borderRadius: "4px", transition: "border-color 200ms" });
   const photoLabel = span(photo, { position: "absolute", left: "8px", top: "6px", fontFamily: MONO, fontSize: "11px", letterSpacing: "0.18em" });
-  photoLabel.textContent = "● PHOTO";
+  photoLabel.textContent = "● FINISH";
   const card = div(root, { position: "absolute", left: "50%", top: "10px", transform: "translate(-50%, 0) scale(0.9)", opacity: "0", transition: "opacity 300ms, transform 400ms cubic-bezier(.2,1.4,.3,1)", textAlign: "center", padding: "10px 18px 12px", ...glass, borderColor: "rgba(255, 211, 110, 0.9)", boxShadow: "0 0 40px rgba(255, 190, 90, 0.35)" });
-  return { root, lap, lapNum, lapSub, board, rows, ticker, tickerText, flash, photo, card };
+  // the PHOTO lamp: an amber box, blinking until the call
+  const sign = div(root, { position: "absolute", left: "50%", top: "10px", transform: "translate(-50%, -6px)", opacity: "0", transition: "opacity 120ms, transform 250ms", padding: "4px 14px 5px", background: "#ffb43a", color: "#1a0b24", fontFamily: MONO, fontWeight: "900", letterSpacing: "0.3em", borderRadius: "4px", border: "2px solid #fff1c8", boxShadow: "0 0 24px rgba(255, 170, 60, 0.75), inset 0 0 8px rgba(255,255,255,0.5)" });
+  sign.textContent = "PHOTO";
+  // the photo-finish print, over the bottom of the picture (above the ticker)
+  const print = div(root, { position: "absolute", left: "50%", transform: "translate(-50%, 14px)", opacity: "0", transition: "opacity 260ms, transform 360ms cubic-bezier(.2,1.2,.3,1)", borderRadius: "6px", overflow: "hidden", border: "2px solid rgba(251, 246, 236, 0.92)", boxShadow: "0 6px 28px rgba(0,0,0,0.55)", background: "#1a0b24" });
+  const printCanvas = document.createElement("canvas");
+  css(printCanvas, { display: "block", width: "100%", height: "100%" });
+  print.appendChild(printCanvas);
+  return { root, lap, lapNum, lapSub, board, rows, ticker, tickerText, flash, photo, photoLabel, card, sign, print, printCanvas };
 }
 
 export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: boolean }) {
   const gl = useThree((s) => s.gl);
   const size = useThree((s) => s.size);
   const els = useRef<Els | null>(null);
-  const last = useRef({ lap: "", sub: "", order: "", gaps: "", gapAt: 0, ticker: "", card: "", compact: -1, phase: "", names: "", showBoard: -1, photo: -1 });
+  const last = useRef({ lap: "", sub: "", order: "", gaps: "", gapAt: 0, ticker: "", card: "", compact: -1, phase: "", names: "", showBoard: -1, photo: -1, picks: "", rows: -1, sign: -1, print: "", printOn: -1 });
 
   useEffect(() => {
     const canvas = gl.domElement;
@@ -110,7 +131,7 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
     if (!host) return;
     const e = build(host);
     els.current = e;
-    last.current = { lap: "", sub: "", order: "", gaps: "", gapAt: 0, ticker: "", card: "", compact: -1, phase: "", names: "", showBoard: -1, photo: -1 };
+    last.current = { lap: "", sub: "", order: "", gaps: "", gapAt: 0, ticker: "", card: "", compact: -1, phase: "", names: "", showBoard: -1, photo: -1, picks: "", rows: -1, sign: -1, print: "", printOn: -1 };
     return () => {
       e.root.remove();
       els.current = null;
@@ -125,6 +146,8 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
         : { rowH: 24, chip: 20, font: 13, place: 16, name: 76, gap: 44, lap: 20, ticker: 14 },
     [compact],
   );
+  // how many board rows fit: about half the stage (a phone keeps six), never fewer than four
+  const maxRows = Math.max(4, Math.min(compact ? 6 : MAX_FIELD, Math.floor((size.height * (compact ? 0.42 : 0.5) - 8) / dims.rowH)));
 
   useFrame(() => {
     const e = els.current;
@@ -140,14 +163,20 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
       L.names = "";
       css(e.lapNum, { fontSize: `${d.lap}px` });
       css(e.lapSub, { fontSize: compact ? "8.5px" : "10px" });
-      css(e.board, { width: `${8 + d.place + d.chip + d.name + d.gap + 6 * (d.gap ? 3 : 2)}px`, height: `${8 + d.rowH * LANES}px`, borderRadius: compact ? "8px" : "10px" });
+      L.rows = -1;
+      css(e.board, { width: `${8 + d.place + d.chip + d.name + d.gap + 6 * (d.gap ? 3 : 2)}px`, borderRadius: compact ? "8px" : "10px" });
       for (const r of e.rows) {
         css(r.el, { height: `${d.rowH}px`, fontSize: `${d.font}px`, gap: compact ? "4px" : "6px" });
         css(r.place, { width: `${d.place}px` });
         css(r.chip, { width: `${d.chip}px`, height: `${d.chip}px`, fontSize: `${d.chip * 0.56}px` });
         css(r.name, { maxWidth: `${d.name}px` });
         css(r.gap, { width: `${d.gap}px`, display: d.gap ? "inline" : "none" });
+        css(r.star, { fontSize: `${d.font}px`, marginLeft: compact ? "-2px" : "-3px", marginRight: compact ? "-2px" : "-2px" });
       }
+      css(e.sign, { fontSize: compact ? "11px" : "15px", top: compact ? "8px" : "10px" });
+      // clear of the ticker below and the stage's mute button at bottom left (10–54 px in)
+      css(e.print, compact ? { left: "calc(50% + 26px)", width: "calc(100% - 68px)", maxWidth: "", height: "66px", bottom: "46px" } : { left: "50%", width: "min(58%, 480px)", maxWidth: "", height: "104px", bottom: "60px" });
+      L.print = "";
       css(e.tickerText, { fontSize: `${d.ticker}px` });
       css(e.ticker, { bottom: compact ? "8px" : "12px", padding: compact ? "4px 10px" : "6px 14px" });
       css(e.lap, { left: compact ? "8px" : "10px", top: compact ? "8px" : "10px" });
@@ -158,17 +187,30 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
 
     const names = f.names;
     const colors = f.colors;
-    if (names.length !== LANES || colors.length !== LANES) return;
+    const n = f.n;
+    if (names.length < n || colors.length < n) return;
     const nameKey = names.join("|") + colors.map((c) => c.accent + c.body).join("");
     if (nameKey !== L.names) {
       L.names = nameKey;
       L.order = "";
-      for (let lane = 0; lane < LANES; lane++) {
+      for (let lane = 0; lane < MAX_FIELD; lane++) {
         const r = e.rows[lane];
+        if (lane >= n) {
+          css(r.el, { display: "none" });
+          continue;
+        }
+        css(r.el, { display: "flex" });
         r.name.textContent = names[lane];
         r.chip.textContent = String(lane + 1);
         css(r.chip, { background: colors[lane].accent, color: inkFor(colors[lane].accent), border: `2px solid ${colors[lane].body}` });
       }
+    }
+    // the board shows the top few on a short stage (and always your lead pick, in the last row)
+    const rowsShown = Math.min(n, maxRows);
+    if (rowsShown !== L.rows) {
+      L.rows = rowsShown;
+      L.order = "";
+      css(e.board, { height: `${8 + d.rowH * rowsShown}px` });
     }
 
     // phase for tests
@@ -203,58 +245,117 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
       L.showBoard = showBoard;
       css(e.board, { opacity: showBoard ? "1" : "0.0" });
     }
-    const orderKey = f.order.join("");
+    const orderKey = `${f.order.join(",")}|${rowsShown}|${f.picks.join(",")}`;
     if (orderKey !== L.order) {
       L.order = orderKey;
+      // your runners always, the rest of the rows from the front, in running order
+      const ord = f.order.slice(0, n);
+      const mine = ord.filter((lane) => f.picks.includes(lane));
+      const shown: number[] = [];
+      for (const lane of ord) {
+        if (shown.length >= rowsShown) break;
+        if (mine.includes(lane) || shown.length + mine.filter((m) => !shown.includes(m)).length < rowsShown) shown.push(lane);
+      }
       f.order.forEach((lane, k) => {
         const r = e.rows[lane];
-        css(r.el, { transform: `translateY(${k * d.rowH}px)` });
+        const slot = shown.indexOf(lane);
+        css(r.el, { transform: `translateY(${(slot >= 0 ? slot : rowsShown) * d.rowH}px)`, opacity: slot >= 0 ? "1" : "0" });
         r.place.textContent = String(k + 1);
         css(r.name, { color: k === 0 ? "#ffe08a" : "" });
       });
     }
+    // a photo holds the WIN until the judge's call
+    const held = !!f.photoNow && f.photoNow.x >= 0 && !f.photoNow.resolved;
     if (f.round && d.gap && f.t - L.gapAt > 0.14) {
       L.gapAt = f.t;
       const st = f.story;
+      // once the winner is home every gap is the finish margin (where each was as the winner hit the
+      // line): measured against a winner easing up past the post, the gaps of those still running
+      // would shrink and jump
+      const home = f.place.some((p) => p >= 0);
       f.order.forEach((lane, k) => {
         let g: string;
-        if (f.place[lane] >= 0 && st) g = f.place[lane] === 0 ? "WIN" : `+${st.behind[lane].toFixed(1)}`;
+        if ((f.place[lane] >= 0 || home) && st) g = f.place[lane] === 0 ? (held ? "PHOTO" : "WIN") : `+${st.behind[lane].toFixed(1)}`;
         else if (k === 0) g = f.started ? "LEAD" : "";
         else g = `+${Math.max(0, (f.s[lead] - f.s[lane]) / LENGTH_M).toFixed(1)}`;
         if (e.rows[lane].gap.textContent !== g) e.rows[lane].gap.textContent = g;
       });
     }
-    // highlight the picked racer's row
-    for (let lane = 0; lane < LANES; lane++) {
-      const want = f.pick === lane ? "rgba(255, 207, 110, 0.18)" : "";
-      if (e.rows[lane].el.style.background !== want) css(e.rows[lane].el, { background: want, borderRadius: "6px" });
+    // your runners' rows: lit gold with a star, the lead pick brightest
+    const picksKey = f.picks.join(",");
+    if (picksKey !== L.picks) {
+      L.picks = picksKey;
+      for (let lane = 0; lane < MAX_FIELD; lane++) {
+        const r = e.rows[lane];
+        const k = f.picks.indexOf(lane);
+        const lit = k === 0 ? { background: "rgba(255, 207, 110, 0.32)", boxShadow: "inset 0 0 0 1.5px rgba(255, 214, 120, 0.95)" } : k > 0 ? { background: "rgba(255, 207, 110, 0.14)", boxShadow: "inset 0 0 0 1px rgba(255, 214, 120, 0.5)" } : { background: "", boxShadow: "" };
+        css(r.el, { ...lit, borderRadius: "6px", paddingRight: k >= 0 ? "3px" : "" });
+        css(r.star, { display: k >= 0 ? "inline" : "none", opacity: k === 0 ? "1" : "0.6" });
+        css(r.name, { fontWeight: k >= 0 ? "800" : "600" });
+      }
     }
 
     // ticker
     const ev = f.story && f.round ? eventAt(f.story, f.ms) : null;
-    const tTxt = !f.round ? "6 runners · 3 laps · pick your Molandak" : ev ? eventText(ev, (l) => names[l]) : "They're loading into the gate…";
+    const tTxt = !f.round ? (f.n === 2 ? "Match race · 3 laps · pick your Molandak" : `${f.n} runners · 3 laps · pick your Molandak`) : ev ? eventText(ev, (l) => names[l]) : "They're loading into the gate…";
     if (tTxt !== L.ticker) {
       L.ticker = tTxt;
       e.tickerText.textContent = tTxt;
       e.tickerText.animate?.([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: "ease-out" });
-      const hot = ev && (ev.kind === "finish" || ev.kind === "bell");
+      const hot = ev && (ev.kind === "finish" || ev.kind === "bell" || ev.kind === "photo");
       css(e.ticker, { borderColor: hot ? "rgba(255, 95, 160, 0.95)" : "rgba(233, 191, 90, 0.45)" });
     }
 
-    // the photo moment: flash at the line, the frame, then the winner's card
+    // the finish: flash at the line, the frame, then the winner's card (a photo: the lamp, the
+    // print, and the card only once the judge has called it)
     const c = f.celebrate;
+    const ph = f.photo;
+    const pn = f.photoNow;
+    const callAt = ph ? (ph.resolve - ph.from) / 1000 : 1.3;
     const flash = !reduced && c >= 0 && c < 0.45 ? 0.75 * (1 - c / 0.45) : 0;
     const fl = flash.toFixed(2);
     if (e.flash.style.opacity !== fl) e.flash.style.opacity = fl;
-    const photoOn = c >= 0 && c < 1.3 ? 1 : 0;
+    const photoOn = c >= 0 && c < callAt ? 1 : 0;
     if (photoOn !== L.photo) {
       L.photo = photoOn;
       css(e.photo, { borderColor: photoOn ? "rgba(255,255,255,0.85)" : "rgba(255,255,255,0)" });
-      (e.photo.firstChild as HTMLElement).style.opacity = String(photoOn);
+      e.photoLabel.textContent = ph ? "● PHOTO" : "● FINISH";
+      e.photoLabel.style.opacity = String(photoOn);
+    }
+    // the PHOTO lamp, blinking (steady with reduced motion) until the call
+    const signOn = pn && pn.x >= 0 && !pn.resolved ? (reduced || Math.floor(pn.x / 260) % 2 === 0 ? 1 : 0.35) : 0;
+    if (signOn !== L.sign) {
+      L.sign = signOn;
+      css(e.sign, { opacity: String(signOn), transform: signOn ? "translate(-50%, 0)" : "translate(-50%, -6px)" });
+    }
+    // the photo-finish print: develops, then the call is stamped on it
+    const printOn = ph && pn && pn.strip ? 1 : 0;
+    if (printOn !== L.printOn) {
+      L.printOn = printOn;
+      css(e.print, { opacity: String(printOn), transform: printOn ? "translate(-50%, 0)" : "translate(-50%, 14px)" });
+    }
+    if (ph && pn && printOn) {
+      const dev = reduced ? 1 : pn.develop;
+      const call = pn.resolved ? `BY ${lengthsText(ph.behind[1] ?? 0).toUpperCase()}` : null;
+      const pw = e.print.clientWidth;
+      const phh = e.print.clientHeight;
+      const key = `${ph.from}|${dev.toFixed(3)}|${call}|${pw}x${phh}`;
+      if (key !== L.print && pw > 0 && phh > 0) {
+        L.print = key;
+        drawPhotoPrint(
+          e.printCanvas,
+          pw,
+          phh,
+          Math.min(2, window.devicePixelRatio || 1),
+          ph.lanes.map((lane, k) => ({ lane, name: names[lane] ?? "", body: colors[lane]?.body ?? "#6b21a8", accent: colors[lane]?.accent ?? "#facc15", behind: ph.behind[k] })),
+          dev,
+          call,
+        );
+      }
     }
     const w = f.winner;
     // on a phone the ticker already says it, and the card would sit on the winner's face
-    const cardTxt = !compact && c >= 1.3 && w >= 0 && f.story ? `${w}|${names[w]}|${f.story.margin.toFixed(2)}` : "";
+    const cardTxt = !compact && c >= callAt && w >= 0 && f.story ? `${w}|${names[w]}|${f.story.margin.toFixed(2)}` : "";
     if (cardTxt !== L.card) {
       L.card = cardTxt;
       if (cardTxt && f.story) {

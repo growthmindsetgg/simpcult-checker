@@ -14,7 +14,11 @@
  *            finish freezes on the line, see frame.ts), then panning on with the winner
  *   winner   a slow orbit round the winner as the roses go on
  * Distances are fitted to the stage's aspect (16:8 desktop, about 4:3.4 on a phone), and from the
- * home straight on the lens widens if it must so the winner is never out of frame.
+ * home straight on the lens widens if it must so the winner is never out of frame. On the big v4
+ * oval the trackside cameras stand further from the rail than they did, so their lenses are set
+ * from the distance (`lens`) to keep the v3 framing. The gate shot fits however many stalls the
+ * field has. A photo finish (photo.ts) holds the finish camera, long-lensed on the first few home,
+ * from the line to its cut, whatever the story's shot plan says.
  *
  * Lights keep the same count all show (no recompiles): a floodlight key that follows the field
  * and (high tier) casts the one soft shadow, a cool rim from across the track, a hemisphere fill,
@@ -24,8 +28,8 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import { Fog, MathUtils, Object3D, Vector3, Matrix4, type DirectionalLight, type PerspectiveCamera, type SpotLight } from "three";
 import type { ShowFrame } from "./frame";
-import { BEND_R, HOME_RUN, assign, FINISH_X, STRAIGHT, S_END, S_START, TRACK_W, focusS, lerp, makePoint, pathAt, planOf, smooth } from "./layout";
-import { shotAt } from "./story";
+import { BEND_R, HOME_RUN, assign, FINISH_X, STRAIGHT, S_END, S_START, TRACK_W, focusS, lerp, makePoint, pathAt, planOf, smooth, stallEdge } from "./layout";
+import { shotAt, type ShotKind } from "./story";
 import { STAND } from "./Track";
 
 type Tier = { quality: "high" | "mid"; constrained: boolean };
@@ -51,6 +55,9 @@ function fovToFit(pos: Vector3, look: Vector3, px: number, py: number, pz: numbe
   return need > have ? Math.min(75, MathUtils.radToDeg(2 * Math.atan(need))) : fov;
 }
 
+/** the vertical field of view (deg) that shows `viewH` metres at the look point */
+const lens = (pos: Vector3, look: Vector3, viewH: number) => MathUtils.radToDeg(2 * Math.atan(viewH / 2 / Math.max(0.5, pos.distanceTo(look))));
+
 export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier: Tier; reduced: boolean }) {
   const high = tier.quality === "high";
   const key = useRef<SpotLight>(null);
@@ -66,7 +73,7 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
     const prevFog = scene.fog;
     const cam = camera as PerspectiveCamera;
     const prevFar = cam.far;
-    assign(scene, { fog: new Fog("#1a0b26", 42, 150) });
+    assign(scene, { fog: new Fog("#1a0b26", 62, 190) });
     assign(cam, { far: 320 });
     cam.updateProjectionMatrix();
     return () => {
@@ -106,13 +113,19 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
     c.focus.set(fx, 0.45, fz);
 
     const gateShot = (drift: number) => {
-      // in front of the stalls, three-quarter, the whole gate in frame
-      look.set(FINISH_X - 0.6, 0.5, BEND_R + TRACK_W * 0.5 + 0.1);
-      pos.set(FINISH_X + 4.6, 2.3, BEND_R + TRACK_W + 0.9);
+      // in front of the stalls, three-quarter, the whole gate in frame: as close as a six-stall
+      // gate was framed, further back for a bigger field, in closer on a match race
+      const z0 = BEND_R + stallEdge(0);
+      const z1 = BEND_R + stallEdge(f.n);
+      const k = Math.max(0.72, (z1 - z0 + 1.6) / 5.92);
+      look.set(FINISH_X - 0.6, 0.55, (z0 + z1) / 2);
+      pos.set(look.x + 5.2 * k, 0.55 + 1.75 * k, look.z + 3.1 * k);
       pos.x += 0.4 * Math.sin(f.t * 0.17) * drift;
       pos.y += 0.15 * Math.sin(f.t * 0.13 + 1) * drift;
       pos.sub(look).multiplyScalar(back(0.85)).add(look);
       fov = 32;
+      // both ends of the gate, its crown included
+      for (const z of [z0 - 0.3, z1 + 0.3]) for (const x of [FINISH_X + 0.1, FINISH_X - 1.3]) fov = fovToFit(pos, look, x, 2.1, z, aspect, fov, 0.9);
     };
 
     if (!f.round || !f.script || !f.story) {
@@ -128,7 +141,9 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
       c.fov = lerp(c.fov, fov, k);
     } else {
       const ms = f.ms;
-      const shot = shotAt(f.story, ms);
+      // a photo holds the finish camera from the line to its cut
+      const ph = f.photo && f.photoNow?.live ? f.photo : null;
+      const shot: { kind: ShotKind; from: number } = ph ? { kind: "photo", from: ph.from } : shotAt(f.story, ms);
       const tIn = (ms - Math.max(0, shot.from)) / 1000;
       const w = f.winner;
       switch (shot.kind) {
@@ -142,18 +157,18 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
         case "stand": {
           look.copy(c.focus);
           const x = MathUtils.clamp(fx - 2.2, -H - 3, H + 3);
-          pos.set(x, 2.5, BEND_R + TRACK_W + 1.9);
+          pos.set(x, 2.6, BEND_R + TRACK_W + 1.9);
           pos.sub(look).multiplyScalar(back(0.7)).add(look);
-          fov = 27;
+          fov = lens(pos, look, 3.0 * back(0.3));
           break;
         }
         case "bend1":
         case "bend2": {
           const sgn = shot.kind === "bend1" ? 1 : -1;
           look.copy(c.focus);
-          pos.set(sgn * (H + BEND_R + TRACK_W + 6.5), 6.2, sgn * -1.5);
+          pos.set(sgn * (H + BEND_R + TRACK_W + 7), 7.4, sgn * -2);
           pos.sub(look).multiplyScalar(back(0.5)).add(look);
-          fov = 29 - 4 * smooth(0, 3, tIn);
+          fov = lens(pos, look, 6.4 - 1.0 * smooth(0, 3, tIn));
           break;
         }
         case "back": {
@@ -162,18 +177,20 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
           const l0 = f.order[0];
           const l1 = f.order[1];
           look.set(lerp(f.px[l0], fx, 0.35), 0.42, lerp(f.pz[l0], fz, 0.35));
-          const x = MathUtils.clamp(look.x - 1.6, -H - 4, H + 4);
-          pos.set(x, 1.35 + 0.04 * Math.sin(ms * 0.0061), -(BEND_R + TRACK_W + 2.1));
+          const x = MathUtils.clamp(look.x - 1.9, -H - 4, H + 4);
+          pos.set(x, 1.5 + 0.04 * Math.sin(ms * 0.0061), -(BEND_R + TRACK_W + 1.3));
           pos.sub(look).multiplyScalar(back(0.7)).add(look);
-          fov = 31;
+          fov = lens(pos, look, 4.0);
           fov = Math.min(56, fovToFit(pos, look, f.px[l0], 0.5, f.pz[l0], aspect, fov, 0.75));
-          fov = Math.min(56, fovToFit(pos, look, f.px[l1], 0.5, f.pz[l1], aspect, fov, 0.75));
+          // the chaser only while it's in touch: a runaway (metres clear) keeps the leader big
+          const both = Math.min(56, fovToFit(pos, look, f.px[l1], 0.5, f.pz[l1], aspect, fov, 0.75));
+          fov = lerp(both, fov, smooth(4, 8, Math.hypot(f.px[l1] - f.px[l0], f.pz[l1] - f.pz[l0])));
           break;
         }
         case "wide": {
           // the whole oval from high beyond the back straight, the lit grandstand across it
-          look.set(lerp(0, fx, 0.35), 0, lerp(1.5, fz, 0.25));
-          pos.set(lerp(-5, 5, smooth(0, 12, tIn)), 13.5, -(BEND_R + TRACK_W + 13));
+          look.set(lerp(0, fx, 0.35), 0, lerp(2.2, fz, 0.25));
+          pos.set(lerp(-7.5, 7.5, smooth(0, 12, tIn)), 20, -(BEND_R + TRACK_W + 19.5));
           pos.sub(look).multiplyScalar(back(0.55)).add(look);
           fov = 42;
           break;
@@ -182,19 +199,39 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
           // past the post on the rail side, long lens, looking back down the straight
           look.copy(c.focus);
           look.y = 0.55;
-          pos.set(FINISH_X + 9.5, 1.15, BEND_R + 1.2);
-          fov = MathUtils.clamp(10 + (pos.distanceTo(look) - 6) * 0.9, 12, 26) * back(0.6);
+          pos.set(FINISH_X + 9.5, 1.2, BEND_R + 1.3);
+          fov = MathUtils.clamp(lens(pos, look, 3.6), 9, 26) * back(0.6);
           break;
         }
         case "photo": {
           // the finish camera: high and square-on to the line from the stand side, looking down
           // over the outside rail; a narrow stage widens the lens rather than backing into the stand
+          if (ph) {
+            // a photo: long lens on the first few home, the line down the middle of the picture
+            const lanes = ph.lanes;
+            let zl = Infinity;
+            let zh = -Infinity;
+            for (const l of lanes) {
+              zl = Math.min(zl, f.pz[l]);
+              zh = Math.max(zh, f.pz[l]);
+            }
+            const lz = MathUtils.clamp((zl + zh) / 2, BEND_R + 0.8, BEND_R + TRACK_W - 0.8);
+            const wx = FINISH_X + 0.1 + 0.5 * Math.max(0, f.px[w] - FINISH_X - 0.6);
+            look.set(wx, 0.42, lz);
+            pos.set(wx, 3.3, BEND_R + TRACK_W + 1.0);
+            fov = lens(pos, look, (2.3 + 0.55 * (zh - zl)) * (1 + (fit - 1) * 0.5));
+            for (const l of lanes) {
+              fov = fovToFit(pos, look, f.px[l] - 0.6, 0.05, f.pz[l], aspect, fov, 0.8);
+              fov = fovToFit(pos, look, f.px[l] + 0.4, 0.95, f.pz[l], aspect, fov, 0.8);
+            }
+            break;
+          }
           // once the winner is past the post it pans on with it (a clear winner coasts metres on)
           const wx = Math.max(FINISH_X + 0.25, f.vcelebrate >= 0 ? f.px[w] - 0.5 : FINISH_X + 0.25);
           const lz = MathUtils.clamp(lerp(BEND_R + 1.9, f.pz[w], 0.5), BEND_R + 1.2, BEND_R + TRACK_W - 1.0);
           look.set(wx, 0.4, lz);
           pos.set(wx, 3.4, BEND_R + TRACK_W + 1.2);
-          fov = 38 + (fit - 1) * 26;
+          fov = lens(pos, look, 3.6) * (1 + (fit - 1) * 0.68);
           break;
         }
         case "winner": {
@@ -243,7 +280,7 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
       const wd = window as unknown as { __molandak?: { cam?: PerspectiveCamera; shot?: string } };
       if (wd.__molandak) {
         wd.__molandak.cam = cam;
-        wd.__molandak.shot = f.round && f.story ? shotAt(f.story, f.ms).kind : "betting";
+        wd.__molandak.shot = f.round && f.story ? (f.photo && f.photoNow?.live ? "photo" : shotAt(f.story, f.ms).kind) : "betting";
       }
     }
     cam.position.copy(c.curPos);
@@ -273,7 +310,7 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
     }
     if (spot.current) {
       const p = f.pick;
-      const on = p >= 0 && p < 6;
+      const on = p >= 0 && p < f.n;
       const px = on ? f.px[p] : 0;
       const pz = on ? f.pz[p] : 0;
       spot.current.position.set(px - 0.4, 4.2, pz + 1.6);

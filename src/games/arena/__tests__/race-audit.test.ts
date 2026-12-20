@@ -15,7 +15,7 @@ import { lineupFor, raceScript, raceScriptV3, settle, RACE_FORMAT, type Lineup, 
 import { scriptFor, scriptVersionOf, sha256Hex, winnerFor } from "../fair";
 import { liveArena, LiveBetError, type LiveKV } from "../live/core";
 import { FORM_WINDOW, formGuide, summarize, type PastRound } from "../live/form";
-import { LIVE, LIVE_GAMES, botBets, liveClientSeed, liveScriptVersion, slotInfo, type LiveGame } from "../live/schedule";
+import { LIVE, LIVE_GAMES, derbyV4Slot, liveClientSeed, liveScriptVersion, showMaxOf, slotInfo, type LiveGame } from "../live/schedule";
 import { RACE, raceFrame, showDuration } from "../ui/timeline";
 import { storyOf } from "../ui/three/molandak/story";
 
@@ -38,6 +38,22 @@ async function roundOf(game: LiveGame, slot: number, version = liveScriptVersion
   return { slot, seed, hash, lineup, winner, script, past: summarize(game, slot, slotInfo(game, slot).lockAt, lineup, winner, script) };
 }
 
+/**
+ * A past round's facts as summarize() wrote them at commit 0e7c8bf. The richer form guide added two
+ * keys that only refine those facts (`fight.rounds`: each round's share of `dmg` and `downs`;
+ * `photo`: a v4 race's photo finish, straight from its script); they are stripped here, and only
+ * here, so the pinned digest still proves no past fact changed. "rich keys only add information"
+ * below checks that they agree with the facts they refine.
+ */
+function pastFacts(p: PastRound): PastRound {
+  const { photo, ...rest } = p;
+  void photo;
+  if (!rest.fight) return rest;
+  const { rounds, ...fight } = rest.fight;
+  void rounds;
+  return { ...rest, fight };
+}
+
 /** the first Derby round to lock at or after LIVE.raceV3At */
 const CUT = (() => {
   let k = 0;
@@ -56,12 +72,14 @@ const derby: Promise<Round[]> = (async () => {
 const race = (r: Round) => r.script as RaceScript;
 
 describe("Derby v3 audit: what must not change", () => {
-  it("claim 1/4: lineups, odds, winners, payouts, bots and seeds are byte-identical to the code before v3", async () => {
-    // pinned from commit 0e7c8bf: 300 live rounds per game (both sides of the cutover)
+  it("claim 1/4: lineups, odds, winners, payouts and seeds are byte-identical to the code before v3", async () => {
+    // pinned from commit 0e7c8bf: 300 live rounds per game (both sides of the cutover). The house
+    // crowd's bets (botBets) were part of this digest until Derby v4 renamed and resized the crowd
+    // (cosmetic: it never moves points); they're re-pinned without it, from the same commit.
     const OLD: Record<LiveGame, string> = {
-      "chog-fight": "aa97a74c831ad317aa44e773da0c2f3b5a8dd80c28042c9c411b6191d04b0956",
-      "molandak-race": "3617457e6b5dc954cc380c92e59a3e604d597af7c4fdb097c2c3f031adc242a2",
-      "moncock-fight": "8fb187b8d9a748c1deefc195023194ea34f10b2212bc267dc3dfbec8f1a505c7",
+      "chog-fight": "01226dd7c1e6b98cbe7eca30f75e6dea0707da3f833061988fd1f1bff84300be",
+      "molandak-race": "697fa9c4e8458665d154204707f544f814009f1169ae97fa5d5f5bf8b7994298",
+      "moncock-fight": "6fbe6f4cfd86b020734197f23b28b4e64254abc7abdd488e245ef730ffa12a5f",
     };
     assert.equal(LIVE.tag, "simp-arena-live:v2", "the round seed's domain tag");
     for (const game of LIVE_GAMES) {
@@ -72,7 +90,7 @@ describe("Derby v3 audit: what must not change", () => {
         const lineup = lineupFor(game, hash);
         const winner = await winnerFor(game, lineup, seed, liveClientSeed(game, slot), slot);
         const pays = lineup.entrants.map((_, p) => settle(lineup, p, 100, winner));
-        h.update(JSON.stringify({ hash, lineup, winner, pays, bots: botBets(hash, lineup) }));
+        h.update(JSON.stringify({ hash, lineup, winner, pays }));
       }
       assert.equal(h.digest("hex"), OLD[game], `${game}: outcomes changed`);
     }
@@ -101,10 +119,37 @@ describe("Derby v3 audit: what must not change", () => {
       const last = game === DERBY ? 200 : 300;
       for (let slot = 0; slot < last; slot++) {
         const r = await roundOf(game, slot);
-        h.update(JSON.stringify({ script: r.script, showMs: Math.ceil(showDuration(r.script)), summary: r.past }));
+        h.update(JSON.stringify({ script: r.script, showMs: Math.ceil(showDuration(r.script)), summary: pastFacts(r.past) }));
       }
       assert.equal(h.digest("hex"), OLD[game], `${game}: a past show changed`);
     }
+  });
+
+  it("rich keys only add information: a past round's per-round fight facts and photo flag agree with the facts they refine", async () => {
+    for (const game of LIVE_GAMES) {
+      for (let slot = 0; slot < 120; slot++) {
+        const r = await roundOf(game, slot);
+        const p = r.past;
+        if (p.fight) {
+          const rounds = p.fight.rounds!;
+          assert.ok(r.script.kind === "fight" && rounds.length === r.script.rounds.length, `${game} ${slot}: one entry per round`);
+          for (const side of [0, 1]) {
+            assert.equal(rounds.reduce((a, x) => a + x.dmg[side], 0), p.fight.dmg[side], `${game} ${slot}: rounds' damage sums to the fight's`);
+            assert.equal(rounds.reduce((a, x) => a + x.downs[side], 0), p.fight.downs[side], `${game} ${slot}: rounds' knockdowns sum to the fight's`);
+          }
+        } else {
+          assert.equal(p.photo === true, r.script.kind === "race" && r.script.photo === true, `${game} ${slot}: photo is the script's`);
+        }
+      }
+    }
+    // v4 races carry their photo flag through (about one in six is a photo)
+    let photos = 0;
+    for (let slot = derbyV4Slot; slot < derbyV4Slot + 60; slot++) {
+      const v4 = await roundOf(DERBY, slot, 4);
+      assert.equal(v4.past.photo === true, (v4.script as RaceScript).photo === true, `v4 ${slot}: photo is the script's`);
+      if (v4.past.photo) photos++;
+    }
+    assert.ok(photos > 0, "some v4 races are photos");
   });
 
   it("claim 4: the live core serves v2 up to the cutover and v3 from it, with the same winner and show length as the pure derivation", async () => {
@@ -497,14 +542,16 @@ describe("Derby v3 audit: nothing leaks before the lock", () => {
         spent = await points.getBalance(w);
         if (spent > 0) await points.debit(w, spent, "game:slot:bet", `elsewhere-${slot}`);
       }
-      clock = info.lockAt + LIVE.showMaxMs[DERBY] + 1;
+      clock = info.lockAt + showMaxOf(DERBY, slot) + 1;
       assert.ok(await arena.settleSlot(DERBY, slot), "settled");
       const bet = (await arena.mine(w)).bets.find((b) => b.slot === slot)!;
       return { net: (await points.getBalance(w)) + spent - START, status: bet.status, r };
     };
-    let lostSlot = FAR;
+    // v3 rounds through the live core (before the Derby's v4 cutover, so the core's lineup is roundOf's)
+    const V3 = derbyV4Slot - 40;
+    let lostSlot = V3;
     while ((await roundOf(DERBY, lostSlot)).winner === 0) lostSlot++;
-    const wonSlot = FAR + 1;
+    const wonSlot = V3 + 1;
     const wonPick = (await roundOf(DERBY, wonSlot)).winner;
     for (const [slot, pick] of [
       [lostSlot, 0],

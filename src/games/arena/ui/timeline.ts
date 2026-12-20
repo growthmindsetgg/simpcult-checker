@@ -9,6 +9,7 @@
  * remaps inside a span, never a pause, so `showDuration` is exact. A v1 fight (stored before v2)
  * is upgraded on the fly by `fightOf` and plays through the same code.
  */
+import { DERBY_V4 } from "../config";
 import { FIGHT_FORMAT, HIT_AT, RACE_FORMAT, type AnyScript, type BlowKind, type FightEvent, type FightScript, type FightScriptV1, type RaceScript } from "../engine";
 
 export const FIGHT = {
@@ -31,6 +32,8 @@ export const FIGHT = {
   hitAt: HIT_AT,
 } as const;
 export const RACE = { introMs: 1000, runMs: 33_000, outroMs: 2400, laps: RACE_FORMAT.laps } as const;
+/** a race's run length: v4 races (the bigger Derby track) run 1.5× longer at the same pace */
+export const raceRunMs = (s: Pick<RaceScript, "v">): number => (s.v === 4 ? DERBY_V4.runMs : RACE.runMs);
 
 /* ── fights: the plan (flattened, timed, with running totals), cached per script ─────────── */
 
@@ -168,7 +171,7 @@ export function eventIndexAt(p: FightPlan, ms: number): number {
 /** total show length (ms) */
 export function showDuration(s: AnyScript): number {
   if (s.kind === "fight") return fightPlan(s).total;
-  return RACE.introMs + raceEnd(s) * RACE.runMs + RACE.outroMs;
+  return RACE.introMs + raceEnd(s) * raceRunMs(s) + RACE.outroMs;
 }
 
 /**
@@ -184,7 +187,7 @@ export function skipTo(s: AnyScript): number {
     return Math.max(p.roundStart[p.roundStart.length - 1], i >= 0 ? p.events[i].start : p.koHit - 2500);
   }
   const win = s.splits[s.order[0]];
-  return RACE.introMs + win[win.length - 1] * RACE.runMs - 4500;
+  return RACE.introMs + win[win.length - 1] * raceRunMs(s) - 4500;
 }
 
 /** reduced motion: the same show, faster */
@@ -447,7 +450,8 @@ const raceEnd = (s: RaceScript) => Math.max(...s.splits.map((l) => l[l.length - 
 export function raceFrame(s: RaceScript, ms: number): RaceFrame {
   const lanes = s.splits.length;
   const laps = s.laps ?? 1;
-  const u = (ms - RACE.introMs) / RACE.runMs;
+  const run = raceRunMs(s);
+  const u = (ms - RACE.introMs) / run;
   const progress = ms < RACE.introMs ? new Array<number>(lanes).fill(0) : s.splits.map((sp) => laneAt(sp, u));
   const finished = ms < RACE.introMs ? [] : s.order.filter((lane) => u >= s.splits[lane][s.splits[lane].length - 1]);
   const lap = progress.map((p) => Math.min(laps, Math.floor(p * laps) + 1));
@@ -457,6 +461,6 @@ export function raceFrame(s: RaceScript, ms: number): RaceFrame {
   const base = { progress, finished, laps, lap, leaderLap: lap[positions[0]] ?? 1, positions };
   if (ms < RACE.introMs) return { phase: "intro", outroT: 0, ...base };
   const last = raceEnd(s);
-  if (u >= last) return { phase: "finish", outroT: Math.min(1, ((u - last) * RACE.runMs) / RACE.outroMs), ...base };
+  if (u >= last) return { phase: "finish", outroT: Math.min(1, ((u - last) * run) / RACE.outroMs), ...base };
   return { phase: "run", outroT: 0, ...base };
 }
