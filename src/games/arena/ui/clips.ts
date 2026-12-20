@@ -6,8 +6,9 @@
  * the play-by-play in every booth, with a second voice as the analyst). The device's own speech
  * engine (ui/speech.ts) stays as the fallback.
  *
- * The library, per booth, in public/voice/<booth>/ (made offline, see docs/v0.7/voice.md):
- *  - manifest.json: which recorded parts make each template, per seat (pbp / colour), the clips
+ * The library, per booth, in public/voice/<booth>/ (made offline, see docs/v0.7/voice.md), listed
+ * with its content hash in voiceLibrary.ts (a booth not listed is never fetched):
+ *  - manifest.<hash>.json: which recorded parts make each template, per seat (pbp / colour), the clips
  *    for the values that go in its holes (names, shots, numbers in words…), and whole lines
  *    recorded as they are;
  *  - the sprites: MP3 files (every browser plays MP3, iOS included) the parts are cut from, as
@@ -22,6 +23,7 @@ import type { ArenaGameId } from "../config";
 import type { Call, Voice } from "../commentary";
 import { fnv } from "../commentary/core";
 import { voiceOut } from "./sound";
+import { VOICE_LIBRARY } from "./voiceLibrary";
 
 /** a recorded part: the sprite it's in (index into `sprites`), where it starts and how long it runs (ms) */
 export type Seg = readonly [sprite: number, startMs: number, durMs: number];
@@ -129,10 +131,11 @@ export const clipsSupported = (): boolean =>
 /** fetch a game's library (its manifest; the sprites follow with warmClips). Null: none, or it failed */
 export function loadClips(game: ArenaGameId): Promise<Lib | null> {
   const booth = CLIP_BOOTH[game];
-  if (!booth || !clipsSupported() || process.env.NEXT_PUBLIC_VOICE_CLIPS === "0") return Promise.resolve(null);
+  const hash = booth ? VOICE_LIBRARY[booth] : undefined;
+  if (!booth || !hash || !clipsSupported() || process.env.NEXT_PUBLIC_VOICE_CLIPS === "0") return Promise.resolve(null);
   let p = libs.get(booth);
   if (!p) {
-    p = fetch(base(booth) + "manifest.json")
+    p = fetch(`${base(booth)}manifest.${hash}.json`)
       .then((r) => (r.ok ? (r.json() as Promise<ClipManifest>) : null))
       .then((manifest) => {
         if (!manifest || manifest.version !== 1 || !manifest.sprites?.length) return null;

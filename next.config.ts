@@ -46,6 +46,12 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [
+      // the recorded commentary voice (public/voice/<booth>/): every file name carries the library's
+      // content hash (ui/voiceLibrary.ts), so a file never changes and is cached for good
+      {
+        source: "/voice/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
       {
         source: "/(.*)",
         headers: [
