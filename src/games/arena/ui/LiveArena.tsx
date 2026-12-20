@@ -8,7 +8,8 @@
  */
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ARENA_GAMES, BET_STEPS, TARGET_RTP } from "../config";
+import { ARENA_GAMES, BET_STEPS, DERBY_V4_ROSTER, TARGET_RTP } from "../config";
+import { styleLabel } from "../profiles";
 import { useRouletteTier } from "@/games/roulette/ui/tier";
 import { demoSnapshot } from "./demo";
 import { FlatShow } from "./FlatShow";
@@ -232,6 +233,9 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
               const d = info?.[i];
               const backers = g.bettors.list.filter((b) => b.pick === i).length;
               const mineOn = g.myPicks.find((p) => p.pick === i);
+              // a v4 Derby runner carries its condition (`form`) and style; its rating is the v4 stable's
+              const rating = e.form !== undefined ? (DERBY_V4_ROSTER.find((c) => c.id === e.id)?.rating ?? d?.rating ?? 0) : (d?.rating ?? 0);
+              const cond = e.form ?? (d ? e.weight / (d.rating * 10) : 1);
               const fl = cardLine(form.guide?.entries.find((x) => x.id === e.id), cfg.kind === "race");
               return (
                 <button
@@ -265,9 +269,9 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
                   <span className={s.odds}>×{e.multiplier.toFixed(2)}</span>
                   {d ? (
                     <span className={s.meta}>
-                      <span>rating {d.rating}</span>
-                      <span className={s.form} data-form={e.weight / (d.rating * 10) >= 1.05 ? "hot" : e.weight / (d.rating * 10) <= 0.95 ? "cold" : "steady"}>
-                        {conditionText(e.weight / (d.rating * 10))}
+                      <span>rating {rating}</span>
+                      <span className={s.form} data-form={cond >= 1.05 ? "hot" : cond <= 0.95 ? "cold" : "steady"}>
+                        {conditionText(cond)}
                       </span>
                       {fl ? <span>{fl.rec}</span> : null}
                       {fl ? (
@@ -275,7 +279,7 @@ function LiveRoom({ game, onPick, focusPicks, onFocused }: { game: LiveGame; onP
                           {fl.rest}
                         </span>
                       ) : null}
-                      <span>{d.style}</span>
+                      <span>{styleLabel(e.id, e.style) ?? d.style}</span>
                       {backers ? <span>{`${backers} backing`}</span> : null}
                     </span>
                   ) : null}
