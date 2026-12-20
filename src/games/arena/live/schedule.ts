@@ -52,8 +52,10 @@ export const LIVE = {
    * (from 2:03), so it still ends before Moncock's bell at 2:56; its betting runs 232 s (opening
    * 6 s into Moncock's show, the result up ≥ 10 s).
    * Earlier rounds keep their own lineup, race and times. Never move `at` earlier than a deploy.
+   * Set to 06:30 UTC on 2026-12-20, about 100 minutes after this was committed, so production
+   * runs the new code well before the first v4 round opens.
    */
-  derbyV4: { at: Date.UTC(2026, 11, 20, 18, 0, 0), lockOffsetMs: 114_000, betMs: 232_000, showMaxMs: 57_500 },
+  derbyV4: { at: Date.UTC(2026, 11, 20, 6, 30, 0), lockOffsetMs: 114_000, betMs: 232_000, showMaxMs: 57_500 },
 } as const;
 
 /**
