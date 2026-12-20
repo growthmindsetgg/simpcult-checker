@@ -244,8 +244,23 @@ export const DERBY_V4 = {
 } as const;
 
 /**
+ * The Derby field from LIVE.derbyField5.at: never fewer than five runners, so every race has a pack
+ * to call (no more two- and three-runner races). Everything else (the stable, the condition draw,
+ * the favourite's band, the chance floor, the track and the race) stays DERBY_V4, and earlier v4
+ * rounds keep the 2–10 field they were shown with. Part of how a round is derived: change it only
+ * behind a new cutover.
+ */
+export const DERBY_FIELD5 = {
+  /** runners per race and how often each size is drawn (out of 100): v4's odds for 5–10, scaled up to 100 (about 7.5 runners a race) */
+  fieldOdds: { 5: 15, 6: 17, 7: 17, 8: 17, 9: 18, 10: 16 } as Readonly<Record<number, number>>,
+  /** the smallest field */
+  minField: 5,
+} as const;
+
+/**
  * The v4 Derby stable: the nine v3 runners (same ids, names and ratings, so their form carries on)
- * plus eleven newcomers, each with a running style. A v4 race draws 2–10 of them.
+ * plus eleven newcomers, each with a running style. A v4 race draws 2–10 of them (5–10 from
+ * LIVE.derbyField5.at: DERBY_FIELD5).
  */
 export const DERBY_V4_ROSTER: readonly Contestant[] = [
   runner("dak-bolt", "Bolt", 74, "#7c3aed", "#facc15", "front"),

@@ -21,7 +21,7 @@
  * live client seed and nonce, which it recognises) and it derives the round's own lineup and the
  * payout rule of its lock time.
  */
-import { BET_STEPS, type ArenaGameId } from "../config";
+import { BET_STEPS, DERBY_FIELD5, type ArenaGameId } from "../config";
 import { lineupFor, lineupForDerbyV4, type Lineup } from "../engine";
 
 export const LIVE_GAMES = ["chog-fight", "molandak-race", "moncock-fight"] as const satisfies readonly ArenaGameId[];
@@ -84,6 +84,15 @@ export const LIVE = {
    * moved once a v5 round has aired.
    */
   chogV3: { at: Date.UTC(2026, 11, 20, 13, 15, 0) },
+  /**
+   * The Derby's five-runner floor, for Derby rounds from slot `derbyField5Slot` (the first whose
+   * gates are at or after `at`): every race fields 5–10 runners (config.DERBY_FIELD5), where v4
+   * drew 2–10 and about one race in four had only 2–4. The race, odds and stable stay v4's; earlier
+   * rounds keep their own field (pinned in derby-field5.test.ts). Set to 15:00 UTC on 2026-12-20
+   * (v0.5.1), about an hour after the deploy that ships it. Never earlier than a deploy: a round's
+   * lineup is on screen from its open, 232 s before its gates. Never moved once a 5+ race has aired.
+   */
+  derbyField5: { at: Date.UTC(2026, 11, 20, 15, 0, 0) },
 } as const;
 
 /**
@@ -140,6 +149,8 @@ export const LIVE_BETS = {
 export const derbyV4Slot = Math.ceil((LIVE.derbyV4.at - LIVE.epoch - LIVE.derbyV4.lockOffsetMs) / LIVE.cycleMs);
 /** a Derby round on the v4 rules (lineup, race and times) */
 export const isDerbyV4 = (game: string, slot: number) => game === "molandak-race" && slot >= derbyV4Slot;
+/** the first Derby round with the five-runner floor (LIVE.derbyField5): its gates are the first at or after `at` */
+export const derbyField5Slot = Math.ceil((LIVE.derbyField5.at - LIVE.epoch - LIVE.derbyV4.lockOffsetMs) / LIVE.cycleMs);
 
 /** where in the cycle a round's betting closes, how long it was open, and its longest show */
 export const lockOffsetOf = (game: LiveGame, slot: number): number => (isDerbyV4(game, slot) ? LIVE.derbyV4.lockOffsetMs : LIVE.lockOffsetMs[game]);
@@ -161,7 +172,12 @@ export const liveScriptVersion = (game: LiveGame, slot: number, chogFrom: number
   isChogV3(game, slot, chogFrom) ? 5 : game !== "molandak-race" ? 3 : isDerbyV4(game, slot) ? 4 : slotInfo(game, slot).lockAt < LIVE.raceV3At ? 2 : 3;
 
 /** a live round's lineup and odds, from its public commitment (v4 Derby rounds draw theirs from the v4 stable) */
-export const liveLineup = (game: LiveGame, slot: number, hash: string): Lineup => (isDerbyV4(game, slot) ? lineupForDerbyV4(hash) : lineupFor(game, hash));
+export const liveLineup = (game: LiveGame, slot: number, hash: string): Lineup =>
+  !isDerbyV4(game, slot)
+    ? lineupFor(game, hash)
+    : slot >= derbyField5Slot
+      ? lineupForDerbyV4(hash, DERBY_FIELD5.fieldOdds, DERBY_FIELD5.minField)
+      : lineupForDerbyV4(hash);
 
 export const isLiveGame = (g: unknown): g is LiveGame => typeof g === "string" && (LIVE_GAMES as readonly string[]).includes(g);
 
