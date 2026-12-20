@@ -99,11 +99,12 @@ export const LIVE = {
    * (slot `chogV6Slot`); earlier Chog rounds re-derive the v3 (version 5) or v2 fight they were
    * shown with, and Moncock keeps v2 for good. Who wins is the same rule as ever (the lineup's
    * weights). The show still fits showMaxMs["chog-fight"] (at most 109.2 s, as v5).
-   * PLACEHOLDER: set the real moment at deploy (a Chog lock, about an hour after the deploy that
-   * ships v6, like chogV3); never earlier than a deploy (a round's show must be derived by the code
-   * that shows it), never earlier than chogV3.at, and never moved once a v6 round has aired.
+   * 21:30 UTC 2026-12-20 (slot 834), a Chog lock set at the v0.6.0 deploy with about two hours'
+   * margin (the release merges before 20:30 UTC). Never earlier than the deploy that ships v6 (a
+   * round's show must be derived by the code that shows it), never earlier than chogV3.at, and never
+   * moved once a v6 round has aired: live/__tests__/derby-field5.test.ts pins it.
    */
-  chogV6: { at: Date.UTC(2027, 0, 1, 0, 0, 0) },
+  chogV6: { at: Date.UTC(2026, 11, 20, 21, 30, 0) },
 } as const;
 
 /**

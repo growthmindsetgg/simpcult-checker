@@ -161,11 +161,10 @@ Measured:
 
 ## Cutover
 
-- `LIVE.chogV6 = { at: Date.UTC(2027, 0, 1, 0, 0, 0) }` is a **placeholder**.
-  - At deploy, set it to a Chog lock about an hour after the deploy that ships v6.
-  - It must not be earlier than the deploy or than `LIVE.chogV3.at`.
-  - Never move it once a v6 round has aired.
-  - `chogV6SlotFor(at)` gives the first v6 slot. At the placeholder that is slot 4032. Slot 775 is the round that locked at 16:35 UTC on 2026-12-20.
+- `LIVE.chogV6 = { at: Date.UTC(2026, 11, 20, 21, 30, 0) }`: the first v6 round is the Chog lock at 21:30 UTC on 2026-12-20, slot 834.
+  - It was set at the v0.6.0 deploy with about two hours' margin (the release merged before 20:30 UTC).
+  - It is pinned in `live/__tests__/derby-field5.test.ts`. Never move it: v6 rounds have aired from it.
+  - `chogV6SlotFor(at)` gives the first v6 slot. For reference, slot 775 is the round that locked at 16:35 UTC on 2026-12-20.
 - `liveScriptVersion(game, slot, chogFrom = chogV3Slot, chogV6From = chogV6Slot)` checks v6 first. It returns 6 for Chog from the v6 slot, 5 from the v3 slot, and otherwise what it always did. Moncock stays 3 (the v2 fight), and the Derby's versions don't move.
 - The dev-only override `NEXT_PUBLIC_CHOG_V6_AT` takes ms or an ISO date and works like `NEXT_PUBLIC_CHOG_V3_AT`. It is read only when `NODE_ENV === "development"`, so a production build, the tests and a bare script all get the real `at`.
 - `fair.scriptFor(..., 6)` gives Chog a v6 fight. For Moncock it gives the v2 fight, byte for byte. `scriptVersionOf` returns 6. `verifyRound` doesn't read scripts, so nothing changes there.

@@ -17,7 +17,7 @@ page in this folder; this page is the map.
 
 | Value | Where | Setting | What it does |
 |---|---|---|---|
-| `LIVE.chogV6.at` | `src/games/arena/live/schedule.ts` | the cutover time (pinned in `live/__tests__/derby-field5.test.ts`) | first Chog round on script version 6 (specialties, top-rope moves). Never move it once live |
+| `LIVE.chogV6.at` | `src/games/arena/live/schedule.ts` | 21:30 UTC 2026-12-20, slot 834 (pinned in `live/__tests__/derby-field5.test.ts`) | first Chog round on script version 6 (specialties, top-rope moves). Never move it once live |
 | `NEXT_PUBLIC_CHOG_V6_AT` | env, development only | ms or ISO date | moves the v6 cutover on a dev server; ignored in production, tests and scripts |
 | `CHOG_SPECIALTY`, `SPECIALTY_INFO`, `CHOG_V6` | `src/games/arena/config.ts` | Striker: Brick, Sugar Rush · Brawler: Blush, Midnight · Wrestler: Velvet · High-flyer: Spike · Technician: Iron Paw, Zen | shape how a fighter fights and tends to win; never its chance or price |
 | `BOOST` | `src/games/arena/live/boost.ts` | see below | the power boost |
