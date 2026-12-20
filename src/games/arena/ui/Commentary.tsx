@@ -33,7 +33,7 @@ import { showDuration } from "./timeline";
 import { ENTRANCE } from "./three/chog/entrance";
 import { LENGTH_M, S_END, S_START } from "./three/molandak/layout";
 import { boothFor, intensityOfCall, type BoothId } from "./delivery";
-import { MAX_LATE_MS, canSpeak, crewVoiceNames, hasVoice, isVoiceOn, liveFor, onVoiceChange, say, setVoiceOn, speechSupported, stop } from "./speech";
+import { MAX_LATE_MS, canSpeak, crewVoiceNames, hasVoice, isVoiceOn, liveFor, onVoiceChange, prepareShow, say, setVoiceOn, stop, warmVoice } from "./speech";
 import { crewOf } from "../commentary/booth";
 import s from "./commentary.module.css";
 
@@ -89,7 +89,7 @@ function Ticker({ game }: { game: ArenaGameId }) {
   const [shown, setShown] = useState<Shown>(EMPTY);
   const voice = useSyncExternalStore(
     onVoiceChange,
-    () => (speechSupported() && hasVoice() ? (isVoiceOn() ? "on" : "off") : "none"),
+    () => (hasVoice() ? (isVoiceOn() ? "on" : "off") : "none"),
     () => "none",
   );
   // what's on screen, for the frame loop (written only by its own `show`)
@@ -181,6 +181,8 @@ function Ticker({ game }: { game: ArenaGameId }) {
       const st = arenaShow.get();
       const r = st.round;
       const ours = st.game === game;
+      // the recorded voice: its library is fetched once, its sprites decoded once the sound is on
+      if (ours) warmVoice(game);
       // the PA's babble stays out of the way while a real voice could speak this game's show
       liveFor(ours && canSpeak() && !(r && (quiet || r.speed !== 1)) ? game : null);
       // Chog Fight before the bell: the ring walks (three/chog/entrance.ts), called on the entrance's
@@ -203,6 +205,7 @@ function Ticker({ game }: { game: ArenaGameId }) {
             walk = { lineup: st.lineup, calls: walkoutCalls(st.lineup) };
             lastIdx = -1;
           }
+          prepareShow(game, walk.calls);
           const idx = callIndexAt(walk.calls, wms);
           if (idx === lastIdx) return;
           lastIdx = idx;
@@ -263,6 +266,7 @@ function Ticker({ game }: { game: ArenaGameId }) {
         };
         lastIdx = -1;
       }
+      prepareShow(game, cache.calls);
       const { calls, end } = cache;
       if (ms > end + Math.max(COMMENTARY.tailMs, COMMENTARY.resultTailMs) * r.speed + 500) stop();
       const idx = callIndexAt(calls, ms);

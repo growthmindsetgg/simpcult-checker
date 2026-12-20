@@ -328,6 +328,17 @@ function room(c: Ctx): GainNode {
 
 const live = (): Ctx | null => (ctx && !muted && ctx.ac.state !== "closed" ? ctx : null);
 
+/**
+ * Where the recorded commentary plays (ui/clips.ts): the arena's own context and master (the sound
+ * switch, the level, the compressor), dry, never in the venue's room. Null until the first tap has
+ * made the context, and while the sound is off. (Resuming a suspended context is unlock()'s job: it
+ * only works from a tap.)
+ */
+export function voiceOut(): { ac: AudioContext; out: AudioNode } | null {
+  const c = live();
+  return c ? { ac: c.ac, out: c.out } : null;
+}
+
 /* ── building blocks ────────────────────────────────────────────────────────────────────── */
 
 type Dest = "dry" | "room";

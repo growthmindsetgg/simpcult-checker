@@ -24,11 +24,17 @@
  * - It is quiet when the arena sound is off (sound.ts's switch), when the viewer turns the voice
  *   off (remembered on this device), in a hidden tab, and whenever the ticker says the round isn't
  *   being watched live (a skip, a faster reduced-motion show, a jump in the clock).
+ * - The recorded voice (v0.7, ui/clips.ts): when the booth's library is loaded and can say every
+ *   line of a show (prepareShow), the whole show is said from the recordings (the same voices for
+ *   everyone, on any device) through the same queue, cut-ins and room cues. Otherwise the whole
+ *   show is said by the device's engine, as before: the two are never mixed within a show. A line
+ *   that arrives mid-show (a boost) in a recorded show is said from its clips or not at all.
  */
 import type { ArenaGameId } from "../config";
 import type { Call } from "../commentary";
 import { crowdCue, cutsIn, pickCrewVoices, planLine, tierFor, type BoothId, type CrewVoices, type LinePlan } from "./delivery";
-import { boothCue, boothRelease, boothSting, isMuted, onMuteChange, setCommentator } from "./sound";
+import { boothCue, boothRelease, boothSting, isMuted, onMuteChange, setCommentator, voiceOut } from "./sound";
+import { clipsFor, clipsReady, loadClips, onClipsChange, planClips, planMs, planShow, playClips, warmClips, type Seg } from "./clips";
 
 const VOICE_KEY = "simp-arena-voice";
 /** a line said later than this after its moment (ms) is dropped */
@@ -85,8 +91,9 @@ function heard(spoke: boolean) {
   }
 }
 
-/** an English voice is available (after the browser has listed its voices) and really speaks */
-export const hasVoice = () => anyVoice() !== null && !voiceDead;
+/** an English voice is available (after the browser has listed its voices) and really speaks, or a recorded voice library has loaded */
+export const hasVoice = () => (synth() !== null && anyVoice() !== null && !voiceDead) || clipsLoaded;
+let clipsLoaded = false;
 /** the voice a game's booth uses (any booth's when no game is given), for the ticker's tooltip */
 export const voiceName = (booth?: BoothId) => (booth ? voices[booth].pbp : anyVoice())?.name ?? null;
 /** a booth's two voices by name (the analyst's null when they share the partner's), for the ticker's tooltip */
@@ -150,16 +157,81 @@ export function setVoiceOn(on: boolean) {
 export function onVoiceChange(f: () => void): () => void {
   init();
   voiceListeners.add(f);
-  return () => void voiceListeners.delete(f);
+  const off = onClipsChange(f);
+  return () => {
+    voiceListeners.delete(f);
+    off();
+  };
 }
 
 const hidden = () => typeof document !== "undefined" && document.hidden;
 
-/** the voice would speak right now: supported, an English voice, switched on, sound on, tab visible */
-export const canSpeak = () => {
+/** the device's engine would speak right now: supported, an English voice, switched on, sound on, tab visible */
+const deviceCanSpeak = () => {
   init();
-  return synth() !== null && hasVoice() && isVoiceOn() && !isMuted() && !hidden();
+  return synth() !== null && anyVoice() !== null && !voiceDead && isVoiceOn() && !isMuted() && !hidden();
 };
+/** the recorded voice would play right now: this show is a recorded one, switched on, sound on (the context made), tab visible */
+const clipsCanPlay = (game?: ArenaGameId) => !!showVoice?.clips && (!game || showVoice.game === game) && isVoiceOn() && !isMuted() && !hidden() && voiceOut() !== null;
+/** a voice would speak right now (the recorded one in a recorded show, else the device's) */
+export const canSpeak = () => clipsCanPlay() || deviceCanSpeak();
+
+/* ── the recorded voice (ui/clips.ts) ──────────────────────────────────────────────────── */
+
+/** the show being called: its calls, and their recorded plans when the whole show is said from clips (null: the device's engine) */
+let showVoice: { game: ArenaGameId; calls: readonly Call[]; clips: Map<Call, Seg[]> | null } | null = null;
+/** development only (?voice=clips): a show the library only partly covers is still said from clips, its missing lines skipped */
+const forceClips = () => process.env.NODE_ENV !== "production" && typeof location !== "undefined" && new URLSearchParams(location.search).get("voice") === "clips";
+const warming = new Set<string>();
+const asked = new Set<ArenaGameId>();
+/** start fetching a game's library and, once the sound is on, decoding its sprites (once; cheap to call every frame) */
+export function warmVoice(game: ArenaGameId) {
+  if (!asked.has(game)) {
+    asked.add(game);
+    void loadClips(game).then((lib) => {
+      if (lib && !clipsLoaded) {
+        clipsLoaded = true;
+        voiceListeners.forEach((f) => f());
+      }
+    });
+  }
+  const lib = clipsFor(game);
+  if (!lib || warming.has(lib.booth) || !isVoiceOn() || !voiceOut()) return;
+  warming.add(lib.booth);
+  void warmClips(game).then((ok) => {
+    if (!ok) warming.delete(lib.booth);
+  });
+}
+/**
+ * A show is about to be called (a round's calls, or Chog's ring walks): it is said all from the
+ * recordings when the library has loaded, covers every one of its lines and has their sprites
+ * decoded; otherwise all by the device's engine. Call again whenever the calls are rebuilt.
+ */
+export function prepareShow(game: ArenaGameId, calls: readonly Call[]) {
+  if (showVoice?.calls === calls) return;
+  warmVoice(game);
+  const lib = clipsFor(game);
+  let clips: Map<Call, Seg[]> | null = null;
+  if (lib) {
+    const { plans, missing } = planShow(lib.manifest, calls);
+    const whole = missing.length === 0 || forceClips();
+    if (whole && clipsReady(game, plans.values())) clips = plans;
+    else if (whole) void warmClips(game, plans.values());
+    if (process.env.NODE_ENV !== "production" && typeof window !== "undefined") {
+      (window as unknown as { __simpClipShow?: unknown }).__simpClipShow = { game, calls: calls.length, covered: plans.size, missing: missing.slice(0, 10).map((c) => c.text), recorded: clips !== null };
+    }
+  }
+  showVoice = { game, calls, clips };
+}
+/** the recorded plan for a call in a recorded show (a call from outside the show, a boost, planned now); null: none */
+function clipPlanFor(call: Call, game: ArenaGameId): Seg[] | null {
+  if (!showVoice?.clips || showVoice.game !== game) return null;
+  const p = showVoice.clips.get(call);
+  if (p) return p;
+  const lib = clipsFor(game);
+  const q = lib ? planClips(lib.manifest, call) : null;
+  return q && clipsReady(game, [q]) ? q : null;
+}
 
 /**
  * Development only: who said each line in which voice (window.__simpVoiceLog, the last 40), so a
@@ -173,6 +245,15 @@ function logVoice(line: Line, voice: SpeechSynthesisVoice, pitch: number) {
   if (log.length > 40) log.splice(0, log.length - 40);
 }
 
+function logClip(line: Line) {
+  if (process.env.NODE_ENV === "production" || typeof window === "undefined") return;
+  const w = window as unknown as { __simpVoiceLog?: unknown[] };
+  const log = (w.__simpVoiceLog ??= []);
+  const voice = clipsFor(line.game)?.manifest.voices[line.plan.seat] ?? "recorded";
+  log.push({ seat: line.plan.seat, speaker: line.call.speaker ?? null, energy: line.call.energy ?? null, voice: `clips:${voice}`, parts: line.segs?.length ?? 0, ms: line.plan.estMs, text: line.call.text });
+  if (log.length > 40) log.splice(0, log.length - 40);
+}
+
 /* ── saying a line ─────────────────────────────────────────────────────────────────────── */
 
 type Line = {
@@ -183,6 +264,8 @@ type Line = {
   due: number;
   /** performance.now() it went on air (its pre-beat included); 0 until then */
   t0: number;
+  /** the recorded parts it's said in (a recorded show); absent: the device's engine says it */
+  segs?: Seg[];
 };
 let speaking: Line | null = null;
 let waiting: Line | null = null;
@@ -194,7 +277,16 @@ let utterance: SpeechSynthesisUtterance | null = null;
 let watchdog = 0;
 let pause = 0;
 /** the line being said right now (null in its pre-beat, or when nothing is) */
-export const sayingNow = (): string | null => (utterance ? (speaking?.call.text ?? utterance.text) : null);
+export const sayingNow = (): string | null => (clipOn ? clipOn.call.text : utterance ? (speaking?.call.text ?? utterance.text) : null);
+/** the recorded line sounding now, and how to stop it */
+let clipOn: Line | null = null;
+let clipStop: (() => void) | null = null;
+function stopClip() {
+  const s = clipStop;
+  clipStop = null;
+  clipOn = null;
+  s?.();
+}
 
 function clearTimers() {
   if (typeof window === "undefined") return;
@@ -208,6 +300,8 @@ function finished(my: number) {
   clearTimers();
   speaking = null;
   utterance = null;
+  clipOn = null;
+  clipStop = null;
   const next = waiting;
   waiting = null;
   if (next && canSpeak()) begin(next);
@@ -228,7 +322,59 @@ function cueSting(line: Line) {
   } catch {}
 }
 
+/** a recorded line: the same queue, timing rules and room cues as a spoken one, its parts played back to back */
+function startClips(line: Line) {
+  const now = performance.now();
+  if (now - line.due + line.plan.preBeatMs > MAX_LATE_MS) {
+    if (speaking === line) speaking = null;
+    const next = waiting;
+    waiting = null;
+    if (next && next !== line && canSpeak()) begin(next);
+    return;
+  }
+  const my = ++gen;
+  const plan = line.plan;
+  const segs = line.segs!;
+  speaking = line;
+  line.t0 = now;
+  utterance = null;
+  clearTimers();
+  stopClip();
+  cueRoom(line, true);
+  const go = () => {
+    if (my !== gen) return;
+    const stopIt = playClips(line.game, segs, {
+      onStart: () => {
+        if (my !== gen) return;
+        clipOn = line;
+        logClip(line);
+        // the sting lands with the line's big beat: its last part when the line leads in to it, else as it starts
+        const lead = plan.emphasis > 0 && segs.length > 1 ? planMs(segs.slice(0, -1)) : 0;
+        if (lead > 0) pause = window.setTimeout(() => my === gen && cueSting(line), lead);
+        else cueSting(line);
+      },
+      onEnd: () => finished(my),
+    });
+    if (!stopIt) {
+      finished(my);
+      return;
+    }
+    clipStop = stopIt;
+  };
+  watchdog = window.setTimeout(() => {
+    if (my !== gen) return;
+    stopClip();
+    finished(my);
+  }, plan.estMs + 1500);
+  if (plan.preBeatMs > 0) pause = window.setTimeout(go, plan.preBeatMs);
+  else go();
+}
+
 function start(line: Line) {
+  if (line.segs) {
+    startClips(line);
+    return;
+  }
   const s = synth();
   const { voice, pitch: seatPitch } = voiceFor(line.plan);
   const now = performance.now();
@@ -320,6 +466,14 @@ function start(line: Line) {
  */
 function begin(line: Line) {
   const s = synth();
+  if (line.segs) {
+    // a recorded line: whatever is on (a clip, or the engine) stops, and it starts straight away
+    stopClip();
+    if (s && (s.speaking || s.pending)) s.cancel();
+    start(line);
+    return;
+  }
+  stopClip();
   if (!s) return;
   if (!s.speaking && !s.pending) {
     start(line);
@@ -355,13 +509,18 @@ function roomOnly(call: Call, game: ArenaGameId) {
  */
 export function say(call: Call, lateMs = 0, game: ArenaGameId = "molandak-race") {
   if (lateMs > MAX_LATE_MS) return;
-  if (!canSpeak()) {
-    // a voice that's merely switched off, muted or hidden stays quiet; a device with no voice keeps the room
-    if (!(speechSupported() && hasVoice())) roomOnly(call, game);
+  const recorded = !!showVoice?.clips && showVoice.game === game;
+  const segs = recorded ? clipPlanFor(call, game) : null;
+  if (recorded ? !segs || !clipsCanPlay(game) : !deviceCanSpeak()) {
+    // a voice that's merely switched off, muted or hidden stays quiet; a line the recordings can't
+    // say in a recorded show, or a device with no voice, keeps the room
+    if (recorded ? !segs && isVoiceOn() : !(speechSupported() && hasVoice())) roomOnly(call, game);
     return;
   }
   const now = performance.now();
-  const line: Line = { call, game, plan: planLine(game, call), due: now - Math.max(0, lateMs), t0: 0 };
+  const plan = planLine(game, call);
+  const line: Line = { call, game, plan: segs ? { ...plan, estMs: plan.preBeatMs + planMs(segs) } : plan, due: now - Math.max(0, lateMs), t0: 0 };
+  if (segs) line.segs = segs;
   // nothing of ours on air: straight on
   if (!speaking) {
     waiting = null;
@@ -385,6 +544,7 @@ export function stop() {
   waiting = null;
   utterance = null;
   clearTimers();
+  stopClip();
   // a duck or a swell under a line that's no longer said lets go
   try {
     boothRelease();
