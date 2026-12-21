@@ -45,19 +45,26 @@ const mono = localFont({
 
 const NAME = "simp machine";
 const DESCRIPTION = "check in, post, bring alpha. stack SIMP Points and feed them to the machine. the simp cult on monad.";
+/* the link preview (Telegram, X, Discord, WhatsApp): a 1200x630 card whose middle square also reads
+   alone, for apps that crop it. Bump the file name when the art changes, so caches fetch it again. */
+const SHARE = {
+  title: "Simp Cult: the cult on Monad",
+  description: "Live arena + casino, played for SIMP Points. Check in, post, bring alpha, and feed the machine. Simp Cult on Monad.",
+  image: { url: "/media/og/simpcult-og-v1.jpg", width: 1200, height: 630, alt: "simp cult: his face behind her mask. The heart is his, the mask is hers." },
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE.url),
   title: { default: `${NAME} · ${SITE.name}`, template: `%s · ${NAME}` },
   description: DESCRIPTION,
   openGraph: {
-    title: NAME,
-    description: DESCRIPTION,
+    title: SHARE.title,
+    description: SHARE.description,
     url: SITE.url,
     siteName: SITE.name,
-    images: [{ url: "/media/nft/simp-137.webp", width: 480, height: 480, alt: "simp cult #137" }],
+    images: [SHARE.image],
   },
-  twitter: { card: "summary", site: "@monadsimpcult" },
+  twitter: { card: "summary_large_image", site: "@monadsimpcult", title: SHARE.title, description: SHARE.description, images: [SHARE.image] },
 };
 
 export const viewport: Viewport = { themeColor: "#29133A", colorScheme: "dark", viewportFit: "cover" };
