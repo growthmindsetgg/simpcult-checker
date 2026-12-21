@@ -868,6 +868,14 @@
 
 /* ── small screens: the HUD in the bottom third, the table above it ── */
 @media (max-width: 760px) {
+  /*
+    The HUD starts under your cards, whatever the phone's height, so it never covers a hand. Your
+    cards end 65% of the felt's width below its top (150px); the felt is the width less the gutters.
+    The 3D camera frames the table above the HUD's top edge, so this frames it too.
+  */
+  .room {
+    padding-top: calc(150px + (100vw - 2 * var(--gutter, 16px)) * 0.67);
+  }
   .domTable {
     padding-top: 150px;
   }
@@ -914,7 +922,7 @@
     height: 7cqi;
   }
   .hud {
-    padding-top: 22px;
+    padding-top: 12px;
   }
   .hudRow {
     grid-template-columns: 1fr;

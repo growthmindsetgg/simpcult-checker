@@ -96,8 +96,16 @@ export function brassText(c: CanvasRenderingContext2D, text: string, x: number, 
   c.fillText(text, x, y);
 }
 
-export function plainText(c: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, fill: string, weight = 800, stroke = 0.14) {
+/** `maxW`: the widest the text may be, outline included; longer text is drawn smaller to fit */
+export function plainText(c: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, fill: string, weight = 800, stroke = 0.14, maxW = Infinity) {
   c.font = `${weight} ${size}px ${font()}`;
+  if (maxW < Infinity) {
+    const w = c.measureText(text).width + size * stroke;
+    if (w > maxW) {
+      size *= maxW / w;
+      c.font = `${weight} ${size}px ${font()}`;
+    }
+  }
   c.textAlign = "center";
   c.textBaseline = "middle";
   c.lineJoin = "round";
@@ -415,7 +423,8 @@ export class FightOverlay {
       const age = ms - co.at;
       const col = `#${this.accent[co.by].getHexString()}`;
       this.callout.draw(`${co.text}${co.by}${col}`, (c, w, h) => {
-        plainText(c, co.text, w / 2, h * 0.5, h * (co.level === 2 ? 0.5 : co.level === 1 ? 0.42 : 0.34), co.level >= 1 ? "#fff3c4" : "#ffe3f3", 900, 0.16);
+        // long calls ("GROUND AND POUND!", "CROSSBODY OFF THE TOP!") shrink to the plate instead of running off it
+        plainText(c, co.text, w / 2, h * 0.5, h * (co.level === 2 ? 0.5 : co.level === 1 ? 0.42 : 0.34), co.level >= 1 ? "#fff3c4" : "#ffe3f3", 900, 0.16, w * 0.94);
         c.fillStyle = col;
         c.fillRect(w * 0.3, h * 0.86, w * 0.4, h * 0.05);
       });
@@ -423,7 +432,10 @@ export class FightOverlay {
       const a = clamp01(age / 90) * (1 - clamp01((age - 1100) / 300));
       const pop = reduced ? 1 : 0.85 + 0.15 * outBack(age / 220);
       const rise = reduced ? 0 : 0.05 * clamp01(age / 1400);
-      this.callout.show(a, side * Math.min(0.5, 0.42 * aspect), 0.46 + rise, fit(co.level === 2 ? 1.05 : 0.85) * pop, H, reduced ? 0 : side * -0.04);
+      const width = fit(co.level === 2 ? 1.05 : 0.85) * pop;
+      // toward the caller's side, but never past the screen edge on a narrow (portrait) view
+      const x = side * Math.max(0, Math.min(0.5, 0.42 * aspect, aspect * 0.98 - width / 2));
+      this.callout.show(a, x, 0.46 + rise, width, H, reduced ? 0 : side * -0.04);
     } else this.callout.mesh.visible = false;
   }
 
