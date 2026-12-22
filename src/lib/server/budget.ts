@@ -81,7 +81,7 @@ export function budget(days: Day[], cfg: UsageConfig, now: number): Budget {
   const reserve = limit === null ? 0 : Math.min(Math.max(MIN_RESERVE, Math.round(limit * 0.05)), Math.round(limit / 2));
   const remaining = limit === null ? null : Math.max(0, limit - used);
   // today's share: what was left when today began, less the reserve, split over the days left
-  const todayShare = remaining === null ? null : Math.max(0, Math.floor((remaining + usedToday - reserve) / daysLeft));
+  const todayShare = remaining === null || limit === null ? null : daily ? limit - reserve : Math.max(0, Math.floor((remaining + usedToday - reserve) / daysLeft));
   const inReserve = remaining !== null && remaining <= reserve;
   const shareGone = todayShare !== null && usedToday >= todayShare;
   const why = cfg.games === "closed" ? "owner" : cfg.games === "open" ? (inReserve ? "reserve" : null) : inReserve && !daily ? "reserve" : shareGone ? "share" : null;

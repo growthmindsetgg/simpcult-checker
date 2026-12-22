@@ -206,6 +206,20 @@ export function readRdb(buf) {
 
 // ── writing and comparing ────────────────────────────────────────────────
 const chunk = (a, n) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
+/** requests small enough for the few milliseconds of computing Cloudflare's free plan gives each one */
+export function batches(cmds, values = 400) {
+  const out = [];
+  let size = Infinity;
+  for (const c of cmds) {
+    if (size + c.length > values) {
+      out.push([]);
+      size = 0;
+    }
+    out.at(-1).push(c);
+    size += c.length;
+  }
+  return out;
+}
 /** the commands that recreate a key */
 export function commandsFor({ k, type, v, x }, now = Date.now()) {
   const sec = x === null ? null : Math.max(1, Math.round((x - now) / 1000));
@@ -247,16 +261,18 @@ export async function copy(entries, to, { resume = false, onlyCheck = false, now
     const again = resume ? new Set((await compare(live, to)).map((d) => d.k)) : null;
     const todo = again ? live.filter((e) => again.has(e.k)) : live;
     const cmds = todo.flatMap((e) => (again && there.includes(e.k) ? [["DEL", e.k]] : []).concat(commandsFor(e, now())));
-    for (const [i, c] of chunk(cmds, 200).entries()) {
+    let done = 0;
+    for (const [i, c] of batches(cmds).entries()) {
       await to(c);
-      if (i % 20 === 0) log(`${Math.min(cmds.length, (i + 1) * 200)} of ${cmds.length} written`);
+      done += c.length;
+      if (i % 50 === 0 || done === cmds.length) log(`${done} of ${cmds.length} written`);
     }
   }
   return { keys: live.length, different: await compare(live, to) };
 }
 async function compare(entries, to) {
   const out = [];
-  for (const part of chunk(entries, 200)) {
+  for (const part of chunk(entries, 50)) {
     const got = await to(part.map((e) => READ[e.type](e.k)));
     const ttl = await to(part.map((e) => ["PTTL", e.k]));
     part.forEach((e, i) => {

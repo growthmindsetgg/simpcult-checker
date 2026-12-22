@@ -7,6 +7,10 @@
  *   npx wrangler login                                      once, in your own browser
  *   node scripts/points-db-setup.mjs --rdb <export.rdb>     or --live once the old one answers again
  *
+ * It refuses while the site can still change points in the old database: whatever changed between the
+ * copy and the switch would be lost. Once the old database answers again, set POINTS_PAUSED=1 on Vercel
+ * (Production), deploy, run this with --live, delete POINTS_PAUSED and deploy.
+ *
  * Interrupted? Run the same line again with `--name <the name it printed> --resume`.
  * The key is made here, goes straight to Cloudflare and Vercel, and is never shown or saved.
  */
@@ -28,6 +32,14 @@ function run(cmd, args, { input, env } = {}) {
   if (r.status !== 0) throw new Error(`"${cmd} ${args.slice(0, 3).join(" ")}" didn't finish (see above)`);
 }
 
+/** true while the live site can't reach its database (its limit, or POINTS_PAUSED), so nothing moves */
+async function sitePaused() {
+  const r = await fetch(`https://simpcult.com/api/points/season?check=${Date.now()}`);
+  const j = await r.json().catch(() => null);
+  return (r.status === 503 && j?.code === "storage-limit") || (r.ok && !!(j?.copyAt ?? j?.data?.copyAt));
+}
+const MOVING = "the live site can still change points in the old database. Pause it first (see the top of this file). The site was not switched.";
+
 async function main() {
   const file = arg("--rdb");
   if (!file && !has("--live")) throw new Error("say where the points come from: --rdb <file> or --live");
@@ -37,6 +49,8 @@ async function main() {
   console.log(`\n1/4  Found ${s.wallets} wallets with ${s.points.toLocaleString("en-US")} points (${s.keys} keys).`);
   if (!s.wallets) throw new Error("no wallets in there: is it the right database? Nothing was changed.");
   if (s.rowsToWrite > 90_000) throw new Error(`that is ${s.rowsToWrite} rows, more than Cloudflare's free plan writes in a day. Nothing was changed.`);
+
+  if (!(await sitePaused())) throw new Error(MOVING);
 
   // hard to guess, so nobody can burn the daily limit by knocking on an address read off the public repo
   const name = arg("--name") ?? `pdb-${randomBytes(9).toString("hex")}`;
@@ -64,6 +78,7 @@ async function main() {
   if (r.different.length) throw new Error(`${r.different.length} of ${r.keys} values don't match. The site was not switched. Run this again with --name ${name} --resume`);
   console.log(`     All ${r.keys} values match.`);
 
+  if (!(await sitePaused())) throw new Error(MOVING);
   console.log("\n4/4  Telling the site");
   run("vercel", ["env", "add", "POINTS_DB_URL", "production", "--force", "--yes"], { input: url });
   run("vercel", ["env", "add", "POINTS_DB_TOKEN", "production", "--sensitive", "--force", "--yes"], { input: token });

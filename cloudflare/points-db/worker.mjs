@@ -72,11 +72,19 @@ export class PointsDB extends DurableObject {
     const many = path === "/pipeline" || path === "/multi-exec";
     if (!Array.isArray(body) || !body.length || (many && !body.every((c) => Array.isArray(c) && c.length))) return json(400, { error: "ERR expected a command" });
     const out = req.headers.get("upstash-encoding") === "base64" ? b64 : (v) => v;
-    // a command that fails half way leaves nothing behind
-    const one = (c) => ({ result: out(this.ctx.storage.transactionSync(() => this.engine.run(c))) });
+    // a command that fails half way leaves nothing behind, in memory either
+    const whole = (fn) => {
+      try {
+        return this.ctx.storage.transactionSync(fn);
+      } catch (e) {
+        this.engine.forget();
+        throw e;
+      }
+    };
+    const one = (c) => ({ result: out(whole(() => this.engine.run(c))) });
     try {
       if (!many) return json(200, one(body));
-      if (path === "/multi-exec") return json(200, this.ctx.storage.transactionSync(() => body.map((c) => ({ result: out(this.engine.run(c)) }))));
+      if (path === "/multi-exec") return json(200, whole(() => body.map((c) => ({ result: out(this.engine.run(c)) }))));
       return json(200, body.map((c) => {
         try {
           return one(c);

@@ -48,6 +48,7 @@ export class Engine {
     this.sql = sql;
     this.clock = clock;
     this.fleeting = new Map();
+    this.boards = new Map();
     for (const q of SCHEMA) sql(q);
   }
 
@@ -102,6 +103,7 @@ export class Engine {
   drop(k) {
     for (const t of COLLECTIONS) this.sql(`DELETE FROM ${t} WHERE k = ?`, k);
     this.sql("DELETE FROM ttl WHERE k = ?", k);
+    this.boards.delete(k);
   }
   held(k) {
     return COLLECTIONS.some((t) => this.sql(`SELECT 1 AS y FROM ${t} WHERE k = ? LIMIT 1`, k).length > 0);
@@ -200,12 +202,46 @@ export class Engine {
   }
 
   // ── sorted sets ──────────────────────────────────────────────────────
-  zscore(k, m) {
+  /**
+   * A sorted set as this object remembers it. Ranking needs every score, and rows read are limited
+   * too (5 million a day): so the first look reads the set, and until the object goes to sleep every
+   * other one is answered from memory. Writes go to both.
+   */
+  zs(k) {
     this.fresh(k);
-    return this.sql("SELECT s FROM z WHERE k = ? AND m = ?", k, m)[0]?.s ?? null;
+    let c = this.boards.get(k);
+    if (!c) {
+      if (this.boards.size >= 200) this.boards.clear();
+      c = { by: new Map(this.sql("SELECT m, s FROM z WHERE k = ?", k).map((r) => [r.m, r.s])), up: null };
+      this.boards.set(k, c);
+    }
+    return c;
+  }
+  /** what memory holds may be from a change that was undone: read it again */
+  forget() {
+    this.boards.clear();
+  }
+  /** members by score, then by name, lowest first */
+  up(k) {
+    const c = this.zs(k);
+    return (c.up ??= [...c.by].sort((p, q) => p[1] - q[1] || (p[0] < q[0] ? -1 : 1)));
+  }
+  zscore(k, m) {
+    return this.zs(k).by.get(m) ?? null;
   }
   zset(k, m, s) {
+    const c = this.zs(k);
     this.sql("INSERT INTO z (k, m, s) VALUES (?, ?, ?) ON CONFLICT (k, m) DO UPDATE SET s = excluded.s", k, m, s);
+    c.by.set(m, s);
+    c.up = null;
+  }
+  zrem(k, m) {
+    const c = this.zs(k);
+    if (!c.by.has(m)) return 0;
+    this.sql("DELETE FROM z WHERE k = ? AND m = ?", k, m);
+    c.by.delete(m);
+    c.up = null;
+    return 1;
   }
   zincrby(k, by, m) {
     const s = (this.zscore(k, m) ?? 0) + by;
@@ -213,22 +249,21 @@ export class Engine {
     return s;
   }
   zcard(k) {
-    this.fresh(k);
-    return this.sql("SELECT COUNT(*) AS n FROM z WHERE k = ?", k)[0].n;
+    return this.zs(k).by.size;
   }
   zrevrank(k, m) {
-    const s = this.zscore(k, m);
-    if (s === null) return null;
-    return this.sql("SELECT COUNT(*) AS n FROM z WHERE k = ? AND (s > ? OR (s = ? AND m > ?))", k, s, s, m)[0].n;
+    if (this.zscore(k, m) === null) return null;
+    const up = this.up(k);
+    return up.length - 1 - up.findIndex((r) => r[0] === m);
   }
   zrange(k, start, stop, opts) {
     const o = opts.map((x) => String(x).toUpperCase());
     if (o.some((x) => x !== "REV" && x !== "WITHSCORES")) throw err("syntax error");
     const [from, n] = window(start, stop, this.zcard(k));
     if (n === 0) return [];
-    const d = o.includes("REV") ? "DESC" : "ASC";
-    const rows = this.sql(`SELECT m, s FROM z WHERE k = ? ORDER BY s ${d}, m ${d} LIMIT ? OFFSET ?`, k, n, from);
-    return o.includes("WITHSCORES") ? rows.flatMap((r) => [r.m, String(r.s)]) : rows.map((r) => r.m);
+    const up = this.up(k);
+    const rows = o.includes("REV") ? up.slice(up.length - from - n, up.length - from).reverse() : up.slice(from, from + n);
+    return o.includes("WITHSCORES") ? rows.flatMap(([m, s]) => [m, String(s)]) : rows.map((r) => r[0]);
   }
 
   // ── lists (i grows downwards, so the newest entry has the smallest) ──
@@ -400,12 +435,7 @@ export class Engine {
         return n;
       }
       case "ZREM": {
-        let n = 0;
-        for (const m of c.slice(1))
-          if (this.zscore(k, m) !== null) {
-            this.sql("DELETE FROM z WHERE k = ? AND m = ?", k, m);
-            n++;
-          }
+        const n = c.slice(1).reduce((a, m) => a + this.zrem(k, m), 0);
         if (n) this.emptied(k);
         return n;
       }

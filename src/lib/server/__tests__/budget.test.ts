@@ -66,5 +66,7 @@ test("budget: on Cloudflare the day is the plan: games rest with a quarter left,
   const open = budget(full, { ...c, games: "open" }, at("2027-01-06"));
   assert.equal(open.why, "reserve", "the reserve holds even when the owner opened the games");
   assert.match(restingMessage(open), /until 00:00 UTC/);
-  assert.equal(budget([day("2027-01-06", DAILY_LIMIT)], c, at("2027-01-06")).level, "over");
+  const over = budget([day("2027-01-06", DAILY_LIMIT + 40_000)], c, at("2027-01-06"));
+  assert.equal(over.level, "over");
+  assert.equal(over.todayShare, DAILY_LIMIT - MIN_RESERVE, "the share doesn't grow with what was used over it");
 });

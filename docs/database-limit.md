@@ -69,8 +69,10 @@ working. The meter read 2% under the billed number.
 Source: [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/).
 It answers the same calls as Upstash, so the site's own code is the same on either. The site uses it
 when `POINTS_DB_URL` and `POINTS_DB_TOKEN` are set; the Upstash database then becomes the daily copy.
-Games rest at 75,000 a day, which leaves 25,000 for sign-in, check-ins and reviews. Our meter never
-counts less than Cloudflare does, so its limits are not reached before ours.
+Games rest at 75,000 a day, which leaves 25,000 for sign-in, check-ins and reviews. In a
+rehearsal on Cloudflare's own local runtime our meter counted more than Cloudflare would for both
+requests and rows written (13,813 against 6,685 and 9,438 for 485 spins). Rows read have their own
+limit, 5 million a day; the boards are kept in the database's memory so that they stay far below it.
 
 Switching (once):
 
@@ -78,7 +80,8 @@ Switching (once):
    data: keep it out of this repo.
 2. `npx wrangler login`, then `node scripts/points-db-setup.mjs --rdb <file>`. It deploys, copies, reads
    everything back, compares, and only then gives the site the address. If the export isn't possible,
-   `--live` copies straight from Upstash as soon as it answers again.
+   `--live` copies straight from Upstash as soon as it answers again. By then people can play, so pause
+   the site first: set `POINTS_PAUSED=1` on Vercel, deploy, copy, delete it. The tool refuses otherwise.
 3. Deploy the site. To go back, delete the two `POINTS_DB_` settings and deploy again (points moved
    since the switch stay on Cloudflare).
 

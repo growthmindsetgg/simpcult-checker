@@ -47,6 +47,9 @@ export function redis(): Redis | null {
   if (!live) return null;
   const r = new Redis(live);
   r.use(async (req, next) => {
+    // moving house (scripts/points-db-setup.mjs --live): nothing may change while it is copied. The
+    // site then behaves as it does when the database refuses everything
+    if (process.env.POINTS_PAUSED === "1") throw new Error("ERR max requests limit exceeded: paused by the owner");
     const res = await next(req).catch((e: unknown) => {
       noteFailure(e);
       throw e;
