@@ -12,7 +12,7 @@ resets ([limit](https://upstash.com/docs/redis/troubleshooting/max_requests_limi
 - The second ran out about 00:12 UTC on 22 December, after some 4.3 days: roughly 117,000 commands a
   day, against the 16,129 a day that fit the free plan.
 
-Few visitors, many commands. The limit counts database commands, not people. Slot spins were about 82%
+Few visitors, many commands. The limit counts database commands, not people. Slot spins were about 68%
 of them, nearly all by two wallets. The full audit, with user numbers and how many users fit now, is in
 [outage-audit-2026-12-22.md](outage-audit-2026-12-22.md). Why each action cost so much:
 

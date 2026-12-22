@@ -1,7 +1,7 @@
 # Outage audit: the points database limit, December 2026
 
 **Cause in one line:** the free Upstash Redis plan answers 500,000 commands a month, one slot spin used
-about 38 of them, and two wallets spinning for hours made about 9 in 10 of the commands we can count.
+about 38 of them, and the bets of two wallets playing for hours made about 7 in 10 of all commands.
 It was the amount of play, not the number of visitors.
 
 | Outage | From | To | What stopped |
@@ -19,6 +19,20 @@ No balance was lost: all 10,395 values were compared after the move and matched.
   script that moves points makes about ten, and a round moves points twice (bet, win) and keeps its
   fairness records. A spin cost 32 to 44 commands. Past the limit every request is refused, reads too,
   until the month ends.
+- **Upstash's own count (second database):** 603,426 commands: 355,602 writes and 247,824 reads.
+
+  | Day (UTC) | Commands | Running total | Spins | Arena bets |
+  | --- | --- | --- | --- | --- |
+  | 17 December, from 17:49 | 93,812 (the rest of the total; includes copying the data in) | 93,812 | 1,464 | 13 |
+  | 18 December | 69,318 | 163,130 | 1,337 | 140 |
+  | 19 December | 131,220 | 294,350 | 2,978 | 144 |
+  | 20 December | 187,624 | 481,974 | 3,759 | 381 |
+  | 21 December | 117,919 | 599,893 | 1,222 | 733 |
+  | 22 December | 3,533 | 603,426 | 0 | 13 |
+
+  The total passed 500,000 during 21 December. Upstash kept answering that day and refused from 00:12 UTC
+  on the 22nd. 18 and 19 December had nearly the same arena play, and the extra 1,641 spins came with 61,902 extra
+  commands: 37.7 each, which agrees with the 38 measured on a test copy.
 - **Why it wasn't seen coming:** nothing counted commands. The second database repeated the first
   one's outage 4.3 days later because the move changed where commands went, not how many there were.
 
@@ -49,20 +63,22 @@ Not known: visitors who never signed in. Nothing counts them.
 
 Second database, from its receipts (exact counts) and the measured cost of each action:
 
-| Activity | Count | Commands, about | Share of 500,000 |
+| Activity | Count | Commands, about | Share of 603,426 |
 | --- | --- | --- | --- |
-| **Slot spins** | 10,760 | 409,000 (344,000 to 473,000) | **82%** |
-| Live arena bets | 1,424 | 40,000, plus settling | 8% |
-| Everything else: points pages, boards, race polling, sign-in, 39 check-ins, 34 posts, 100 table bets | | about 51,000, by subtraction | 10% |
+| **Slot spins** | 10,760 | 409,000 (344,000 to 473,000) | **68%** |
+| Live arena bets | 1,424 | 40,000, settling not included | 7% |
+| Everything else: points pages, boards, race polling and settling, sign-in, 39 check-ins, 34 posts, 100 table bets, the copy on 17 December | | about 155,000, by subtraction | 26% |
 
-The two busiest wallets: 10,563 of the spins and 1,311 of the arena bets, about 438,000 commands. Their
+The two busiest wallets: 10,563 of the spins and 1,311 of the arena bets, about 438,000 commands (73%). Their
 typical gap between spins was 2.6 and 3.4 seconds. That fits quick play by hand as well as a script; the
 data can't tell which. The first database gives the same picture: 12,325 spins in December, about
 468,000 commands.
 
 By **requests** the picture is different (21 December, sampled): live arena polling 38%, pages 30%,
 points, boards and sign-in 23%, spins and bets 6%. Polling is many cheap requests; spins are few expensive
-ones. An earlier note blamed open arena tabs. That was right for requests and wrong for commands.
+ones. An earlier note blamed open arena tabs. Over the
+whole period that was wrong: spins were the main cause. On the last day, 21 December, it was partly right:
+spins were about 39% of that day's commands, and arena bets, polling and pages were the rest.
 
 ## 4. Preventing it
 
@@ -88,7 +104,7 @@ Recommended next, free:
 4. **A second copy that works.** The daily copy goes to the old Upstash database, locked until about 1 January.
 
 Low cost, only if play outgrows the free plan: Cloudflare Workers Paid, or Upstash pay as you go
-($0.20 per 100,000 commands). The busiest day so far would have cost under $0.50 there.
+($0.20 per 100,000 commands). The busiest day so far, 187,624 commands, would have cost about $0.38 there.
 
 ## 5. How many users fit
 
@@ -97,10 +113,14 @@ is a points visit, a check-in, 11 rounds and, assumed, half an hour with a race 
 
 | | Users a day |
 | --- | --- |
-| **Conservative:** games open all day at today's settings, typical users | about 110 |
-| **Optimistic:** the same users at what Cloudflare really counts | about 290 |
+| **Conservative:** last week's real mix, two non-stop players among them | about 10, and games may rest on the busiest days |
+| **Middle:** typical users only, today's settings | about 110 |
+| **Optimistic:** typical users only, at what Cloudflare really counts | about 290 |
 | Check-in only, no games | about 900 |
 
+- **The middle and optimistic rows may be too high.** They add up the measured cost of each page and round.
+  On 21 December everything except spins came to about 6,000 commands per active user, before the fixes made
+  pages cheaper. After a week, divide Admin, Usage by Admin, Users for the real figure.
 - **One non-stop player equals about 65 typical users** (1,500 spins a day). At today's settings, games rest
   after about 2,600 spins in a day. The 16, 19 and 20 December totals were above that, so on
   such a day games would rest until 00:00 UTC while check-ins and points carry on.
@@ -112,6 +132,7 @@ is a points visit, a check-in, 11 rounds and, assumed, half an hour with a race 
 
 - Counts: `node scripts/outage-audit.mjs <export.rdb>` on the 22 December Upstash export. Private: it holds
   wallets' data and is not in this repo.
+- Commands per day: the Usage page of the old Upstash database, read on 22 December.
 - Cost per action: `docs/database-limit.md`, "Measured". A user day there is 110 commands; a spin on
   Cloudflare was 13.8 requests and 19.5 rows written, and 28.5 on our meter.
 - Requests: the Vercel log. 21 December is 24 samples of 50 rows, each weighted by how fast rows arrived;
