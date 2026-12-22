@@ -1030,6 +1030,15 @@
   .side {
     justify-self: center;
     justify-content: center;
+    gap: 6px;
+  }
+  /* five keys on one row at 360px and up */
+  .side :global(.btn) {
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+  .side :global(.btn-icon) {
+    padding: 0;
   }
   .domWrap {
     padding-top: 96px;
