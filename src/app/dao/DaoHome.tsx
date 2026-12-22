@@ -34,7 +34,7 @@ export function DaoHome({ archive }: { archive: ArchivedProposal[] }) {
     <section className="page max-w-5xl">
       <PageHeader
         title="Simp DAO"
-        lead="One NFT, one vote. Holders open proposals, holders decide. Every vote is a Monad transaction, so nobody edits history."
+        lead="One NFT, one vote. Holders open proposals and decide them. Every vote is a Monad transaction, so the record can’t be edited."
         aside={
           // nothing to sign in for until voting opens (a "sign in to vote" key beside "not open yet" contradicts itself)
           !DAO_DEPLOYED ? null : mounted && session && isHolder && isConnected ? (
@@ -53,17 +53,17 @@ export function DaoHome({ archive }: { archive: ArchivedProposal[] }) {
       {!DAO_DEPLOYED && (
         <div className="on-light mt-10 flex flex-wrap items-baseline gap-x-5 gap-y-1.5 rounded-[var(--key-radius-xl)] bg-[var(--lav)] px-6 py-5 shadow-[0_24px_50px_-28px_rgba(14,9,28,0.8)]">
           <span className="t-caps text-[var(--lav-ink-2)]">Not open yet</span>
-          <p className="font-serif text-[19px] italic leading-snug text-[var(--lav-ink)]">
-            Voting opens when the DAO contract goes live on Monad. Proposals will show here.
+          <p className="text-[17px] font-medium leading-snug text-[var(--lav-ink)]">
+            Voting opens when the DAO contract goes live on Monad. Proposals will appear here.
           </p>
         </div>
       )}
 
       {DAO_DEPLOYED && cfg.data && cfg.data.period > 0 && (
-        <div className="mono mt-8 flex flex-wrap gap-x-7 gap-y-2 text-[12.5px] text-mute">
+        <div className="num mt-8 flex flex-wrap gap-x-7 gap-y-2 text-[14px] text-mute">
           <span>Quorum <b className="text-dim">{cfg.data.quorum} votes</b></span>
           <span>Voting period <b className="text-dim">{Math.round(cfg.data.period / 3600)}h</b></span>
-          <span>To propose <b className="text-dim">≥ {cfg.data.threshold} nft</b></span>
+          <span>To propose <b className="text-dim">≥ {cfg.data.threshold} NFT</b></span>
           <span>Contract <a className="link mono" href={explorerAddress(DAO_ADDRESS)} target="_blank" rel="noreferrer">{short(DAO_ADDRESS)}</a></span>
         </div>
       )}
@@ -81,14 +81,14 @@ export function DaoHome({ archive }: { archive: ArchivedProposal[] }) {
       </div>
 
       <Stagger key={tab} className="mt-7 grid gap-5 md:grid-cols-2">
-        {tab === "live" && (live.length ? live.map((p) => <ProposalCard key={p.id} p={p} quorum={quorum} />) : <Empty text={!DAO_DEPLOYED ? "No proposals yet. They’ll show here once voting opens." : !mounted || props.isLoading ? "Loading proposals…" : "No live proposals right now."} />)}
-        {tab === "past" && (past.length ? past.map((p) => <ProposalCard key={p.id} p={p} quorum={quorum} />) : <Empty text="Nothing has closed yet." />)}
+        {tab === "live" && (live.length ? live.map((p) => <ProposalCard key={p.id} p={p} quorum={quorum} />) : <Empty text={!DAO_DEPLOYED ? "No proposals yet. They will appear here once voting opens." : !mounted || props.isLoading ? "Loading proposals…" : "No live proposals right now."} />)}
+        {tab === "past" && (past.length ? past.map((p) => <ProposalCard key={p.id} p={p} quorum={quorum} />) : <Empty text="No proposals have closed yet." />)}
         {tab === "archive" && (shownArchive.length ? shownArchive.map((a) => <ArchiveCard key={a.id} a={a} />) : <Empty text="Votes held before the on-chain DAO will be listed here." />)}
       </Stagger>
 
       <NewProposal open={creating} onClose={() => setCreating(false)} />
       {!session && (
-        <p className="mt-12 text-[13px] text-mute">
+        <p className="mt-12 text-[14px] text-mute">
           Not signed in yet?{" "}
           <Link href="/join" className="link tap">
             Sign in and start earning
@@ -101,7 +101,7 @@ export function DaoHome({ archive }: { archive: ArchivedProposal[] }) {
 }
 
 function Empty({ text }: { text: string }) {
-  return <Item className="col-span-full"><div className="rounded-[var(--r-lg)] border border-dashed border-line-strong px-6 py-12 text-center font-serif text-[19px] italic text-dim">{text}</div></Item>;
+  return <Item className="col-span-full"><div className="rounded-[var(--r-lg)] border border-dashed border-line-strong px-6 py-12 text-center text-[16px] text-dim">{text}</div></Item>;
 }
 
 function ArchiveCard({ a }: { a: ArchivedProposal }) {
@@ -127,7 +127,7 @@ function ArchiveCard({ a }: { a: ArchivedProposal }) {
           );
         })}
       </div>
-      {a.link && <a className="link mt-4 inline-block text-xs" href={a.link} target="_blank" rel="noreferrer">source</a>}
+      {a.link && <a className="link mt-4 inline-block text-xs" href={a.link} target="_blank" rel="noreferrer">Source</a>}
     </div></Spotlight></Item>
   );
 }

@@ -10,13 +10,13 @@ export function FooterCall() {
   if (path.startsWith("/portal")) return null;
   return (
     <div className={s.footCall}>
-      <p>Check in today and your streak starts today. Tomorrow it’s a day shorter.</p>
+      <p>Your streak starts with your first check-in. Come back every day to keep it going.</p>
       <div className={s.footKeys}>
         <Link href="/portal" className="btn btn-primary">
-          Check in today
+          Check in
         </Link>
         <Link href="/games/slot" className={s.footQuiet}>
-          or pull the lever
+          Play the slot
         </Link>
       </div>
     </div>

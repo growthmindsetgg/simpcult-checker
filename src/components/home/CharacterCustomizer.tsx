@@ -76,8 +76,8 @@ export function CharacterCustomizer() {
       </button>
       {open && (
         <div className={s.panel} id={panelId} role="group" aria-label="Dress Keone">
-          <p className={s.title}>Tee</p>
-          <div className={s.options} role="radiogroup" aria-label="Tee">
+          <p className={s.title}>T-shirt</p>
+          <div className={s.options} role="radiogroup" aria-label="T-shirt">
             {TEES.map((t) => (
               <button
                 key={t.id}

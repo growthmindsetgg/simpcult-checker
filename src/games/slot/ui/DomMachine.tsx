@@ -1,5 +1,6 @@
 "use client";
 
+import { sentence } from "@/lib/sentence";
 import { useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { PAYLINES } from "../config";
 import { Reels, type ReelsHandle } from "./Reels";
@@ -87,7 +88,7 @@ export function DomMachine({ game, driverRef }: { game: SlotGameApi; driverRef: 
       </div>
 
       <p className={styles.voice} role="status" aria-live="polite">
-        {say}
+        {sentence(say)}
       </p>
       <div className={styles.tray} aria-hidden />
     </div>

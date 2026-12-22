@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import { sentence } from "@/lib/sentence";
 import { Icon } from "./Icon";
 import s from "./chrome.module.css";
 
@@ -131,8 +132,8 @@ export function Toaster() {
               <Icon name={TONE_ICON[t.tone]} className="h-4 w-4" />
             </span>
             <div className="min-w-0 flex-1">
-              <div className="toast-title">{t.title}</div>
-              {t.body && <div className="toast-body">{t.body}</div>}
+              <div className="toast-title">{sentence(t.title)}</div>
+              {t.body && <div className="toast-body">{sentence(t.body)}</div>}
             </div>
             <button type="button" className={`toast-close ${s.toastClose}`} aria-label="Dismiss notification" onClick={() => toast.dismiss(t.id)}>
               <Icon name="close" className="h-3 w-3" />

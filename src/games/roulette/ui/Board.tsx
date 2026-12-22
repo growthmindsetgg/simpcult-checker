@@ -155,7 +155,7 @@ export const Board = memo(function Board({ layout, result, chip, onPlace, onRemo
       ref={ref}
       className={styles.board}
       role="group"
-      aria-label={`betting table. arrow keys move between spots, Enter places a ${fmt(chip)} chip, Delete takes one back`}
+      aria-label={`Betting table. Arrow keys move between spots, Enter places a ${fmt(chip)} chip, Delete takes one back`}
       onKeyDown={onKey}
       data-result={result ? true : undefined}
       onPointerLeave={() => setHover(null)}
@@ -280,7 +280,7 @@ function Picker({
     };
   }, [onClose]);
   return (
-    <div ref={panel} className={styles.picker} role="dialog" aria-label={`bets on ${n}`} onKeyDown={(e) => e.stopPropagation()}>
+    <div ref={panel} className={styles.picker} role="dialog" aria-label={`Bets on ${n}`} onKeyDown={(e) => e.stopPropagation()}>
       <div className={styles.pickerHead}>
         <span>
           Bets on <b>{n}</b> · {fmt(chip)} a tap

@@ -95,7 +95,7 @@ function slotRules(): GameRules {
   const top = LINE_RULES.slice(0, 2).map((r) => `${r.label} pays ${r.pays}×`);
   return {
     game: "slot",
-    name: "The machine",
+    name: "Simp Machine",
     steps: [
       {
         title: "How it plays",
@@ -111,7 +111,7 @@ function slotRules(): GameRules {
         title: "Stakes and payouts",
         lines: [
           `${fmt(SLOT_STEPS[0])} to ${fmt(SLOT_STEPS[SLOT_STEPS.length - 1])} points a spin: ${listOf(SLOT_STEPS.map(fmt))}.`,
-          `Line wins are paid in multiples of the line bet (your spin ÷ ${LINES}): ${listOf(top)}. Pay card has the full table.`,
+          `Line wins are paid in multiples of the line bet (your spin ÷ ${LINES}): ${listOf(top)}. The Payouts card has the full table.`,
           "Every payout is a whole number of points. Nothing is rounded.",
           `Over many spins the machine pays back ${pct(SLOT_RTP)} of the points played and keeps ${pct(SLOT_EDGE)}.`,
         ],
@@ -216,7 +216,7 @@ function liveGameStep(game: LiveGame, now: number): RuleStep {
     return {
       title: "Chog Fight: how it works",
       lines: [
-        `Two chogs, one ring: ${corners}`,
+        `Two Chogs, one ring: ${corners}`,
         `${num(FIGHT_FORMAT.rounds).replace(/^./, (c) => c.toUpperCase())} rounds. It ends by ${listOf(endings).replace(/ and ([^,]*)$/, " or $1")}. Never a draw.`,
         ...(v6 ? [`Every fighter has a specialty (${kinds.replace(/ and ([^,]*)$/, " or $1")}). It shapes how it fights and how it tends to win, never its chance or its price.`] : []),
         v6 ? "Each fighter's specialty, record and recent fights are on its card and in the form guide." : "Each fighter's style, record and recent fights are on its card and in the form guide.",
@@ -229,14 +229,14 @@ function liveGameStep(game: LiveGame, now: number): RuleStep {
       lines: [
         `Two roosters box: ${corners}`,
         `${num(FIGHT_FORMAT.rounds).replace(/^./, (c) => c.toUpperCase())} rounds, settled by a knockout in the last one. One rooster is left standing.`,
-        "Each fighter's rating, condition and record are on its card and in the tale of the tape.",
+        "Each fighter's rating, condition and record are on its card and in the form guide.",
       ],
     };
   }
   return {
     title: "Molandak Derby: how it works",
     lines: [
-      `Up to ${DERBY_V4.maxField} molandaks race ${num(RACE_FORMAT.laps)} laps of the oval. Back a runner to win: only first place pays.`,
+      `Up to ${DERBY_V4.maxField} Molandaks race ${num(RACE_FORMAT.laps)} laps of the oval. Back a runner to win: only first place pays.`,
       "The lane number on each card is the number on that runner's saddle cloth.",
       "Each runner's style, rating, condition and recent form are on its card and in the form guide.",
     ],

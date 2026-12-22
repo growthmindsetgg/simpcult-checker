@@ -10,7 +10,6 @@
   color: var(--gold, #d9a845);
   font: inherit;
   font-size: var(--fs-xs);
-  letter-spacing: 0.04em;
   cursor: pointer;
 }
 .toggle:hover {
@@ -53,7 +52,9 @@
   align-items: center;
   gap: 10px;
   margin-bottom: 6px;
-  font-family: var(--display);
+  font-family: var(--font-sans);
+  font-weight: 650;
+  letter-spacing: -0.012em;
   font-size: 1.15rem;
 }
 .tapeHead > span:first-child {
@@ -65,15 +66,11 @@
 .vs {
   color: var(--mute, #9a8aa8);
   font-size: var(--fs-xs);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
 }
 .group {
   margin: 10px 0 4px;
   color: var(--gold, #d9a845);
   font-size: var(--fs-xs);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   text-align: center;
 }
 .row {
@@ -120,7 +117,7 @@
   border-radius: 6px;
   background: rgb(255 255 255 / 0.08);
   color: var(--dim);
-  font-size: 0.75rem;
+  font-size: 13px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -159,7 +156,6 @@
   color: var(--mute, #9a8aa8);
   font-size: var(--fs-xs);
   font-weight: 600;
-  letter-spacing: 0.04em;
 }
 .table tbody th,
 .table thead th:first-child {
@@ -194,7 +190,7 @@
   padding: 2px 8px;
   border-radius: 999px;
   background: rgb(255 255 255 / 0.08);
-  font-size: 0.75rem;
+  font-size: 13px;
 }
 .rest[data-rest="fresh"] {
   background: rgb(127 240 184 / 0.18);
@@ -275,7 +271,6 @@
 .blurb {
   margin: 6px 0 0;
   color: var(--dim);
-  font-style: italic;
   line-height: 1.5;
 }
 .styleTag {
@@ -283,8 +278,7 @@
   padding: 1px 8px;
   border-radius: 999px;
   background: rgb(255 255 255 / 0.08);
-  font-size: 0.72rem;
-  letter-spacing: 0.02em;
+  font-size: 13px;
   white-space: nowrap;
 }
 .styleTag[data-style="front"] {
@@ -325,28 +319,26 @@
 }
 .fighterName {
   color: color-mix(in oklab, var(--c, #fff) 70%, white);
-  font-family: var(--display);
+  font-family: var(--font-sans);
+  font-weight: 650;
+  letter-spacing: -0.012em;
   font-size: 1.55rem;
   line-height: 1.05;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
 }
 .nick {
   color: var(--gold, #d9a845);
   font-size: var(--fs-xs);
-  font-style: italic;
 }
 .sub {
   color: var(--mute, #9a8aa8);
-  font-size: 0.7rem;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-size: 13px;
 }
 .vsBig {
   color: var(--gold, #d9a845);
-  font-family: var(--display);
+  font-family: var(--font-sans);
+  font-weight: 650;
+  letter-spacing: -0.012em;
   font-size: 1.3rem;
-  font-style: italic;
 }
 .oddsBar {
   display: flex;
@@ -385,8 +377,6 @@
   margin-bottom: 2px;
   color: var(--gold, #d9a845);
   font-size: var(--fs-xs);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
 }
 .pair {
   display: grid;
@@ -411,7 +401,9 @@
 .bioHead strong,
 .logHead {
   color: color-mix(in oklab, var(--c, #fff) 70%, white);
-  font-family: var(--display);
+  font-family: var(--font-sans);
+  font-weight: 650;
+  letter-spacing: -0.012em;
   font-size: 1.05rem;
 }
 .traits {
@@ -488,7 +480,7 @@
   line-height: 1.35;
 }
 .logText > span:last-child {
-  font-size: 0.75rem;
+  font-size: 13px;
 }
 .notes {
   display: grid;
@@ -522,8 +514,6 @@
   margin-bottom: 8px;
   color: var(--gold, #d9a845);
   font-size: var(--fs-xs);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
 }
 .previewList {
   display: grid;
@@ -539,8 +529,6 @@
   padding-top: 2px;
   color: var(--mute, #9a8aa8);
   font-size: var(--fs-xs);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 .previewList dd {
   margin: 0;
@@ -562,7 +550,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.78rem;
+  font-size: 13px;
 }
 .styleChip b {
   display: inline-grid;
@@ -572,7 +560,7 @@
   border-radius: 50%;
   background: var(--c, #888);
   color: #1c0a24;
-  font-size: 0.62rem;
+  font-size: 13px;
 }
 .grip {
   display: inline-block;
@@ -580,9 +568,7 @@
   border: 1px solid rgb(217 168 69 / 0.5);
   border-radius: 999px;
   color: var(--gold, #d9a845);
-  font-size: 0.7rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 13px;
 }
 .grip[data-grip="odds-on"] {
   background: var(--gold, #d9a845);
@@ -630,9 +616,7 @@
   border-radius: 4px;
   background: rgb(217 168 69 / 0.2);
   color: var(--gold, #d9a845);
-  font-size: 0.66rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 13px;
 }
 .chev {
   margin-left: 6px;
@@ -692,8 +676,6 @@
   margin-bottom: 4px;
   color: var(--gold, #d9a845);
   font-size: var(--fs-xs);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
 }
 .mini {
   display: grid;
@@ -721,7 +703,7 @@
   align-items: center;
   gap: 8px;
   padding: 3px 0;
-  font-size: 0.8rem;
+  font-size: 13px;
 }
 .runs li > span:last-child {
   text-align: right;
@@ -732,9 +714,8 @@
   border-radius: 4px;
   background: rgb(217 168 69 / 0.2);
   color: #f3d38c;
-  font-size: 0.66rem;
+  font-size: 13px;
   font-style: normal;
-  text-transform: uppercase;
 }
 
 @media (max-width: 560px) {
@@ -762,10 +743,8 @@
   border-radius: 999px;
   background: rgb(217 168 69 / 0.14);
   color: #f3d38c;
-  font-size: 0.72rem;
+  font-size: 13px;
   font-weight: 800;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
 }
 .specCard {
   display: grid;
@@ -785,15 +764,15 @@
 }
 .specName {
   color: color-mix(in oklab, var(--c, #fff) 70%, white);
-  font-family: var(--display);
+  font-family: var(--font-sans);
+  font-weight: 650;
+  letter-spacing: -0.012em;
   font-size: 1rem;
 }
 .specLabel {
   color: var(--gold, #d9a845);
   font-size: 0.95rem;
   font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 .specLine {
   margin: 0;

@@ -72,7 +72,7 @@ export const GUEST_GAMES: Readonly<Record<GuestGame, { name: string; href: strin
   "chog-fight": { name: "Chog Fight", href: "/games/live?game=chog-fight", live: true },
   "molandak-race": { name: "Molandak Derby", href: "/games/live?game=molandak-race", live: true },
   "moncock-fight": { name: "Moncock Fight", href: "/games/live?game=moncock-fight", live: true },
-  slot: { name: "the machine", href: "/games/slot", live: false },
+  slot: { name: "the Simp Machine", href: "/games/slot", live: false },
   roulette: { name: "roulette", href: "/games/roulette", live: false },
   blackjack: { name: "21", href: "/games/blackjack", live: false },
 };

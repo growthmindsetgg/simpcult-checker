@@ -23,11 +23,11 @@ export const DAO_DEPLOYED =
   DAO_ADDRESS !== "0x0000000000000000000000000000000000000000";
 
 export const SITE = {
-  name: "simp cult",
+  name: "Simp Cult",
   domain: process.env.NEXT_PUBLIC_SITE_DOMAIN ?? "simpcult.com",
   url: process.env.NEXT_PUBLIC_SITE_URL ?? "https://simpcult.com",
   description:
-    "simping for what truly matters, until you actually get it. the simp cult nft collection on monad.",
+    "Simping for what truly matters, until you actually get it. The Simp Cult NFT collection on Monad.",
 };
 
 export const LINKS = {
@@ -44,10 +44,10 @@ export const LINKS = {
 };
 
 export const TEAM = [
-  { role: "founder", handle: "cryptodurgesh" },
-  { role: "co-founder", handle: "jani_shanu" },
-  { role: "simp artist", handle: "lambe1981" },
-  { role: "hr & commander", handle: "DexDev33" },
+  { role: "Founder", handle: "cryptodurgesh" },
+  { role: "Co-founder", handle: "jani_shanu" },
+  { role: "Simp artist", handle: "lambe1981" },
+  { role: "HR & commander", handle: "DexDev33" },
 ];
 
 export const explorerAddress = (a: string) => `${LINKS.explorer}/address/${a}`;

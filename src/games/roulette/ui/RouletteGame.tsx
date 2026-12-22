@@ -1,5 +1,6 @@
 "use client";
 
+import { sentence } from "@/lib/sentence";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { memo, startTransition, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -116,11 +117,11 @@ export function RouletteGame() {
         {gate && tier && <Stage3D tier={tier} reducedMotion={game.reduceMotion} />}
         <div className={styles.stageFoot}>
           <p className={styles.voice} role="status" aria-live="polite" data-quiet={!!game.banner || undefined}>
-            {game.say}
+            {sentence(game.say)}
           </p>
           {game.banner && (
             <div className={styles.banner} key={game.banner.key} data-testid="rl-banner">
-              <span className={styles.bannerTitle}>the wheel bows</span>
+              <span className={styles.bannerTitle}>Big win</span>
               <span className={styles.bannerAmount}>+{fmt(game.banner.amount)}</span>
             </div>
           )}
@@ -142,10 +143,10 @@ export function RouletteGame() {
           {isBroke(game) ? null : <Actions game={game} className={styles.railActions} />}
           <div className={styles.railKeys}>
             {/* v0.6: the rules popup, open on its own the first time (components/RulesGate.tsx); the
-                table's own pay card (every bet and what it pays) keeps its drawer as "Pay table" */}
+                table's own pay card (every bet and what it pays) keeps its drawer as "Payouts" */}
             <RulesGate game="roulette" />
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDrawer("rules")}>
-              Pay table
+              Payouts
             </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDrawer("fairness")}>
               Fairness
@@ -155,7 +156,7 @@ export function RouletteGame() {
               className="btn btn-ghost btn-sm btn-icon"
               onClick={game.toggleMute}
               aria-pressed={game.muted}
-              aria-label={game.muted ? "turn sound on" : "mute sound"}
+              aria-label={game.muted ? "Turn sound on" : "Mute sound"}
             >
               <SpeakerIcon muted={game.muted} />
             </button>
@@ -175,7 +176,7 @@ export function RouletteGame() {
         <Hud game={game} />
       </div>
 
-      <Sheet open={drawer === "rules"} title="Pay table" onClose={() => setDrawer(null)}>
+      <Sheet open={drawer === "rules"} title="Payouts" onClose={() => setDrawer(null)}>
         <Rules />
       </Sheet>
       <Sheet open={drawer === "fairness"} title="Check every spin" onClose={() => setDrawer(null)}>
@@ -206,10 +207,10 @@ const Stage3D = memo(function Stage3D({ tier, reducedMotion }: { tier: NonNullab
 function Marquee({ game }: { game: RouletteGameApi }) {
   const nums = game.recent.slice(0, 12);
   return (
-    <div className={styles.marquee} aria-label="last numbers">
+    <div className={styles.marquee} aria-label="Last numbers">
       <span className={`t-caps ${styles.marqueeLabel}`}>Last</span>
       {nums.length === 0 ? (
-        <span className={styles.marqueeEmpty}>no spins yet</span>
+        <span className={styles.marqueeEmpty}>No spins yet</span>
       ) : (
         <ol className={styles.marqueeList}>
           {nums.map((r, i) => (
@@ -255,7 +256,7 @@ function Hud({ game }: { game: RouletteGameApi }) {
   if (status === "signedOut") {
     return (
       <div className={styles.hud}>
-        <GuestOffer tone="paper" title="Take a seat, simp." what="spin" lead="Sign in to play: spins use SIMP Points you earn by checking in and posting." />
+        <GuestOffer tone="paper" title="Take a seat" what="spin" lead="Sign in to play: spins use SIMP Points you earn by checking in and posting." />
       </div>
     );
   }
@@ -264,14 +265,14 @@ function Hud({ game }: { game: RouletteGameApi }) {
       <div className={styles.hud}>
         <Slip
           stamp="Back soon"
-          title="The table is warming up."
+          title="Roulette isn’t available right now"
           action={
             <button type="button" className="btn btn-ghost btn-on-paper btn-sm" onClick={game.retry}>
               Try again
             </button>
           }
         >
-          The lights are on, the ledger isn’t answering yet. Give it a minute.
+          We couldn’t load your points. Please try again in a minute.
         </Slip>
       </div>
     );
@@ -285,9 +286,9 @@ function Hud({ game }: { game: RouletteGameApi }) {
       <NoPointsNote balance={game.serverBalance} minStake={MIN_TOTAL} />
     ) : ready && total > game.serverBalance ? (
       guest.mode ? (
-        `More on the felt than your ${fmt(game.serverBalance)} pretend points. Take some chips back.`
+        `Your bet is more than your ${fmt(game.serverBalance)} pretend points. Take some chips back.`
       ) : (
-        "More on the felt than you have. Take some chips back."
+        "Your bet is more than your balance. Take some chips back."
       )
     ) : guest.mode && guest.session ? null : total === 0 ? (
       `Tap the felt to place a chip. ${fmt(MIN_TOTAL)}–${fmt(MAX_TOTAL)} points a spin.`
@@ -320,7 +321,7 @@ function Hud({ game }: { game: RouletteGameApi }) {
 
       {broke ? null : (
         <div className={styles.console}>
-          <div className={styles.rack} role="radiogroup" aria-label="chip value">
+          <div className={styles.rack} role="radiogroup" aria-label="Chip value">
             {CHIPS.map((c) => (
               <button
                 key={c}
@@ -451,7 +452,7 @@ function Sheet({ open, title, onClose, children }: { open: boolean; title: strin
       <div ref={ref} className={styles.sheet} data-open={open} role="dialog" aria-modal="true" aria-label={title} inert={!open}>
         <div className={styles.sheetHead}>
           <h2 className={styles.sheetTitle}>{title}</h2>
-          <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={onClose} aria-label="close">
+          <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={onClose} aria-label="Close">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
               <path d="M6 6l12 12M18 6L6 18" />
             </svg>

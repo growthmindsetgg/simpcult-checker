@@ -40,12 +40,12 @@ const CHIP_KEY = "simp-roulette-chip";
 type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; err: RouletteError };
 
 const LINES = {
-  idle: "place your bets.",
-  empty: "chips on the felt, then spin. the lines between numbers take splits and corners.",
-  emptyTouch: "tap the felt to bet. hold a number for splits and corners.",
-  spinning: "no more bets.",
-  loss: ["aw dangit. the house keeps it.", "not this time. the wheel turns again.", "the ball didn’t simp back."],
-  breather: ["aw dangit, again. maybe say gsimp and come back tomorrow?", "the wheel will be here tomorrow. so will we."],
+  idle: "Place your bets.",
+  empty: "Place your chips, then spin. The lines between numbers take splits and corners.",
+  emptyTouch: "Tap the felt to bet. Hold a number for splits and corners.",
+  spinning: "No more bets.",
+  loss: ["The house takes it.", "Not this time. The wheel turns again.", "No winning chips this spin."],
+  breather: ["Taking a break is always a good move.", "The wheel will still be here tomorrow."],
 } as const;
 
 export const fmt = (n: number) => n.toLocaleString("en-US");
@@ -67,9 +67,9 @@ async function api<T>(url: string, init?: RequestInit): Promise<ApiResult<T>> {
     });
     const data = await r.json().catch(() => ({}));
     if (r.ok) return { ok: true, data: data as T };
-    return { ok: false, status: r.status, err: { code: "server", error: "something went wrong", ...(data as object) } as RouletteError };
+    return { ok: false, status: r.status, err: { code: "server", error: "Something went wrong. Try again in a moment.", ...(data as object) } as RouletteError };
   } catch {
-    return { ok: false, status: 0, err: { code: "server", error: "you look offline. check your connection." } };
+    return { ok: false, status: 0, err: { code: "server", error: "You seem to be offline. Check your connection and try again." } };
   }
 }
 
@@ -275,30 +275,30 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
   const place = (spot: string) => {
     if (locked || !SPOTS.has(spot)) return;
     if (guestDone) {
-      setNotice("your guest try is used. sign in to keep playing.");
+      setNotice("You’ve used your guest try. Sign in to keep playing.");
       return;
     }
     unlock();
     const room = MAX_TOTAL - total;
     if (room <= 0) {
-      setNotice(`the table maximum is ${fmt(MAX_TOTAL)} points a spin.`);
+      setNotice(`The table maximum is ${fmt(MAX_TOTAL)} points a spin.`);
       sfx.error();
       return;
     }
     const add = Math.min(chip, room);
     if (add < chip && add < 10) {
-      setNotice(`the table maximum is ${fmt(MAX_TOTAL)} points a spin.`);
+      setNotice(`The table maximum is ${fmt(MAX_TOTAL)} points a spin.`);
       sfx.error();
       return;
     }
     if (status === "ready" && total + add > serverBalance) {
-      setNotice("not enough points for another chip.");
+      setNotice("Not enough points for another chip.");
       sfx.error();
       return;
     }
     sfx.chip();
     commit({ ...layout, [spot]: (layout[spot] ?? 0) + add });
-    if (add < chip) setNotice(`only ${fmt(add)} fit under the ${fmt(MAX_TOTAL)} table maximum.`);
+    if (add < chip) setNotice(`Only ${fmt(add)} fit under the ${fmt(MAX_TOTAL)} table maximum.`);
   };
 
   /** take one chip's worth back off a spot (right click, Delete) */
@@ -331,7 +331,7 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     if (locked || !lastLayout || guestDone) return;
     const t = layoutTotal(lastLayout);
     if (status === "ready" && t > serverBalance) {
-      setNotice("not enough points to repeat the last spin.");
+      setNotice("Not enough points to repeat the last spin.");
       return;
     }
     sfx.chip();
@@ -340,8 +340,8 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
 
   const double = () => {
     if (locked || total === 0 || guestDone) return;
-    if (total * 2 > MAX_TOTAL) return setNotice(`doubled, that’s over the ${fmt(MAX_TOTAL)} table maximum.`);
-    if (status === "ready" && total * 2 > serverBalance) return setNotice("not enough points to double.");
+    if (total * 2 > MAX_TOTAL) return setNotice(`Doubled, that’s over the ${fmt(MAX_TOTAL)} table maximum.`);
+    if (status === "ready" && total * 2 > serverBalance) return setNotice("Not enough points to double.");
     sfx.chip();
     commit(Object.fromEntries(Object.entries(layout).map(([k, v]) => [k, v * 2])));
   };
@@ -450,10 +450,10 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
       setGuestShowing(false);
       if (r.status === 401) setStatus("signedOut");
       else void loadState();
-      if (r.err.code === "insufficient") setSay("out of points. the table will wait. so will we.");
+      if (r.err.code === "insufficient") setSay("Not enough points for this spin. Remove some chips or earn more in the portal.");
       else {
         setSay(LINES.idle);
-        toast.bad("that spin didn’t go through", r.err.error);
+        toast.bad("That spin didn’t go through", r.err.error);
       }
       return;
     }
@@ -519,10 +519,10 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
       ((w.__roulette ??= {}).spinLog ??= []).push({ request: Math.round(tResponse - t0), flight: Math.round(tLanded - tResponse), total: Math.round(performance.now() - t0) });
     }
     d.highlight(res.pocket, res.totalWin > 0);
-    if (res.creditPending) toast.warn("win logged", "your points are queued and will land shortly.");
+    if (res.creditPending) toast.warn("Win recorded", "Your points are queued and will arrive shortly.");
 
     const color = colorOf(res.pocket);
-    const call = res.pocket === 0 ? "zero, green." : `${res.pocket}, ${color}.`;
+    const call = res.pocket === 0 ? "Zero, green." : `${res.pocket}, ${color}.`;
     const settleBalance = () => {
       if (alive.current && res.balance !== null) setBalance(res.balance);
     };
@@ -541,7 +541,7 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     }
     lossStreak.current = 0;
     const big = res.totalWin >= res.total * 8;
-    setSay(`${call} the table pays ${fmt(res.totalWin)}.`);
+    setSay(`${call} The table pays ${fmt(res.totalWin)}.`);
     sfx.win(big);
     if (big) setBanner({ amount: res.totalWin, key: Date.now() });
     const ms = reduceMotion ? 0 : big ? 1800 : 700;
