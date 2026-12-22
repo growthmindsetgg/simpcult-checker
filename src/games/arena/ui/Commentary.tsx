@@ -23,6 +23,7 @@
  * the round (commentary/), computed once per round, so every viewer hears the same general call
  * (never "your pick …").
  */
+import { sentence } from "@/lib/sentence";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ARENA_GAMES, type ArenaGameId } from "../config";
 import { COMMENTARY, callIndexAt, callsFor, hasCommentary, walkoutCalls, type Call, type Intensity, type Voice } from "../commentary";
@@ -294,12 +295,12 @@ function Ticker({ game }: { game: ArenaGameId }) {
   const earlier = shown.lines.slice(0, -1);
   const hot = current && current.intensity >= 2 ? current : null;
   return (
-    <section ref={tickerRef} className={s.ticker} data-booth={booth.id} data-intensity={current ? current.intensity : undefined} data-empty={current ? undefined : "1"} aria-label="commentary">
+    <section ref={tickerRef} className={s.ticker} data-booth={booth.id} data-intensity={current ? current.intensity : undefined} data-empty={current ? undefined : "1"} aria-label="Commentary">
       {/* the sweep of light under a takeover, the flash under a peak: once per line */}
       {hot && <i key={`${shown.round}:${hot.id}`} className={s.flash} data-intensity={hot.intensity} aria-hidden />}
       <div className={s.tag} aria-hidden>
         <span className={s.dot} />
-        {booth.tag}
+        {sentence(booth.tag)}
         <span className={s.meter}>
           <i />
           <i />
@@ -337,11 +338,11 @@ function Ticker({ game }: { game: ArenaGameId }) {
           className={s.voice}
           onClick={() => setVoiceOn(voice !== "on")}
           aria-pressed={voice === "on"}
-          aria-label={voice === "on" ? "turn the commentator's voice off" : "turn the commentator's voice on"}
+          aria-label={voice === "on" ? "Turn the commentator's voice off" : "Turn the commentator's voice on"}
           title={voiceTitle(booth.id)}
         >
           <MicIcon off={voice !== "on"} />
-          <span>{voice === "on" ? "voice on" : "voice off"}</span>
+          <span>{voice === "on" ? "Voice on" : "Voice off"}</span>
         </button>
       )}
     </section>

@@ -10,6 +10,7 @@
  * The name never leaves the browser: the form has no action and its field no `name`, so nothing is
  * ever submitted or put in a URL.
  */
+import { sentence } from "@/lib/sentence";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { eligibleMemeLabels, eligibleNftNames, eligibleShort } from "@/lib/eligible";
@@ -55,7 +56,7 @@ export function GuestNotice({ full = false }: { full?: boolean }) {
   return (
     <>
       <p className={s.body}>
-        Guests play one game with {fmtPoints(GUEST_TRIAL.startPoints)} pretend points. You can&apos;t win or lose real SIMP Points as a guest, and nothing is kept or sent anywhere. {eligibleLine()}
+        Guests play one game with {fmtPoints(GUEST_TRIAL.startPoints)} pretend points. You can&apos;t win or lose real SIMP Points, and nothing is kept or sent anywhere. {eligibleLine()}
       </p>
       {full ? <WhatCounts /> : null}
     </>
@@ -83,7 +84,7 @@ export function GuestOffer({ tone, title, what, lead }: { tone: GuestTone; title
 
   return (
     <div className={s.card} data-tone={tone} data-guest="offer">
-      <span className={s.stamp}>{available ? "Sign in, or try once" : "Members only"}</span>
+      <span className={s.stamp}>{available ? "Sign in, or try once" : "Sign in to play"}</span>
       <p className={s.title}>{title}</p>
       <p className={s.body}>
         {lead ?? "Sign in to play with your SIMP Points."}
@@ -174,7 +175,7 @@ export function GuestOffer({ tone, title, what, lead }: { tone: GuestTone; title
 export function GuestBadge({ session }: { session: GuestSession }) {
   return (
     <span className={s.badge} data-guest="badge" title="Pretend points: nothing you win or lose as a guest is kept">
-      guest · {session.name} · pretend points
+      Guest · {session.name} · Pretend points
     </span>
   );
 }
@@ -187,11 +188,11 @@ export function GuestUsed({ session, tone }: { session: GuestSession; tone: Gues
   return (
     <div className={s.card} data-tone={tone} data-guest="used" role="status" aria-live="polite">
       <span className={s.stamp}>Guest · {session.name}</span>
-      <p className={s.title}>Your guest try is used.</p>
+      <p className={s.title}>You’ve used your guest try</p>
       {line ? (
         <p className={s.result}>
           {where ? `${cap(where)}: ` : ""}
-          {line}
+          {sentence(line)}
         </p>
       ) : null}
       <p className={s.body}>Sign in to keep playing. {eligibleLine()}</p>
@@ -218,7 +219,7 @@ export function GuestElsewhere({ session, tone, onGo }: { session: GuestSession;
   return (
     <div className={s.card} data-tone={tone} data-guest="elsewhere" role="status">
       <span className={s.stamp}>Guest · {session.name}</span>
-      <p className={s.title}>Your guest try is under way.</p>
+      <p className={s.title}>Your guest try is under way</p>
       <p className={s.body}>
         It&apos;s on {g.name}{g.live ? "'s live round" : ""}. A guest plays one game: finish it there, or sign in to play here.
       </p>

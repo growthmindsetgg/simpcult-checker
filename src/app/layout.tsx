@@ -10,7 +10,7 @@ import { Toaster } from "@/components/Toast";
 import { SITE } from "@/lib/config";
 
 /* body text: Inter cut to Latin (+ the few arrows/maths symbols the site uses), weights 400–800,
-   both axes (opsz, wght) and the cv11/ss01/ss03 look features kept: 68KB instead of the full
+   both axes (opsz, wght) and the cv11/ss01/ss03 features kept: 68KB instead of the full
    344KB InterVariable. Cut with fonttools pyftsubset + varLib.instancer from InterVariable 4.x.
    Preloaded: without it the late swap re-laid the page out after first paint on slow phones. */
 const inter = localFont({
@@ -43,14 +43,14 @@ const mono = localFont({
   fallback: ["ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace"],
 });
 
-const NAME = "simp machine";
-const DESCRIPTION = "check in, post, bring alpha. stack SIMP Points and feed them to the machine. the simp cult on monad.";
+const NAME = "Simp Machine";
+const DESCRIPTION = "The official Simp Cult site on Monad. Check in, post about Simp Cult and share alpha to earn SIMP Points, then play them in the casino.";
 /* the link preview (Telegram, X, Discord, WhatsApp): a 1200x630 card whose middle square also reads
    alone, for apps that crop it. Bump the file name when the art changes, so caches fetch it again. */
 const SHARE = {
   title: "Simp Cult: the cult on Monad",
-  description: "Live arena + casino, played for SIMP Points. Check in, post, bring alpha, and feed the machine. Simp Cult on Monad.",
-  image: { url: "/media/og/simpcult-og-v1.jpg", width: 1200, height: 630, alt: "simp cult: his face behind her mask. The heart is his, the mask is hers." },
+  description: "A live arena and casino, played for SIMP Points. Check in, post and share alpha to earn them. Simp Cult on Monad.",
+  image: { url: "/media/og/simpcult-og-v1.jpg", width: 1200, height: 630, alt: "Simp Cult: his face behind her mask. The heart is his, the mask is hers." },
 };
 
 export const metadata: Metadata = {
@@ -81,7 +81,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${inter.variable} ${bodoni.variable} ${mono.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col">
-        <a href="#main" className="skip-link">skip to content</a>
+        <a href="#main" className="skip-link">Skip to content</a>
         <Providers cookie={cookie}>
           <Nav />
           <main id="main" className="flex flex-1 flex-col">{children}</main>

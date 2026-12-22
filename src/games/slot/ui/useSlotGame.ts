@@ -54,14 +54,14 @@ type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; err: Sl
 
 // the machine's voice (research/lore/COPY-IDEAS.md): "aw dangit", never "keep going"
 const LINES = {
-  idle: "let’s go simping.",
-  spinning: ["devotion in progress…", "the reels are simping…"],
-  loss: ["aw dangit.", "aw dangit. the reels didn’t simp back.", "not this time. devotion is a long game.", "the machine is a tourist. you’re not."],
-  small: ["a little devotion, returned."],
-  nice: ["the reels simped back.", "points for the faithful."],
-  big: ["the machine bows to you."],
-  mega: ["the cult is pleased."],
-  breather: ["aw dangit, again. maybe say gsimp and come back tomorrow?", "the machine will be here tomorrow. so will we."],
+  idle: "Let’s go simping.",
+  spinning: ["Devotion in progress…", "The reels are turning…"],
+  loss: ["No match this time.", "Nothing lined up. Devotion is a long game.", "Not this spin.", "No line on that one."],
+  small: ["A little devotion, returned."],
+  nice: ["The reels line up.", "Points for the faithful."],
+  big: ["The machine bows to you."],
+  mega: ["The cult is pleased."],
+  breather: ["No match again. Taking a break is always a good move.", "The machine will still be here tomorrow."],
 } as const;
 
 export const fmt = (n: number) => n.toLocaleString("en-US");
@@ -109,9 +109,9 @@ async function api<T>(url: string, init?: RequestInit): Promise<ApiResult<T>> {
     });
     const data = await r.json().catch(() => ({}));
     if (r.ok) return { ok: true, data: data as T };
-    return { ok: false, status: r.status, err: { code: "server", error: "something went wrong", ...(data as object) } as SlotError };
+    return { ok: false, status: r.status, err: { code: "server", error: "Something went wrong. Try again in a moment.", ...(data as object) } as SlotError };
   } catch {
-    return { ok: false, status: 0, err: { code: "server", error: "you look offline. check your connection." } };
+    return { ok: false, status: 0, err: { code: "server", error: "You seem to be offline. Check your connection and try again." } };
   }
 }
 
@@ -448,10 +448,10 @@ export function useSlotGame({
       if (r.status === 401) setStatus("signedOut");
       else void loadState();
       if (r.err.code === "insufficient") {
-        setSay("out of points. the machine will wait. so will we.");
+        setSay("Not enough points for this spin. Lower the bet or earn more in the portal.");
       } else {
         setSay(LINES.idle);
-        toast.bad("that spin didn’t go through", r.err.error);
+        toast.bad("That spin didn’t go through", r.err.error);
       }
       busy.current = false;
       setSpinning(false);
@@ -499,7 +499,7 @@ export function useSlotGame({
       .catch(() => alive.current && setVerification("fail"));
 
     const won = tierFor(res.totalWin, res.bet);
-    if (res.creditPending) toast.warn("win logged", "your points are queued and will land shortly.");
+    if (res.creditPending) toast.warn("Win recorded", "Your points are queued and will arrive shortly.");
     busy.current = false;
     setSpinning(false);
     casino.controls?.react(won ?? "loss");

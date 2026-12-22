@@ -24,9 +24,9 @@ export function TableBots({ game }: { game: SoloGame }) {
   return (
     <aside className={styles.feed} aria-label="House bots at the other tables">
       <h2 className={styles.head}>
-        At the other tables <em className={styles.tag}>bots</em>
+        At the other tables <em className={styles.tag}>Bots</em>
       </h2>
-      <p className={styles.note}>House bots, so the room&apos;s never empty. They play pretend points: none of yours, and they don&apos;t change your odds.</p>
+      <p className={styles.note}>These are house bots playing pretend points. They never use your points or change your odds.</p>
       <ul className={styles.list} aria-live="polite">
         {plays.map((p) => (
           <li key={`${p.at}-${p.bot.id}`} className={styles.row}>
@@ -35,10 +35,10 @@ export function TableBots({ game }: { game: SoloGame }) {
             </span>
             <span className={styles.who}>
               <span>
-                {p.bot.name} <em className={styles.tag}>bot</em>
+                {p.bot.name} <em className={styles.tag}>Bot</em>
               </span>
               <span className={styles.what}>
-                {p.stake} pts · {p.text}
+                {p.stake} points · {p.text}
               </span>
             </span>
             <span className={p.net > 0 ? styles.up : p.net < 0 ? styles.down : styles.even}>{p.net > 0 ? `+${p.net}` : p.net === 0 ? "±0" : p.net}</span>

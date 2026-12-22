@@ -49,8 +49,8 @@
 }
 .heroEyebrow {
   display: block;
-  margin-bottom: 14px;
-  max-width: 34ch;
+  margin-bottom: 12px;
+  max-width: 36ch;
   line-height: 1.5;
   color: var(--gold-hi);
   text-shadow: 0 1px 12px rgb(12 4 44 / 0.8);
@@ -61,15 +61,15 @@
   }
 }
 .heroTitle {
-  max-width: 9ch;
+  max-width: 10ch;
   font-family: var(--display);
   /* Chrome drops Bodoni Moda's hairlines on big glyphs (2x screens) above roughly
      opsz 30 ("lct's"); 24 keeps them, checked at 1x and 2x */
   font-variation-settings: "opsz" 24;
   font-size: var(--fs-h1); /* the one h1 token */
-  font-weight: 500;
-  line-height: 0.9;
-  letter-spacing: -0.045em;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.024em;
   color: var(--text);
   /* no entrance on the hero copy. it is the first paint (and the LCP), and an
      opacity-from-0 entrance on a delay was held at 0 while hydration and the 3D
@@ -79,9 +79,9 @@
 }
 .heroLead {
   margin-top: 20px;
-  max-width: 40ch;
-  font-size: clamp(16px, 1.3vw, 18.5px);
-  line-height: 1.55;
+  max-width: 44ch;
+  font-size: clamp(17px, 1.35vw, 19px);
+  line-height: 1.6;
   color: var(--text-2);
   text-wrap: pretty;
 }
@@ -94,10 +94,9 @@
 }
 .quietCta {
   padding-block: 10px;
-  font-family: var(--display);
-  font-style: italic;
-  font-size: 18px;
-  font-weight: 500;
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 600;
   color: var(--gold-hi);
   text-decoration: underline;
   text-decoration-thickness: 1px;
@@ -121,10 +120,9 @@
   gap: 6px;
   min-height: 44px;
   padding: 10px 2px;
-  font: 500 12px/1 var(--font-mono, ui-monospace, monospace);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: rgb(246 220 149 / 0.72);
+  font: 500 14px/1 var(--font-sans);
+  letter-spacing: 0;
+  color: rgb(246 220 149 / 0.85);
   transition: color 0.2s ease;
 }
 .toggle3d span {
@@ -246,9 +244,17 @@
 }
 
 /* ═══ shared ═══════════════════════════════════════════════════ */
-/* the tracked label that stands in for a section headline (only two Bodoni headlines on this page) */
-.label {
-  color: var(--monad-text);
+/* every section opens with a real headline in the same size */
+.sectionTitle {
+  max-width: 18ch;
+  font-family: var(--display);
+  font-variation-settings: "opsz" 24;
+  font-size: clamp(34px, 3.9vw, 54px);
+  font-weight: 600;
+  line-height: 1.06;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  text-wrap: balance;
 }
 
 /* ═══ earn: night band, three slips dealt across the counter ═══ */
@@ -269,7 +275,7 @@
     align-items: end;
     column-gap: 48px;
   }
-  .earnHead > .label {
+  .earnHead > .sectionTitle {
     grid-column: 1 / -1;
   }
   .earnLink {
@@ -278,20 +284,20 @@
   }
 }
 .earnLead {
-  max-width: 34ch;
-  font-size: clamp(21px, 2vw, 28px);
-  line-height: 1.32;
-  letter-spacing: -0.015em;
-  color: var(--text);
+  max-width: 56ch;
+  font-size: var(--fs-lead);
+  line-height: 1.6;
+  color: var(--text-2);
   text-wrap: pretty;
 }
 .earnLink {
-  font-size: 15px;
+  font-size: 16px;
+  font-weight: 600;
 }
 .earnNote {
-  font-size: 15px;
-  line-height: 1.5;
-  color: var(--text-2);
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--gold-hi);
 }
 @media (min-width: 900px) {
   .earnNote {
@@ -362,33 +368,30 @@
 }
 .ticketSerial {
   font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 14px;
+  font-weight: 600;
   color: var(--paper-ink-2);
 }
 .ticketTitle {
   margin-top: 8px;
   font-family: var(--display);
   font-variation-settings: "opsz" 24;
-  font-size: clamp(32px, 3vw, 42px);
+  font-size: clamp(30px, 2.7vw, 38px);
   font-weight: 600;
-  font-style: italic;
-  line-height: 1;
-  letter-spacing: -0.03em;
+  line-height: 1.08;
+  letter-spacing: -0.018em;
 }
 .ledger {
   margin-top: 18px;
   display: grid;
-  gap: 9px;
+  gap: 10px;
   max-width: 340px;
 }
 .ledger > div {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  font-size: 14px;
+  font-size: 15px;
 }
 .ledger > div::after {
   content: "";
@@ -399,9 +402,8 @@
 }
 .ledger dd {
   order: 2;
-  font-family: var(--font-mono), monospace;
-  font-size: 14.5px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
 .ticketStub {
@@ -416,10 +418,8 @@
   writing-mode: vertical-rl;
   rotate: 180deg;
   font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--paper-ink-2);
 }
 /* stamped across the tear line, the way a tired cashier would */
@@ -439,10 +439,9 @@
     inset 0 0 0 3px var(--paper),
     inset 0 0 0 4px var(--paper-red);
   color: var(--paper-red);
-  font-family: var(--display);
-  font-style: italic;
+  font-family: var(--font-sans);
   font-weight: 700;
-  font-size: 14px;
+  font-size: 13px;
   rotate: 14deg;
   opacity: 0.85;
   mix-blend-mode: multiply;
@@ -470,22 +469,22 @@
 }
 .ticketNote {
   margin-top: 10px;
-  max-width: 30ch;
-  font-size: 14px;
-  line-height: 1.5;
+  max-width: 36ch;
+  font-size: 15px;
+  line-height: 1.55;
   color: var(--paper-ink-2);
 }
 .ticketBig {
   margin-top: 14px;
-  font-family: var(--font-mono), monospace;
-  font-size: 28px;
-  font-weight: 650;
+  font-family: var(--font-sans);
+  font-size: 30px;
+  font-weight: 700;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
 .ticketBig small {
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 500;
   letter-spacing: 0;
   color: var(--paper-ink-2);
@@ -520,29 +519,26 @@
 }
 .plaqueKicker {
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
   color: #3a2408;
 }
 .plaqueTitle {
   margin-top: 8px;
   font-family: var(--display);
   font-variation-settings: "opsz" 24;
-  font-size: clamp(28px, 2.4vw, 34px);
+  font-size: clamp(30px, 2.5vw, 36px);
   font-weight: 600;
-  line-height: 1;
-  letter-spacing: -0.025em;
+  line-height: 1.08;
+  letter-spacing: -0.018em;
 }
 .plaqueNote {
   margin-top: 10px;
   max-width: 34ch;
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: 15px;
+  line-height: 1.55;
 }
 .plaqueNote b {
-  font-family: var(--font-mono), monospace;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
@@ -616,16 +612,15 @@
 .cardTitle {
   font-family: var(--display);
   font-variation-settings: "opsz" 24;
-  font-style: italic;
-  font-size: clamp(28px, 2.6vw, 36px); /* printed card title, not a section headline */
+  font-size: clamp(32px, 3.4vw, 46px);
   font-weight: 600;
-  line-height: 1;
-  letter-spacing: -0.03em;
+  line-height: 1.08;
+  letter-spacing: -0.018em;
 }
 .cardLead {
-  max-width: 36ch;
-  font-size: 15.5px;
-  line-height: 1.55;
+  max-width: 40ch;
+  font-size: 16px;
+  line-height: 1.6;
   color: var(--paper-ink-2);
   text-wrap: pretty;
 }
@@ -661,15 +656,15 @@
 .cardLabel {
   display: block;
   margin-bottom: 6px;
-  color: var(--paper-ink-2);
+  color: var(--paper-ink);
 }
 .split > div + div {
   border-top: 1px solid rgba(43, 19, 32, 0.14);
 }
 .splitRow {
   display: grid;
-  gap: 4px;
-  padding-block: 14px;
+  gap: 6px;
+  padding-block: 16px;
 }
 .splitRow dt {
   display: flex;
@@ -677,11 +672,10 @@
   gap: 10px;
 }
 .splitName {
-  font-family: var(--display);
-  font-variation-settings: "opsz" 24;
-  font-size: 21px;
-  font-weight: 600;
-  letter-spacing: -0.015em;
+  font-family: var(--font-sans);
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
   white-space: nowrap;
 }
 .splitLeader {
@@ -693,10 +687,10 @@
 .splitNum {
   font-family: var(--display);
   font-variation-settings: "opsz" 24;
-  font-size: clamp(40px, 4.2vw, 56px);
-  font-weight: 500;
-  line-height: 0.9;
-  letter-spacing: -0.045em;
+  font-size: clamp(38px, 3.8vw, 50px);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
   font-variant-numeric: lining-nums tabular-nums;
   color: var(--paper-ink);
 }
@@ -706,16 +700,16 @@
   letter-spacing: 0;
 }
 .splitRow dd {
-  max-width: 40ch;
-  font-size: 14.5px;
-  line-height: 1.5;
+  max-width: 46ch;
+  font-size: 15px;
+  line-height: 1.55;
   color: var(--paper-ink-2);
   text-wrap: pretty;
 }
 
 .seasonCopy {
   max-width: 42ch;
-  margin-top: 14px;
+  margin-top: 10px;
   font-size: 15px;
   line-height: 1.6;
   color: var(--paper-ink-2);
@@ -778,9 +772,9 @@
   border: 1px dashed rgba(43, 19, 32, 0.45);
 }
 .chipVal {
-  font-family: var(--font-mono), monospace;
-  font-size: 12px;
-  font-weight: 500;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--paper-ink);
   white-space: nowrap;
@@ -788,27 +782,22 @@
 .chipSeason {
   margin-top: -4px;
   font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--paper-ink-2);
 }
 .wink {
   margin-top: 30px;
   padding-top: 22px;
   border-top: 1px solid rgba(43, 19, 32, 0.18);
-  font-family: var(--display);
-  font-variation-settings: "opsz" 18;
-  font-style: italic;
-  font-size: 18px;
+  font-size: 16px;
   text-align: center;
   color: var(--paper-ink-2);
 }
 
 /* ═══ lore: one compact strip on Monad purple ══════════════════ */
 .lore {
-  padding-block: clamp(44px, 5vw, 72px);
+  padding-block: clamp(56px, 5.6vw, 88px);
 }
 .loreGrid {
   display: grid;
@@ -825,14 +814,14 @@
   display: grid;
   align-content: start;
 }
-.loreLabel {
-  color: #ffffff;
+.loreTitle {
+  font-size: clamp(30px, 3vw, 42px);
 }
 .loreLead {
-  max-width: 34ch;
+  max-width: 38ch;
   margin-top: 14px;
   font-size: 16px;
-  line-height: 1.55;
+  line-height: 1.6;
   color: #ffffff;
   text-wrap: pretty;
 }
@@ -858,15 +847,15 @@
   font-family: var(--display);
   font-variation-settings: "opsz" 24;
   font-size: 30px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.015em;
   font-variant-numeric: lining-nums;
   color: #ffffff;
 }
 .yearText {
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: 15px;
+  line-height: 1.55;
   color: #ffffff;
   text-wrap: pretty;
 }
@@ -890,13 +879,13 @@
   }
 }
 .wallTitle {
-  max-width: 11ch;
+  max-width: 12ch;
   font-family: var(--display);
   font-variation-settings: "opsz" 24;
-  font-size: clamp(40px, 5.2vw, 76px);
-  font-weight: 500;
-  line-height: 0.94;
-  letter-spacing: -0.04em;
+  font-size: clamp(34px, 3.9vw, 54px);
+  font-weight: 600;
+  line-height: 1.06;
+  letter-spacing: -0.02em;
   color: var(--lav-ink);
   text-wrap: balance;
 }
@@ -906,9 +895,9 @@
   padding-bottom: 6px;
 }
 .wallLead {
-  max-width: 40ch;
-  font-size: 16.5px;
-  line-height: 1.55;
+  max-width: 44ch;
+  font-size: 17px;
+  line-height: 1.6;
   color: var(--lav-ink-2);
   text-wrap: pretty;
 }
@@ -916,7 +905,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px 22px;
-  font-size: 15px;
+  font-size: 16px;
 }
 @media (pointer: coarse) {
   /* each link's 44px target (.tap) needs its own row: no overlapping hit areas */
@@ -975,13 +964,9 @@
 }
 
 @media (max-width: 639px) {
-  /* seven columns at phone width: the labels lose their tracking, never their letters */
-  .chipSeason {
-    letter-spacing: 0.02em;
-  }
+  /* seven columns at phone width: the figures close up a little, never lose a letter */
   .chipVal {
-    font-size: 12px;
-    letter-spacing: -0.04em;
+    letter-spacing: -0.03em;
   }
 }
 

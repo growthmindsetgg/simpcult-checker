@@ -23,7 +23,7 @@ export const isFace = (id: SymbolId) => FACE_IDS.includes(id);
 
 /** display label overrides for pay rules whose config label still says "founder" */
 export const RULE_LABELS: Partial<Record<string, string>> = {
-  "any-founder": "any 3 faces",
+  "any-founder": "Any 3 faces",
 };
 
 export type Faces = {

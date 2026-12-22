@@ -19,6 +19,7 @@
  *
  * Renders nothing outside a fight's show (and always for the Derby).
  */
+import { sentence } from "@/lib/sentence";
 import { useState } from "react";
 import { BOOST, type BoostView } from "../live/boost";
 import s from "./boostPanel.module.css";
@@ -52,12 +53,12 @@ export function BoostPanel({ view, boosting, message, onBoost, demo = false }: B
           </svg>
           Power boost
         </h2>
-        <span className={s.hint}>{open ? view.note : "powers up a fighter on screen for everyone watching"}</span>
+        <span className={s.hint}>{open ? sentence(view.note) : "Powers up a fighter on screen for everyone watching"}</span>
       </div>
 
       {!open ? (
         <p className={s.note} role="status">
-          {view.note}
+          {sentence(view.note)}
         </p>
       ) : chosen ? (
         <div className={s.confirm} data-corner={chosen.corner} role="group" aria-label={`Confirm the boost for ${chosen.name}`}>
@@ -71,7 +72,7 @@ export function BoostPanel({ view, boosting, message, onBoost, demo = false }: B
           </p>
           {chosen.why ? (
             <p className={s.why} role="status">
-              {chosen.why}
+              {sentence(chosen.why)}
             </p>
           ) : null}
           <div className={s.actions}>
@@ -84,10 +85,10 @@ export function BoostPanel({ view, boosting, message, onBoost, demo = false }: B
                 if (ok) setConfirming(-1);
               }}
             >
-              {boosting === chosen.pick ? "boosting…" : `confirm boost · ${fmt(chosen.cost)}`}
+              {boosting === chosen.pick ? "Boosting…" : `Confirm boost · ${fmt(chosen.cost)}`}
             </button>
             <button type="button" className={`btn btn-ghost ${s.back}`} disabled={busy} onClick={() => setConfirming(-1)}>
-              back
+              Back
             </button>
           </div>
         </div>
@@ -107,13 +108,13 @@ export function BoostPanel({ view, boosting, message, onBoost, demo = false }: B
               >
                 <span className={s.cornerTag}>{o.corner}</span>
                 <span className={s.cornerName}>{o.name}</span>
-                <span className={s.cost}>{o.why ? "can't boost" : `boost · ${fmt(o.cost)} pts`}</span>
+                <span className={s.cost}>{o.why ? "Can't boost" : `Boost · ${fmt(o.cost)} points`}</span>
                 {o.why ? (
                   <span className={s.cornerWhy} id={`boost-why-${o.pick}`}>
-                    {o.why}
+                    {sentence(o.why)}
                   </span>
                 ) : (
-                  <span className={s.cornerWhy}>you have {fmt(o.own)} on them</span>
+                  <span className={s.cornerWhy}>You have {fmt(o.own)} on this fighter</span>
                 )}
               </button>
             ))}
@@ -124,7 +125,7 @@ export function BoostPanel({ view, boosting, message, onBoost, demo = false }: B
 
       {message ? (
         <p className={s.message} data-ok={message.ok ? "1" : undefined} role="status" aria-live="polite">
-          {message.text}
+          {sentence(message.text)}
         </p>
       ) : null}
     </section>

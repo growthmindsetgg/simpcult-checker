@@ -1,5 +1,6 @@
 "use client";
 
+import { sentence } from "@/lib/sentence";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { createPortal } from "react-dom";
@@ -131,7 +132,7 @@ export function SlotGame() {
 
       <Hud game={game} stage={stageExpected} onOpen={setDrawer} on3D={on3D} />
 
-      <Sheet open={drawer === "paytable"} title="The pay card" onClose={() => setDrawer(null)}>
+      <Sheet open={drawer === "paytable"} title="Payouts" onClose={() => setDrawer(null)}>
         <Paytable art={game.art} bet={game.bet} />
       </Sheet>
       <Sheet open={drawer === "fairness"} title="Check every spin" onClose={() => setDrawer(null)}>
@@ -149,7 +150,7 @@ export function SlotGame() {
       </Sheet>
 
       <p className={styles.credits}>
-        {game.credits.length > 0 && <>Art: {game.credits.join(". ")}. </>}
+        {game.credits.length > 0 && <>Art: {sentence(game.credits.join(". "))}. </>}
         Not affiliated with Monad or the Monad Foundation.
       </p>
     </div>
@@ -194,12 +195,12 @@ function Hud({
       <div className={styles.voiceSlot} data-stage={stage || undefined}>
         {stage && (
           <p className={styles.hudVoice} role="status" aria-live="polite" data-quiet={!!game.banner || undefined}>
-            {game.say}
+            {sentence(game.say)}
           </p>
         )}
         {game.banner && (
           <div className={styles.banner} key={`banner-${game.banner.key}`} data-testid="slot-banner" data-tier={game.banner.tier}>
-            <span className={styles.bannerTitle}>{game.banner.tier === "mega" ? "mega simp" : "the machine bows"}</span>
+            <span className={styles.bannerTitle}>{game.banner.tier === "mega" ? "Mega win" : "Big win"}</span>
             <span className={styles.bannerAmount}>+{fmt(game.banner.amount)}</span>
           </div>
         )}
@@ -210,18 +211,18 @@ function Hud({
         {guestCard ? (
           guestCard
         ) : signedOut ? (
-          <GuestOffer tone="paper" title="Take a seat, simp." what="spin" lead="Sign in to play: spins use SIMP Points you earn by checking in and posting." />
+          <GuestOffer tone="paper" title="Take a seat" what="spin" lead="Sign in to play: spins use SIMP Points you earn by checking in and posting." />
         ) : status === "error" ? (
           <Slip
             stamp="Back soon"
-            title="The machine is warming up."
+            title="The Simp Machine isn’t available right now"
             action={
               <button type="button" className="btn btn-ghost btn-on-paper btn-sm" onClick={game.retry}>
                 Try again
               </button>
             }
           >
-            The lights are on, the ledger isn’t answering yet. Give it a minute.
+            We couldn’t load your points. Please try again in a minute.
           </Slip>
         ) : (
           <div className={styles.plaque}>
@@ -246,13 +247,13 @@ function Hud({
         <div className={styles.console}>
           {signedOut || status === "error" || broke ? null : (
             <>
-              <div className={styles.bet} role="group" aria-label="points per spin">
+              <div className={styles.bet} role="group" aria-label="Points per spin">
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm btn-icon"
                   onClick={() => game.changeBet(-1)}
                   disabled={spinning || bet === BET_STEPS[0]}
-                  aria-label="fewer points per spin"
+                  aria-label="Fewer points per spin"
                 >
                   <BetGlyph />
                 </button>
@@ -265,7 +266,7 @@ function Hud({
                   className="btn btn-ghost btn-sm btn-icon"
                   onClick={() => game.changeBet(1)}
                   disabled={spinning || bet === BET_STEPS[BET_STEPS.length - 1]}
-                  aria-label="more points per spin"
+                  aria-label="More points per spin"
                 >
                   <BetGlyph plus />
                 </button>
@@ -289,7 +290,7 @@ function Hud({
           {/* v0.6: the rules popup, open on its own the first time (components/RulesGate.tsx) */}
           <RulesGate game="slot" />
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpen("paytable")}>
-            Pay card
+            Payouts
           </button>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpen("fairness")}>
             Fairness
@@ -301,7 +302,7 @@ function Hud({
             className="btn btn-ghost btn-sm btn-icon"
             onClick={game.toggleMute}
             aria-pressed={game.muted}
-            aria-label={game.muted ? "turn sound on" : "mute sound"}
+            aria-label={game.muted ? "Turn sound on" : "Mute sound"}
           >
             <SpeakerIcon muted={game.muted} />
           </button>
@@ -410,7 +411,7 @@ function Sheet({ open, title, onClose, children }: { open: boolean; title: strin
       <div ref={ref} className={styles.sheet} data-open={open} role="dialog" aria-modal="true" aria-label={title} inert={!open}>
         <div className={styles.sheetHead}>
           <h2 className={styles.sheetTitle}>{title}</h2>
-          <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={onClose} aria-label="close">
+          <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={onClose} aria-label="Close">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
               <path d="M6 6l12 12M18 6L6 18" />
             </svg>
@@ -423,7 +424,7 @@ function Sheet({ open, title, onClose, children }: { open: boolean; title: strin
   );
 }
 
-/** − / + drawn, not typed: the display face's italic minus and plus sit off-centre in a square key */
+/** − / + drawn, not typed: a typed minus and plus sit off-centre in a square key */
 function BetGlyph({ plus = false }: { plus?: boolean }) {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>

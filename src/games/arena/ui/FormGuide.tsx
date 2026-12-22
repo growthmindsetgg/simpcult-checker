@@ -13,6 +13,7 @@
  *  - Moncock Fight: the original tale of the tape, unchanged.
  * Profiles (../profiles.ts) are character; only rating × condition sets a chance.
  */
+import { sentence } from "@/lib/sentence";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { DERBY_V4 } from "../config";
 import type { Lineup } from "../engine";
@@ -89,24 +90,24 @@ export function ago(ms: number | null) {
   return `${h} h${m % 60 ? ` ${m % 60} min` : ""} ago`;
 }
 
-const REST: Record<RestState, string> = { fresh: "fresh", rested: "rested", "back-to-back": "back-to-back" };
+const REST: Record<RestState, string> = { fresh: "Fresh", rested: "Rested", "back-to-back": "Back-to-back" };
 
 export function restText(e: FormEntry, unit: string) {
-  if (e.rest.roundsOff === null) return `fresh · no ${unit} in the last 4 h`;
-  if (e.rest.roundsOff === 0) return `back-to-back · ${unit === "fight" ? "fought" : "raced"} the last round, ${ago(e.rest.lastAgo)}`;
+  if (e.rest.roundsOff === null) return `Fresh · no ${unit} in the last 4 h`;
+  if (e.rest.roundsOff === 0) return `Back-to-back · ${unit === "fight" ? "fought" : "raced"} the last round, ${ago(e.rest.lastAgo)}`;
   return `${REST[e.rest.state]} · last ${unit} ${ago(e.rest.lastAgo)}, ${e.rest.roundsOff} round${e.rest.roundsOff === 1 ? "" : "s"} off`;
 }
 
 function record(e: FormEntry, race: boolean) {
-  if (!e.starts) return "no starts";
+  if (!e.starts) return "No starts";
   return race ? `${e.wins} win${e.wins === 1 ? "" : "s"} from ${e.starts}` : `${e.wins}–${e.starts - e.wins}`;
 }
 
 function streakText(e: FormEntry, race: boolean) {
   if (!e.starts) return "—";
-  if (e.streak > 0) return e.streak === 1 ? "won last time" : `won ${e.streak} in a row`;
+  if (e.streak > 0) return e.streak === 1 ? "Won last time" : `Won ${e.streak} in a row`;
   const n = -e.streak;
-  return race ? `${n} run${n === 1 ? "" : "s"} without a win` : n === 1 ? "lost last time" : `lost ${n} in a row`;
+  return race ? `${n} run${n === 1 ? "" : "s"} without a win` : n === 1 ? "Lost last time" : `Lost ${n} in a row`;
 }
 
 const ord = (n: number) => `${n}${n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th"}`;
@@ -117,7 +118,7 @@ const ord = (n: number) => `${n}${n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "r
  */
 export function cardLine(e: FormEntry | undefined, race: boolean) {
   if (!e) return null;
-  const rec = !e.starts ? "new" : race ? `${e.wins}/${e.starts} wins` : `${e.wins}–${e.starts - e.wins}`;
+  const rec = !e.starts ? "New" : race ? `${e.wins}/${e.starts} wins` : `${e.wins}–${e.starts - e.wins}`;
   const spec = e.specialty ? { spec: `${e.specialty.label} · ${e.specialty.short}`, specLine: e.specialty.line } : {};
   return { rec, rest: REST[e.rest.state] as string, state: e.rest.state, ...spec };
 }
@@ -129,8 +130,8 @@ const sameWord = (a: string, b: string | undefined) => !!b && a.trim().toLowerCa
 function Specialty({ e, s, c }: { e: FormEntry; s: SpecialtyNote; c?: string }) {
   const parts = [
     { k: "ko", label: "KO", v: s.wins.ko },
-    { k: "pin", label: "pin", v: s.wins.pin },
-    { k: "decision", label: "decision", v: s.wins.decision },
+    { k: "pin", label: "Pin", v: s.wins.pin },
+    { k: "decision", label: "Decision", v: s.wins.decision },
   ] as const;
   return (
     <div className={f.specCard} style={{ ["--c" as string]: c }}>
@@ -139,13 +140,13 @@ function Specialty({ e, s, c }: { e: FormEntry; s: SpecialtyNote; c?: string }) 
         <strong className={f.specLabel}>{s.label}</strong>
       </div>
       <p className={f.specLine}>{s.line}</p>
-      <div className={f.specBar} role="img" aria-label={`when ${e.name} wins: KO ${s.wins.ko}%, pin ${s.wins.pin}%, decision ${s.wins.decision}%`}>
+      <div className={f.specBar} role="img" aria-label={`When ${e.name} wins: KO ${s.wins.ko}%, pin ${s.wins.pin}%, decision ${s.wins.decision}%`}>
         {parts.map((p) => (
           <i key={p.k} data-k={p.k} style={{ width: `${p.v}%` }} />
         ))}
       </div>
       <div className={f.specWins}>
-        <span>when it wins:</span>
+        <span>When it wins:</span>
         {parts.map((p) => (
           <span key={p.k} data-k={p.k}>
             <b>{p.v}%</b> {p.label}
@@ -157,14 +158,14 @@ function Specialty({ e, s, c }: { e: FormEntry; s: SpecialtyNote; c?: string }) 
 }
 
 function Chips({ e, race }: { e: FormEntry; race: boolean }) {
-  if (!e.last.length) return <span className={f.dim}>no recent starts</span>;
+  if (!e.last.length) return <span className={f.dim}>No recent starts</span>;
   return (
     <span className={f.chips}>
       {e.last.map((r) => {
         const won = r.place === 1;
         const label = race
           ? `${ord(r.place)} of ${r.of}, ${ago(r.ago)} (${pct(r.chance)} chance going in)`
-          : `${won ? "beat" : "lost to"} ${r.vs}${r.how ? ` · ${r.how}` : ""}, ${ago(r.ago)} (${pct(r.chance)} chance going in)`;
+          : `${won ? "Beat" : "Lost to"} ${r.vs}${r.how ? ` · ${r.how}` : ""}, ${ago(r.ago)} (${pct(r.chance)} chance going in)`;
         return (
           <span key={r.slot} className={f.chip} data-won={won ? "1" : undefined} data-place={race ? Math.min(r.place, 4) : undefined} title={label} aria-label={label}>
             {race ? r.place : won ? "W" : "L"}
@@ -192,27 +193,27 @@ function Tape({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
   const better = (x: number | null, y: number | null, hi = true): [boolean, boolean] =>
     x === null || y === null || x === y ? [false, false] : hi ? [x > y, y > x] : [x < y, y < x];
   const rows: { label: string; v: [ReactNode, ReactNode]; win?: [boolean, boolean]; group?: string }[] = [
-    { group: "what sets the odds", label: "win chance", v: [pct(a.chance), pct(b.chance)], win: better(a.chance, b.chance) },
-    { label: "pays", v: [`×${a.multiplier.toFixed(2)}`, `×${b.multiplier.toFixed(2)}`] },
-    { label: "rating", v: [a.rating, b.rating], win: better(a.rating, b.rating) },
-    { label: "condition this round", v: [conditionText(a.condition), conditionText(b.condition)], win: better(a.condition, b.condition) },
-    { group: `history · last ${guide.window.rounds} fights`, label: "record", v: [record(a, false), record(b, false)], win: better(a.starts ? a.wins / a.starts : null, b.starts ? b.wins / b.starts : null) },
-    { label: "last 6 (newest first)", v: [<Chips key="a" e={a} race={false} />, <Chips key="b" e={b} race={false} />] },
-    { label: "streak", v: [streakText(a, false), streakText(b, false)] },
-    { label: "rest", v: [restText(a, "fight"), restText(b, "fight")] },
-    { label: "knockdowns scored · taken", v: [a.fight ? `${a.fight.kdFor} · ${a.fight.kdAgainst}` : "—", b.fight ? `${b.fight.kdFor} · ${b.fight.kdAgainst}` : "—"] },
+    { group: "What sets the odds", label: "Win chance", v: [pct(a.chance), pct(b.chance)], win: better(a.chance, b.chance) },
+    { label: "Pays", v: [`×${a.multiplier.toFixed(2)}`, `×${b.multiplier.toFixed(2)}`] },
+    { label: "Rating", v: [a.rating, b.rating], win: better(a.rating, b.rating) },
+    { label: "Condition this round", v: [conditionText(a.condition), conditionText(b.condition)], win: better(a.condition, b.condition) },
+    { group: `History · last ${guide.window.rounds} fights`, label: "Record", v: [record(a, false), record(b, false)], win: better(a.starts ? a.wins / a.starts : null, b.starts ? b.wins / b.starts : null) },
+    { label: "Last 6 (newest first)", v: [<Chips key="a" e={a} race={false} />, <Chips key="b" e={b} race={false} />] },
+    { label: "Streak", v: [streakText(a, false), streakText(b, false)] },
+    { label: "Rest", v: [restText(a, "fight"), restText(b, "fight")] },
+    { label: "Knockdowns scored · taken", v: [a.fight ? `${a.fight.kdFor} · ${a.fight.kdAgainst}` : "—", b.fight ? `${b.fight.kdFor} · ${b.fight.kdAgainst}` : "—"] },
     {
-      label: "punches landed",
+      label: "Punches landed",
       v: [a.fight?.accuracy == null ? "—" : pct(a.fight.accuracy), b.fight?.accuracy == null ? "—" : pct(b.fight.accuracy)],
       win: better(a.fight?.accuracy ?? null, b.fight?.accuracy ?? null),
     },
     {
-      label: "damage per fight",
+      label: "Damage per fight",
       v: [a.fight?.dmgPerFight == null ? "—" : Math.round(a.fight.dmgPerFight), b.fight?.dmgPerFight == null ? "—" : Math.round(b.fight.dmgPerFight)],
       win: better(a.fight?.dmgPerFight ?? null, b.fight?.dmgPerFight ?? null),
     },
-    { label: "wins by", v: [finishes(a), finishes(b)] },
-    { label: "upset wins", v: [a.upsets || "—", b.upsets || "—"] },
+    { label: "Wins by", v: [finishes(a), finishes(b)] },
+    { label: "Upset wins", v: [a.upsets || "—", b.upsets || "—"] },
   ];
   const h = guide.h2h;
   return (
@@ -239,8 +240,8 @@ function Tape({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
       <p className={f.h2h}>
         <strong>Head to head:</strong>{" "}
         {!h || !h.meetings
-          ? "they haven't met in the last 4 hours."
-          : `${h.wins[0] === h.wins[1] ? `level at ${h.wins[0]}–${h.wins[1]}` : `${h.wins[0] > h.wins[1] ? a.name : b.name} leads ${Math.max(...h.wins)}–${Math.min(...h.wins)}`} in ${h.meetings} meeting${h.meetings === 1 ? "" : "s"}. last time: ${[a.name, b.name][h.last[0].winner]} won${h.last[0].how ? ` by ${h.last[0].how}` : ""}, ${ago(h.last[0].ago)}.`}
+          ? "They haven't met in the last 4 hours."
+          : `${h.wins[0] === h.wins[1] ? `Level at ${h.wins[0]}–${h.wins[1]}` : `${h.wins[0] > h.wins[1] ? a.name : b.name} leads ${Math.max(...h.wins)}–${Math.min(...h.wins)}`} in ${h.meetings} meeting${h.meetings === 1 ? "" : "s"}. last time: ${[a.name, b.name][h.last[0].winner]} won${h.last[0].how ? ` by ${h.last[0].how}` : ""}, ${ago(h.last[0].ago)}.`}
       </p>
       <FootNote guide={guide} unit="fight" />
     </div>
@@ -322,26 +323,26 @@ function Bio({ e, p, c }: { e: FormEntry; p: FighterProfile | null; c?: string }
     <div className={f.bio} style={{ ["--c" as string]: c }}>
       <div className={f.bioHead}>
         <strong>{e.name}</strong>
-        {p ? <span className={f.dim}>{`${p.type} · ${p.stance}`}</span> : null}
+        {p ? <span className={f.dim}>{`${sentence(p.type)} · ${p.stance}`}</span> : null}
       </div>
       {p ? (
         <>
           <ul className={f.traits}>
             {p.strengths.map((s) => (
               <li key={s} data-t="plus">
-                {s}
+                {sentence(s)}
               </li>
             ))}
             {p.weaknesses.map((s) => (
               <li key={s} data-t="minus">
-                {s}
+                {sentence(s)}
               </li>
             ))}
           </ul>
           <p className={f.blurb}>{p.blurb}</p>
         </>
       ) : (
-        <p className={f.dim}>no profile yet</p>
+        <p className={f.dim}>No profile yet</p>
       )}
     </div>
   );
@@ -353,7 +354,7 @@ function FightLog({ e, c }: { e: FormEntry; c?: string }) {
     <div className={f.log} style={{ ["--c" as string]: c }}>
       <div className={f.logHead}>{e.name}</div>
       {!e.last.length ? (
-        <p className={f.dim}>no fights in the last 4 hours</p>
+        <p className={f.dim}>No fights in the last 4 hours</p>
       ) : (
         <ol className={f.logList}>
           {e.last.map((r: FormResult) => {
@@ -366,7 +367,7 @@ function FightLog({ e, c }: { e: FormEntry; c?: string }) {
                 </span>
                 <span className={f.logText}>
                   <span>
-                    {won ? "beat" : "lost to"} {r.vs}
+                    {won ? "Beat" : "Lost to"} {r.vs}
                   </span>
                   <span className={f.dim}>{[r.how, story, `${whole(r.chance)} going in`, ago(r.ago)].filter(Boolean).join(" · ")}</span>
                 </span>
@@ -392,19 +393,19 @@ function FightCard({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
   const decides =
     guide.matchup?.decides ?? `Power today (rating × condition): ${Math.round(a.rating * a.condition)} to ${Math.round(b.rating * b.condition)}, so ${a.name} ${pct(a.chance)}, ${b.name} ${pct(b.chance)}.`;
   const rows: { label: string; v: [ReactNode, ReactNode]; win?: [boolean, boolean] }[] = [
-    { label: "record", v: [record(a, false), record(b, false)], win: better(a.rates?.win, b.rates?.win) },
-    { label: "streak", v: [streakText(a, false), streakText(b, false)] },
-    { label: "as favourite", v: [split(a.rates?.asFav), split(b.rates?.asFav)] },
-    { label: "upsets as the outsider", v: [split(a.rates?.asDog), split(b.rates?.asDog)] },
-    { label: "wins by", v: [finishes(a), finishes(b)] },
-    { label: "knockdowns scored · taken", v: [a.fight ? `${a.fight.kdFor} · ${a.fight.kdAgainst}` : "—", b.fight ? `${b.fight.kdFor} · ${b.fight.kdAgainst}` : "—"] },
-    { label: "first knockdown, on average", v: [A?.firstKdRound == null ? "—" : `round ${one(A.firstKdRound)}`, B?.firstKdRound == null ? "—" : `round ${one(B.firstKdRound)}`] },
+    { label: "Record", v: [record(a, false), record(b, false)], win: better(a.rates?.win, b.rates?.win) },
+    { label: "Streak", v: [streakText(a, false), streakText(b, false)] },
+    { label: "As favourite", v: [split(a.rates?.asFav), split(b.rates?.asFav)] },
+    { label: "Upsets as the outsider", v: [split(a.rates?.asDog), split(b.rates?.asDog)] },
+    { label: "Wins by", v: [finishes(a), finishes(b)] },
+    { label: "Knockdowns scored · taken", v: [a.fight ? `${a.fight.kdFor} · ${a.fight.kdAgainst}` : "—", b.fight ? `${b.fight.kdFor} · ${b.fight.kdAgainst}` : "—"] },
+    { label: "First knockdown, on average", v: [A?.firstKdRound == null ? "—" : `Round ${one(A.firstKdRound)}`, B?.firstKdRound == null ? "—" : `Round ${one(B.firstKdRound)}`] },
     {
-      label: "damage by round",
+      label: "Damage by round",
       v: [A?.byRound ? A.byRound.map(whole).join(" · ") : "—", B?.byRound ? B.byRound.map(whole).join(" · ") : "—"],
     },
-    { label: "won off the canvas", v: [A ? A.offTheCanvas || "—" : "—", B ? B.offTheCanvas || "—" : "—"] },
-    { label: "rest", v: [restText(a, "fight"), restText(b, "fight")] },
+    { label: "Won off the canvas", v: [A ? A.offTheCanvas || "—" : "—", B ? B.offTheCanvas || "—" : "—"] },
+    { label: "Rest", v: [restText(a, "fight"), restText(b, "fight")] },
   ];
   const h = guide.h2h;
   return (
@@ -415,7 +416,7 @@ function FightCard({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
             {a.name}
           </span>
           {pa ? <span className={f.nick}>&ldquo;{pa.nickname}&rdquo;</span> : null}
-          {pa && !sameWord(pa.style, a.specialty?.label) ? <span className={f.sub}>{pa.style}</span> : null}
+          {pa && !sameWord(pa.style, a.specialty?.label) ? <span className={f.sub}>{sentence(pa.style)}</span> : null}
           {a.specialty ? <span className={f.spec}>{a.specialty.label}</span> : null}
         </div>
         <span className={f.vsBig}>vs</span>
@@ -424,12 +425,12 @@ function FightCard({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
             {b.name}
           </span>
           {pb ? <span className={f.nick}>&ldquo;{pb.nickname}&rdquo;</span> : null}
-          {pb && !sameWord(pb.style, b.specialty?.label) ? <span className={f.sub}>{pb.style}</span> : null}
+          {pb && !sameWord(pb.style, b.specialty?.label) ? <span className={f.sub}>{sentence(pb.style)}</span> : null}
           {b.specialty ? <span className={f.spec}>{b.specialty.label}</span> : null}
         </div>
       </div>
 
-      <div className={f.oddsBar} role="img" aria-label={`win chance: ${a.name} ${pct(a.chance)}, ${b.name} ${pct(b.chance)}`}>
+      <div className={f.oddsBar} role="img" aria-label={`Win chance: ${a.name} ${pct(a.chance)}, ${b.name} ${pct(b.chance)}`}>
         <i style={{ width: `${a.chance * 100}%`, background: ca }} />
         <i style={{ width: `${b.chance * 100}%`, background: cb }} />
       </div>
@@ -437,7 +438,7 @@ function FightCard({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
         <span>
           <strong>{pct(a.chance)}</strong> · pays ×{a.multiplier.toFixed(2)}
         </span>
-        <span className={f.label}>win chance</span>
+        <span className={f.label}>Win chance</span>
         <span>
           <strong>{pct(b.chance)}</strong> · pays ×{b.multiplier.toFixed(2)}
         </span>
@@ -446,7 +447,7 @@ function FightCard({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
         <span className={f.val} data-best={better(a.rating, b.rating)[0] ? "1" : undefined}>
           {a.rating}
         </span>
-        <span className={f.label}>rating</span>
+        <span className={f.label}>Rating</span>
         <span className={f.val} data-best={better(a.rating, b.rating)[1] ? "1" : undefined}>
           {b.rating}
         </span>
@@ -455,7 +456,7 @@ function FightCard({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
         <span className={f.val} data-best={better(a.condition, b.condition)[0] ? "1" : undefined}>
           {conditionText(a.condition)}
         </span>
-        <span className={f.label}>condition this round</span>
+        <span className={f.label}>Condition this round</span>
         <span className={f.val} data-best={better(a.condition, b.condition)[1] ? "1" : undefined}>
           {conditionText(b.condition)}
         </span>
@@ -466,7 +467,7 @@ function FightCard({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
 
       {a.specialty && b.specialty ? (
         <>
-          <div className={f.group}>specialties · how each one fights</div>
+          <div className={f.group}>Specialties · how each one fights</div>
           <div className={f.pair}>
             <Specialty e={a} s={a.specialty} c={ca} />
             <Specialty e={b} s={b.specialty} c={cb} />
@@ -475,28 +476,28 @@ function FightCard({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
         </>
       ) : null}
 
-      <div className={f.group}>the fighters</div>
+      <div className={f.group}>The fighters</div>
       <div className={f.pair}>
         <Bio e={a} p={pa} c={ca} />
         <Bio e={b} p={pb} c={cb} />
       </div>
 
-      <div className={f.group}>{`key rates · last ${n} fights`}</div>
-      <Duel label="win rate" a={a.rates?.win} b={b.rates?.win} fmt={whole} ca={ca} cb={cb} />
-      <Duel label="consistency" a={a.rates?.consistency} b={b.rates?.consistency} fmt={whole} ca={ca} cb={cb} hint="share of its fights in which it landed at least 85% of its usual output" />
-      <Duel label="drops opponents" a={A?.dropRate} b={B?.dropRate} fmt={whole} ca={ca} cb={cb} hint="share of its fights in which it scored a knockdown" />
-      <Duel label="been dropped" a={A?.droppedRate} b={B?.droppedRate} fmt={whole} hi={false} ca={ca} cb={cb} hint="share of its fights in which it was knocked down" />
-      <Duel label="accuracy" a={a.fight?.accuracy} b={b.fight?.accuracy} fmt={whole} ca={ca} cb={cb} hint="landed ÷ thrown" />
-      <Duel label="landed a fight" a={A?.landed} b={B?.landed} fmt={one} scale={15} ca={ca} cb={cb} />
-      <Duel label="damage a landed blow" a={A?.power} b={B?.power} fmt={one} scale={12} ca={ca} cb={cb} />
+      <div className={f.group}>{`Key rates · last ${n} fights`}</div>
+      <Duel label="Win rate" a={a.rates?.win} b={b.rates?.win} fmt={whole} ca={ca} cb={cb} />
+      <Duel label="Consistency" a={a.rates?.consistency} b={b.rates?.consistency} fmt={whole} ca={ca} cb={cb} hint="Share of its fights in which it landed at least 85% of its usual output" />
+      <Duel label="Drops opponents" a={A?.dropRate} b={B?.dropRate} fmt={whole} ca={ca} cb={cb} hint="Share of its fights in which it scored a knockdown" />
+      <Duel label="Gets dropped" a={A?.droppedRate} b={B?.droppedRate} fmt={whole} hi={false} ca={ca} cb={cb} hint="Share of its fights in which it was knocked down" />
+      <Duel label="Accuracy" a={a.fight?.accuracy} b={b.fight?.accuracy} fmt={whole} ca={ca} cb={cb} hint="Landed ÷ thrown" />
+      <Duel label="Landed per fight" a={A?.landed} b={B?.landed} fmt={one} scale={15} ca={ca} cb={cb} />
+      <Duel label="Damage per landed blow" a={A?.power} b={B?.power} fmt={one} scale={12} ca={ca} cb={cb} />
 
-      <div className={f.group}>recent fights · newest first</div>
+      <div className={f.group}>Recent fights · newest first</div>
       <div className={f.pair}>
         <FightLog e={a} c={ca} />
         <FightLog e={b} c={cb} />
       </div>
 
-      <div className={f.group}>the record</div>
+      <div className={f.group}>The record</div>
       {rows.map((r) => (
         <div key={r.label} className={f.row}>
           <span className={f.val} data-best={r.win?.[0] ? "1" : undefined}>
@@ -511,7 +512,7 @@ function FightCard({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
 
       {guide.matchup?.notes.length ? (
         <>
-          <div className={f.group}>the matchup</div>
+          <div className={f.group}>The matchup</div>
           <ul className={f.notes}>
             {guide.matchup.notes.map((x) => (
               <li key={x.k}>
@@ -524,8 +525,8 @@ function FightCard({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
       <p className={f.h2h}>
         <strong>Head to head:</strong>{" "}
         {!h || !h.meetings
-          ? "they haven't met in the last 4 hours."
-          : `${h.wins[0] === h.wins[1] ? `level at ${h.wins[0]}–${h.wins[1]}` : `${h.wins[0] > h.wins[1] ? a.name : b.name} leads ${Math.max(...h.wins)}–${Math.min(...h.wins)}`} in ${h.meetings} meeting${h.meetings === 1 ? "" : "s"}. Last time: ${[a.name, b.name][h.last[0].winner]} won${h.last[0].how ? ` by ${h.last[0].how}` : ""}, ${ago(h.last[0].ago)}.`}
+          ? "They haven't met in the last 4 hours."
+          : `${h.wins[0] === h.wins[1] ? `Level at ${h.wins[0]}–${h.wins[1]}` : `${h.wins[0] > h.wins[1] ? a.name : b.name} leads ${Math.max(...h.wins)}–${Math.min(...h.wins)}`} in ${h.meetings} meeting${h.meetings === 1 ? "" : "s"}. Last time: ${[a.name, b.name][h.last[0].winner]} won${h.last[0].how ? ` by ${h.last[0].how}` : ""}, ${ago(h.last[0].ago)}.`}
       </p>
       <OddsLine>
         Chances come from rating × today&apos;s condition, nothing else. A fight ends by KO, by pin or on the judges&apos; cards; specialties, styles, profiles and
@@ -549,24 +550,24 @@ function Preview({ p, guide, lineup }: { p: RacePreview; guide: FormGuide; lineu
   return (
     <section className={f.preview} aria-label="Race preview">
       <div className={f.previewHead}>
-        <span>race preview</span>
+        <span>Race preview</span>
         <span className={f.dim}>{`${p.field} runner${p.field === 1 ? "" : "s"}`}</span>
       </div>
       <dl className={f.previewList}>
         <div>
-          <dt>the field</dt>
+          <dt>The field</dt>
           <dd>{p.fieldNote}</dd>
         </div>
         {p.pace ? (
           <div>
-            <dt>the pace</dt>
+            <dt>The pace</dt>
             <dd>
               {p.pace.text}
               <span className={f.styleRow}>
                 {(["front", "stalker", "closer"] as const).map((s) =>
                   p.pace![s].length ? (
                     <span key={s} className={f.styleGroup}>
-                      <span className={f.styleTag} data-style={s}>{`${RUN_STYLE_LABEL[s]}${p.pace![s].length === 1 ? "" : "s"}`}</span>
+                      <span className={f.styleTag} data-style={s}>{`${sentence(RUN_STYLE_LABEL[s])}${p.pace![s].length === 1 ? "" : "s"}`}</span>
                       {p.pace![s].map(chip)}
                     </span>
                   ) : null,
@@ -576,11 +577,11 @@ function Preview({ p, guide, lineup }: { p: RacePreview; guide: FormGuide; lineu
           </div>
         ) : null}
         <div>
-          <dt>the draw</dt>
+          <dt>The draw</dt>
           <dd>{p.draw}</dd>
         </div>
         <div>
-          <dt>the favourite</dt>
+          <dt>The favourite</dt>
           <dd>
             <span className={f.grip} data-grip={p.favourite.grip}>
               {p.favourite.grip}
@@ -640,54 +641,54 @@ function RunnerCard({ e, id, v4 }: { e: FormEntry; id: string; v4: boolean }) {
         <div className={f.rcProfile}>
           <p className={f.rcRaces}>
             <span className={f.styleTag} data-style={p.style}>
-              {RUN_STYLE_LABEL[p.style]}
+              {sentence(RUN_STYLE_LABEL[p.style])}
             </span>{" "}
             {p.races}
           </p>
           <p>
-            <span className={f.dim}>best trip:</span> {p.trip === "any" ? "any size of field" : `${p.trip} fields`}, {p.tripNote}.
+            <span className={f.dim}>Best trip:</span> {p.trip === "any" ? "any size of field" : `${p.trip} fields`}, {p.tripNote}.
           </p>
           <p>
-            <span className={f.dim}>quirk:</span> {p.quirk}
+            <span className={f.dim}>Quirk:</span> {p.quirk}
           </p>
           <p className={f.blurb}>{p.blurb}</p>
         </div>
       ) : null}
       <div className={f.rcGrid}>
         <div>
-          <div className={f.rcHead}>key rates</div>
-          {rate("win rate", r?.win)}
-          {rate("top 3 (fields of 4+)", x && x.top3.starts ? x.top3.placed / x.top3.starts : null, x && x.top3.starts ? `${x.top3.placed}/${x.top3.starts}` : "—")}
-          {rate("rivals beaten", x?.beat)}
-          {rate("consistency", r?.consistency)}
-          {rate("early speed", x?.early)}
-          {rate("late kick", x?.gained == null ? null : Math.max(0, Math.min(1, x.gained / 3)), x?.gained == null ? "—" : `${plusMinus(x.gained)} pl`)}
+          <div className={f.rcHead}>Key rates</div>
+          {rate("Win rate", r?.win)}
+          {rate("Top 3 (fields of 4+)", x && x.top3.starts ? x.top3.placed / x.top3.starts : null, x && x.top3.starts ? `${x.top3.placed}/${x.top3.starts}` : "—")}
+          {rate("Rivals beaten", x?.beat)}
+          {rate("Consistency", r?.consistency)}
+          {rate("Early speed", x?.early)}
+          {rate("Late kick", x?.gained == null ? null : Math.max(0, Math.min(1, x.gained / 3)), x?.gained == null ? "—" : `${plusMinus(x.gained)} pl`)}
         </div>
         <div>
-          <div className={f.rcHead}>the record</div>
+          <div className={f.rcHead}>The record</div>
           <p>
-            <span className={f.dim}>as favourite:</span> {split(r?.asFav)}
+            <span className={f.dim}>As favourite:</span> {split(r?.asFav)}
           </p>
           <p>
-            <span className={f.dim}>as an outsider:</span> {split(r?.asDog)}
+            <span className={f.dim}>As an outsider:</span> {split(r?.asDog)}
           </p>
           <p>
-            <span className={f.dim}>wins/runs by field size:</span> 2–4: {frac(x?.bySize.small)} · 5–7: {frac(x?.bySize.mid)} · 8–10: {frac(x?.bySize.big)}
+            <span className={f.dim}>Wins/runs by field size:</span> 2–4: {frac(x?.bySize.small)} · 5–7: {frac(x?.bySize.mid)} · 8–10: {frac(x?.bySize.big)}
           </p>
           <p>
-            <span className={f.dim}>photo finishes:</span> {x && x.photos.won + x.photos.lost ? `won ${x.photos.won}, lost ${x.photos.lost}` : "—"}
+            <span className={f.dim}>Photo finishes:</span> {x && x.photos.won + x.photos.lost ? `won ${x.photos.won}, lost ${x.photos.lost}` : "—"}
           </p>
           <p>
-            <span className={f.dim}>won from the back half after lap 1:</span> {x ? x.fromBehind || "—" : "—"}
+            <span className={f.dim}>Won from the back half after lap 1:</span> {x ? x.fromBehind || "—" : "—"}
           </p>
           <p>
-            <span className={f.dim}>rest:</span> {restText(e, "race")}
+            <span className={f.dim}>Rest:</span> {restText(e, "race")}
           </p>
         </div>
         <div>
-          <div className={f.rcHead}>last 6 · newest first</div>
+          <div className={f.rcHead}>Last 6 · newest first</div>
           {!e.last.length ? (
-            <p className={f.dim}>no runs in the last 4 hours</p>
+            <p className={f.dim}>No runs in the last 4 hours</p>
           ) : (
             <ol className={f.runs}>
               {e.last.map((res) => (
@@ -741,19 +742,19 @@ function RaceGuide({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
         <table className={f.table} data-rich="1">
           <thead>
             <tr>
-              <th scope="col">runner</th>
-              <th scope="col">chance</th>
-              <th scope="col">pays</th>
-              {v4 ? <th scope="col">style</th> : null}
-              <th scope="col">condition</th>
-              <th scope="col">rating</th>
-              <th scope="col">last 6</th>
-              <th scope="col">wins</th>
-              <th scope="col">top 3</th>
-              <th scope="col">consistency</th>
-              <th scope="col">early speed</th>
-              <th scope="col">late kick</th>
-              <th scope="col">rest</th>
+              <th scope="col">Runner</th>
+              <th scope="col">Chance</th>
+              <th scope="col">Pays</th>
+              {v4 ? <th scope="col">Style</th> : null}
+              <th scope="col">Condition</th>
+              <th scope="col">Rating</th>
+              <th scope="col">Last 6</th>
+              <th scope="col">Wins</th>
+              <th scope="col">Top 3</th>
+              <th scope="col">Consistency</th>
+              <th scope="col">Early speed</th>
+              <th scope="col">Late kick</th>
+              <th scope="col">Rest</th>
             </tr>
           </thead>
           <tbody>
@@ -770,7 +771,7 @@ function RaceGuide({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
                           {i + 1}
                         </span>
                         <span className={f.runnerName}>{e.name}</span>
-                        {i === favI ? <span className={f.favTag}>fav</span> : null}
+                        {i === favI ? <span className={f.favTag}>Fav</span> : null}
                         <span className={f.chev} aria-hidden>
                           ▾
                         </span>
@@ -787,7 +788,7 @@ function RaceGuide({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
                       <td>
                         {e.runner?.style ? (
                           <span className={f.styleTag} data-style={e.runner.style}>
-                            {RUN_STYLE_LABEL[e.runner.style]}
+                            {sentence(RUN_STYLE_LABEL[e.runner.style])}
                           </span>
                         ) : (
                           "—"
@@ -806,7 +807,7 @@ function RaceGuide({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
                     <td>{e.runner?.gained == null ? "—" : `${plusMinus(e.runner.gained)} places`}</td>
                     <td>
                       <span className={f.rest} data-rest={e.rest.state} title={restText(e, "race")}>
-                        {e.rest.state}
+                        {REST[e.rest.state]}
                       </span>
                       <span className={f.dim}>{e.rest.lastAgo === null ? "" : ` ${ago(e.rest.lastAgo)}`}</span>
                     </td>
@@ -843,11 +844,11 @@ export function FormGuidePanel({ guide, failed, retry, lineup, kind }: { guide: 
           <p className={f.dim}>
             couldn&apos;t load the form guide.{" "}
             <button type="button" className={f.retry} onClick={retry}>
-              try again
+              Try again
             </button>
           </p>
         ) : (
-          <p className={f.dim}>reading the last 48 rounds…</p>
+          <p className={f.dim}>Reading the last 48 rounds…</p>
         )}
       </div>
     );

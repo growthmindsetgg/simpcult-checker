@@ -37,7 +37,7 @@ export function LiveBanner() {
       <span className={s.liveDot} aria-hidden />
       <strong>Live arena</strong>
       <span>{parts.join(" · ")}</span>
-      <span className={s.liveGo}>Watch &amp; bet →</span>
+      <span className={s.liveGo}>Watch and bet</span>
     </Link>
   );
 }
