@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse, after } from "next/server";
 import { getSession, type Session } from "@/lib/server/session";
+import { hasPass } from "@/lib/server/adminpass";
 import { PointsError } from "./ledger";
 import { isStorageLimit, isStorageUnconfigured } from "./store";
 
@@ -150,13 +151,17 @@ export function isAdminSession(s: Session | null): boolean {
   return !!s && s.method === "siwe" && isAdmin(s.address);
 }
 
-export async function requireAdmin(): Promise<Session> {
+/** who did it, for the records: a wallet address, or "password" (the shared one names nobody) */
+export type Admin = { address: string; via: "wallet" | "password" };
+
+export async function requireAdmin(): Promise<Admin> {
+  if (await hasPass()) return { address: "password", via: "password" };
   const s = await requireSession();
   if (!isAdmin(s.address)) throw new HttpError(403, "admins only", "not_admin");
   if (s.method !== "siwe") {
     throw new HttpError(403, "admin needs a signature sign-in — sign out and verify by signing", "siwe_required");
   }
-  return s;
+  return { address: s.address, via: "wallet" };
 }
 
 /**

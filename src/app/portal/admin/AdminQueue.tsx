@@ -31,6 +31,7 @@ import { fixtureSession, useFixture } from "../fixtures";
 import { WarmingUp } from "../parts";
 import s from "../portal.module.css";
 import { UsageAlert, UsageStopped, UsageTab, useUsage } from "./UsageTab";
+import { UsersTab } from "./UsersTab";
 import u from "./usage.module.css";
 
 type Queue = {
@@ -40,6 +41,8 @@ type Queue = {
   legacy?: Submission[];
   reviewed: Submission[];
   rewards: Record<SubmissionKind, { default: number; min: number; max: number }>;
+  /** how this browser got in */
+  via?: "wallet" | "password";
 };
 
 type Stats = {
@@ -71,6 +74,7 @@ type Payout = { credited: number; total: number; done: boolean };
 
 const TABS = [
   { id: "reviews", label: "Reviews" },
+  { id: "users", label: "Users" },
   { id: "usage", label: "Usage" },
   { id: "wallets", label: "Wallets and bonuses" },
   { id: "season", label: "Season" },
@@ -87,10 +91,17 @@ export function AdminQueue() {
   const real = useSession();
   const address = fx ? fixtureSession(fx).address : (real.session?.address ?? null);
   const queue = useQuery({
-    queryKey: ["admin", "queue", fx],
+    queryKey: ["admin", "queue", fx, address],
     queryFn: () => api<Queue>("/api/admin/points/queue"),
-    enabled: mounted && !!address,
+    // signed in with the admin password there is no wallet: the server says who gets in
+    enabled: mounted && (!fx || !!address),
     retry: retryPolicy,
+  });
+  const qc = useQueryClient();
+  const leave = useMutation({
+    mutationFn: () => api("/api/admin/login", { method: "DELETE" }),
+    onSuccess: () => qc.resetQueries({ queryKey: ["admin"] }),
+    onError: (e) => toast.bad("Couldn’t sign out", (e as Error).message),
   });
   const [tab, setTab] = useState<Tab>("reviews");
   const usage = useUsage(fx, !!queue.data || isWarming(queue.error));
@@ -102,11 +113,18 @@ export function AdminQueue() {
       <header className={s.mast}>
         <div>
           <h1 className={s.mastTitle}>Admin</h1>
-          <p className={s.mastLead}>Reviews, bonuses, database usage and season close.</p>
+          <p className={s.mastLead}>Reviews, users, bonuses, database usage and season close.</p>
         </div>
-        <Link className="btn btn-ghost" href={`/portal${fx ? `?fixture=${fx}` : ""}`}>
-          Back to points
-        </Link>
+        <span style={{ display: "inline-flex", flexWrap: "wrap", gap: 12 }}>
+          {queue.data?.via === "password" && !forbidden && (
+            <button type="button" className="btn btn-ghost" disabled={leave.isPending} onClick={() => leave.mutate()}>
+              Sign out of admin
+            </button>
+          )}
+          <Link className="btn btn-ghost" href={`/portal${fx ? `?fixture=${fx}` : ""}`}>
+            Back to points
+          </Link>
+        </span>
       </header>
 
       {!mounted ? null : isWarming(queue.error) ? (
@@ -115,21 +133,16 @@ export function AdminQueue() {
         ) : (
           <WarmingUp />
         )
-      ) : !address ? (
-        <section className={s.velvet}>
-          <p className={s.outText} style={{ margin: "0 0 16px" }}>
-            Connect and sign in with an admin wallet.
-          </p>
-          <WalletButton variant="quiet" />
-        </section>
-      ) : forbidden ? (
-        <section className={s.velvet}>
-          <p className={s.outText} style={{ margin: 0 }}>
-            {(queue.error as ApiError).code === "siwe_required"
-              ? "Admin needs a signature sign-in. Sign out, then verify by signing."
-              : `${short(address)} isn’t on the admin list (POINTS_ADMINS).`}
-          </p>
-        </section>
+      ) : forbidden || (fx && !address) ? (
+        <SignIn
+          note={
+            !address
+              ? null
+              : (queue.error as ApiError | null)?.code === "siwe_required"
+                ? "To use your wallet here, sign out and verify by signing."
+                : `${short(address)} isn’t on the admin list (POINTS_ADMINS).`
+          }
+        />
       ) : queue.isLoading ? (
         <section className={cx(s.paper, s.printing)} aria-busy="true">
           <span>Loading reviews…</span>
@@ -164,6 +177,7 @@ export function AdminQueue() {
                 <Reviewed rows={queue.data.reviewed} />
               </>
             )}
+            {tab === "users" && <UsersTab fx={fx} />}
             {tab === "usage" && <UsageTab q={usage} />}
             {tab === "wallets" && (
               <>
@@ -187,6 +201,53 @@ export function AdminQueue() {
         </section>
       )}
     </div>
+  );
+}
+
+function SignIn({ note }: { note: string | null }) {
+  const qc = useQueryClient();
+  const [password, setPassword] = useState("");
+  const enter = useMutation({
+    mutationFn: () => post("/api/admin/login", { password }),
+    onSuccess: () => qc.resetQueries({ queryKey: ["admin"] }),
+  });
+  return (
+    <section className={s.velvet}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (password && !enter.isPending) enter.mutate();
+        }}
+      >
+        <label className={s.panelTitle} htmlFor="admin-password">
+          Admin password
+        </label>
+        {/* lets a password manager file it under a name */}
+        <input type="text" name="username" autoComplete="username" value="simpcult-admin" readOnly hidden />
+        <div className={s.inline} style={{ marginTop: 16 }}>
+          <input
+            id="admin-password"
+            type="password"
+            autoComplete="current-password"
+            className={u.input}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            aria-invalid={enter.isError}
+            aria-describedby="admin-password-error"
+          />
+          <button type="submit" className="btn btn-primary" disabled={!password || enter.isPending} aria-busy={enter.isPending}>
+            Open admin
+          </button>
+        </div>
+        <p id="admin-password-error" role="alert" className={s.outText} style={{ margin: "12px 0 0", minHeight: "1.5em", color: "var(--d-bad)" }}>
+          {enter.isError ? (enter.error as Error).message : ""}
+        </p>
+      </form>
+      <p className={s.outText} style={{ margin: "12px 0 16px" }}>
+        {note ?? "Or sign in with an admin wallet."}
+      </p>
+      <WalletButton variant="quiet" />
+    </section>
   );
 }
 
@@ -790,7 +851,7 @@ function Reviewed({ rows }: { rows: Submission[] }) {
           <li key={x.id} className={s.line}>
             <span className={s.lineWhen}>{now !== null && x.reviewedAt ? timeAgo(x.reviewedAt, now) : ""}</span>
             <span className={s.lineWhat}>
-              {KIND_LABEL[x.kind]} · {short(x.address)} · {x.url ?? x.title} · {x.auto ? "auto" : x.reviewedBy ? short(x.reviewedBy) : ""}
+              {KIND_LABEL[x.kind]} · {short(x.address)} · {x.url ?? x.title} · {x.auto ? "auto" : x.reviewedBy?.startsWith("0x") ? short(x.reviewedBy) : (x.reviewedBy ?? "")}
             </span>
             <span className={cx(s.lineAmt, s.lineTag)} data-s={x.status}>
               {x.status === "approved" ? `+${fmt(x.reward ?? 0)}${x.double ? " · 2×" : ""}` : "declined"}

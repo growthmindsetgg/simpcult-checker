@@ -78,6 +78,8 @@ Server-only (secrets):
   storage for the self-tx challenges and telegram link codes
 - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_GROUP_ID`, `TELEGRAM_WEBHOOK_SECRET`
 - `CRON_SECRET` — matches `vercel.json`'s daily cron auth
+- `POINTS_ADMINS`: admin wallets, comma separated. `ADMIN_PASSWORD` (optional): opens `/portal/admin` without a
+  wallet for 12 hours; use a long one. Changing it signs everyone out, deleting it turns it off
 
 ## 3. deploy the DAO contract (Monad mainnet, chain 143)
 

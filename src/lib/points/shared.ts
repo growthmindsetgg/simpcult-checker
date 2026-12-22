@@ -7,13 +7,15 @@ import { previousWeek, weekBoard, weekEndMs, type WeekClose } from "./gameweek";
 import { gameWeekId } from "./ledger";
 import { store } from "./store";
 import { K } from "./keys";
+import { usersIn } from "./users";
 
 /** what everyone sees, built once and shared: GET /api/points/season and /leaderboard, and the daily copy (mirror.ts) */
 export type BoardKind = "games" | "season" | "week";
 
 /** the season meters. House (game) flow stays admin-only; snapshot times are never revealed, only how many were taken */
 export async function seasonView(s: number) {
-  const o = await seasonOverview(s);
+  // the count of people is an extra: it never takes the meters down with it
+  const [o, week] = await Promise.all([seasonOverview(s), usersIn().then((u) => u.range.unique, () => null)]);
   return {
     season: o.season,
     live: o.live,
@@ -26,6 +28,8 @@ export async function seasonView(s: number) {
     today: o.today,
     telegramMultiplier: o.telegramMultiplier,
     simps: o.simps,
+    /** different wallets that checked in, played or posted in the last 7 days */
+    ...(week === null ? {} : { activeWeek: week }),
     current: seasonAt(),
     now: Date.now(),
   };

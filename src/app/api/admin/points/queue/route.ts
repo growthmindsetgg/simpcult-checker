@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
  * `legacy` lists X slips still pending from before that (2026-11-28).
  */
 export const GET = handle(async () => {
-  await requireAdmin();
+  const { via } = await requireAdmin();
   const [pile, reviewed] = await Promise.all([adminPile(200), recentlyReviewed(50)]);
   const rewards = Object.fromEntries(SUBMISSION_KINDS.map((k) => [k, { default: defaultReward(k), ...rewardBounds(k) }]));
   return ok({
@@ -16,5 +16,6 @@ export const GET = handle(async () => {
     legacy: pile.legacy,
     reviewed,
     rewards,
+    via,
   });
 });

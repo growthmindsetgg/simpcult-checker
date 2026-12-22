@@ -3,6 +3,7 @@ import { isAddress } from "viem";
 import { BUCKET_POOL, POINTS_CONFIG, instantCap, seasonAt, type BucketId, type PoolId } from "./config";
 import { store, type ApplyResult } from "./store";
 import { K } from "./keys";
+import { markLater } from "./users";
 
 /**
  * The points ledger. Server-authoritative; nothing here is reachable from
@@ -190,6 +191,8 @@ async function apply(o: ApplyOpts): Promise<Receipt> {
 
   switch (res.status) {
     case "ok":
+      // the person did something today (a bet or a check-in), as opposed to being paid something
+      if (o.dir === "d" || o.reason === "checkin") markLater(o.address, "active");
       return { balance: res.balance, entry, duplicate: false };
     case "duplicate":
       return { balance: res.balance, entry: JSON.parse(res.entry) as LedgerEntry, duplicate: true };

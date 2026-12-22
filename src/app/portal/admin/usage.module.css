@@ -57,3 +57,17 @@
 .double { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; font-weight: 600; cursor: pointer; }
 .double input { width: 18px; height: 18px; color-scheme: light; accent-color: #6e54ff; }
 .steps { display: grid; gap: 8px; margin: 14px 0 0; padding-left: 20px; list-style: decimal; font-size: 15px; line-height: 1.5; color: var(--d-text); }
+
+/* Users tab */
+.legend i[data-area="repeat"], .seg[data-area="repeat"] { background: #3987e5; }
+.legend i[data-area="first"], .seg[data-area="first"] { background: #c98500; }
+.filters { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; margin: 14px 0; }
+.tabs button[aria-pressed="true"] { color: var(--d-text); background: rgba(110, 84, 255, 0.28); border-color: var(--d-line-strong); }
+.val { margin-bottom: 2px; font-size: 13px; font-weight: 600; color: var(--d-text); font-variant-numeric: tabular-nums; }
+.val + .seg { border-radius: 4px 4px 0 0; }
+.axis[data-each="true"] { justify-content: stretch; }
+.axis[data-each="true"] span { flex: 1 1 0; min-width: 0; padding: 0 5px; text-align: center; }
+.filters .tabs { flex-wrap: wrap; }
+@media (max-width: 480px) { .filters .tabs button { padding: 0 12px; } }
+.dates { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; color: var(--d-dim); }
+.dates input { color-scheme: dark; }

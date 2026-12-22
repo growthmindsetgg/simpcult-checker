@@ -155,6 +155,8 @@ export type SeasonInfo = {
   today?: TodayPool[];
   telegramMultiplier?: number;
   simps: number;
+  /** wallets that checked in, played or posted in the last 7 days */
+  activeWeek?: number;
   current: number;
   now: number;
 };

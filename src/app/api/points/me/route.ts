@@ -13,6 +13,7 @@ import { capsLeft, mySubmissions, seasonPostStatus } from "@/lib/points/submissi
 import { myRank, projection } from "@/lib/points/season";
 import { syncPublicName, telegramStanding } from "@/lib/points/telegram";
 import { welcomeStatus } from "@/lib/points/welcome";
+import { markLater } from "@/lib/points/users";
 import { simpDayStatus, simpDayTrigger } from "@/lib/points/simpday";
 import { getHandle, verifiedHandle } from "@/lib/points/xhandle";
 import { background, handle, HttpError, isAdminSession, ok, requireSession } from "@/lib/points/http";
@@ -36,6 +37,7 @@ export const GET = handle(async () => {
   if (!localLimit("points-me", a.toLowerCase(), 30, 60) || !(await rateLimit("points-me", a.toLowerCase(), 60, 60))) {
     throw new HttpError(429, "too many refreshes. wait a minute and try again.", "rate_limited");
   }
+  markLater(a, "seen");
   background(() => maybeSnapshot());
   background(() => throttled("closeDueDays", 60_000, () => closeDueDays()));
   const season = Math.max(1, seasonAt());

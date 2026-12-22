@@ -1741,7 +1741,7 @@ export function SeasonMachine({ info, warming }: { info?: SeasonInfo; warming?: 
     <div>
       <div className={s.panelHead}>
         <span className={s.foldSub}>Season {n}</span>
-        <span className="t-label">{info ? `${fmt(info.simps)} simps earning` : warming ? "Warming up" : "—"}</span>
+        <span className="t-label">{info ? `${fmt(info.simps)} simps earning${info.activeWeek ? ` · ${fmt(info.activeWeek)} active this week` : ""}` : warming ? "Warming up" : "—"}</span>
       </div>
       <div className={s.dialWrap}>
         <Dial progress={progress} />

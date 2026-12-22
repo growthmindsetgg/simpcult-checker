@@ -35,7 +35,9 @@ import {
   poolBudget,
   seasonAt,
   seasonBounds,
+  utcDay,
 } from "@/lib/points/config";
+import { addDays, userStats, type Mark } from "@/lib/points/usermath";
 import type { LedgerEntry } from "@/lib/points/ledger";
 import type { Submission } from "@/lib/points/submissions";
 import { ApiError } from "./api-error";
@@ -252,6 +254,7 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
       snapshots: { taken: 1, total: 5 },
       telegramMultiplier: POINTS_CONFIG.telegramMultiplier,
       simps: 212,
+      activeWeek: 64,
       current: seasonAt(),
       now: Date.now(),
       ...(name === "limit" || name === "limitout" ? { copyAt: Date.now() - 9 * HOUR } : {}),
@@ -527,6 +530,21 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
       };
     }
     return usageFixture() as T;
+  }
+  if (path === "/api/admin/users") {
+    // 60 days of a small club: some come back daily, some once
+    const today = utcDay();
+    const marks: Mark[] = [];
+    for (let i = 59; i >= 0; i--) {
+      const day = addDays(today, -i);
+      for (let w = 0; w < 90 - i; w++) {
+        const roll = (w * 7919 + i * 104_729) % 97;
+        if (w % 9 === 0 ? roll < 70 : w === 89 - i || roll < 4) marks.push({ day, wallet: `w${w}`, kind: "active" });
+        else if (roll < 14) marks.push({ day, wallet: `w${w}`, kind: "seen" });
+      }
+    }
+    const q = new URLSearchParams(url.split("?")[1]);
+    return userStats(marks, { from: q.get("from") ?? addDays(today, -6), to: q.get("to") ?? today, today, since: addDays(today, -20) }) as T;
   }
   if (path === "/api/admin/points/member") {
     const on = body.action === "double_day";

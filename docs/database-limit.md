@@ -1,7 +1,7 @@
 # The database limit: cause, fix, reserve and backup
 
-**The free way out is our own database on Cloudflare** (`cloudflare/points-db`, below). Until it is
-switched on, the site keeps points, sign-ins and game rounds in one Upstash Redis database. Its free plan answers
+**Since 22 December 2026 the site runs on our own database on Cloudflare** (`cloudflare/points-db`, below).
+Before that, points, sign-ins and game rounds were in one Upstash Redis database. Its free plan answers
 **500,000 commands a calendar month**, then refuses every request, reads included, until the month
 resets ([limit](https://upstash.com/docs/redis/troubleshooting/max_requests_limit),
 [pricing](https://upstash.com/pricing/redis)).
@@ -12,9 +12,9 @@ resets ([limit](https://upstash.com/docs/redis/troubleshooting/max_requests_limi
 - The second ran out about 00:12 UTC on 22 December, after some 4.3 days: roughly 117,000 commands a
   day, against the 16,129 a day that fit the free plan.
 
-Few visitors, many commands. The limit counts database commands, not people. The live logs of
-21 December show about 10,000 requests from a handful of visitors (sampled, 24 points over the day),
-mostly open Live Arena tabs asking again and people playing, and each request made ten or more commands:
+Few visitors, many commands. The limit counts database commands, not people. Slot spins were about 82%
+of them, nearly all by two wallets. The full audit, with user numbers and how many users fit now, is in
+[outage-audit-2026-12-22.md](outage-audit-2026-12-22.md). Why each action cost so much:
 
 1. **Every step of a game round is a command.** A Lua script is billed for itself plus every call
    inside it ([billing](https://upstash.com/docs/redis/overall/billing)). The script that moves points
