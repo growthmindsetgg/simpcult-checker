@@ -23,10 +23,8 @@ const refFor = (day: string) => `checkin:${day}`;
 export async function checkinStatus(addr: string) {
   const a = normAddr(addr);
   const day = utcDay();
-  const [done, streak] = await Promise.all([
-    store().get<unknown>(K.ref("e", a, refFor(day))),
-    store().get<Streak>(K.streak(a)),
-  ]);
+  const [done, saved] = await store().mget<unknown>([K.ref("e", a, refFor(day)), K.streak(a)]);
+  const streak = saved as Streak | null;
   const alive = !!streak && (streak.last === day || streak.last === previousUtcDay(day));
   const current = alive ? streak!.count : 0;
   return {

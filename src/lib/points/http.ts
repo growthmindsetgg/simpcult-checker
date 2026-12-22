@@ -3,7 +3,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse, after } from "next/server";
 import { getSession, type Session } from "@/lib/server/session";
 import { PointsError } from "./ledger";
-import { isStorageUnconfigured } from "./store";
+import { isStorageLimit, isStorageUnconfigured } from "./store";
 
 /** route-handler helpers shared by /api/points/* and /api/admin/* */
 
@@ -24,11 +24,24 @@ export function ok(data: unknown, status = 200) {
 }
 
 /**
+ * Data that's the same for everyone (season meters, boards): the CDN keeps it a minute, so any
+ * number of open tabs costs one build a minute instead of one each. Errors never go through here.
+ */
+export function okShared(data: unknown) {
+  return NextResponse.json(data, {
+    headers: {
+      "cache-control": "public, max-age=0, must-revalidate",
+      "vercel-cdn-cache-control": "max-age=60, stale-while-revalidate=60",
+    },
+  });
+}
+
+/**
  * Production without Upstash (or without SESSION_SECRET, e.g. a Vercel preview
  * with no env vars): refuse cleanly with a 503 the portal and games can show
  * as "the machine is warming up", never a crash.
  */
-export function warmingUp(code: "storage-unconfigured" | "session-unconfigured") {
+export function warmingUp(code: "storage-unconfigured" | "session-unconfigured" | "storage-limit") {
   return NextResponse.json(
     { error: "the machine is warming up — back soon", code },
     { status: 503, headers: { ...NO_STORE, "retry-after": "300" } },
@@ -37,6 +50,11 @@ export function warmingUp(code: "storage-unconfigured" | "session-unconfigured")
 
 export function fail(e: unknown) {
   if (isStorageUnconfigured(e)) return warmingUp("storage-unconfigured");
+  if (isStorageLimit(e)) {
+    // every request will be refused until the plan is raised or its month resets: name the cause in the log
+    console.error("[points] DATABASE COMMAND LIMIT REACHED: raise the Upstash plan (Vercel → Storage)", (e as Error).message.slice(0, 200));
+    return warmingUp("storage-limit");
+  }
   if (e instanceof HttpError && e.code === "session-unconfigured") return warmingUp("session-unconfigured");
   if (e instanceof HttpError) {
     return NextResponse.json({ error: e.message, code: e.code }, { status: e.status, headers: NO_STORE });

@@ -6,7 +6,7 @@ import { closeDueGameWeeks, previousWeek, weekBoard, weekEndMs, type WeekClose }
 import { gameWeekId } from "@/lib/points/ledger";
 import { store } from "@/lib/points/store";
 import { K } from "@/lib/points/keys";
-import { background, handle, ok } from "@/lib/points/http";
+import { background, handle, okShared } from "@/lib/points/http";
 import { cached, throttled } from "@/lib/points/memo";
 
 export const dynamic = "force-dynamic";
@@ -30,7 +30,7 @@ export const GET = handle(async (req: Request) => {
   const kind = params.get("board");
   if (kind === "week") background(() => throttled("closeDueGameWeeks", 60_000, () => closeDueGameWeeks()));
   // every board is the same for everyone: share one build per instance for 30s
-  return ok(await cached(`board:${season}:${kind === "week" ? "week" : kind === "season" ? "season" : "games"}`, 30_000, () => build(season, kind)));
+  return okShared(await cached(`board:${season}:${kind === "week" ? "week" : kind === "season" ? "season" : "games"}`, 30_000, () => build(season, kind)));
 });
 
 async function build(season: number, kind: string | null) {

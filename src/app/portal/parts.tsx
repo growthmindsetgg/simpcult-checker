@@ -2134,8 +2134,8 @@ export function WarmingUp() {
       <p className="t-eyebrow">Notice</p>
       <p className={s.tube}>The machine is warming up</p>
       <p className={s.outText}>
-        The points desk isn’t plugged in yet, so check-ins and posts are closed for a moment. Nothing’s lost and nothing’s
-        late. Come back soon.
+        The points desk isn’t plugged in yet, so check-ins and posts are closed for a moment. Your points are safe. Come
+        back soon.
       </p>
     </section>
   );

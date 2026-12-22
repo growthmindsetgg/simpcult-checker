@@ -35,6 +35,11 @@ export function isStorageUnconfigured(e: unknown): boolean {
   return !!e && typeof e === "object" && (e as { code?: unknown }).code === "storage-unconfigured";
 }
 
+/** true when Upstash refuses commands because the plan's monthly command budget is used up */
+export function isStorageLimit(e: unknown): boolean {
+  return e instanceof Error && /max requests limit exceeded/i.test(e.message);
+}
+
 export type ApplyArgs = {
   /** balance key */
   balKey: string;
@@ -93,6 +98,9 @@ export interface PointsStore {
   del(key: string): Promise<void>;
   incrby(key: string, by: number, ex?: number): Promise<number>;
   num(key: string): Promise<number>;
+  /** many keys in ONE command (MGET), in order: what `get` / `num` would return for each */
+  mget<T>(keys: string[]): Promise<(T | null)[]>;
+  nums(keys: string[]): Promise<number[]>;
   lrange<T>(key: string, start: number, stop: number): Promise<T[]>;
   lpush(key: string, value: unknown, keep?: number): Promise<void>;
   zadd(key: string, score: number, member: string): Promise<void>;
@@ -260,6 +268,14 @@ export class UpstashStore implements PointsStore {
   }
   async num(key: string) {
     return Number((await this.r.get<number | string>(key)) ?? 0);
+  }
+  async mget<T>(keys: string[]) {
+    if (keys.length === 0) return [];
+    const rows = await this.r.mget<(T | null)[]>(...keys);
+    return keys.map((_, i) => rows[i] ?? null);
+  }
+  async nums(keys: string[]) {
+    return (await this.mget<number | string>(keys)).map((v) => Number(v ?? 0));
   }
   async lrange<T>(key: string, start: number, stop: number) {
     const rows = await this.r.lrange<unknown>(key, start, stop);
@@ -456,6 +472,12 @@ export class MemoryStore implements PointsStore {
   }
   async num(key: string) {
     return Number(this.read(key) ?? 0);
+  }
+  async mget<T>(keys: string[]) {
+    return Promise.all(keys.map((k) => MemoryStore.prototype.get.call(this, k) as Promise<T | null>));
+  }
+  async nums(keys: string[]) {
+    return keys.map((k) => Number(this.read(k) ?? 0));
   }
   async lrange<T>(key: string, start: number, stop: number) {
     const l = this.read<string[]>(key) ?? [];

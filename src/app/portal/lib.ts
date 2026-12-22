@@ -177,7 +177,7 @@ export function isWarming(e: unknown): boolean {
   return (
     e instanceof ApiError &&
     e.status === 503 &&
-    (e.code === "storage-unconfigured" || e.code === "session-unconfigured")
+    (e.code === "storage-unconfigured" || e.code === "session-unconfigured" || e.code === "storage-limit")
   );
 }
 

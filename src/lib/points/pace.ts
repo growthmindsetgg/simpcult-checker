@@ -10,7 +10,7 @@ import {
   type BucketId,
 } from "./config";
 import { emitInSeason, normAddr, PointsError } from "./ledger";
-import { store } from "./store";
+import { store, type PointsStore } from "./store";
 import { K } from "./keys";
 
 /**
@@ -89,6 +89,20 @@ export type DayClose = {
   done: boolean;
 };
 
+/**
+ * What this instance already knows for good, so it isn't read again: a day's record (written once,
+ * NX, never changed) and the days that are fully closed. Kept per store, so tests start clean.
+ */
+const known = new WeakMap<PointsStore, { days: Map<string, PaceDay>; closed: Set<string> }>();
+function memo() {
+  const s = store();
+  let m = known.get(s);
+  if (!m) known.set(s, (m = { days: new Map(), closed: new Set() }));
+  if (m.days.size > 50) m.days.clear();
+  if (m.closed.size > 200) m.closed.clear();
+  return m;
+}
+
 const dayStart = (day: string) => Date.parse(`${day}T00:00:00Z`);
 
 /** the most one wallet can get in a day (instant + share) */
@@ -142,8 +156,12 @@ export async function paceDay(bucket: BucketId, now = Date.now()): Promise<PaceD
   const season = seasonAt(now);
   const day = utcDay(now);
   const key = K.paceDay(season, bucket, day);
-  const cached = await store().get<PaceDay>(key);
-  if (cached) return cached;
+  const { days } = memo();
+  const cached = days.get(key) ?? (await store().get<PaceDay>(key));
+  if (cached) {
+    days.set(key, cached);
+    return cached;
+  }
 
   const { start, end } = seasonBounds(season);
   let reserved = 0;
@@ -221,9 +239,8 @@ export type TodayPool = {
 /** today's pool for a share bucket, and optionally one wallet's provisional share */
 export async function todayPool(bucket: BucketId, address?: string, now = Date.now()): Promise<TodayPool> {
   const d = await paceDay(bucket, now);
-  const [spent, totalUnits, participants, mine, mineInstant] = await Promise.all([
-    store().num(K.paceSpent(d.season, bucket, d.day)),
-    store().num(K.paceUnitsTotal(d.season, bucket, d.day)),
+  const [[spent, totalUnits], participants, mine, mineInstant] = await Promise.all([
+    store().nums([K.paceSpent(d.season, bucket, d.day), K.paceUnitsTotal(d.season, bucket, d.day)]),
     store().zcard(K.paceUnits(d.season, bucket, d.day)),
     address ? store().zscore(K.paceUnits(d.season, bucket, d.day), normAddr(address)) : Promise.resolve(null),
     address ? store().zscore(K.paceInstant(d.season, bucket, d.day), normAddr(address)) : Promise.resolve(null),
@@ -335,18 +352,30 @@ export async function closeDueDays(opts: { now?: number; deadline?: number } = {
   const deadline = opts.deadline ?? Date.now() + 25_000;
   let closed = 0;
   let pending = 0;
+  // a closed day stays closed: once seen, it's never read again on this instance
+  const done = memo().closed;
+  let due: { season: number; b: BucketId; d: string; key: string }[] = [];
   let d = utcDay(now);
   for (let i = 0; i < LOOKBACK_DAYS; i++) {
     d = previousUtcDay(d);
     const season = seasonAt(dayStart(d));
     if (season < 1) break;
     for (const b of SHARE_BUCKETS) {
-      const plan = await store().get<DayClose>(K.paceClose(season, b, d));
-      if (plan?.done) continue;
-      if (!(await store().get<PaceDay>(K.paceDay(season, b, d)))) continue;
-      if (await closeDay(season, b, d, deadline)) closed++;
-      else pending++;
+      const key = K.paceClose(season, b, d);
+      if (!done.has(key)) due.push({ season, b, d, key });
     }
+  }
+  if (due.length === 0) return { closed, pending };
+  const plans = await store().mget<DayClose>(due.map((x) => x.key));
+  due = due.filter((x, i) => {
+    if (plans[i]?.done) done.add(x.key);
+    return !plans[i]?.done;
+  });
+  const recs = await store().mget<PaceDay>(due.map((x) => K.paceDay(x.season, x.b, x.d)));
+  for (const [i, x] of due.entries()) {
+    if (!recs[i]) continue;
+    if (await closeDay(x.season, x.b, x.d, deadline)) closed++;
+    else pending++;
   }
   return { closed, pending };
 }

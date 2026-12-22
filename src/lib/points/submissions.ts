@@ -207,7 +207,7 @@ async function capRoom(kind: SubmissionKind, a: string): Promise<boolean> {
 
 export async function capsLeft(addr: string): Promise<Record<SubmissionKind, number>> {
   const a = normAddr(addr);
-  const used = await Promise.all(SUBMISSION_KINDS.map((k) => store().num(K.cap(k, a, capWindow(k)))));
+  const used = await store().nums(SUBMISSION_KINDS.map((k) => K.cap(k, a, capWindow(k))));
   return Object.fromEntries(SUBMISSION_KINDS.map((k, i) => [k, Math.max(0, dailyCap(k) - used[i])])) as Record<
     SubmissionKind,
     number
@@ -230,7 +230,8 @@ export async function seasonPostStatus(addr: string, season = seasonAt()): Promi
   const now = Date.now();
   const approvedId = await store().get<string>(K.seasonPost(s, a));
   let state: SeasonPostStatus["state"] = approvedId ? "approved" : "none";
-  if (!approvedId) {
+  // no claim post can exist before the window opens, so there's nothing to look for until then
+  if (!approvedId && now >= w.start) {
     const mine = await mySubmissions(a, 30);
     if (mine.some((x) => x.kind === "season_post" && x.season === s && x.status === "pending")) state = "pending";
   }
@@ -247,7 +248,7 @@ export async function getSubmission(id: string): Promise<Submission | null> {
 }
 
 async function load(ids: string[]): Promise<Submission[]> {
-  const rows = await Promise.all(ids.map((id) => store().get<Submission>(K.sub(id))));
+  const rows = await store().mget<Submission>(ids.map((id) => K.sub(id)));
   return rows.filter((r): r is Submission => !!r);
 }
 

@@ -77,7 +77,9 @@ export function Portal() {
     queryKey: ["points", "me", fx],
     queryFn: () => api<Me>("/api/points/me"),
     enabled: mounted && !!address && !seasonWarming,
-    staleTime: 10_000,
+    // the costliest read on the site: coming back to the tab reuses it for a minute (check-ins,
+    // posts and the other actions refresh it themselves)
+    staleTime: 60_000,
     retry: retryPolicy,
   });
   const warming = seasonWarming || isWarming(me.error);

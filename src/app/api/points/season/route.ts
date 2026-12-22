@@ -3,7 +3,7 @@ import { seasonOverview } from "@/lib/points/season";
 import { maybeSnapshot } from "@/lib/points/snapshots";
 import { closeDueDays } from "@/lib/points/pace";
 import { cached, throttled } from "@/lib/points/memo";
-import { background, handle, ok } from "@/lib/points/http";
+import { background, handle, okShared } from "@/lib/points/http";
 
 export const dynamic = "force-dynamic";
 // room for the after-response work (snapshot, closing yesterday's daily split)
@@ -17,7 +17,7 @@ export const GET = handle(async (req: Request) => {
   // the same for everyone: share one read per instance for 30s
   const o = await cached(`season:${s}`, 30_000, () => seasonOverview(s));
   // house (game) flow stays admin-only; snapshot times are never revealed, only how many were taken
-  return ok({
+  return okShared({
     season: o.season,
     live: o.live,
     start: o.start,
