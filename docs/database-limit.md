@@ -1,0 +1,80 @@
+# The database limit: cause, fix, reserve and backup
+
+The site keeps points, sign-ins and game rounds in one Upstash Redis database. Its free plan answers
+**500,000 commands a calendar month**, then refuses every request, reads included, until the month
+resets ([limit](https://upstash.com/docs/redis/troubleshooting/max_requests_limit),
+[pricing](https://upstash.com/pricing/redis)).
+
+## What happened
+
+- The first database ran out by 17 December 2026. The site moved to a second one that night.
+- The second ran out about 00:12 UTC on 22 December, after some 4.3 days: roughly 117,000 commands a
+  day, against the 16,129 a day that fit the free plan.
+
+Few visitors, many commands:
+
+1. **Every step of a game round is a command.** A Lua script is billed for itself plus every call
+   inside it ([billing](https://upstash.com/docs/redis/overall/billing)). The script that moves points
+   makes about ten. A slot spin cost 32 to 44 commands, a live arena bet about 28 plus settlement.
+2. **Games were most of the traffic.** On the evening of 21 December they were about 85% of commands.
+3. **Open tabs.** Each open Points page rebuilt the season meters every minute, and a signed-in visit
+   cost about 90 commands.
+4. **Nothing was counting**, so nothing could slow down before the wall.
+
+## What changed
+
+| Change | Where |
+| --- | --- |
+| Every command goes through one metered client, counted the way it is billed | `src/lib/server/redis.ts`, `usage.ts` |
+| A daily share: when it is used, new game rounds rest until 00:00 UTC. Open rounds always finish | `src/lib/server/budget.ts`, `src/proxy.ts` |
+| A reserve games can't touch: 25,000 commands, or 5% of a larger plan | `budget.ts` |
+| The points script does the same work in fewer billed calls; slot pacing marks stay in memory | `src/lib/points/store.ts`, `src/lib/server/store.ts` |
+| Season meters and boards: one shared answer for five minutes, not one build per tab per minute | `http.ts`, `shared.ts` |
+
+Why it holds: the share is worked out from what is really left, every day, so more players means games
+rest earlier in the day, not that the site stops. Sign-in, check-ins, posts, reviews and payouts are
+never paused. If those alone ever outgrow the plan (over about 16,000 commands a day), the plan has to
+grow; the Usage tab shows that coming.
+
+What it does not do: make unlimited play fit the free plan. That takes a paid plan.
+
+## Plans
+
+| Plan | Cost | Fits |
+| --- | --- | --- |
+| Free | $0 | Everything except all-day games |
+| Pay as you go, with a budget cap | $0.20 per 100,000 commands | Recommended. $1 is 500,000 commands |
+| Fixed 250 MB | $10 a month, no command limit | Steady heavy play |
+
+To upgrade: Vercel, the project, Storage, the points database, change plan. Then set the same number in
+**Admin, Usage, Monthly limit**. No code changes and no data to move.
+
+## One-day buffer and backup
+
+1. **Reserve.** 25,000 commands is more than one average day of the whole free plan.
+2. **Daily copy.** The daily job (00:05 UTC) writes a copy to the older database: the public boards, and
+   every wallet's balance, streak and season points (one per weekday, a week kept). It needs the
+   `UPSTASH_*` variables to point at a database that still answers.
+3. **Automatic fallback.** If the live database refuses, the boards and season meters are served from
+   that copy with its time, and a player sees their last known balance and streak.
+4. **Download.** Admin, Usage, Download backup.
+
+The copy is never paid, bet or checked in from: two databases that both take writes could disagree
+about who has what.
+
+If the site is ever down for a whole day, add the date to `rewards.checkin.closedDays` in
+`src/lib/points/config.ts`: streaks pass over it.
+
+## Admin
+
+- **Usage:** month against the limit, day by day, by area, reserve, how long it lasts, alerts. Games
+  switch (automatic, keep open, pause), monthly limit, match the meter to Upstash's own number, backup.
+- **Reviews:** approve or decline, with "Count 2×".
+- **Wallets and bonuses:** "Give 2× today" (for example for an X post the checker couldn't read), and
+  grants with "Count 2×".
+
+## 2× for holders
+
+A Simp Cult holder's daily check-in counts 2×, added on the check-in itself. A simp day and an admin's
+2× are the same bonus: the largest applies, never two. Streak and Telegram bonuses multiply with it.
+It stays inside the daily pot and the per-wallet cap.

@@ -98,6 +98,16 @@ export async function flush(c?: Client | null): Promise<void> {
     const p = r.pipeline();
     for (const [field, n] of batch) p.hincrby(usageKey(field.slice(0, 7)), field, n);
     await p.exec();
+    // this instance's own cached read doesn't know these yet: add them, so the budget never looks
+    // emptier than it is until the next read (counting a few twice only errs on the safe side)
+    if (s.read) {
+      s.read.value = s.read.value.then(({ days, cfg }) => {
+        const f = new Map(days.flatMap((d) => AREAS.map((a) => [`${d.day}:${a}`, d[a]] as [string, number])));
+        for (const [k, n] of batch) f.set(k, (f.get(k) ?? 0) + n);
+        return { days: daysFrom(Object.fromEntries(f)), cfg };
+      });
+      s.read.value.catch(() => {});
+    }
   } catch (e) {
     for (const [f, n] of batch) {
       s.pending.set(f, (s.pending.get(f) ?? 0) + n);
