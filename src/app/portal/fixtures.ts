@@ -39,6 +39,7 @@ import {
 import type { LedgerEntry } from "@/lib/points/ledger";
 import type { Submission } from "@/lib/points/submissions";
 import { ApiError } from "./api-error";
+import { budget, dayOf, DEFAULT_CONFIG, monthOf, type Day, type UsageConfig } from "@/lib/server/budget";
 
 export const FIXTURES_ENABLED = process.env.NODE_ENV !== "production";
 
@@ -61,6 +62,7 @@ export const FIXTURE_NAMES = [
   "tgshown",
   "tghidden",
   "tgremoved",
+  "limit",
 ] as const;
 export type FixtureName = (typeof FIXTURE_NAMES)[number];
 
@@ -105,6 +107,19 @@ type State = {
   /** status ids already used (the fake global dedupe) */
   used: Set<string>;
 };
+
+/** design fixture for admin → Usage: a month like December 2026, busy enough to show the alerts */
+let usageCfg: UsageConfig = DEFAULT_CONFIG;
+function usageFixture() {
+  const now = Date.now();
+  const days: Day[] = Array.from({ length: new Date(now).getUTCDate() }, (_, i) => {
+    const games = 6_000 + ((i * 7919) % 9_000);
+    const points = 2_400 + ((i * 104729) % 1_900);
+    const other = 700 + ((i * 31) % 400);
+    return { day: `${monthOf(now)}-${String(i + 1).padStart(2, "0")}`, games, points, other, total: games + points + other };
+  }).filter((d) => d.day <= dayOf(now));
+  return { days, cfg: usageCfg, budget: budget(days, usageCfg, now), mirror: true, now };
+}
 
 let state: { name: FixtureName; s: State } | null = null;
 
@@ -206,6 +221,7 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
   const method = (init?.method ?? "GET").toUpperCase();
   await wait(name === "loading" ? 1e9 : 260);
   if (name === "warming") throw new ApiError("the machine is warming up — back soon", 503, "storage-unconfigured");
+  if (name === "limit" && path === "/api/points/me") throw new ApiError("Points are paused for now.", 503, "storage-limit");
   const s = cur(name);
   const season = Math.max(1, seasonAt());
   const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
@@ -237,6 +253,7 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
       simps: 212,
       current: seasonAt(),
       now: Date.now(),
+      ...(name === "limit" ? { copyAt: Date.now() - 9 * HOUR } : {}),
     } as T;
   }
   if (path === "/api/points/leaderboard") {
@@ -278,7 +295,7 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
       return shownName ? { ...row, name: shownName, nameVerified: i % 2 === 0 } : row;
     });
     if (board === "games") rows = [...rows].sort((a, b) => b.total - a.total).map((r, i) => ({ ...r, rank: i + 1 }));
-    return { season, board, rows } as T;
+    return { season, board, rows, ...(name === "limit" ? { copyAt: Date.now() - 9 * HOUR } : {}) } as T;
   }
   if (path === "/api/points/me") {
     if (name === "error") throw new ApiError("something broke on our side — try again", 500);
@@ -377,6 +394,7 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
         checkedInToday: s.checkedIn,
         streak: s.streak,
         nextReward: checkinReward(season, s.streak + 1),
+        holderBonus: s.holder ? POINTS_CONFIG.rewards.checkin.holderMultiplier : 1,
       },
       x: s.x,
       profile: {
@@ -420,7 +438,7 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
     s.checkedIn = true;
     s.balance += amount;
     s.ledger = [entry(amount, "checkin", 0, { streak: s.streak }), ...s.ledger];
-    return { balance: s.balance, amount, streak: s.streak, duplicate: false } as T;
+    return { balance: s.balance, amount, streak: s.streak, bonus: s.holder ? 2 : 1, duplicate: false } as T;
   }
   if (path === "/api/points/x-handle" && method === "POST") {
     if (body.release === true) {
@@ -495,6 +513,23 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
         season_post: { default: 0, min: 0, max: 0 },
       },
     } as T;
+  }
+  if (path === "/api/admin/usage") {
+    if (method === "POST") {
+      usageCfg = {
+        ...usageCfg,
+        ...(body.limit !== undefined ? { limit: body.limit as number | null } : {}),
+        ...(body.games ? { games: body.games as UsageConfig["games"] } : {}),
+        ...(body.used !== undefined
+          ? { calib: { month: monthOf(Date.now()), used: Number(body.used), metered: usageFixture().days.reduce((a, d) => a + d.total, 0), at: Date.now() } }
+          : {}),
+      };
+    }
+    return usageFixture() as T;
+  }
+  if (path === "/api/admin/points/member") {
+    const on = body.action === "double_day";
+    return { address: ME_ADDR, balance: 34_050, forfeit: null, removed: null, telegram: { handle: "simpmaxxing_tg", method: "declared", confirmed: false, shown: false }, double: on ? { by: "admin", at: Date.now(), note: String(body.note ?? "") } : null } as T;
   }
   if (path === "/api/admin/points/stats") {
     return {

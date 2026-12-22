@@ -332,12 +332,12 @@ export function TodayBoard({
   const step = useUnlockStep(me);
   const [paidNow, setPaidNow] = useState<number | null>(null);
   const checkin = useMutation({
-    mutationFn: () => post<{ amount: number; streak: number; balance: number; simpDay?: number }>("/api/points/checkin", {}),
+    mutationFn: () => post<{ amount: number; streak: number; balance: number; simpDay?: number; bonus?: number }>("/api/points/checkin", {}),
     onSuccess: (d) => {
       setPaidNow(d.amount);
       toast.ok(
         `+${fmt(d.amount)} points now`,
-        `${d.streak > 1 ? `Day ${d.streak}.` : "Streak started."}${(d.simpDay ?? 1) > 1 ? ` Simp day: it counted ${d.simpDay}×.` : ""} Your share of today’s pot lands at ${potAt(Date.now())}.`,
+        `${d.streak > 1 ? `Day ${d.streak}.` : "Streak started."}${(d.bonus ?? 1) > 1 ? ` Holder bonus: it counted ${d.bonus}×.` : (d.simpDay ?? 1) > 1 ? ` Simp day: it counted ${d.simpDay}×.` : ""} Your share of today’s pot lands at ${potAt(Date.now())}.`,
       );
       qc.invalidateQueries({ queryKey: ["points"] });
     },
@@ -363,6 +363,7 @@ export function TodayBoard({
   // check-in
   const c = me.checkin;
   const streak = c.streak;
+  const holder2x = c.holderBonus ?? 1;
   const checkedIn = c.checkedInToday;
   const holes = Math.min(streak, MAX_STREAK_DAYS);
   const checkState: QuestState = notYet || notIn ? "locked" : checkedIn ? "done" : "todo";
@@ -489,6 +490,11 @@ export function TodayBoard({
                 {streak >= MAX_STREAK_DAYS ? " · 2× shares" : ` · +10% shares a day, 2× on day ${MAX_STREAK_DAYS}`}
               </span>
             </div>
+            {holder2x > 1 && !out && (
+              <p className={s.simpHint}>
+                <b>Holder {holder2x}×:</b> {checkState === "done" ? "counted in today’s check-in." : "added when you check in, every day."}
+              </p>
+            )}
             {checkState === "done" && (
               <span className={s.stamp} data-fresh={paidNow !== null} aria-hidden>
                 <small>paid</small>
@@ -1910,7 +1916,7 @@ export function Board({
   const isWeek = board === "week";
   const lb = useQuery({
     queryKey: ["points", "leaderboard", board],
-    queryFn: () => api<{ season: number; rows: LeaderRow[] }>(`/api/points/leaderboard?board=${board}`),
+    queryFn: () => api<{ season: number; rows: LeaderRow[]; copyAt?: number }>(`/api/points/leaderboard?board=${board}`),
     refetchInterval: 300_000,
     retry: retryPolicy,
     enabled: !warming && !isWeek,
@@ -1949,6 +1955,7 @@ export function Board({
         <span className={s.foldSub}>Top simps</span>
         <span className="t-label">Season {lb.data?.season ?? Math.max(1, seasonAt())}</span>
       </div>
+      <CopyNote at={isWeek ? undefined : lb.data?.copyAt} />
       <div className={s.boardSwitch} role="tablist" aria-label="Which board">
         {boards.map((b) => (
           <button
@@ -2076,6 +2083,15 @@ export function Paytable() {
       n: `Once: holders after ${w.holdMinutes} min holding, Monad Card holders and active Monad users right away. Not for list holders.`,
       v: `${fmt(w.holder)} / ${fmt(w.community)} pts`,
     },
+    ...(r.checkin.holderMultiplier > 1
+      ? [
+          {
+            k: "Simp Cult holders",
+            n: "Every daily check-in counts double, added on the check-in itself. A simp day is the same 2×, so the two don’t add up to 4×.",
+            v: `${r.checkin.holderMultiplier}× shares`,
+          },
+        ]
+      : []),
     { k: "Holding", n: "Paid once at season end, split by the days you’ve held each NFT.", v: "21% of the season" },
     {
       k: "Today’s pot (paid at midnight UTC)",
@@ -2128,15 +2144,129 @@ export function Paytable() {
 
 /* ───────────────────────────── states ───────────────────────────── */
 
-export function WarmingUp() {
+type LastSeen = { balance: number; streak: number; at: number };
+const lastKey = (a: string) => `simp:last:${a.toLowerCase()}`;
+/** this browser's own note of the wallet's last balance and streak, to show if the database stops answering */
+export function useLastSeen(address: string | null | undefined, me: Me | undefined): LastSeen | null {
+  useEffect(() => {
+    if (!me) return;
+    try {
+      localStorage.setItem(lastKey(me.address), JSON.stringify({ balance: me.balance, streak: me.checkin.streak, at: Date.now() }));
+    } catch {
+      /* storage blocked: there is just no note to show */
+    }
+  }, [me]);
+  const raw = useSyncExternalStore(
+    () => () => {},
+    () => {
+      try {
+        return address ? localStorage.getItem(lastKey(address)) : null;
+      } catch {
+        return null;
+      }
+    },
+    () => null,
+  );
+  try {
+    return raw ? (JSON.parse(raw) as LastSeen) : null;
+  } catch {
+    return null;
+  }
+}
+
+const asOf = (t: number) => new Date(t).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+function CopyNote({ at }: { at?: number }) {
+  return at ? <p className={s.standNote}>Live numbers are paused. This is the saved copy from {asOf(at)}.</p> : null;
+}
+
+/* ───────────────────────────── your status: bonuses and approvals ───────────────────────────── */
+
+/** What multiplies this wallet's points right now, and where its submissions stand. */
+export function YourStatus({ me }: { me: Me }) {
+  if (me.category === "none") return null;
+  const holder = me.checkin.holderBonus ?? 1;
+  const simp = me.simpDay?.active ? me.simpDay.multiplier : 1;
+  const tg = me.telegram.multiplier;
+  // the next check-in is streak + 1, whether or not today's is done; today's simp day won't reach tomorrow's
+  const c = POINTS_CONFIG.rewards.checkin;
+  const streak = 1 + Math.min(c.maxStreakBonus, me.checkin.streak * c.streakBonusPerDay);
+  const total = Math.max(holder, me.checkin.checkedInToday ? 1 : simp) * tg * streak;
+  const count = (st: Submission["status"]) => me.submissions.filter((x) => x.status === st).length;
+  const last = me.submissions.find((x) => x.status !== "pending");
+  const cell = (k: string, v: string, on: boolean, note: ReactNode) => (
+    <div>
+      <div className={s.standK}>{k}</div>
+      <div className={s.engravedV} data-on={on}>
+        {v}
+      </div>
+      <p className={s.standNote}>{note}</p>
+    </div>
+  );
+  return (
+    <section className={s.velvet} aria-labelledby="status-title">
+      <div className={s.panelHead}>
+        <h2 id="status-title" className={s.panelTitle}>
+          Bonuses and approvals
+        </h2>
+        <span className="t-label">
+          Next check-in counts {mult(Math.round(total * 100) / 100)}
+        </span>
+      </div>
+      <div className={s.standGrid}>
+        {cell(
+          "Holder bonus",
+          holder > 1 ? `${holder}× on` : "Off",
+          holder > 1,
+          holder > 1 ? "Every daily check-in, automatically." : me.holder ? "Back next season: a holding check was missed." : "Hold a Simp Cult NFT and every check-in counts 2×.",
+        )}
+        {cell(
+          "Telegram",
+          tg > 1 ? `${mult(tg)} on` : "Off",
+          tg > 1,
+          tg > 1 ? "Check-ins, posts and alpha." : <>Link it on <Link href="/join">the join page</Link> for up to {mult(me.telegram.bonus)}.</>,
+        )}
+        {me.simpDay?.enabled &&
+          cell(
+            "Simp day",
+            simp > 1 ? `${simp}× on` : "Off",
+            simp > 1,
+            simp > 1 ? "Check-ins, posts and alpha until 00:00 UTC." : `Post “simp” on X today for ${me.simpDay.multiplier}× until 00:00 UTC.`,
+          )}
+        {cell(
+          "Streak",
+          `${me.checkin.streak} day${me.checkin.streak === 1 ? "" : "s"}`,
+          me.checkin.streak > 0,
+          me.checkin.streak >= MAX_STREAK_DAYS ? "Check-ins are at the 2× streak maximum." : `+10% a day on check-ins, up to 2× on day ${MAX_STREAK_DAYS}.`,
+        )}
+        {cell(
+          "Approvals",
+          count("pending") ? `${count("pending")} in review` : "All reviewed",
+          count("pending") > 0,
+          <>
+            {count("approved")} approved, {count("rejected")} declined.
+            {last ? ` Latest: ${KIND_LABEL[last.kind]}, ${last.status === "approved" ? `+${fmt(last.reward ?? 0)}${last.double || (last.simpDay ?? 1) > 1 ? " at 2×" : ""}` : `declined${last.reviewNote ? ` (${last.reviewNote})` : ""}`}.` : ""}
+          </>,
+        )}
+      </div>
+      {holder > 1 && simp > 1 && <p className={s.standNote}>The holder bonus and a simp day are the same 2×, so together they still count 2×.</p>}
+    </section>
+  );
+}
+
+export function WarmingUp({ last }: { last?: LastSeen | null }) {
   return (
     <section className={cx(s.velvet, s.out)} aria-live="polite">
       <p className="t-eyebrow">Notice</p>
-      <p className={s.tube}>The machine is warming up</p>
+      <p className={s.tube}>Points are paused for now</p>
       <p className={s.outText}>
-        The points desk isn’t plugged in yet, so check-ins and posts are closed for a moment. Your points are safe. Come
-        back soon.
+        Our database isn’t answering, so check-ins, posts and games are on hold. Your balance and your
+        streak are saved.
       </p>
+      {last && (
+        <p className={s.outText}>
+          Your last known balance: <b>{fmt(last.balance)} points</b>, {last.streak}-day streak ({asOf(last.at)}).
+        </p>
+      )}
     </section>
   );
 }

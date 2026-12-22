@@ -30,6 +30,8 @@ import {
 import { fixtureSession, useFixture } from "../fixtures";
 import { WarmingUp } from "../parts";
 import s from "../portal.module.css";
+import { UsageAlert, UsageTab, useUsage } from "./UsageTab";
+import u from "./usage.module.css";
 
 type Queue = {
   /** alpha only: X posts are checked and paid by the machine */
@@ -67,6 +69,15 @@ type Settlement = {
 };
 type Payout = { credited: number; total: number; done: boolean };
 
+const TABS = [
+  { id: "reviews", label: "Reviews" },
+  { id: "usage", label: "Usage" },
+  { id: "wallets", label: "Wallets and bonuses" },
+  { id: "season", label: "Season" },
+] as const;
+type Tab = (typeof TABS)[number]["id"];
+const TAB_IDS = TABS.map((t) => t.id);
+
 const MODES = ["grant", "revoke"] as const;
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -81,15 +92,17 @@ export function AdminQueue() {
     enabled: mounted && !!address,
     retry: retryPolicy,
   });
+  const [tab, setTab] = useState<Tab>("reviews");
+  const usage = useUsage(fx, !!queue.data);
+  const waiting = (queue.data?.pending.length ?? 0) + (queue.data?.legacy?.length ?? 0);
   const forbidden = queue.error instanceof ApiError && (queue.error.status === 403 || queue.error.status === 401);
 
   return (
     <div className={s.desk}>
       <header className={s.mast}>
         <div>
-          <p className="t-eyebrow">Back office</p>
-          <h1 className={s.mastTitle}>The pit boss</h1>
-          <p className={s.mastLead}>Review alpha, hand out bonuses, count holding, close a season for settlement.</p>
+          <h1 className={s.mastTitle}>Admin</h1>
+          <p className={s.mastLead}>Reviews, bonuses, database usage and season close.</p>
         </div>
         <Link className="btn btn-ghost" href={`/portal${fx ? `?fixture=${fx}` : ""}`}>
           Back to points
@@ -121,14 +134,46 @@ export function AdminQueue() {
         </section>
       ) : queue.data ? (
         <div className={s.adminGrid}>
-          <StatsPanel fx={fx} />
-          <Pending q={queue.data} />
-          <div className={cx(s.adminGrid, s.adminTwo)}>
-            <GrantForm />
-            <SettlePanel fx={fx} />
+          <div className={u.tabs} role="tablist" aria-label="Admin sections">
+            {TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                id={`admin-${t.id}`}
+                aria-selected={tab === t.id}
+                aria-controls="admin-panel"
+                tabIndex={tab === t.id ? 0 : -1}
+                onClick={() => setTab(t.id)}
+                onKeyDown={(e) => rovingKeyDown(e, TAB_IDS, tab, setTab, (id) => `admin-${id}`)}
+              >
+                {t.label}
+                {t.id === "reviews" && waiting > 0 ? <i>{waiting}</i> : null}
+              </button>
+            ))}
           </div>
-          <WalletTools />
-          <Reviewed rows={queue.data.reviewed} />
+          {tab !== "usage" && <UsageAlert view={usage.data} onOpen={() => setTab("usage")} />}
+          <div id="admin-panel" role="tabpanel" aria-labelledby={`admin-${tab}`} className={s.adminGrid}>
+            {tab === "reviews" && (
+              <>
+                <Pending q={queue.data} />
+                <Reviewed rows={queue.data.reviewed} />
+              </>
+            )}
+            {tab === "usage" && <UsageTab q={usage} />}
+            {tab === "wallets" && (
+              <>
+                <WalletTools />
+                <GrantForm />
+              </>
+            )}
+            {tab === "season" && (
+              <>
+                <StatsPanel fx={fx} />
+                <SettlePanel fx={fx} />
+              </>
+            )}
+          </div>
         </div>
       ) : (
         <section className={s.velvet} role="alert">
@@ -204,15 +249,15 @@ function Pending({ q }: { q: Queue }) {
     <section className={s.velvet}>
       <div className={s.panelHead}>
         <h2 className={s.panelTitle}>
-          The alpha pile
+          Waiting for review
         </h2>
         <span className="t-label">{q.pending.length} waiting</span>
       </div>
       <p className={s.standNote} style={{ marginBottom: 14 }}>
-        X posts never come here: the machine reads them on X and pays or refuses them on the spot. Only alpha needs a human.
+        X posts are checked and paid automatically, so only alpha waits here. To give a wallet 2× for a post, use Wallets and bonuses.
       </p>
       {q.pending.length === 0 ? (
-        <p className={s.boardEmpty}>Pile’s empty. Go touch grass.</p>
+        <p className={s.boardEmpty}>Nothing to review right now.</p>
       ) : (
         <ul className={s.queue}>
           {q.pending.map((x) => (
@@ -253,16 +298,18 @@ function PendingSlip({
   const qc = useQueryClient();
   const [amount, setAmount] = useState(String(bounds.default));
   const [note, setNote] = useState("");
+  const [double, setDouble] = useState(false);
+  const canDouble = sub.kind !== "season_post";
   const review = useMutation({
     mutationFn: (action: "approve" | "reject") =>
       post("/api/admin/points/review", {
         id: sub.id,
         action,
         note: note || undefined,
-        ...(action === "approve" ? { amount: Number(amount) } : {}),
+        ...(action === "approve" ? { amount: Number(amount), ...(double ? { double: true } : {}) } : {}),
       }),
     onSuccess: (_, action) => {
-      toast.ok(action === "approve" ? "Paid" : "Voided");
+      toast.ok(action === "approve" ? (double ? "Approved at 2×" : "Approved") : "Declined");
       qc.invalidateQueries({ queryKey: ["admin"] });
     },
     onError: (e) => toast.bad("Review failed", (e as Error).message),
@@ -335,16 +382,21 @@ function PendingSlip({
           value={note}
           onChange={(e) => setNote(e.target.value)}
         />
+        {canDouble && (
+          <label className={u.double}>
+            <input type="checkbox" checked={double} onChange={(e) => setDouble(e.target.checked)} /> Count 2×
+          </label>
+        )}
         <button className="btn btn-ghost btn-on-paper" disabled={review.isPending} onClick={() => review.mutate("approve")}>
-          Pay
+          {double ? "Approve at 2×" : "Approve"}
         </button>
         <button className={cx(s.inkBtn, s.rejectBtn)} disabled={review.isPending} onClick={() => review.mutate("reject")}>
-          Void
+          Decline
         </button>
       </div>
       <span className={s.slipHint}>
         Range {fmt(bounds.min)}–{fmt(bounds.max)} ({shares(bounds.min)}–{shares(bounds.max)} shares)
-        {Number(amount) > 0 ? `. This pays ${shares(Number(amount))} share${Number(amount) === 1000 ? "" : "s"}` : ""}
+        {Number(amount) > 0 ? `. This pays ${shares(Number(amount) * (double ? 2 : 1))} share${Number(amount) * (double ? 2 : 1) === 1000 ? "" : "s"}${double ? " (2×, never on top of a simp day’s 2×)" : ""}` : ""}
         {sub.kind === "alpha"
           ? " in today’s pot; 1,000 = 1 share, and the wallet’s day total is capped at 5% of the pot."
           : "."}
@@ -364,13 +416,16 @@ function GrantForm() {
   const [bucket, setBucket] = useState<BucketId>("active");
   const [note, setNote] = useState("");
   const [mode, setMode] = useState<"grant" | "revoke">("grant");
+  const [double, setDouble] = useState(false);
+  const twice = double && mode === "grant";
   const [refId, setRefId] = useState(newRef);
   const m = useMutation({
-    mutationFn: () => post<{ balance: number }>("/api/admin/points/grant", { address, amount: Number(amount), bucket, note, mode, refId }),
+    mutationFn: () => post<{ balance: number }>("/api/admin/points/grant", { address, amount: Number(amount), bucket, note, mode, refId, ...(twice ? { double: true } : {}) }),
     onSuccess: (r) => {
       toast.ok(mode === "grant" ? "Granted" : "Revoked", `New balance ${fmt(r.balance)}`);
       setAmount("");
       setNote("");
+      setDouble(false);
       setRefId(newRef());
       qc.invalidateQueries({ queryKey: ["admin"] });
     },
@@ -438,7 +493,13 @@ function GrantForm() {
         <input id="g-note" className={s.field} value={note} onChange={(e) => setNote(e.target.value)} />
       </div>
       <div className={s.slipFoot}>
-        <span className={s.slipHint}>Grants come out of the pool’s 10% day-by-day budget (no Telegram bonus); revokes put points back.</span>
+        <span className={s.slipHint}>Grants come out of the pool’s daily budget, with no Telegram bonus. Revokes put points back.</span>
+        {mode === "grant" && (
+          <label className={u.double}>
+            <input type="checkbox" checked={double} onChange={(e) => setDouble(e.target.checked)} /> Count 2×
+            {double && Number(amount) > 0 ? ` (${fmt(Number(amount) * 2)} points)` : ""}
+          </label>
+        )}
         <button
           className={cx("btn btn-ghost btn-on-paper", mode === "revoke" && s.rejectBtn)}
           disabled={m.isPending || !address || !amount || note.length < 3}
@@ -457,6 +518,8 @@ type WalletStatus = {
   forfeit: { id: string; at: number; note: string; house: number; revoked: [string, number][]; restoredAt?: number } | null;
   telegram: { handle: string; method: string; confirmed: boolean; shown: boolean } | null;
   removed: { handle: string; reason: string; at: number; cleared?: boolean } | null;
+  /** today's 2×, if it's on */
+  double?: { by: "post" | "admin"; at: number; note: string | null } | null;
 };
 
 /**
@@ -488,6 +551,8 @@ function WalletTools() {
           unconfirm_tg: "Confirmation removed",
           remove_tg: "Handle removed",
           undo_remove_tg: "Handle put back",
+          double_day: "2× is on until 00:00 UTC",
+          undo_double_day: "2× taken back",
         } as Record<string, string>)[action] ?? "Done",
         `Balance now ${fmt(r.balance)}`,
       );
@@ -523,7 +588,21 @@ function WalletTools() {
             {st.removed ? ` · handle @${st.removed.handle} removed: ${st.removed.reason}` : ""}
             {open ? ` · FORFEITED ${new Date(st.forfeit!.at).toISOString().slice(0, 16).replace("T", " ")} UTC: ${st.forfeit!.note}` : st.forfeit?.restoredAt ? " · forfeit restored" : ""}
           </p>
+          <p className={s.slipHint} style={{ margin: "0 0 12px" }}>
+            {st.double
+              ? `2× today: on, ${st.double.by === "admin" ? `given by an admin${st.double.note ? ` (${st.double.note})` : ""}` : "switched on by their own X post"}. Ends 00:00 UTC.`
+              : "2× today: off. Write the reason below, then switch it on: check-ins, posts and alpha count 2× until 00:00 UTC. Points already paid don’t change."}
+          </p>
           <div className={s.inline}>
+            {!st.double ? (
+              <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending || note.trim().length < 3} onClick={() => act.mutate("double_day")}>
+                Give 2× today
+              </button>
+            ) : st.double.by === "admin" ? (
+              <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending} onClick={() => act.mutate("undo_double_day")}>
+                Take back 2×
+              </button>
+            ) : null}
             {st.telegram &&
               (st.telegram.confirmed ? (
                 <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending} onClick={() => act.mutate("unconfirm_tg")}>
@@ -563,7 +642,7 @@ function WalletTools() {
           {!open && (
             <div style={{ marginTop: 14 }}>
               <label className={s.slipLabel} htmlFor="w-note">
-                Reason (for removing a handle the wallet sees it; for a forfeit it&rsquo;s kept in the log)
+                Reason (needed for 2×, removing a handle and forfeits; the wallet sees it when a handle is removed)
               </label>
               <input id="w-note" className={s.field} value={note} onChange={(e) => setNote(e.target.value)} />
               <div className={s.slipFoot}>
@@ -710,7 +789,7 @@ function Reviewed({ rows }: { rows: Submission[] }) {
               {KIND_LABEL[x.kind]} · {short(x.address)} · {x.url ?? x.title} · {x.auto ? "auto" : x.reviewedBy ? short(x.reviewedBy) : ""}
             </span>
             <span className={cx(s.lineAmt, s.lineTag)} data-s={x.status}>
-              {x.status === "approved" ? `+${fmt(x.reward ?? 0)}` : "void"}
+              {x.status === "approved" ? `+${fmt(x.reward ?? 0)}${x.double ? " · 2×" : ""}` : "declined"}
             </span>
           </li>
         ))}

@@ -30,7 +30,9 @@ import {
   slipTabs,
   Standing,
   TodayBoard,
+  useLastSeen,
   WarmingUp,
+  YourStatus,
 } from "./parts";
 import s from "./portal.module.css";
 
@@ -83,6 +85,7 @@ export function Portal() {
     retry: retryPolicy,
   });
   const warming = seasonWarming || isWarming(me.error);
+  const last = useLastSeen(address, me.data);
 
   const view: "loading" | "warming" | "signedout" | "signin" | "jammed" | "desk" =
     !mounted || season.isLoading || sessionLoading
@@ -157,12 +160,12 @@ export function Portal() {
       defaultOpen
       peek={myRank?.rank ? `You’re #${myRank.rank}` : season.data ? `${fmt(season.data.simps)} earning` : undefined}
     >
-      <Board me={address} myRank={myRank} warming={warming} onSignIn={address ? undefined : signIn} />
+      <Board me={address} myRank={myRank} warming={seasonWarming} onSignIn={address ? undefined : signIn} />
     </Fold>
   );
   const gauge = (
     <Fold id="season-gauge" title="Season gauge" peek={seasonDayLabel(season.data, now)}>
-      <SeasonMachine info={season.data} warming={warming} />
+      <SeasonMachine info={season.data} warming={seasonWarming} />
     </Fold>
   );
   const howItWorks = (
@@ -177,7 +180,7 @@ export function Portal() {
       <Mast info={season.data} />
 
       {view === "loading" && <Printing label={mounted ? "Loading your quests" : "Warming up"} />}
-      {view === "warming" && <WarmingUp />}
+      {view === "warming" && <WarmingUp last={last} />}
       {(view === "signedout" || view === "signin") && (
         <SignInCard variant={view} closed={!live} pending={sig.isPending && !sigStalled} onSignIn={signIn} status={signStatus} />
       )}
@@ -188,6 +191,7 @@ export function Portal() {
       {view === "desk" && m ? (
         <>
           <TodayBoard me={m} live={live} season={n} onOpen={openSlip} />
+          <YourStatus me={m} />
           <div className={s.lower}>
             <div className={s.lowerCol}>
               {m.category !== "none" && slipTabs(m).length > 0 && (
