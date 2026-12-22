@@ -77,6 +77,9 @@ async function main() {
   const r = await copy(entries, to, { resume: has("--resume"), log: (m) => console.log(`     ${m}`) });
   if (r.different.length) throw new Error(`${r.different.length} of ${r.keys} values don't match. The site was not switched. Run this again with --name ${name} --resume`);
   console.log(`     All ${r.keys} values match.`);
+  // the copy used up part of today's writes: the site's meter has to know, or it would let the games use them again
+  const day = new Date().toISOString().slice(0, 10);
+  await to([["HSET", `usage:${day.slice(0, 7)}`, `${day}:other`, s.rowsToWrite]]);
 
   if (!(await sitePaused())) throw new Error(MOVING);
   console.log("\n4/4  Telling the site");

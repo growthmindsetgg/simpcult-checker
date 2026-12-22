@@ -13,7 +13,7 @@ const { openSql } = await import("./sqlite.mjs");
 const { Engine } = await import("../../../../cloudflare/points-db/engine.mjs");
 const { UpstashStore, MemoryStore } = await import("../../points/store");
 const { UpstashKV } = await import("../store");
-const { copy, commandsFor, crc64, readRdb, rest } = await import("../../../../scripts/points-db-copy.mjs");
+const { copy, commandsFor, crc64, moving, readRdb, rest } = await import("../../../../scripts/points-db-copy.mjs");
 
 type Cmd = (string | number)[];
 function database(clock: () => number = Date.now) {
@@ -149,6 +149,24 @@ test("moving the data: every kind of key arrives, is read back and compared, and
   engine.run(["SET", "someone-new", "1"]);
   await assert.rejects(copy(src, to, { resume: true }), /already using it/);
   assert.equal(commandsFor(src[2]).length, 3);
+});
+
+test("moving the data: old finished spin receipts stay in the file; recent and open ones, and all else, move", () => {
+  const now = Date.UTC(2026, 11, 22, 9);
+  const id = (c: string) => c.repeat(32);
+  const ref = (kind: string, c: string, days: number) => ({ k: `{pts}:ref:${kind}:0x${"a".repeat(40)}:slot-${id(c)}`, type: "string", v: JSON.stringify({ amount: -50, ts: now - days * 86_400_000 }), x: now + 9e8 });
+  const kept = [
+    ref("d", "1", 1),
+    ref("d", "2", 9),
+    ref("c", "3", 9),
+    { k: "slot:run:0xa", type: "string", v: JSON.stringify({ commit: { hash: id("2") + "ffff" } }), x: now + 9e8 },
+    { k: `slot:pending:slot-${id("3")}`, type: "string", v: "{}", x: null },
+    { ...ref("d", "4", 9), v: "no date" },
+    { ...ref("d", "5", 9), k: `{pts}:ref:d:0x${"a".repeat(40)}:live-chog-fight-12` },
+    { k: "{pts}:bal:0xa", type: "string", v: "5", x: null },
+  ];
+  const left = [ref("d", "6", 3), ref("c", "7", 20), { k: `slot:spin:slot-${id("8")}`, type: "string", v: "{}", x: now + 9e8 }, { k: "gone", type: "string", v: "1", x: now }];
+  assert.deepEqual(moving([...kept, ...left], now), kept);
 });
 
 test("reading an export: a damaged or cut file is refused, never half read", () => {

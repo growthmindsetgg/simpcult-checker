@@ -15,6 +15,25 @@ import { pathToFileURL } from "node:url";
 
 const LEFT_BEHIND = /^(rl:|nonce:|usage:)/; // seconds-long counters, sign-in codes, the old plan's meter
 
+/**
+ * What moves: everything still valid, except LEFT_BEHIND and old slot receipts. Those are most of the
+ * database (60,000 of 67,000 keys on 2026-12-22) and expire by themselves; the site never reads
+ * `slot:spin:`, and a `ref` only stops a spin that broke off half way from being paid twice. So the
+ * last two days' stay, and any that belongs to a spin still open (`slot:run:` / `slot:pending:`).
+ */
+const RECEIPT = /^(?:slot:spin:|\{pts\}:ref:[dc]:0x[0-9a-f]{40}:)slot-([0-9a-f]{32})$/i;
+export function moving(entries, now = Date.now()) {
+  const open = entries.filter((e) => /^slot:(run|pending):/.test(e.k)).map((e) => `${e.k} ${e.v}`).join("\n");
+  return entries.filter((e) => {
+    if (LEFT_BEHIND.test(e.k) || (e.x !== null && e.x <= now + 5_000)) return false;
+    const id = RECEIPT.exec(e.k)?.[1];
+    if (!id || open.includes(id)) return true;
+    if (e.k.startsWith("slot:spin:")) return false;
+    const at = Number(/"ts":(\d{13})/.exec(e.v)?.[1]);
+    return !(at < now - 2 * 86_400_000); // no date on it: keep it
+  });
+}
+
 // ── reading a Redis dump (RDB) ───────────────────────────────────────────
 const CRC = (() => {
   // CRC-64/Jones, as Redis writes at the end of a dump
@@ -251,9 +270,9 @@ export function rest(url, token, fetcher = fetch) {
 }
 
 export async function copy(entries, to, { resume = false, onlyCheck = false, now = Date.now, log = () => {} } = {}) {
-  const live = entries.filter((e) => (e.x === null || e.x > now() + 5_000) && !LEFT_BEHIND.test(e.k));
+  const live = moving(entries, now());
   if (!onlyCheck) {
-    const [[, there]] = await to([["SCAN", 0, "MATCH", "*", "COUNT", 1000]]);
+    const there = (await to([["SCAN", 0, "MATCH", "*", "COUNT", 1000]]))[0][1].filter((k) => !LEFT_BEHIND.test(k));
     if (there.length && !resume) throw new Error(`the target already holds ${there.length} keys: nothing was copied`);
     const want = new Set(live.map((e) => e.k));
     if (there.some((k) => !want.has(k))) throw new Error("the target holds keys that aren't in the source (is the site already using it?): nothing was copied");
@@ -315,7 +334,7 @@ export function summary(entries, now = Date.now()) {
   let rows = 0;
   let points = 0;
   let wallets = 0;
-  const live = entries.filter((e) => (e.x === null || e.x > now) && !LEFT_BEHIND.test(e.k));
+  const live = moving(entries, now);
   for (const e of live) {
     kinds[e.type] = (kinds[e.type] ?? 0) + 1;
     rows += e.type === "string" ? 1 : e.v.length + (e.x === null ? 0 : 1);
@@ -324,7 +343,7 @@ export function summary(entries, now = Date.now()) {
       points += Number(e.v);
     }
   }
-  return { keys: live.length, kinds, rowsToWrite: rows, wallets, points, expired: entries.length - live.length };
+  return { keys: live.length, kinds, rowsToWrite: rows, wallets, points, leftInTheFile: entries.length - live.length };
 }
 
 async function main() {
