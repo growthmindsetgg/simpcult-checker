@@ -57,7 +57,7 @@ describe("the games guard (proxy)", () => {
   const used = (n: number) => {
     const now = Date.now();
     const day = { day: dayOf(now), games: n, points: 0, other: 0, total: n };
-    globalThis.__simpUsage = { pending: new Map(), n: 0, since: now, hooked: true, read: { at: now, value: Promise.resolve({ days: [day], cfg: { limit: 500_000, games: "auto", calib: null } }) } };
+    globalThis.__simpUsage = { pending: new Map(), n: 0, since: now, hooked: true, read: { at: now, value: Promise.resolve({ days: [day], cfg: { limit: 500_000, games: "auto", rounds: 500, calib: null } }) } };
   };
   const NEW = ["slot/spin", "roulette/spin", "blackjack/deal", "arena/live/bet", "arena/live/boost", "arena/chog-fight/play"].map((p) => `/api/games/${p}`);
 

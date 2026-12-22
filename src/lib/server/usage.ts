@@ -47,7 +47,7 @@ export function billed(cmd: unknown[], result?: unknown): number {
   return 1 + (lua.match(/redis\.p?call\(/g)?.length ?? 0);
 }
 
-const GAME_KEY = /^\{?(slot|roulette|bj|live|arena):/;
+const GAME_KEY = /^\{?(slot|roulette|bj|live|arena|play):/;
 /** which part of the site a command belongs to, from its first key (a game's ledger entry counts as games) */
 export function areaOf(cmd: unknown[]): Area {
   const op = String(cmd[0]).toUpperCase();
@@ -149,6 +149,7 @@ function configFrom(h: Record<string, unknown> | null): UsageConfig {
     copy: typeof h.copy === "string" ? (JSON.parse(h.copy) as UsageConfig["copy"]) : ((h.copy as UsageConfig["copy"]) ?? null),
     games: h.games === "open" || h.games === "closed" ? h.games : "auto",
     calib,
+    rounds: Number(h.rounds) >= 1 ? Math.floor(Number(h.rounds)) : base.rounds,
   };
 }
 
@@ -188,6 +189,7 @@ export async function saveUsageConfig(patch: Partial<UsageConfig>, c?: Client | 
   const v: Record<string, unknown> = {};
   if (patch.limit !== undefined) v[limitField()] = patch.limit === null ? "none" : patch.limit;
   if (patch.games) v.games = patch.games;
+  if (patch.rounds !== undefined) v.rounds = patch.rounds;
   if (patch.calib !== undefined) v.calib = JSON.stringify(patch.calib);
   if (patch.copy !== undefined) v.copy = JSON.stringify(patch.copy);
   if (Object.keys(v).length) await r.hset(USAGE_CFG, v);

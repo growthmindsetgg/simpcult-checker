@@ -27,6 +27,7 @@ import { BOOST, isBoostGame } from "@/games/arena/live/boost";
 import { GUEST_GAMES, GUEST_TRIAL } from "@/games/shared/guest";
 import { eligibleShort } from "@/lib/eligible";
 import { MONAD_CARD_ENABLED, POINTS_CONFIG } from "@/lib/points/config";
+import { PLAY } from "@/lib/server/playrules";
 import { FIGHT_CORNERS } from "./corners";
 
 export { FIGHT_CORNERS, cornerName, cornerOf, type FightCorner } from "./corners";
@@ -62,6 +63,7 @@ function pointsStep(live: boolean): RuleStep {
   const lines = [
     "Bets use SIMP Points: play points, never money.",
     `${eligibleShort()} ${MONAD_CARD_ENABLED ? "A Monad Card or " : ""}${POINTS_CONFIG.tx.activeUser}+ Monad transactions count too. Earn points on the portal.`,
+    `Each wallet can normally start ${fmt(PLAY.daily)} rounds a day, all games together. New ones come at 00:00 UTC.`,
   ];
   if (GUEST_TRIAL.enabled) {
     const games = Object.keys(GUEST_GAMES).length;

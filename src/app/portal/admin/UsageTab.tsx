@@ -4,11 +4,12 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/components/Toast";
 import { AREAS, DAILY_LIMIT, FREE_LIMIT, type Area, type Budget, type Day, type GamesMode, type UsageConfig } from "@/lib/server/budget";
+import { PLAY } from "@/lib/server/playrules";
 import { api, fmt, post, retryPolicy } from "../lib";
 import p from "../portal.module.css";
 import s from "./usage.module.css";
 
-export type UsageView = { days: Day[]; cfg: UsageConfig; budget: Budget; mirror: boolean; now: number; /** the database refuses every request, this month's numbers included */ stopped?: boolean };
+export type UsageView = { days: Day[]; cfg: UsageConfig; budget: Budget; /** today's busiest wallets */ players: { address: string; rounds: number }[]; mirror: boolean; now: number; /** the database refuses every request, this month's numbers included */ stopped?: boolean };
 
 const AREA_LABEL: Record<Area, string> = { games: "Games", points: "Points and check-ins", other: "Sign-in and the rest" };
 const DAY = 86_400_000;
@@ -186,12 +187,14 @@ export function UsageTab({ q }: { q: ReturnType<typeof useUsage> }) {
   const v = q.data;
   const [limit, setLimit] = useState("");
   const [seen, setSeen] = useState("");
+  const [rounds, setRounds] = useState("");
   const save = useMutation({
-    mutationFn: (patch: { limit?: number | null; games?: GamesMode; used?: number }) => post<UsageView>("/api/admin/usage", patch),
+    mutationFn: (patch: { limit?: number | null; games?: GamesMode; rounds?: number; used?: number }) => post<UsageView>("/api/admin/usage", patch),
     onSuccess: (r) => {
       qc.setQueriesData({ queryKey: ["admin", "usage"] }, r);
       setLimit("");
       setSeen("");
+      setRounds("");
       toast.ok("Saved", "Every server follows within five minutes.");
     },
     onError: (e) => toast.bad("That didn’t save", (e as Error).message),
@@ -211,6 +214,7 @@ export function UsageTab({ q }: { q: ReturnType<typeof useUsage> }) {
   const month = v.days.filter((d) => d.day.startsWith(b.month) && d.total > 0);
   const partial = !v.cfg.calib || v.cfg.calib.month !== b.month;
   const n = Number(limit.replace(/[,\s]/g, ""));
+  const perDay = Number(rounds.replace(/[,\s]/g, ""));
   const u = Number(seen.replace(/[,\s]/g, ""));
   const stat = (k: string, val: string, note?: string) => (
     <div key={k}>
@@ -269,6 +273,39 @@ export function UsageTab({ q }: { q: ReturnType<typeof useUsage> }) {
       </section>
 
       <section className={p.velvet}>
+        <div className={p.panelHead}>
+          <h2 className={p.panelTitle}>Busiest players today</h2>
+          <span className="t-label">Limit {fmt(v.cfg.rounds)} rounds</span>
+        </div>
+        {v.players.length === 0 ? (
+          <p className={p.outText}>No rounds yet today.</p>
+        ) : (
+          <div className={s.table}>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Wallet</th>
+                  <th scope="col">Rounds asked for</th>
+                  <th scope="col">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {v.players.map((x) => (
+                  <tr key={x.address}>
+                    <th scope="row" title={x.address}>
+                      {x.address.slice(0, 6)}…{x.address.slice(-4)}
+                    </th>
+                    <td>{fmt(Math.min(x.rounds, v.cfg.rounds))}</td>
+                    <td>{x.rounds >= v.cfg.rounds ? "Done for today" : x.rounds >= PLAY.slow[0].after ? "Playing a lot" : "Normal"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className={p.velvet}>
         <h2 className={p.panelTitle}>Controls</h2>
         <fieldset className={s.choice}>
           <legend>Games</legend>
@@ -306,6 +343,23 @@ export function UsageTab({ q }: { q: ReturnType<typeof useUsage> }) {
               </button>
               <button type="button" className={p.textBtn} disabled={save.isPending || v.cfg.limit === null} onClick={() => save.mutate({ limit: null })}>
                 No limit (fixed plan)
+              </button>
+            </div>
+          </form>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              save.mutate({ rounds: perDay });
+            }}
+          >
+            <label htmlFor="u-rounds">Rounds per wallet a day</label>
+            <p className={p.standNote}>
+              Now {fmt(v.cfg.rounds)}, all games together. On a busy day, wallets past {PLAY.busyDaily} rounds rest first.
+            </p>
+            <div className={s.row}>
+              <input id="u-rounds" className={s.input} inputMode="numeric" placeholder={fmt(PLAY.daily)} value={rounds} onChange={(e) => setRounds(e.target.value)} />
+              <button className="btn btn-ghost" disabled={save.isPending || !(perDay >= 50)}>
+                Save rounds
               </button>
             </div>
           </form>

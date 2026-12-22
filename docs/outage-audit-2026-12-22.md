@@ -69,9 +69,8 @@ Second database, from its receipts (exact counts) and the measured cost of each 
 | Live arena bets | 1,424 | 40,000, settling not included | 7% |
 | Everything else: points pages, boards, race polling and settling, sign-in, 39 check-ins, 34 posts, 100 table bets, the copy on 17 December | | about 155,000, by subtraction | 26% |
 
-The two busiest wallets: 10,563 of the spins and 1,311 of the arena bets, about 438,000 commands (73%). Their
-typical gap between spins was 2.6 and 3.4 seconds. That fits quick play by hand as well as a script; the
-data can't tell which. The first database gives the same picture: 12,325 spins in December, about
+The two busiest wallets: 10,563 of the spins and 1,311 of the arena bets, about 438,000 commands (73%). Both used the real
+slot page, not a script that calls the server: see [slot-spin-audit.md](slot-spin-audit.md). The first database gives the same picture: 12,325 spins in December, about
 468,000 commands.
 
 By **requests** the picture is different (21 December, sampled): live arena polling 38%, pages 30%,
@@ -95,8 +94,8 @@ Done, all free:
 
 Recommended next, free:
 
-1. **A daily round allowance per wallet** (for example 500). Two wallets can use up everyone's games
-   today; this is the one change aimed at the actual cause. It is a game rule, so it is the owner's call.
+1. **Done: a daily round allowance per wallet** (500), and a slower pace late in a long session. How the
+   two wallets played and the exact rules: [slot-spin-audit.md](slot-spin-audit.md).
 2. **One shared answer for live race polling.** An open race tab costs about 480 requests an hour.
 3. **Match the meter to Cloudflare.** Our count reads about 1.5 times what Cloudflare counts, so games
    rest too early. After one normal day, compare with Cloudflare's own numbers, then raise Admin, Usage,

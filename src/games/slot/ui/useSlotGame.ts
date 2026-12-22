@@ -43,6 +43,8 @@ export const MIN_SPIN_MS = 650; // reels always spin at least this long
 export const STAGGER_MS = 230; // gap between reel stops
 export const ANTICIPATION_MS = 1150; // extra hunting time on the last reel
 const RETRY_DELAY_MS = 700;
+/** a wait the server asks for, up to this long, is spent with the reels turning instead of an error */
+const PATIENT_MS = 8_000;
 const BREAK_NUDGE_EVERY = 8; // straight losses before the machine suggests a break
 const STOP_TIMEOUT_MS = 9000; // a driver that never resolves (stage torn down mid-spin) can't hold a spin hostage
 const LEVER_TIMEOUT_MS = 1800;
@@ -127,6 +129,11 @@ async function postSpin(bet: number, seed: string, hash: string): Promise<ApiRes
     api<SpinResponse>("/api/games/slot/spin", { method: "POST", body: JSON.stringify({ bet, clientSeed, serverSeedHash }) });
 
   let r = await send(seed, hash);
+  // late in a long session the server spaces rounds out (playrules.ts): nothing was used up, so wait and send it again
+  if (!r.ok && r.err.code === "rate-limited" && r.err.retryAfterMs && r.err.retryAfterMs <= PATIENT_MS) {
+    await sleep(r.err.retryAfterMs + 60);
+    r = await send(seed, hash);
+  }
   if (!r.ok && (r.status === 0 || r.status >= 500 || r.err.code === "busy")) {
     await sleep(RETRY_DELAY_MS);
     r = await send(seed, hash);
@@ -451,7 +458,8 @@ export function useSlotGame({
         setSay("Not enough points for this spin. Lower the bet or earn more in the portal.");
       } else {
         setSay(LINES.idle);
-        toast.bad("That spin didn’t go through", r.err.error);
+        if ((r.err.code as string) === "resting") toast.warn("That’s it for today", r.err.error);
+        else toast.bad("That spin didn’t go through", r.err.error);
       }
       busy.current = false;
       setSpinning(false);

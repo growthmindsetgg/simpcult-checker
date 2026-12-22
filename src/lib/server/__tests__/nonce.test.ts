@@ -35,7 +35,7 @@ test("a code issued for one address can't be moved to another, or stripped of it
 
 test("the rate limit still counts while the database refuses, and other failures still surface", async () => {
   const prev = globalThis.__simpKV;
-  const failing = (msg: string) => ({ incr: async () => Promise.reject(new Error(msg)), hwriteIf() {} }) as never;
+  const failing = (msg: string) => ({ incr: async () => Promise.reject(new Error(msg)), hwriteIf() {}, hincr() {} }) as never;
   try {
     globalThis.__simpKV = failing("ERR max requests limit exceeded. Limit: 500000");
     const got = [];

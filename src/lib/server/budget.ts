@@ -1,3 +1,5 @@
+import { PLAY } from "./playrules";
+
 /**
  * The database's monthly command budget: the pure rules (no I/O, safe on client and server).
  *
@@ -31,12 +33,14 @@ export type UsageConfig = {
   limit: number | null;
   /** auto: the games rest when their share is used; open / closed: the owner's override */
   games: GamesMode;
+  /** rounds one wallet may start a day, all games together (playrules.ts) */
+  rounds: number;
   /** the owner read the real number off the Upstash page: `used` then, when our meter said `metered` */
   calib: { month: string; used: number; metered: number; at: number } | null;
   /** how the last daily copy went (src/lib/points/mirror.ts) */
   copy?: { at: number; ok: boolean; why?: string } | null;
 };
-export const DEFAULT_CONFIG: UsageConfig = { limit: FREE_LIMIT, games: "auto", calib: null };
+export const DEFAULT_CONFIG: UsageConfig = { limit: FREE_LIMIT, games: "auto", rounds: PLAY.daily, calib: null };
 
 export type Day = { day: string } & Record<Area, number> & { total: number };
 export type Level = "ok" | "watch" | "saver" | "over";

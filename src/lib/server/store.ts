@@ -34,6 +34,8 @@ export interface KV {
   setnx(key: string, value: unknown, ttlSec?: number): Promise<boolean>;
   /** atomic INCR; the TTL is set when the key is created (fixed window) */
   incr(key: string, ttlSec: number): Promise<number>;
+  /** atomic HINCRBY by one; the hash gets its TTL when a field is first counted */
+  hincr(key: string, field: string, ttlSec: number): Promise<number>;
   keys(prefix: string): Promise<string[]>;
   /** hash field set only if absent (atomic on Redis). True when this call wrote it. */
   hsetnx(key: string, field: string, value: unknown): Promise<boolean>;
@@ -100,6 +102,13 @@ export class MemoryKV implements KV {
     const e = this.live(k);
     const n = Number(e?.v ?? 0) + 1;
     this.m.set(k, { v: n, exp: e ? e.exp : this.clock() + ttl * 1000 });
+    return n;
+  }
+  async hincr(k: string, f: string, ttl: number) {
+    const h = this.hash(k, true)!;
+    const n = Number(h.get(f) ?? 0) + 1;
+    h.set(f, n);
+    if (n === 1) await this.expire(k, ttl);
     return n;
   }
   async keys(prefix: string) {
@@ -227,6 +236,11 @@ export class UpstashKV implements KV {
     if (n === 1) await this.r.expire(k, ttl);
     return n;
   }
+  async hincr(k: string, f: string, ttl: number) {
+    const n = await this.r.hincrby(k, f, 1);
+    if (n === 1) await this.r.expire(k, ttl);
+    return n;
+  }
   async keys(prefix: string) {
     const out: string[] = [];
     let cursor = "0";
@@ -272,7 +286,7 @@ declare global {
 export function kv(): KV {
   const cached = globalThis.__simpKV;
   // the newest method: a store built by an older version of this module lacks it
-  if (cached && typeof cached.hwriteIf === "function") return cached;
+  if (cached && typeof cached.hincr === "function") return cached;
   if (cached instanceof Object && "m" in cached) {
     // dev hot reload only: an in-memory store built by an older version of this
     // module keeps its data but gains the current methods

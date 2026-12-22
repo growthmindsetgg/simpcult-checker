@@ -121,7 +121,7 @@ function usageFixture() {
     const other = 700 + ((i * 31) % 400);
     return { day: `${monthOf(now)}-${String(i + 1).padStart(2, "0")}`, games, points, other, total: games + points + other };
   }).filter((d) => d.day <= dayOf(now));
-  return { days, cfg: usageCfg, budget: budget(days, usageCfg, now), mirror: true, now };
+  return { days, cfg: usageCfg, budget: budget(days, usageCfg, now), players: [500, 212, 41, 9].map((rounds, i) => ({ address: `0x${String(i + 1).repeat(40)}`, rounds })), mirror: true, now };
 }
 
 let state: { name: FixtureName; s: State } | null = null;
