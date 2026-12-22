@@ -10,7 +10,8 @@ import { simpDayFactor } from "./simpday";
  * Activity payouts (check-ins, X / simp posts, alpha), auto-paced.
  *
  * weight units = base reward (the reward table, season-scaled) × Telegram
- * multiplier × simp-day factor, read at payout time and rounded to whole
+ * multiplier × the day bonus (the larger of the simp-day factor and `bonus`: the
+ * holders' 2× check-in, or a 2× an admin approved; never both), read at payout time and rounded to whole
  * units. Telegram: 3× when bound today; once the bot runs, 3× shown / 1.5×
  * hidden / 0.5× unproven or none (telegram.ts). Simp day: 2× for the rest of
  * the UTC day once the wallet's verified "simp" post switched it on
@@ -33,18 +34,21 @@ export async function payActivity(
   reason: string,
   refId: string,
   meta: Record<string, unknown> = {},
-): Promise<Receipt & { multiplier: number; units: number; simpDay: number }> {
+  bonus?: { x: number; why: "holder" | "admin" },
+): Promise<Receipt & { multiplier: number; units: number; simpDay: number; bonus: number }> {
   if (await isForfeited(address)) {
     throw new PointsError("forfeited", "this wallet's points were forfeited. ask an admin if you think that's wrong.");
   }
   const [st, simpDay] = await Promise.all([telegramStanding(address), simpDayFactor(address)]);
   await syncPublicName(address, st);
   const multiplier = st.multiplier;
-  const units = Math.max(1, Math.round(base * multiplier * simpDay));
-  const marks = { base, multiplier, ...(simpDay > 1 ? { simpDay } : {}) };
+  const extra = Math.max(1, bonus?.x ?? 1);
+  const day2x = Math.max(simpDay, extra);
+  const units = Math.max(1, Math.round(base * multiplier * day2x));
+  const marks = { base, multiplier, ...(simpDay > 1 ? { simpDay } : {}), ...(extra > 1 ? { bonus: extra, bonusWhy: bonus!.why } : {}) };
   if (!isShareBucket(bucket)) {
     const r = await emit(bucket, address, units, reason, refId, { ...meta, ...marks });
-    return { ...r, multiplier, units, simpDay: r.duplicate ? Number(r.entry.meta?.simpDay ?? 1) : simpDay };
+    return { ...r, multiplier, units, simpDay: r.duplicate ? Number(r.entry.meta?.simpDay ?? 1) : simpDay, bonus: r.duplicate ? Number(r.entry.meta?.bonus ?? 1) : extra };
   }
   const q = await quote(bucket, units, address);
   const r = await emit(bucket, address, q.instant, reason, refId, {
@@ -67,5 +71,6 @@ export async function payActivity(
     multiplier,
     units: r.duplicate ? Number(r.entry.meta?.units ?? units) : units,
     simpDay: r.duplicate ? Number(r.entry.meta?.simpDay ?? 1) : simpDay,
+    bonus: r.duplicate ? Number(r.entry.meta?.bonus ?? 1) : extra,
   };
 }

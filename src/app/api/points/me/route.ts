@@ -68,6 +68,8 @@ export const GET = handle(async () => {
 
   // today's daily split for the wallet's sub-pool, and what its actions pay right now
   const bucket = seasonAt() >= 1 ? activityBucket(profile) : null;
+  /** a holder's check-in counts 2× every day, on the check-in itself (checkin.ts) */
+  const holderCheckin = bucket === "active" ? POINTS_CONFIG.rewards.checkin.holderMultiplier : 1;
   let today = null;
   if (bucket) {
     const mult = tgSt.multiplier;
@@ -76,7 +78,7 @@ export const GET = handle(async () => {
     const postBase = scaledReward(holder ? r.xPost.reward : r.simpPost.reward, season);
     // the simp day doubles a check-in once it's on; a post from today counts 2× either way
     // (it switches the day on before it's paid; an older post would pay 1×)
-    const sd = simpDay.active ? simpDay.multiplier : 1;
+    const sd = Math.max(simpDay.active ? simpDay.multiplier : 1, holderCheckin);
     const postSd = simpDay.active || simpDayTrigger(postKind, Date.now()) ? simpDay.multiplier : 1;
     const yday = previousUtcDay(utcDay());
     const [pool, ck, post, prev] = await Promise.all([
@@ -143,7 +145,7 @@ export const GET = handle(async () => {
     },
     projected,
     today,
-    checkin,
+    checkin: { ...checkin, holderBonus: holderCheckin },
     x: x ? { handle: x.handle, verified: !!xOk, code: x.verified ? undefined : x.code } : null,
     /**
      * The private profile (only ever sent to its own signed-in wallet). X posts

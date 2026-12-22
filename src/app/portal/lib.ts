@@ -98,7 +98,7 @@ export type Me = {
         mine: { units: number; instant: number; provisional: number; roomLeft: number };
         yesterdayShare?: number | null;
       });
-  checkin: { checkedInToday: boolean; streak: number; nextReward: number };
+  checkin: { checkedInToday: boolean; streak: number; nextReward: number; /** 2 for Simp Cult holders: applied on every check-in */ holderBonus?: number };
   x: { handle: string; verified: boolean; code?: string } | null;
   /** the private profile; X posts need `ready` (a verified handle this wallet owns) */
   profile: Profile;
@@ -259,7 +259,12 @@ export function reasonLabel(e: LedgerEntry): string {
   // activity payouts: the Telegram factor (`multiplier`) and the simp day (`simpDay`, POINTS_CONFIG.simpDaily)
   const x3 =
     (Number(e.meta?.multiplier ?? 1) > 1 ? ` · ${e.meta?.multiplier}× Telegram` : "") +
-    (Number(e.meta?.simpDay ?? 1) > 1 ? ` · simp day ×${e.meta?.simpDay}` : "");
+    // one 2× at most: an admin's or the holders' check-in bonus, else the simp day
+    (Number(e.meta?.bonus ?? 1) > 1
+      ? ` · ${e.meta?.bonus}× ${e.meta?.bonusWhy === "holder" ? "holder" : "approved"}`
+      : Number(e.meta?.simpDay ?? 1) > 1
+        ? ` · ${e.meta?.simpDay}× simp day`
+        : "");
   if (r === "checkin") return `Check-in${e.meta?.streak ? ` · day ${e.meta.streak}` : ""}${x3}`;
   if (r === "holding") return `Holding · ${e.meta?.tokens ?? "?"} simp${e.meta?.tokens === 1 ? "" : "s"}`;
   if (r === "holding_drop") return `Holding bonus · season ${e.season}`;

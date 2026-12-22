@@ -1,6 +1,7 @@
 import { getBalance, normAddr } from "@/lib/points/ledger";
 import { forfeitLog, forfeitRecord, forfeitWallet, restoreWallet } from "@/lib/points/forfeit";
 import { confirmTelegram, removeHandle, removedRecord, telegramStanding, unconfirmTelegram, undoRemoveHandle } from "@/lib/points/telegram";
+import { grantDoubleDay, revokeDoubleDay, simpDayRecord } from "@/lib/points/simpday";
 import { assertSameOrigin, handle, HttpError, ok, readJson, requireAdmin } from "@/lib/points/http";
 
 export const dynamic = "force-dynamic";
@@ -12,11 +13,13 @@ function addrOf(v: unknown): string {
 }
 
 async function status(a: string) {
-  const [balance, forfeit, tg] = await Promise.all([getBalance(a), forfeitRecord(a), telegramStanding(a)]);
+  const [balance, forfeit, tg, double] = await Promise.all([getBalance(a), forfeitRecord(a), telegramStanding(a), simpDayRecord(a)]);
   return {
     address: a,
     balance,
     forfeit,
+    /** today's 2×: switched on by the wallet's own post, or by an admin */
+    double: double ? { by: double.kind === "admin" ? "admin" : "post", at: double.at, note: double.note ?? null } : null,
     telegram: tg.link ? { handle: tg.link.handle, method: tg.link.method, confirmed: tg.confirmed, shown: !!tg.publicName } : null,
     removed: await removedRecord(a),
   };
@@ -32,6 +35,8 @@ async function status(a: string) {
  *        action "undo_remove_tg"  → unblock the removed handle and put it back (if the wallet has no
  *                                   other handle now and nobody took it meanwhile)
  *        action "forfeit"         → take ALL its points (idempotent; note required)
+ *        action "double_day"      → everything the wallet earns today counts 2× (until 00:00 UTC; note required)
+ *        action "undo_double_day" → take that back (points already paid stay)
  *        action "restore"         → pay a forfeit back (idempotent)
  */
 export const GET = handle(async (req: Request) => {
@@ -78,11 +83,19 @@ export const POST = handle(async (req: Request) => {
       if (note.length < 3) throw new HttpError(400, "add a short reason (it's kept in the forfeit log)");
       await forfeitWallet(a, by, note);
       break;
+    case "double_day":
+      if (note.length < 3) throw new HttpError(400, "Add a short reason for the 2× day.");
+      if (!(await grantDoubleDay(a, by, note))) throw new HttpError(409, "This wallet already has its 2× today.", "already");
+      console.log("[points] admin 2x day", a, "by", by, note);
+      break;
+    case "undo_double_day":
+      if (!(await revokeDoubleDay(a))) throw new HttpError(409, "There is no admin 2× to take back today.", "none");
+      break;
     case "restore":
       await restoreWallet(a, by);
       break;
     default:
-      throw new HttpError(400, "action must be confirm_tg, unconfirm_tg, remove_tg, undo_remove_tg, forfeit or restore");
+      throw new HttpError(400, "action must be confirm_tg, unconfirm_tg, remove_tg, undo_remove_tg, double_day, undo_double_day, forfeit or restore");
   }
   return ok(await status(a));
 });

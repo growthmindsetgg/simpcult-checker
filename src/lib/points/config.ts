@@ -95,6 +95,13 @@ export const POINTS_CONFIG = {
     minReward: 1,
     checkin: {
       base: 1_000,
+      /**
+       * Simp Cult holders: every daily check-in counts this many times, applied on the check-in
+       * itself, no post needed (owner, 2026-12-22). A simp day is the same 2×, not another one: the
+       * larger of the two applies. Streak and Telegram bonuses multiply with it as before. Weight
+       * only, so it stays inside the holders' pool, its daily pot and the per-wallet cap.
+       */
+      holderMultiplier: 2,
       /** +10% per consecutive day … */
       streakBonusPerDay: 0.1,
       /** … capped at +100% (a 2× check-in from day 11) */
