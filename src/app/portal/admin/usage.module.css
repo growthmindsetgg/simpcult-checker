@@ -29,7 +29,7 @@
 .tip { position: absolute; top: 0; z-index: 2; display: grid; gap: 2px; min-width: 200px; padding: 10px 12px; font-size: 13px; color: var(--d-dim); background: #12052f; border: 1px solid var(--d-line-strong); border-radius: 8px; transform: translateX(-50%); pointer-events: none; }
 .tip span { display: flex; justify-content: space-between; gap: 14px; }
 .tip b { color: var(--d-text); font-variant-numeric: tabular-nums; }
-.axis { display: flex; justify-content: space-between; margin-top: 6px; font-size: 12px; color: var(--d-mute); }
+.axis { display: flex; justify-content: space-between; margin-top: 6px; font-size: 13px; color: var(--d-mute); }
 .table { margin-top: 10px; overflow-x: auto; font-size: 13px; color: var(--d-dim); }
 .table summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
 .table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }

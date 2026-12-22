@@ -440,7 +440,7 @@ function GrantForm() {
       }}
     >
       <div className={s.member}>
-        <span className={s.payTitle} style={{ fontSize: 26 }}>
+        <span className={s.payTitle}>
           Grant / revoke
         </span>
         <span className={s.rollSwitch} role="tablist" aria-label="Grant or revoke" style={{ margin: 0 }}>
@@ -563,7 +563,7 @@ function WalletTools() {
   return (
     <section className={cx(s.paper, s.slip)}>
       <div className={s.member}>
-        <span className={s.payTitle} style={{ fontSize: 26 }}>
+        <span className={s.payTitle}>
           Wallet tools
         </span>
       </div>
