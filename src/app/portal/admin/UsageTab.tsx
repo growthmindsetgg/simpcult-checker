@@ -8,7 +8,7 @@ import { api, fmt, post, retryPolicy } from "../lib";
 import p from "../portal.module.css";
 import s from "./usage.module.css";
 
-export type UsageView = { days: Day[]; cfg: UsageConfig; budget: Budget; mirror: boolean; now: number };
+export type UsageView = { days: Day[]; cfg: UsageConfig; budget: Budget; mirror: boolean; now: number; /** the database refuses every request, this month's numbers included */ stopped?: boolean };
 
 const AREA_LABEL: Record<Area, string> = { games: "Games", points: "Points and check-ins", other: "Sign-in and the rest" };
 const DAY = 86_400_000;
@@ -55,6 +55,27 @@ export function UsageAlert({ view, onOpen }: { view?: UsageView; onOpen?: () => 
         </button>
       )}
     </section>
+  );
+}
+
+/** the admin page while the database refuses everything: what happened, and the way out */
+export function UsageStopped({ view }: { view: UsageView }) {
+  return (
+    <>
+      <UsageAlert view={view} />
+      <section className={p.velvet}>
+        <h2 className={p.panelTitle}>Get it running again</h2>
+        <ol className={s.steps}>
+          <li>In Vercel, open this project, then Storage, then the points database.</li>
+          <li>Change its plan. Pay as you go with a monthly budget cap is enough for current play.</li>
+          <li>Come back here, open Usage and set the monthly limit to match the plan.</li>
+        </ol>
+        <p className={p.standNote}>
+          Balances and streaks are kept.{" "}
+          {view.mirror ? "Visitors see the last daily copy of the boards, if one has been made." : "Boards are unavailable until then."}
+        </p>
+      </section>
+    </>
   );
 }
 

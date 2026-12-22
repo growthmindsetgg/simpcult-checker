@@ -220,7 +220,7 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
   const path = url.split("?")[0];
   const method = (init?.method ?? "GET").toUpperCase();
   await wait(name === "loading" ? 1e9 : 260);
-  if (name === "warming") throw new ApiError("the machine is warming up — back soon", 503, "storage-unconfigured");
+  if (name === "warming") throw new ApiError("Points are paused for now. Your balance and streak are saved.", 503, "storage-unconfigured");
   if (name === "limit" && path === "/api/points/me") throw new ApiError("Points are paused for now.", 503, "storage-limit");
   const s = cur(name);
   const season = Math.max(1, seasonAt());

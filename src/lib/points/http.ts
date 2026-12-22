@@ -44,7 +44,7 @@ export function okShared(data: unknown) {
  */
 export function warmingUp(code: "storage-unconfigured" | "session-unconfigured" | "storage-limit") {
   return NextResponse.json(
-    { error: "the machine is warming up — back soon", code },
+    { error: "Points are paused for now. Your balance and streak are saved.", code },
     { status: 503, headers: { ...NO_STORE, "retry-after": "300" } },
   );
 }

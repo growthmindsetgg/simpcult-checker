@@ -1,13 +1,22 @@
 import { assertSameOrigin, handle, HttpError, ok, readJson, requireAdmin } from "@/lib/points/http";
 import { flush, saveUsageConfig, usage } from "@/lib/server/usage";
-import { monthOf, type GamesMode, type UsageConfig } from "@/lib/server/budget";
+import { budget, DEFAULT_CONFIG, monthOf, type GamesMode, type UsageConfig } from "@/lib/server/budget";
+import { isStorageLimit } from "@/lib/points/store";
 import { mirrorRedis } from "@/lib/server/redis";
 
 export const dynamic = "force-dynamic";
 
 async function view() {
-  const u = await usage({ fresh: true });
-  return { ...u, mirror: mirrorRedis() !== null, now: Date.now() };
+  const now = Date.now();
+  const mirror = mirrorRedis() !== null;
+  try {
+    return { ...(await usage({ fresh: true })), mirror, now };
+  } catch (e) {
+    if (!isStorageLimit(e)) throw e;
+    // the database refuses even this read: the one figure we know is that the limit is used up
+    const b = budget([], DEFAULT_CONFIG, now);
+    return { days: [], cfg: DEFAULT_CONFIG, budget: { ...b, used: b.limit!, remaining: 0, daysOfRunway: 0, gamesResting: true, why: "reserve" as const, level: "over" as const }, mirror, now, stopped: true };
+  }
 }
 
 /** The database's monthly budget: used, today's share, by area and day, and the games guard. */

@@ -30,7 +30,7 @@ import {
 import { fixtureSession, useFixture } from "../fixtures";
 import { WarmingUp } from "../parts";
 import s from "../portal.module.css";
-import { UsageAlert, UsageTab, useUsage } from "./UsageTab";
+import { UsageAlert, UsageStopped, UsageTab, useUsage } from "./UsageTab";
 import u from "./usage.module.css";
 
 type Queue = {
@@ -93,7 +93,7 @@ export function AdminQueue() {
     retry: retryPolicy,
   });
   const [tab, setTab] = useState<Tab>("reviews");
-  const usage = useUsage(fx, !!queue.data);
+  const usage = useUsage(fx, !!queue.data || isWarming(queue.error));
   const waiting = (queue.data?.pending.length ?? 0) + (queue.data?.legacy?.length ?? 0);
   const forbidden = queue.error instanceof ApiError && (queue.error.status === 403 || queue.error.status === 401);
 
@@ -110,7 +110,11 @@ export function AdminQueue() {
       </header>
 
       {!mounted ? null : isWarming(queue.error) ? (
-        <WarmingUp />
+        usage.data?.stopped ? (
+          <UsageStopped view={usage.data} />
+        ) : (
+          <WarmingUp />
+        )
       ) : !address ? (
         <section className={s.velvet}>
           <p className={s.outText} style={{ margin: "0 0 16px" }}>
@@ -128,7 +132,7 @@ export function AdminQueue() {
         </section>
       ) : queue.isLoading ? (
         <section className={cx(s.paper, s.printing)} aria-busy="true">
-          <span>Pulling the pile…</span>
+          <span>Loading reviews…</span>
           <span className={s.printingLine} style={{ width: "80%" }} />
           <span className={s.printingLine} style={{ width: "60%" }} />
         </section>
@@ -373,7 +377,7 @@ function PendingSlip({
           onChange={(e) => setAmount(e.target.value)}
         />
         <label className={s.srOnly} htmlFor={`note-${sub.id}`}>
-          Note to the simp
+          Note to the member
         </label>
         <input
           id={`note-${sub.id}`}

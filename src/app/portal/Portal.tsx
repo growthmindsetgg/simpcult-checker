@@ -164,12 +164,12 @@ export function Portal() {
     </Fold>
   );
   const gauge = (
-    <Fold id="season-gauge" title="Season gauge" peek={seasonDayLabel(season.data, now)}>
+    <Fold id="season-gauge" title="Season progress" peek={seasonDayLabel(season.data, now)}>
       <SeasonMachine info={season.data} warming={seasonWarming} />
     </Fold>
   );
   const howItWorks = (
-    <Fold id="how-points-work" title="How points work" peek="Shares and pots">
+    <Fold id="how-points-work" title="How points work" peek="Shares, pots and seasons">
       <Paytable />
     </Fold>
   );
@@ -179,7 +179,7 @@ export function Portal() {
       {FIXTURES_ENABLED && <DevFixtures current={fx} />}
       <Mast info={season.data} />
 
-      {view === "loading" && <Printing label={mounted ? "Loading your quests" : "Warming up"} />}
+      {view === "loading" && <Printing label={mounted ? "Loading your quests" : "Loading"} />}
       {view === "warming" && <WarmingUp last={last} />}
       {(view === "signedout" || view === "signin") && (
         <SignInCard variant={view} closed={!live} pending={sig.isPending && !sigStalled} onSignIn={signIn} status={signStatus} />
@@ -210,7 +210,7 @@ export function Portal() {
               <Fold
                 id="your-season"
                 title="Your season"
-                peek={m.rank.rank ? `Rank #${m.rank.rank} · ${fmt(m.rank.points)} pts` : `${fmt(m.rank.points)} pts this season`}
+                peek={m.rank.rank ? `Rank #${m.rank.rank} · ${fmt(m.rank.points)} points` : `${fmt(m.rank.points)} points this season`}
               >
                 <Standing me={m} info={season.data} />
               </Fold>
@@ -236,7 +236,7 @@ export function Portal() {
       {m?.admin && (
         <div>
           <Link className="btn btn-ghost" href={`/portal/admin${fx ? `?fixture=${fx}` : ""}`}>
-            Admin queue
+            Admin
           </Link>
         </div>
       )}

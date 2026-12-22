@@ -210,12 +210,12 @@ export const REFUSAL_TITLE: Record<string, string> = {
   cant_read: "Couldn’t read that post",
   code_missing: "Code not found",
   handle_taken: "Handle already taken",
-  handle_cooling: "Handle cooling down",
+  handle_cooling: "That handle can’t move yet",
   bad_url: "That link doesn’t look right",
   bad_handle: "That handle doesn’t look right",
   cap: "That’s today’s limit",
-  tokens_used: "Your simps are spent today",
-  rate_limited: "Slow down a little",
+  tokens_used: "Your Simps already earned today",
+  rate_limited: "Too many tries. Wait a moment",
   pool_exhausted: "Today’s instant budget is used up",
   not_eligible: "Not in this season",
   not_holder: "Not for this wallet",
@@ -249,7 +249,7 @@ export const BUCKET_LABEL: Record<BucketId, string> = {
 /** one glossary for the whole portal (receipts, admin, tabs) */
 export const KIND_LABEL: Record<SubmissionKind, string> = {
   x_post: "Post about Simp Cult",
-  simp_post: "Say simp on X",
+  simp_post: "Post “simp” on X",
   alpha: "Alpha",
   season_post: "Claim post",
 };
@@ -272,7 +272,7 @@ export function reasonLabel(e: LedgerEntry): string {
   if (r === "welcome") return "Welcome bonus";
   if (r === "dayshare") return `Share of the pot · ${String(e.meta?.day ?? "").slice(5)}`;
   if (r === "x_post") return `Post about Simp Cult${x3}`;
-  if (r === "simp_post") return `Said simp on X${x3}`;
+  if (r === "simp_post") return `Posted “simp” on X${x3}`;
   if (r === "alpha") return `Alpha approved${x3}`;
   if (r === "admin:grant") return `Bonus${e.meta?.note ? ` · ${String(e.meta.note)}` : ""}`;
   if (r === "admin:revoke") return `Correction${e.meta?.note ? ` · ${String(e.meta.note)}` : ""}`;
