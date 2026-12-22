@@ -24,7 +24,7 @@ const FREE = new Set(["AUTH", "HELLO", "RESET", "PING", "SELECT", "QUIT", "INFO"
 export const usageKey = (month: string) => `usage:${month}`;
 export const USAGE_CFG = "usage:cfg";
 
-type State = { pending: Map<string, number>; n: number; since: number; read: { at: number; value: Promise<{ days: Day[]; cfg: UsageConfig }> } | null; hooked: boolean };
+type State = { pending: Map<string, number>; n: number; since: number; read: { at: number; value: Promise<{ days: Day[]; cfg: UsageConfig }> } | null; hooked: boolean; /** when the database last refused a command for its limit */ refusedAt?: number };
 declare global {
   var __simpUsage: State | undefined;
 }
@@ -185,15 +185,31 @@ export async function saveUsageConfig(patch: Partial<UsageConfig>, c?: Client | 
   st().read = null;
 }
 
+const LIMIT_ERROR = /max requests limit exceeded/i;
+/** how long one refusal keeps the games paused before the database is asked again */
+const REFUSED_MS = 15_000;
+
+/** called by the client in redis.ts with every failed request: remembers a refusal for the plan's limit */
+export function noteFailure(e: unknown, now = Date.now()) {
+  if (!(e instanceof Error) || !LIMIT_ERROR.test(e.message)) return;
+  const s = st();
+  s.refusedAt = now;
+  s.read = null; // what we thought was left is wrong
+}
+
 /**
  * May a new game round start? The games rest once today's share of the monthly budget is used
- * (budget.ts). Unknown (the totals can't be read) counts as yes: the route behind answers for itself.
+ * (budget.ts), and pause while the database refuses everything (a meter that started late, or a
+ * limit set too high). Any other failure counts as yes: the route behind answers for itself.
  */
-export async function gamesResting(): Promise<Budget | null> {
+export async function gamesResting(now = Date.now(), c?: Client | null): Promise<Budget | null> {
+  const paused = (): Budget => ({ ...budget([], DEFAULT_CONFIG, now), gamesResting: true, why: "paused" });
+  const at = st().refusedAt;
+  if (at !== undefined && now - at < REFUSED_MS) return paused();
   try {
-    const { budget: b } = await usage();
+    const { budget: b } = await usage({ now, client: c });
     return b.gamesResting ? b : null;
-  } catch {
-    return null;
+  } catch (e) {
+    return e instanceof Error && LIMIT_ERROR.test(e.message) ? paused() : null;
   }
 }

@@ -1,6 +1,7 @@
 import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { areaOf, billed, due, flush, record, saveUsageConfig, usage, usageKey } from "../usage";
+import { areaOf, billed, due, flush, gamesResting, noteFailure, record, saveUsageConfig, usage, usageKey } from "../usage";
+import { restingMessage } from "../budget";
 import "../store";
 import "../../points/store";
 
@@ -84,4 +85,21 @@ test("meter: totals include what this instance hasn't written, and settings roun
   u = await usage({ now: NOW, client: c as never });
   assert.equal(u.cfg.limit, null);
   assert.equal(u.budget.why, "owner");
+});
+
+test("games pause while the database refuses for its limit, and open again once it answers", async () => {
+  const c = fake();
+  const refused = new Error("ERR max requests limit exceeded. Limit: 500000, Usage: 500000.");
+  const down = { pipeline: () => ({ hincrby() {}, hgetall() {}, exec: async () => Promise.reject(refused) }), hset: async () => 0 };
+  assert.equal(await gamesResting(NOW, c as never), null, "open to begin with");
+  // a route's command is refused while the remembered totals still look healthy
+  noteFailure(refused, NOW);
+  assert.equal((await gamesResting(NOW + 1000, c as never))?.why, "paused");
+  assert.equal(restingMessage({ why: "paused", resetsAt: NOW }), "Games are paused for now. Your points are safe.");
+  // asked again after a moment: still refused, then answering
+  assert.equal((await gamesResting(NOW + 20_000, down as never))?.why, "paused");
+  assert.equal(await gamesResting(NOW + 40_000, c as never), null);
+  // another kind of failure never pauses the games
+  noteFailure(new Error("fetch failed"), NOW + 50_000);
+  assert.equal(await gamesResting(NOW + 50_001, c as never), null);
 });

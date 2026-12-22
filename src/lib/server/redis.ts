@@ -1,7 +1,7 @@
 import "server-only";
 import { after } from "next/server";
 import { Redis } from "@upstash/redis";
-import { due, flush, record } from "./usage";
+import { due, flush, noteFailure, record } from "./usage";
 
 /**
  * The one Redis client. `kv()` and the points `store()` both use it, so every command the site
@@ -44,7 +44,10 @@ export function redis(): Redis | null {
   if (!url || !token) return null;
   const r = new Redis({ url, token });
   r.use(async (req, next) => {
-    const res = await next(req);
+    const res = await next(req).catch((e: unknown) => {
+      noteFailure(e);
+      throw e;
+    });
     // counted only once it was answered: a refused command isn't billed
     const cmds = commandsOf(req as Req);
     const out = (res as { result?: unknown })?.result;

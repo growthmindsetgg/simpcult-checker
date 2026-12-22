@@ -50,8 +50,9 @@ The built site against a stand-in database that bills the way Upstash documents 
 | Season meters and boards, repeat | up to 24 | 0 |
 | Daily check-in | not measured | 28 to 32 |
 
-One member's day (open the page, check in, see the result) is about 110 commands, so the free plan
-carries roughly 140 members a day with games resting. 40 wallets spinning without pause used the
+One member's day (open the page, check in, see the result) is about 110 commands. That is roughly 140
+members a day on the free plan if nobody plays; every game round takes the place of about a quarter of
+one member's visit, and the daily share decides how many rounds fit. 40 wallets spinning without pause used the
 day's share of 7,500 in 14 seconds: games rested, and check-ins, the Points page and the boards kept
 working. The meter read 2% under the billed number.
 
@@ -78,7 +79,7 @@ To upgrade (no code changes, no data to move):
    `UPSTASH_*` variables to point at a database that still answers. On 22 December that one was at its
    own limit too, so there is no copy to fall back on until it resets or is replaced. The Usage tab
    shows the date of the last copy, or why it failed.
-3. **Automatic fallback.** If the live database refuses, the boards and season meters are served from
+3. **Automatic fallback.** If the live database refuses, games pause with a message, and the boards and season meters are served from
    that copy with its time, and a player sees their last known balance and streak.
 4. **Download.** Admin, Usage, Download backup.
 

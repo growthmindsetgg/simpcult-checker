@@ -62,10 +62,14 @@ function guardApi(req: NextRequest): NextResponse | null {
 
 const NEW_ROUND = /^\/api\/games\/(slot\/spin|roulette\/spin|blackjack\/deal|arena\/live\/(bet|boost)|arena\/[a-z-]+\/play)$/;
 
+/** loading a table: refused only while the database answers nothing, so the game says so instead of retrying */
+const TABLE = /^\/api\/games\/(slot|roulette|blackjack)\/state$/;
+
 async function guardGames(req: NextRequest): Promise<NextResponse | null> {
-  if (req.method !== "POST" || !NEW_ROUND.test(req.nextUrl.pathname)) return null;
+  const starts = req.method === "POST" && NEW_ROUND.test(req.nextUrl.pathname);
+  if (!starts && !TABLE.test(req.nextUrl.pathname)) return null;
   const rest = await gamesResting();
-  if (!rest) return null;
+  if (!rest || (!starts && rest.why !== "paused")) return null;
   // 409, not 5xx: the games retry a 5xx and show a 4xx's message
   return NextResponse.json({ code: "resting", error: restingMessage(rest) }, { status: 409, headers: { "cache-control": "no-store" } });
 }

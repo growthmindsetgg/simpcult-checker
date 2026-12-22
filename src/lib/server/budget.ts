@@ -44,7 +44,8 @@ export type Budget = {
   /** days the remaining budget lasts at the average of the last (up to) 3 full days, or null */
   daysOfRunway: number | null;
   gamesResting: boolean;
-  why: "share" | "reserve" | "owner" | null;
+  /** "paused": the database refuses every request (usage.ts gamesResting) */
+  why: "share" | "reserve" | "owner" | "paused" | null;
   level: Level;
   resetsAt: number;
 };
@@ -95,6 +96,7 @@ export function budget(days: Day[], cfg: UsageConfig, now: number): Budget {
 
 /** what a player reads when a new round is refused */
 export function restingMessage(b: Pick<Budget, "why" | "resetsAt">): string {
+  if (b.why === "paused") return "Games are paused for now. Your points are safe.";
   if (b.why === "owner") return "The tables are closed for now. Your points are safe.";
   if (b.why === "reserve") return `The tables are resting until ${new Date(b.resetsAt).toISOString().slice(0, 10)}. Your points are safe, and check-ins still work.`;
   return "The tables are resting until 00:00 UTC. Your points are safe, and check-ins still work.";
