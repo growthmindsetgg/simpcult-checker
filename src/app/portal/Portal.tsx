@@ -69,7 +69,7 @@ export function Portal() {
   const season = useQuery({
     queryKey: ["points", "season", fx],
     queryFn: () => api<SeasonInfo>("/api/points/season"),
-    refetchInterval: 60_000,
+    refetchInterval: 300_000,
     retry: retryPolicy,
   });
   const seasonWarming = isWarming(season.error);

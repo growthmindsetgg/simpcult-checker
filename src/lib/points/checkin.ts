@@ -1,5 +1,5 @@
 import "server-only";
-import { checkinReward, previousUtcDay, seasonAt, utcDay } from "./config";
+import { checkinReward, seasonAt, streakStands, utcDay } from "./config";
 import { normAddr, PointsError, type Receipt } from "./ledger";
 import { store } from "./store";
 import { K } from "./keys";
@@ -25,7 +25,7 @@ export async function checkinStatus(addr: string) {
   const day = utcDay();
   const [done, saved] = await store().mget<unknown>([K.ref("e", a, refFor(day)), K.streak(a)]);
   const streak = saved as Streak | null;
-  const alive = !!streak && (streak.last === day || streak.last === previousUtcDay(day));
+  const alive = !!streak && (streak.last === day || streakStands(streak.last, day));
   const current = alive ? streak!.count : 0;
   return {
     checkedInToday: !!done,
@@ -67,7 +67,7 @@ export async function checkin(
   }
 
   const prev = await store().get<Streak>(K.streak(a));
-  const streak = prev && prev.last === previousUtcDay(day) ? prev.count + 1 : 1;
+  const streak = prev && streakStands(prev.last, day) ? prev.count + 1 : 1;
   const amount = checkinReward(season, streak);
 
   let receipt: Receipt & { multiplier: number; units: number; simpDay: number };

@@ -1,5 +1,7 @@
 import "server-only";
-import { Redis } from "@upstash/redis";
+import type { Redis } from "@upstash/redis";
+import { redis } from "@/lib/server/redis";
+import { scriptCost } from "@/lib/server/usage";
 import { StorageUnconfiguredError } from "@/lib/server/store";
 
 /**
@@ -145,12 +147,16 @@ export interface PointsStore {
  *       8 '1' = also count on the per-bucket lb (KEYS[7]), '' = don't,
  *       9 board member for KEYS[8] ('' = not a game transfer),
  *       10 board member for KEYS[9] ('' = none)
+ * Every redis.call is billed as a command (server/usage.ts), so nothing here runs without a need:
+ * one MGET reads the balance and the ref; the ledger list is trimmed once it is 50 over `keep`
+ * (readers ask for at most `keep`); a week board's TTL is set by a wallet's first entry on it.
  * Returns {code, balance, extra}: code 1 ok, 2 duplicate, 0 refused.
  * ARGV values arrive as strings — everything numeric goes through tonumber.
  */
 const APPLY_LUA = `
-local prev = redis.call('GET', KEYS[2])
-local bal = tonumber(redis.call('GET', KEYS[1]) or '0')
+local got = redis.call('MGET', KEYS[2], KEYS[1])
+local prev = got[1]
+local bal = tonumber(got[2] or '0')
 if prev then return {2, bal, prev} end
 local delta = tonumber(ARGV[1])
 if delta < 0 and bal + delta < 0 then return {0, bal, 'insufficient'} end
@@ -175,23 +181,34 @@ if ttl > 0 then
 else
   redis.call('SET', KEYS[2], ARGV[2])
 end
-redis.call('LPUSH', KEYS[3], ARGV[2])
-redis.call('LTRIM', KEYS[3], 0, tonumber(ARGV[5]) - 1)
+local len = redis.call('LPUSH', KEYS[3], ARGV[2])
+if len >= tonumber(ARGV[5]) + 50 then redis.call('LTRIM', KEYS[3], 0, tonumber(ARGV[5]) - 1) end
 if ARGV[4] ~= '' then redis.call('ZINCRBY', KEYS[5], delta, ARGV[4]) end
 if ARGV[4] ~= '' and ARGV[8] ~= '' then redis.call('ZINCRBY', KEYS[7], delta, ARGV[4]) end
 if ARGV[6] ~= '' then redis.call('HINCRBY', KEYS[6], ARGV[6], delta) end
 if ARGV[9] ~= '' then redis.call('ZINCRBY', KEYS[8], delta, ARGV[9]) end
 if ARGV[10] ~= '' then redis.call('ZINCRBY', KEYS[9], delta, ARGV[10]) end
 if ARGV[11] ~= '' then
-  redis.call('ZINCRBY', KEYS[10], delta, ARGV[11])
-  redis.call('EXPIRE', KEYS[10], 5184000)
+  local w = redis.call('ZINCRBY', KEYS[10], delta, ARGV[11])
+  if tonumber(w) == delta then redis.call('EXPIRE', KEYS[10], 5184000) end
   if ARGV[12] ~= '' then
-    redis.call('ZINCRBY', KEYS[11], 1, ARGV[11])
-    redis.call('EXPIRE', KEYS[11], 5184000)
+    local n = redis.call('ZINCRBY', KEYS[11], 1, ARGV[11])
+    if tonumber(n) == 1 then redis.call('EXPIRE', KEYS[11], 5184000) end
   end
 end
 return {1, bal, ''}
 `;
+
+/** what one run of APPLY_LUA is billed: the script itself plus the calls its branch makes */
+scriptCost(APPLY_LUA, (a, r) => {
+  const code = Number((r as unknown[] | undefined)?.[0] ?? 1);
+  if (code === 2) return 2;
+  const on = (i: number) => ((a[i - 1] ?? "") !== "" ? 1 : 0);
+  const capped = Number(a[2]) >= 0;
+  const revoke = capped && Number(a[0]) < 0 && on(4) ? 1 + on(8) : 0;
+  if (code === 0) return 2 + (capped ? 1 : 0) + revoke;
+  return 2 + (capped ? 2 : 0) + revoke + 3 + on(4) + (on(4) && on(8)) + on(6) + on(9) + on(10) + on(11) + (on(11) && on(12));
+});
 
 /** KEYS: 1 ref, 2 zset   ARGV: 1 ref ttl, 2 member, 3 zset ttl → 1 counted, 0 already counted */
 const COUNT_ONCE_LUA = `
@@ -200,6 +217,8 @@ redis.call('ZINCRBY', KEYS[2], 1, ARGV[2])
 redis.call('EXPIRE', KEYS[2], tonumber(ARGV[3]))
 return 1
 `;
+
+scriptCost(COUNT_ONCE_LUA, (_a, r) => (Number(r) === 1 ? 4 : 2));
 
 const asString = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
 
@@ -578,11 +597,9 @@ declare global {
 
 export function store(): PointsStore {
   if (globalThis.__simpPointsStore) return globalThis.__simpPointsStore;
-  // the Vercel-managed store (SIMPDB_*, Production only) wins; UPSTASH_* is the old manual one
-  const url = process.env.SIMPDB_KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.SIMPDB_KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (url && token) {
-    globalThis.__simpPointsStore = new UpstashStore(new Redis({ url, token }));
+  const r = redis();
+  if (r) {
+    globalThis.__simpPointsStore = new UpstashStore(r);
   } else {
     // called per request, never at import time, so `next build` is unaffected
     // production refuses to run on memory; routes turn this into a 503

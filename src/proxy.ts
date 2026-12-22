@@ -1,4 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { gamesResting } from "@/lib/server/usage";
+import { restingMessage } from "@/lib/server/budget";
 
 /**
  * Runs before every page and API request (see `config.matcher`).
@@ -11,7 +13,12 @@ import { NextResponse, type NextRequest } from "next/server";
  *    secret header) and the cron routes (bearer secret, GET only).
  *    Routes keep their own checks too; this is the floor for every route,
  *    including frozen ones.
- * 2. Pages get a per-request nonce CSP: only scripts Next.js tags with the
+ * 2. A request that starts a NEW game round is refused while the games rest: the
+ *    database's monthly command budget is shared out by day (src/lib/server/budget.ts),
+ *    and past the games' share the rest is kept for sign-in, check-ins and payouts.
+ *    Rounds already open always finish. Checked here so the frozen slot routes
+ *    are covered too, and before a round has cost anything.
+ * 3. Pages get a per-request nonce CSP: only scripts Next.js tags with the
  *    nonce (and what they load, via 'strict-dynamic') can run, so an injected
  *    inline <script> or handler is blocked. The rest of the policy matches the
  *    static headers in next.config.ts.
@@ -53,6 +60,16 @@ function guardApi(req: NextRequest): NextResponse | null {
   return null;
 }
 
+const NEW_ROUND = /^\/api\/games\/(slot\/spin|roulette\/spin|blackjack\/deal|arena\/live\/(bet|boost)|arena\/[a-z-]+\/play)$/;
+
+async function guardGames(req: NextRequest): Promise<NextResponse | null> {
+  if (req.method !== "POST" || !NEW_ROUND.test(req.nextUrl.pathname)) return null;
+  const rest = await gamesResting();
+  if (!rest) return null;
+  // 409, not 5xx: the games retry a 5xx and show a 4xx's message
+  return NextResponse.json({ code: "resting", error: restingMessage(rest) }, { status: 409, headers: { "cache-control": "no-store" } });
+}
+
 function pageCsp(nonce: string): string {
   const dev = process.env.NODE_ENV !== "production";
   return [
@@ -74,8 +91,8 @@ function pageCsp(nonce: string): string {
   ].join("; ");
 }
 
-export function proxy(req: NextRequest) {
-  if (req.nextUrl.pathname.startsWith("/api/")) return guardApi(req) ?? NextResponse.next();
+export async function proxy(req: NextRequest) {
+  if (req.nextUrl.pathname.startsWith("/api/")) return guardApi(req) ?? (await guardGames(req)) ?? NextResponse.next();
 
   const nonce = btoa(crypto.randomUUID());
   const csp = pageCsp(nonce);

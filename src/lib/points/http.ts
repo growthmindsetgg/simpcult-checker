@@ -24,14 +24,15 @@ export function ok(data: unknown, status = 200) {
 }
 
 /**
- * Data that's the same for everyone (season meters, boards): the CDN keeps it a minute, so any
- * number of open tabs costs one build a minute instead of one each. Errors never go through here.
+ * Data that's the same for everyone (season meters, boards): the CDN keeps it five minutes, so
+ * any number of open tabs costs at most one build per five minutes, not one each. Your own balance,
+ * streak and rank come from /me and are never cached. Errors never go through here.
  */
 export function okShared(data: unknown) {
   return NextResponse.json(data, {
     headers: {
       "cache-control": "public, max-age=0, must-revalidate",
-      "vercel-cdn-cache-control": "max-age=60, stale-while-revalidate=60",
+      "vercel-cdn-cache-control": "max-age=300, stale-while-revalidate=300",
     },
   });
 }

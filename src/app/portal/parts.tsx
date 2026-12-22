@@ -1827,7 +1827,7 @@ function WeekPanel({ mine, warming }: { mine?: string; warming?: boolean }) {
   const wk = useQuery({
     queryKey: ["points", "leaderboard", "week"],
     queryFn: () => api<WeekBoard>("/api/points/leaderboard?board=week"),
-    refetchInterval: 60_000,
+    refetchInterval: 300_000,
     retry: retryPolicy,
     enabled: !warming,
   });
@@ -1911,7 +1911,7 @@ export function Board({
   const lb = useQuery({
     queryKey: ["points", "leaderboard", board],
     queryFn: () => api<{ season: number; rows: LeaderRow[] }>(`/api/points/leaderboard?board=${board}`),
-    refetchInterval: 60_000,
+    refetchInterval: 300_000,
     retry: retryPolicy,
     enabled: !warming && !isWeek,
   });

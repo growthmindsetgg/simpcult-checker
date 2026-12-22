@@ -26,14 +26,14 @@ const A = `0x${"a1".repeat(20)}`;
 let calls: string[] = [];
 let mem: MemoryStore;
 
-/** counts one command per store call (saddEach: one per member, + 1 to expire) */
+/** counts what Upstash bills (saddEach: one per member, + 1 to expire; a script: itself + its calls) */
 function counting(m: MemoryStore): PointsStore {
   return new Proxy(m, {
     get(t, p) {
       const v = Reflect.get(t, p, t) as unknown;
       if (typeof v !== "function") return v;
       return (...args: unknown[]) => {
-        const n = p === "saddEach" ? (args[1] as string[]).length + (args[2] ? 1 : 0) : 1;
+        const n = p === "saddEach" ? (args[1] as string[]).length + (args[2] ? 1 : 0) : p === "apply" ? 12 : p === "countOnce" ? 4 : p === "lpush" ? 2 : 1;
         for (let i = 0; i < n; i++) calls.push(`${String(p)} ${String(args[0])}`);
         return (v as (...a: unknown[]) => unknown).apply(t, args);
       };

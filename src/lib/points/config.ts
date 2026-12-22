@@ -99,6 +99,12 @@ export const POINTS_CONFIG = {
       streakBonusPerDay: 0.1,
       /** … capped at +100% (a 2× check-in from day 11) */
       maxStreakBonus: 1.0,
+      /**
+       * UTC days the site itself was down (its database refused every request, so nobody could
+       * check in): a streak passes over them unbroken. They add no day and pay nothing.
+       *   2026-12-22: the database's monthly command limit, from about 00:12 UTC.
+       */
+      closedDays: ["2026-12-22"] as readonly string[],
     },
     /** X post about Simp Cult (holders → active pool) */
     xPost: { reward: 5_000, dailyCap: 3, maxAgeDays: 7 },
@@ -376,6 +382,18 @@ export function utcDay(ts: number = Date.now()): string {
 
 export function previousUtcDay(day: string): string {
   return utcDay(Date.parse(`${day}T00:00:00Z`) - DAY_MS);
+}
+
+/** the last day a check-in was possible before `day`: yesterday, or earlier past days the site was down */
+export function previousCheckinDay(day: string, closed: readonly string[] = POINTS_CONFIG.rewards.checkin.closedDays): string {
+  let d = previousUtcDay(day);
+  while (closed.includes(d)) d = previousUtcDay(d);
+  return d;
+}
+
+/** does a streak last kept on `last` still stand on `day`? (a day the site was down never breaks it) */
+export function streakStands(last: string, day: string, closed?: readonly string[]): boolean {
+  return last < day && last >= previousCheckinDay(day, closed);
 }
 
 /** next UTC midnight after `ts` */
