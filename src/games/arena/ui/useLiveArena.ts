@@ -858,19 +858,21 @@ export function useLiveArena(game: LiveGame) {
 
   /* who's in the room: everyone's bets as they arrive, one row per bettor and pick */
   const bettors = useMemo(() => {
-    if (!pub) return { list: [] as { name: string; pick: number; stake: number; at: number }[], count: 0 };
+    if (!pub) return { list: [] as { name: string; pick: number; stake: number; at: number; house: boolean }[], count: 0, players: 0 };
     const since = (now || pub.now) - pub.slot.openAt;
-    const rows = pub.bettors.map((b) => ({ name: b.name, pick: b.pick, stake: b.stake, at: b.at }));
+    const rows = pub.bettors.map((b) => ({ name: b.name, pick: b.pick, stake: b.stake, at: b.at, house: false }));
     // demo and guest: your pretend bets never reach the server, so count them here (a guest's under
     // their guest name, on their own screen only)
     if (demoOn() || guestOn)
       for (const p of myPicks) {
         const first = myBets.filter((b) => b.pick === p.pick && COUNTS.has(b.status)).reduce((a, b) => Math.min(a, b.at), Infinity);
-        rows.push({ name: guestOn && guestName ? guestName : "you", pick: p.pick, stake: p.stake, at: first - pub.slot.openAt });
+        rows.push({ name: guestOn && guestName ? guestName : "you", pick: p.pick, stake: p.stake, at: first - pub.slot.openAt, house: false });
       }
-    const regulars = pub.bots.filter((b) => b.at <= since).map((b) => ({ name: b.name, pick: b.pick, stake: b.stake, at: b.at }));
-    const list = [...rows, ...regulars].sort((a, b) => b.at - a.at);
-    return { list, count: new Set(list.map((b) => b.name)).size };
+    const house = pub.bots.filter((b) => b.at <= since).map((b) => ({ name: b.name, pick: b.pick, stake: b.stake, at: b.at, house: true }));
+    // players first, so a real bet stays in sight; then the newest
+    const list = [...rows, ...house].sort((a, b) => Number(a.house) - Number(b.house) || b.at - a.at);
+    const players = new Set(rows.map((b) => b.name)).size;
+    return { list, count: players + house.length, players };
   }, [pub, now, myPicks, myBets, guestOn, guestName]);
 
   /** the guest try as this room sees it */

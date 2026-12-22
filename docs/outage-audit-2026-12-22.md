@@ -94,7 +94,7 @@ Done, all free:
 
 Recommended next, free:
 
-1. **Done: a daily round allowance per wallet** (500), and a slower pace late in a long session. How the
+1. **Done: slot spins per wallet** (10 an hour, 50 a day). How the
    two wallets played and the exact rules: [slot-spin-audit.md](slot-spin-audit.md).
 2. **One shared answer for live race polling.** An open race tab costs about 480 requests an hour.
 3. **Match the meter to Cloudflare.** Our count reads about 1.5 times what Cloudflare counts, so games

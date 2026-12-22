@@ -302,11 +302,11 @@ const botWindow = (g: string, slot?: number) =>
   isLiveGame(g) ? (slot === undefined ? Math.min(LIVE.betMs[g], g === "molandak-race" ? LIVE.derbyV4.betMs : Infinity) : betMsOf(g, slot)) : Math.min(...Object.values(LIVE.betMs), LIVE.derbyV4.betMs);
 
 /* ── the house crowd ─────────────────────────────────────────────────────────────────────────
- * Simulated bettors so a quiet room still feels alive: 2–10 a round, each with an everyday name
- * from a pool of 1,000 (BOT_FIRST × BOT_LAST). They never touch SIMP Points (nothing is debited or
+ * Simulated bettors so a quiet room still feels alive: 30–40 in most rounds, sometimes fewer or
+ * more, each with a one-word name (BOT_NAMES). They never touch SIMP Points (nothing is debited or
  * credited) and their bets are a pure function of the slot's public hash, so every viewer sees the
- * same ones arrive at the same moments. The data keeps them flagged (`bot`), so they can be told
- * apart in settlement and results; the room shows them like anyone else.
+ * same ones arrive at the same moments. The data keeps them flagged (`bot`), and the room
+ * tags them "House" and counts them apart: nobody should take them for real players or wallets.
  */
 
 export type BotStyle = "safe" | "steady" | "degen" | "chalk" | "wild";
@@ -320,26 +320,37 @@ export const BOTS: readonly Bot[] = [
   { id: "bot-moonboy", name: "moonboy", style: "wild" },
 ];
 
-/** first and last names for the house crowd: 50 × 20 = 1,000 distinct names */
-export const BOT_FIRST = [
-  "Marcus", "Elena", "Jamal", "Priya", "Diego", "Hannah", "Kenji", "Amara", "Lucas", "Sofia",
-  "Omar", "Chloe", "Mateo", "Aisha", "Ryan", "Yuki", "Daniel", "Fatima", "Leo", "Grace",
-  "Andre", "Mia", "Victor", "Nadia", "Samuel", "Isla", "Rafael", "Zara", "Tom", "Lena",
-  "Kofi", "Ava", "Ivan", "Maya", "Ethan", "Noor", "Felix", "Ruby", "Carlos", "Ines",
-  "Ben", "Leila", "Aaron", "Sienna", "Jonas", "Talia", "Hugo", "Freya", "Dev", "Camila",
+/** the house crowd's names: one geeky word each */
+export const BOT_NAMES = [
+  "Kernel", "Regex", "Bitwise", "Nullptr", "Quark", "Hexcode", "Syntax", "Pixel", "Vector", "Glitch",
+  "Cipher", "Daemon", "Lambda", "Photon", "Neutrino", "Byte", "Cache", "Socket", "Packet", "Router",
+  "Segfault", "Overflow", "Compiler", "Debugger", "Parser", "Tokenizer", "Gigabyte", "Terabyte", "Megahertz", "Voxel",
+  "Shader", "Raster", "Sprite", "Bitmap", "Codec", "Firmware", "Mainframe", "Terminal", "Console", "Sudo",
+  "Grep", "Chmod", "Localhost", "Subnet", "Proxy", "Gateway", "Endpoint", "Webhook", "Payload", "Checksum",
+  "Hashmap", "Bitshift", "Opcode", "Mutex", "Semaphore", "Deadlock", "Coroutine", "Closure", "Recursion", "Iterator",
+  "Boolean", "Integer", "Modulo", "Matrix", "Tensor", "Fractal", "Mandelbrot", "Fibonacci", "Eigen", "Entropy",
+  "Isotope", "Neutron", "Proton", "Electron", "Boson", "Gluon", "Muon", "Tachyon", "Quasar", "Pulsar",
+  "Nebula", "Parsec", "Redshift", "Singularity", "Wormhole", "Antimatter", "Plasma", "Ion", "Catalyst", "Polymer",
+  "Enzyme", "Genome", "Helix", "Synapse", "Axon", "Cortex", "Neuron", "Dopamine", "Qubit", "Quantum",
+  "Transistor", "Capacitor", "Resistor", "Diode", "Solder", "Breadboard", "Oscilloscope", "Joystick", "Cartridge", "Arcade",
+  "Respawn", "Speedrun", "Hitbox", "Manabar", "Lootbox", "Sidequest", "Critroll", "Dicebag", "Paladin", "Necromancer",
+  "Wizardry", "Rogue", "Starship", "Warpdrive", "Hyperspace", "Cyborg", "Mecha", "Laserdisc", "Floppy", "Dialup",
+  "Modem", "Pager", "Synthwave", "Chiptune", "Vaporwave", "Keycap", "Backspace", "Capslock", "Hotkey", "Macro",
+  "Snippet", "Commit", "Rebase", "Merge", "Refactor", "Hotfix", "Patchnote", "Changelog", "Readme", "Semicolon",
+  "Backtick", "Underscore", "Camelcase", "Asterisk", "Ampersand", "Octothorpe",
 ] as const;
-export const BOT_LAST = [
-  "Hale", "Okafor", "Moreno", "Sato", "Patel", "Becker", "Novak", "Reyes", "Lindqvist", "Adeyemi",
-  "Costa", "Murphy", "Kowalski", "Haddad", "Tanaka", "Fischer", "Silva", "Brennan", "Mensah", "Duarte",
-] as const;
-export const BOT_NAME_COUNT = BOT_FIRST.length * BOT_LAST.length;
-/** the house crowd member with this number (0 … BOT_NAME_COUNT-1) */
-export const botName = (i: number) => `${BOT_FIRST[i % BOT_FIRST.length]} ${BOT_LAST[Math.floor(i / BOT_FIRST.length) % BOT_LAST.length]}`;
+/** the house crowd member with this number (0 … BOT_NAMES.length-1) */
+export const botName = (i: number) => BOT_NAMES[i % BOT_NAMES.length];
 
 const BOT_STYLES: readonly BotStyle[] = ["safe", "steady", "degen", "chalk", "wild"];
-/** how many of the crowd bet on a round (out of 100): sometimes two or three, sometimes a busy room */
-export const BOT_COUNT_ODDS: Readonly<Record<number, number>> = { 2: 9, 3: 13, 4: 14, 5: 14, 6: 13, 7: 11, 8: 10, 9: 8, 10: 8 };
-export const BOT_MAX = 10;
+/** how many of the crowd bet on a round: [out of 100, from, to] */
+export const BOT_ROOMS = [
+  [12, 22, 29],
+  [73, 30, 40],
+  [15, 41, 48],
+] as const;
+export const BOT_MIN = BOT_ROOMS[0][1];
+export const BOT_MAX = BOT_ROOMS[BOT_ROOMS.length - 1][2];
 
 export type BotBet = { bot: string; name: string; style: BotStyle; pick: number; stake: number; /** ms after the slot opens */ at: number };
 
@@ -369,16 +380,16 @@ export function botBets(hash: string, lineup: Lineup, slot?: number): BotBet[] {
   const top = rng(parseInt(hash.slice(56, 64), 16));
   // how many, and who (distinct names)
   let roll = Math.floor(top() * 100);
-  let count = 5;
-  for (const [k, w] of Object.entries(BOT_COUNT_ODDS)) {
-    if (roll < w) {
-      count = Number(k);
+  let count: number = BOT_MIN;
+  for (const [odds, from, to] of BOT_ROOMS) {
+    if (roll < odds) {
+      count = from + Math.floor(top() * (to - from + 1));
       break;
     }
-    roll -= w;
+    roll -= odds;
   }
   const who = new Set<number>();
-  while (who.size < count) who.add(Math.floor(top() * BOT_NAME_COUNT));
+  while (who.size < count) who.add(Math.floor(top() * BOT_NAMES.length));
   const window = botWindow(lineup.game, slot);
   const out: BotBet[] = [];
   [...who].forEach((id, k) => {

@@ -59,11 +59,15 @@ const num = (n: number) => words[n] ?? String(n);
 /* ── shared steps ───────────────────────────────────────────────────────────────────────────── */
 
 /** who plays for real points, and the guest trial (when it's on) */
-function pointsStep(live: boolean): RuleStep {
+function pointsStep(live: boolean, slot = false): RuleStep {
   const lines = [
     "Bets use SIMP Points: play points, never money.",
     `${eligibleShort()} ${MONAD_CARD_ENABLED ? "A Monad Card or " : ""}${POINTS_CONFIG.tx.activeUser}+ Monad transactions count too. Earn points on the portal.`,
-    `Each wallet can normally start ${fmt(PLAY.daily)} rounds a day, all games together. New ones come at 00:00 UTC.`,
+    live
+      ? "No limit on live rounds: bet on as many as you like."
+      : slot
+        ? `Each wallet gets ${PLAY.spins.hour} spins an hour and ${PLAY.spins.day} a day (UTC). Live fights and races have no limit.`
+        : `Each wallet can normally start ${fmt(PLAY.daily)} rounds a day at roulette and blackjack together. New ones come at 00:00 UTC.`,
   ];
   if (GUEST_TRIAL.enabled) {
     const games = Object.keys(GUEST_GAMES).length;
@@ -119,7 +123,7 @@ function slotRules(): GameRules {
         ],
       },
       soloFairStep("spin"),
-      pointsStep(false),
+      pointsStep(false, true),
     ],
   };
 }
@@ -287,7 +291,7 @@ function liveRules(game: LiveGame, now: number): GameRules {
           "The odds are fixed when the round opens, before the first bet, and never move.",
           `×${example.toFixed(2)} means a 100-point stake returns ${Math.floor(100 * example)} if it wins, your stake included. Each stake is paid on its own, rounded down to a whole point.`,
           `The % on each card is its real chance of winning. Every pick is priced to pay back at most ${pct(ARENA_RTP)} over time. A winning pick always pays at least ×${MIN_MULTIPLIER.toFixed(2)}.`,
-          "Some names in the room are the house's regulars, betting house points. Your points only move with your own bets.",
+          "Names tagged House in the room are run by the site and bet house points. Your points only move with your own bets.",
         ],
       },
       ...(isBoostGame(game) ? [boostStep(game)] : []),

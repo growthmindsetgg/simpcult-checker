@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { gamesResting } from "@/lib/server/usage";
 import { restingMessage } from "@/lib/server/budget";
-import { startRound } from "@/lib/server/playlimit";
+import { startRound, startSpin } from "@/lib/server/playlimit";
 import { decodeSession, SESSION_COOKIE } from "@/lib/server/session";
 
 /**
@@ -85,9 +85,14 @@ async function guardGames(req: NextRequest): Promise<NextResponse | null> {
 async function guardPlayer(req: NextRequest): Promise<NextResponse | null> {
   const path = req.nextUrl.pathname;
   const who = decodeSession(req.cookies.get(SESSION_COOKIE)?.value);
-  // signed out: the route answers 401. A boost adds to a round that is already counted
-  if (!who || path === `${LIVE}boost`) return null;
-  const r = await startRound(who.address, { paced: !path.startsWith(LIVE) });
+  // signed out: the route answers 401. Live rounds have no limit per wallet
+  if (!who || path.startsWith(LIVE)) return null;
+  if (path === "/api/games/slot/spin") {
+    const r = await startSpin(who.address);
+    if (r.ok) return NextResponse.next({ headers: { "x-spins-left": `${r.left.hour},${r.left.day}` } });
+    return NextResponse.json(r.body, { status: r.status, headers: { "cache-control": "no-store" } });
+  }
+  const r = await startRound(who.address);
   if (r.ok) return NextResponse.next({ headers: { "x-rounds-left": String(r.left) } });
   const headers: Record<string, string> = { "cache-control": "no-store" };
   if (r.status === 429) headers["retry-after"] = String(Math.ceil(r.body.retryAfterMs / 1000));

@@ -400,7 +400,7 @@ function LiveRoom({
       <div className={s.screen}>
       <div className={s.liveBar} role="status" aria-live="polite">
         <strong>{status}</strong>
-        <span>{g.bettors.count} betting</span>
+        <span>{g.bettors.players ? `${g.bettors.players} betting` : `${g.bettors.count} in the room`}</span>
       </div>
 
       <div className={s.stage} data-kind={cfg.kind} ref={stageEl}>
@@ -456,7 +456,10 @@ function LiveRoom({
                 .slice(0, 5)
                 .map((p, i) => (
                   <li key={`${p.name}-${i}`}>
-                    <span>{p.name}</span>
+                    <span>
+                      {p.name}
+                      {p.bot ? <em className={s.houseTag}>House</em> : null}
+                    </span>
                     <span>+{fmt(p.win)}</span>
                   </li>
                 ))}
@@ -482,8 +485,10 @@ function LiveRoom({
             {(lineup?.entrants ?? []).map((e, i) => {
               const chance = lineup ? Math.round((e.weight / lineup.total) * 1000) / 10 : 0;
               const d = info?.[i];
-              const backs = g.bettors.list.filter((b) => b.pick === i);
+              // players and the house crowd apart: only a player's points are real
+              const backs = g.bettors.list.filter((b) => b.pick === i && !b.house);
               const backed = backs.reduce((a, b) => a + b.stake, 0);
+              const houseBacks = g.bettors.list.filter((b) => b.pick === i && b.house).length;
               const mineOn = g.myPicks.find((p) => p.pick === i);
               // the card being chosen: only while you can still bet (after the lock, your bets show as backed)
               const chosen = canBet && g.pick === i;
@@ -576,9 +581,9 @@ function LiveRoom({
                           })}
                         </span>
                       ) : null}
-                      {backs.length ? (
+                      {backs.length || houseBacks ? (
                         <span className={s.backers}>
-                          {backs.length} backing · {fmt(backed)} points
+                          {[backs.length ? `${backs.length} backing · ${fmt(backed)} points` : "", houseBacks ? `${houseBacks} house` : ""].filter(Boolean).join(" · ")}
                         </span>
                       ) : null}
                     </span>
@@ -713,7 +718,7 @@ function LiveRoom({
             </dl>
             <p className={s.small}>
               Everyone watches the same round. Its lineup and odds come from the hash above, published before the first bet; the seed is revealed when betting closes and this page re-checks
-              the lineup, the winner and the show in your browser. Some names in the room are the house&apos;s regulars, betting house points: your points only ever move with your own bets.
+              the lineup, the winner and the show in your browser. Names tagged House are run by the site and bet house points: your points only ever move with your own bets.
             </p>
           </details>
         </div>
@@ -721,7 +726,11 @@ function LiveRoom({
         <aside className={s.panel} aria-label="Who's betting">
           <div className={s.lineupHead}>
             <h2>{g.bettors.count} in the room</h2>
-            <span className={s.hint}>Newest bets first</span>
+            <span className={s.hint}>
+              {g.bettors.players === 0
+                ? "House crowd so far"
+                : `${g.bettors.players} player${g.bettors.players === 1 ? "" : "s"}, ${g.bettors.count - g.bettors.players} house`}
+            </span>
           </div>
           {g.bettors.list.length === 0 ? (
             <p className={s.small}>No bets yet. Yours can be the first.</p>
@@ -732,7 +741,10 @@ function LiveRoom({
                   <span className={s.avatar} style={{ ["--h" as string]: hueOf(b.name) }} aria-hidden>
                     {initials(b.name)}
                   </span>
-                  <span className={s.bettorName}>{b.name}</span>
+                  <span className={s.bettorName}>
+                    <span>{b.name}</span>
+                    {b.house ? <em className={s.houseTag}>House</em> : null}
+                  </span>
                   <span data-corner={fight && b.pick < 2 ? b.pick : undefined} className={s.bettorPick}>
                     {fmt(b.stake)} on {who(b.pick)}
                   </span>

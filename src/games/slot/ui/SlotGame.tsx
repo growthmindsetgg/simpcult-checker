@@ -2,6 +2,7 @@
 
 import { sentence } from "@/lib/sentence";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { PLAY } from "@/lib/server/playrules";
 import Link from "next/link";
 import { createPortal } from "react-dom";
 import { BET_STEPS } from "../config";
@@ -352,7 +353,10 @@ function Hud({
             .
           </>
         ) : ready ? (
-          <span data-howto>{stage ? "Pull the lever, or press Space." : "Spin when ready. Space works too."}</span>
+          <>
+            <span data-howto>{stage ? "Pull the lever, or press Space. " : "Spin when ready. Space works too. "}</span>
+            <SpinsLeftNote left={game.spinsLeft} />
+          </>
         ) : signedOut || status === "error" ? null : (
           "Spins use SIMP Points only. Every outcome is decided on the server, and you can check it."
         )}
@@ -456,5 +460,21 @@ function SpeakerIcon({ muted }: { muted: boolean }) {
         </>
       )}
     </svg>
+  );
+}
+
+/** the slot's limits: the rule before the first spin, then what's left, then where to play on */
+function SpinsLeftNote({ left }: { left: { hour: number; day: number } | null }) {
+  if (!left) return <span>{`${PLAY.spins.hour} spins an hour, ${PLAY.spins.day} a day.`}</span>;
+  if (Math.min(left.hour, left.day) > 0)
+    return <span>{left.day <= left.hour ? `${left.day} spin${left.day === 1 ? "" : "s"} left today.` : `${left.hour} spin${left.hour === 1 ? "" : "s"} left this hour, ${left.day} today.`}</span>;
+  return (
+    <span>
+      No spins left for now.{" "}
+      <Link href="/games/live" className="tap">
+        Play the live arena
+      </Link>
+      , it has no limit.
+    </span>
   );
 }

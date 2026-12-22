@@ -762,11 +762,27 @@
   font-weight: 700;
 }
 .bettorName {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  font-family: var(--font-sans);
+  font-size: 14px;
+}
+.bettorName > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--font-sans);
-  font-size: 14px;
+}
+/* the house crowd: run by the site, not a player */
+.houseTag {
+  flex: none;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgb(246 220 149 / 0.14);
+  color: var(--gold-hi);
+  font-size: 12px;
+  font-style: normal;
 }
 /* a card you have points on: a gold edge and your stake (stays lit when you pick another card) */
 .entrant[data-backed]:not([data-picked]) {

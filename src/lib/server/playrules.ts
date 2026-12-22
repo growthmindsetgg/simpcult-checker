@@ -3,14 +3,18 @@
  * client and server); src/lib/server/playlimit.ts keeps the counts and src/proxy.ts asks before a round.
  *
  * Why (docs/slot-spin-audit.md): two wallets started up to 3,829 rounds in a day and used most of the
- * database's plan. Everyone else, on every day they played: 46 days, 361 rounds on the largest, 146 on
- * the next. The numbers sit above all of those, so an ordinary player never meets a refusal.
+ * database's plan.
+ *  - The slot: `spins` an hour and a day (the owner's rule, 22 December 2026).
+ *  - The other solo tables: `daily` rounds a day and a slower pace late in a session.
+ *  - Live arena rounds: no limit per wallet; their own clock sets the pace.
  *
  * On purpose there is no "this looks like a bot" verdict: in the real data an ordinary player's long
  * session was as even as the heaviest ones. Only amount and pace count, the same for everyone.
  */
 export const PLAY = {
-  /** rounds a wallet may start in a UTC day, all games together (the admin page can change it) */
+  /** slot spins a wallet may start in a clock hour, and in a UTC day */
+  spins: { hour: 10, day: 50 },
+  /** rounds a wallet may start in a UTC day at the other solo tables together (the admin page can change it) */
   daily: 500,
   /** a pause this long starts a new session */
   restMs: 120_000,
@@ -44,5 +48,12 @@ export function playMessage(why: "daily" | "busy", daily: number): string {
   return why === "daily"
     ? `You’ve played all ${daily.toLocaleString("en-US")} rounds for today. New ones start at 00:00 UTC. Your points are safe.`
     : "It’s a busy day, so the last rounds go to people who haven’t played much yet. Yours start again at 00:00 UTC. Your points are safe.";
+}
+/** the same for the slot; `waitMs` until spins come back */
+export function spinMessage(why: "hour" | "day", waitMs: number): string {
+  const live = "Live fights and races have no limit.";
+  if (why === "day") return `You’ve used today’s ${PLAY.spins.day} spins. New ones start at 00:00 UTC. ${live}`;
+  const min = Math.max(1, Math.ceil(waitMs / 60_000));
+  return `You’ve used this hour’s ${PLAY.spins.hour} spins. The next ones come in ${min} minute${min === 1 ? "" : "s"}. ${live}`;
 }
 export const SLOW_MESSAGE = "You’ve been at it for a while, so the machine takes a few seconds between rounds.";

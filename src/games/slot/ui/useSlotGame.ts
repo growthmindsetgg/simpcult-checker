@@ -52,7 +52,9 @@ const LEVER_TIMEOUT_MS = 1800;
 const COUNT_LEAD_MS: Partial<Record<Tier, number>> = { nice: 150, big: 230, mega: 260 };
 export const ATTRACT_GRID = gridFromStops([6, 30, 52]);
 
-type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; err: SlotError };
+/** spins this wallet may still start (the proxy says so with every spin) */
+export type SpinsLeft = { hour: number; day: number };
+type ApiResult<T> = { ok: true; data: T; left?: SpinsLeft } | { ok: false; status: number; err: SlotError };
 
 // the machine's voice (research/lore/COPY-IDEAS.md): "aw dangit", never "keep going"
 const LINES = {
@@ -110,7 +112,10 @@ async function api<T>(url: string, init?: RequestInit): Promise<ApiResult<T>> {
       headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
     });
     const data = await r.json().catch(() => ({}));
-    if (r.ok) return { ok: true, data: data as T };
+    if (r.ok) {
+      const m = /^(\d+),(\d+)$/.exec(r.headers.get("x-spins-left") ?? "");
+      return { ok: true, data: data as T, ...(m ? { left: { hour: Number(m[1]), day: Number(m[2]) } } : {}) };
+    }
     return { ok: false, status: r.status, err: { code: "server", error: "Something went wrong. Try again in a moment.", ...(data as object) } as SlotError };
   } catch {
     return { ok: false, status: 0, err: { code: "server", error: "You seem to be offline. Check your connection and try again." } };
@@ -217,6 +222,7 @@ export function useSlotGame({
   const [banner, setBanner] = useState<{ tier: Tier; amount: number; key: number } | null>(null);
   const [lastSpin, setLastSpin] = useState<SpinResponse | null>(null);
   const [verification, setVerification] = useState<Verification>("none");
+  const [spinsLeft, setSpinsLeft] = useState<SpinsLeft | null>(null);
 
   /**
    * Guest mode (games/shared/guest.ts): the server says signed out and a guest try is started, so
@@ -458,7 +464,12 @@ export function useSlotGame({
         setSay("Not enough points for this spin. Lower the bet or earn more in the portal.");
       } else {
         setSay(LINES.idle);
-        if ((r.err.code as string) === "resting") toast.warn("That’s it for today", r.err.error);
+        // the proxy's answer; with a wait: this wallet's spins are used up. Without: the games rest
+        if ((r.err.code as string) === "resting") {
+          const wait = r.err.retryAfterMs;
+          if (wait) setSpinsLeft({ hour: 0, day: 0 });
+          toast.warn(wait ? "No spins left for now" : "The games are resting", r.err.error);
+        }
         else toast.bad("That spin didn’t go through", r.err.error);
       }
       busy.current = false;
@@ -468,6 +479,8 @@ export function useSlotGame({
     }
 
     const res = r.data;
+    const left = (r as { left?: SpinsLeft }).left; // a guest's local spin has none
+    if (left) setSpinsLeft(left);
     if (res.balance !== null) setServerBalance(res.balance);
     const antic = reduceMotion ? null : anticipationReel(res.grid);
     await settle(reels.stop(res.grid, { staggerMs: reduceMotion ? 120 : STAGGER_MS, anticipationReel: antic }), STOP_TIMEOUT_MS);
@@ -598,6 +611,8 @@ export function useSlotGame({
     banner,
     lastSpin,
     verification,
+    /** null until this page's first spin */
+    spinsLeft,
     art,
     artReady,
     credits,

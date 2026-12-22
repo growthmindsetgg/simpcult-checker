@@ -9,7 +9,7 @@ import { api, fmt, post, retryPolicy } from "../lib";
 import p from "../portal.module.css";
 import s from "./usage.module.css";
 
-export type UsageView = { days: Day[]; cfg: UsageConfig; budget: Budget; /** today's busiest wallets */ players: { address: string; rounds: number }[]; mirror: boolean; now: number; /** the database refuses every request, this month's numbers included */ stopped?: boolean };
+export type UsageView = { days: Day[]; cfg: UsageConfig; budget: Budget; /** today's busiest wallets */ players: { address: string; rounds: number; spins: number }[]; mirror: boolean; now: number; /** the database refuses every request, this month's numbers included */ stopped?: boolean };
 
 const AREA_LABEL: Record<Area, string> = { games: "Games", points: "Points and check-ins", other: "Sign-in and the rest" };
 const DAY = 86_400_000;
@@ -275,7 +275,7 @@ export function UsageTab({ q }: { q: ReturnType<typeof useUsage> }) {
       <section className={p.velvet}>
         <div className={p.panelHead}>
           <h2 className={p.panelTitle}>Busiest players today</h2>
-          <span className="t-label">Limit {fmt(v.cfg.rounds)} rounds</span>
+          <span className="t-label">Live games have no limit</span>
         </div>
         {v.players.length === 0 ? (
           <p className={p.outText}>No rounds yet today.</p>
@@ -285,8 +285,8 @@ export function UsageTab({ q }: { q: ReturnType<typeof useUsage> }) {
               <thead>
                 <tr>
                   <th scope="col">Wallet</th>
-                  <th scope="col">Rounds asked for</th>
-                  <th scope="col">Status</th>
+                  <th scope="col">Slot spins (of {PLAY.spins.day})</th>
+                  <th scope="col">Table rounds (of {fmt(v.cfg.rounds)})</th>
                 </tr>
               </thead>
               <tbody>
@@ -295,8 +295,8 @@ export function UsageTab({ q }: { q: ReturnType<typeof useUsage> }) {
                     <th scope="row" title={x.address}>
                       {x.address.slice(0, 6)}…{x.address.slice(-4)}
                     </th>
+                    <td>{x.spins}</td>
                     <td>{fmt(Math.min(x.rounds, v.cfg.rounds))}</td>
-                    <td>{x.rounds >= v.cfg.rounds ? "Done for today" : x.rounds >= PLAY.slow[0].after ? "Playing a lot" : "Normal"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -352,9 +352,9 @@ export function UsageTab({ q }: { q: ReturnType<typeof useUsage> }) {
               save.mutate({ rounds: perDay });
             }}
           >
-            <label htmlFor="u-rounds">Rounds per wallet a day</label>
+            <label htmlFor="u-rounds">Table rounds per wallet a day</label>
             <p className={p.standNote}>
-              Now {fmt(v.cfg.rounds)}, all games together. On a busy day, wallets past {PLAY.busyDaily} rounds rest first.
+              Now {fmt(v.cfg.rounds)}, roulette and blackjack. On a busy day, wallets past {PLAY.busyDaily} rounds rest first.
             </p>
             <div className={s.row}>
               <input id="u-rounds" className={s.input} inputMode="numeric" placeholder={fmt(PLAY.daily)} value={rounds} onChange={(e) => setRounds(e.target.value)} />

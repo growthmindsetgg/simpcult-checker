@@ -340,7 +340,8 @@ export function liveArena(d: LiveDeps) {
             d.log(`[live] round count for ${game} round ${slot} ${addr} failed; will retry`, e);
           }
       if (incomplete) return null;
-      const all = [...payouts, ...botPayouts(r)].sort((a, b) => b.win - a.win || b.stake - a.stake);
+      // players first: the house crowd never pushes one off the short list
+      const all = [...payouts, ...botPayouts(r)].sort((a, b) => Number(a.bot) - Number(b.bot) || b.win - a.win || b.stake - a.stake);
       const done: Done = { slot, game, hash: r.hash, winner: r.winner, at: d.now(), bets: Object.keys(bets).length, paid, payouts: all.slice(0, 12) };
       await d.kv.set(K.done(game, slot), done, DONE_TTL);
       remember(done);

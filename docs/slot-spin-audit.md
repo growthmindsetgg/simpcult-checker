@@ -1,7 +1,7 @@
 # Slot spins: what two wallets did, and the limits since
 
 **In one line:** two wallets pressed Spin on the real slot page for hours a day, up to 3,829 rounds in a
-day, and nothing stopped them. Every wallet now has 500 rounds a day and a slower pace late in a long session.
+day, and nothing stopped them. Every wallet now has 10 slot spins an hour and 50 a day.
 
 ## Why 20 users could use 400,000 commands
 
@@ -32,23 +32,23 @@ Every spin since 27 November, from the export of 22 December, combined:
 
 ## The rules now
 
-The same for everyone, in `src/lib/server/playrules.ts`, checked in `src/proxy.ts` before a round costs anything:
+The same for every wallet, in `src/lib/server/playrules.ts`, checked in `src/proxy.ts` before a round costs anything:
 
-| Rule | Number | Who meets it |
-| --- | --- | --- |
-| Rounds a day per wallet, all games | 500 (Admin, Usage can change it) | Nobody but the two wallets, on any day so far |
-| Pace after 150 rounds in one session | 4 seconds between rounds | One session by another player, once |
-| Pace after 300 | 6 seconds | The same session |
-| On a busy day (70% of the games' share used) | Wallets past 100 rounds rest first | Keeps rounds for people who haven't played |
-| Holding Enter | One press, one spin | |
+| Game | Limit per wallet |
+| --- | --- |
+| Slot | 10 spins an hour and 50 a day (clock hours and days, UTC) |
+| Live arena (fights and races) | None |
+| Roulette and blackjack | 500 rounds a day together (Admin, Usage can change it); 4 seconds between rounds after 150 in one session, 6 after 300; on a busy day, wallets past 100 rounds rest first |
+| All | Holding Enter: one press, one spin |
 
-- A session starts again after two minutes without a round. Live arena bets count towards the day but aren't slowed.
-- The slot page waits by itself with the reels turning, so the slower pace shows no error.
+- The first version, live for a few hours on 22 December, gave 500 rounds a day across all games. The counts started
+  again with these rules, so nobody carries anything over.
+- The slot page shows the spins left. A refusal says when the next ones come.
 - Open hands always finish. Sign-in, check-ins and posts are never limited by this.
 - A request counts when it is made, so a spin the game then turns down (or a resend after a lost connection)
-  uses one of the 500.
-- The day's count is one atomic step in the database, so sending spins side by side doesn't get past it.
-  A refused round costs nothing.
+  uses one up.
+- The counts are atomic steps in the database, so sending spins side by side doesn't get past them.
+- Nobody is or was banned. The limits only pause new rounds.
 - Admin, Usage lists the day's busiest wallets.
 
 ## Why no bot detector
@@ -60,22 +60,26 @@ phone networks put many people behind one.
 
 ## Checked
 
-Every real round replayed through the new rules:
+Every real spin since 27 November replayed through the slot limit:
 
-| | Rounds | Refused for the day | Slowed |
+| | Spins | Allowed | Refused |
 | --- | --- | --- | --- |
-| Everyone else | 1,216 | **0** | 99, by 0.9 seconds on average, all in one session |
-| The two wallets | 24,827 | 11,636 | 2,413 |
+| The two wallets | 23,884 | 1,113 | 22,771 |
+| Everyone else | 1,045 | 283 | 762 |
 
-- The busiest day, 20 December, goes from 4,027 rounds to 762.
-- Both wallets at their limit use about 28,500 of the 75,000 a day that games may use, on our meter. Before,
-  one of them alone could use all of it.
-- Whatever anyone does, games rest at 75,000, and sign-in, check-ins and points keep working.
+- The busiest day, 20 December, goes from 3,759 spins to 88.
+- Ordinary players meet this limit too: 8 of the other 12 would have, on 16 of their 34 days with spins, always
+  the 10 an hour. That is the owner's choice: the slot is for a few spins, the live arena for long play.
+- One wallet at the slot limit uses about 1,425 of the 75,000 a day that games may use, on our meter. Before, one
+  wallet alone could use all of it.
+- Live bets have no limit per wallet. What holds them is the daily share: whatever anyone does, games rest at
+  75,000, and sign-in, check-ins and points keep working.
 
 ## What it can't do
 
 - One person with many wallets gets the allowance for each. The busy-day rule and the daily share still hold the total.
-- Very careful automation can use up its 500 rounds.
+- Very careful automation can use up its 50 spins.
+- Someone betting on every live round all day is not limited.
 - Free until 500 users: the plan can't be overrun, but on days with more than roughly 110 typical players games
   may rest before midnight UTC. The estimate and how to firm it up: [outage audit](outage-audit-2026-12-22.md), section 5.
 

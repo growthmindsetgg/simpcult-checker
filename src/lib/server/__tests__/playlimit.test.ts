@@ -2,7 +2,7 @@ import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import "./harness";
 
-const { startRound, busiest, playKey } = await import("../playlimit");
+const { startRound, startSpin, busiest, playKey, spinKey } = await import("../playlimit");
 const { PLAY, gapFor, dayRefusal, playMessage } = await import("../playrules");
 const { MemoryKV } = await import("../store");
 const { encodeSession, SESSION_COOKIE } = await import("../session");
@@ -20,6 +20,7 @@ const meter = (used: number, rounds = PLAY.daily as number) => {
 };
 beforeEach(() => {
   globalThis.__simpPlay = undefined;
+  globalThis.__simpSpins = undefined;
   globalThis.__simpKV = new MemoryKV();
   meter(0);
 });
@@ -45,13 +46,13 @@ test("an auto-clicker gets the day's rounds and no more, and a refusal costs no 
   kv.hincr = (...a) => (writes++, real(...a));
   // presses again the moment it may, for eight hours
   while (now < T0 + 8 * 3_600_000) {
-    const r = await startRound(A, { paced: true, now });
+    const r = await startRound(A, { now });
     if (r.ok) played++;
     now += r.ok ? 2_440 : r.status === 429 ? r.body.retryAfterMs : 2_440;
   }
   assert.equal(played, 500);
   assert.ok(writes <= 500 + 100, `${writes} writes for thousands of refused presses`);
-  assert.ok((await startRound(B, { paced: true, now })).ok, "another player is untouched");
+  assert.ok((await startRound(B, { now })).ok, "another player is untouched");
 });
 
 test("requests sent side by side can't slip past the day's limit, on one server or several", async () => {
@@ -59,41 +60,93 @@ test("requests sent side by side can't slip past the day's limit, on one server 
   const out = [];
   for (let server = 0; server < 4; server++) {
     globalThis.__simpPlay = undefined; // another instance: no memory of this wallet
-    out.push(...(await Promise.all(Array.from({ length: 10 }, () => startRound(A, { paced: false, now: T0 })))));
+    out.push(...(await Promise.all(Array.from({ length: 10 }, () => startRound(A, { now: T0 })))));
   }
   assert.equal(out.filter((r) => r.ok).length, 5);
 });
 
 test("a break starts a fresh session; a new day starts a fresh count", async () => {
   let now = T0;
-  for (let i = 0; i < 150; i++) assert.ok((await startRound(A, { paced: true, now: (now += 2_000) })).ok);
-  const slow = await startRound(A, { paced: true, now: now + 2_000 });
+  for (let i = 0; i < 150; i++) assert.ok((await startRound(A, { now: (now += 2_000) })).ok);
+  const slow = await startRound(A, { now: now + 2_000 });
   assert.ok(!slow.ok && slow.status === 429 && slow.body.retryAfterMs === 2_000);
-  assert.ok((await startRound(A, { paced: true, now: now + PLAY.restMs })).ok, "after two quiet minutes the pace is normal");
-  assert.ok((await startRound(A, { paced: true, now: now + PLAY.restMs + 1_000 })).ok);
+  assert.ok((await startRound(A, { now: now + PLAY.restMs })).ok, "after two quiet minutes the pace is normal");
+  assert.ok((await startRound(A, { now: now + PLAY.restMs + 1_000 })).ok);
   await globalThis.__simpKV!.hset(playKey("2027-01-10"), B, 500);
-  assert.ok(!(await startRound(B, { paced: true, now: T0 })).ok);
-  assert.ok((await startRound(B, { paced: true, now: Date.parse("2027-01-11T00:00:01Z") })).ok);
+  assert.ok(!(await startRound(B, { now: T0 })).ok);
+  assert.ok((await startRound(B, { now: Date.parse("2027-01-11T00:00:01Z") })).ok);
 });
 
-test("live rounds are counted but never slowed: their own clock sets the pace", async () => {
-  for (let i = 0; i < 320; i++) assert.ok((await startRound(A, { paced: false, now: T0 + i })).ok);
-  assert.deepEqual(await busiest(3, T0), [{ address: A, rounds: 320 }]);
+const HOUR = 3_600_000;
+test("slot: 10 spins an hour and 50 a day, and a refusal says when to come back", async () => {
+  const perHour: number[] = [];
+  for (let h = 0; h < 8; h++) {
+    let ok = 0;
+    for (let i = 0; i < 100; i++) if ((await startSpin(A, T0 + h * HOUR + i * 3_000)).ok) ok++;
+    perHour.push(ok);
+  }
+  assert.deepEqual(perHour, [10, 10, 10, 10, 10, 0, 0, 0]);
+  const day = await startSpin(A, T0 + 8 * HOUR);
+  assert.ok(!day.ok && /today’s 50 spins/.test(day.body.error) && day.body.retryAfterMs === 6 * HOUR);
+  assert.ok((await startSpin(B, T0)).ok, "another player is untouched");
+  assert.ok((await startSpin(A, Date.parse("2027-01-11T00:00:01Z"))).ok, "a new day starts fresh");
+});
+
+test("slot: what's left, and spins the hour refused don't use up the day", async () => {
+  assert.deepEqual(await startSpin(A, T0), { ok: true, left: { hour: 9, day: 49 } });
+  for (let i = 0; i < 40; i++) {
+    globalThis.__simpSpins = undefined; // another instance each time: the database alone decides
+    await startSpin(A, T0 + i);
+  }
+  const no = await startSpin(A, T0 + 50 * 60_000);
+  assert.ok(!no.ok && /in 10 minutes/.test(no.body.error) && /no limit/.test(no.body.error));
+  assert.deepEqual(await startSpin(A, T0 + HOUR), { ok: true, left: { hour: 9, day: 39 } });
+});
+
+test("slot: spins sent side by side can't slip past, and refusals from memory cost no command", async () => {
+  const kv = globalThis.__simpKV!;
+  const real = kv.hincr.bind(kv);
+  let writes = 0;
+  kv.hincr = (...a) => (writes++, real(...a));
+  const out = await Promise.all(Array.from({ length: 60 }, () => startSpin(A, T0)));
+  assert.equal(out.filter((r) => r.ok).length, 10);
+  const before = writes;
+  for (let i = 0; i < 500; i++) await startSpin(A, T0 + i);
+  assert.equal(writes, before);
+});
+
+test("slot: a database that doesn't answer: this server's own count stands in", async () => {
+  globalThis.__simpKV!.hincr = async () => {
+    throw new Error("down");
+  };
+  let ok = 0;
+  for (let i = 0; i < 100; i++) if ((await startSpin(A, T0 + i)).ok) ok++;
+  assert.equal(ok, 10);
+});
+
+test("admin list: spins and table rounds per wallet", async () => {
+  for (let i = 0; i < 3; i++) await startSpin(A, T0 + i);
+  await startRound(A, { now: T0 });
+  await startRound(B, { now: T0 });
+  assert.deepEqual(await busiest(5, T0), [
+    { address: A, rounds: 1, spins: 3 },
+    { address: B, rounds: 1, spins: 0 },
+  ]);
 });
 
 test("a busy day: heavy wallets rest first, everyone else plays on", async () => {
   await globalThis.__simpKV!.hset(playKey("2027-01-10"), A, 120);
   meter(0.7 * 75_000);
-  const heavy = await startRound(A, { paced: true, now: T0 });
+  const heavy = await startRound(A, { now: T0 });
   assert.ok(!heavy.ok && heavy.status === 409 && /busy day/.test(heavy.body.error));
-  assert.ok((await startRound(B, { paced: true, now: T0 })).ok);
+  assert.ok((await startRound(B, { now: T0 })).ok);
 });
 
 test("the owner's own number is used", async () => {
   meter(0, 60);
   await globalThis.__simpKV!.hset(playKey("2027-01-10"), A, 59);
-  assert.ok((await startRound(A, { paced: true, now: T0 })).ok);
-  assert.ok(!(await startRound(A, { paced: true, now: T0 + 5_000 })).ok);
+  assert.ok((await startRound(A, { now: T0 })).ok);
+  assert.ok(!(await startRound(A, { now: T0 + 5_000 })).ok);
 });
 
 test("a database that doesn't answer: this server's own count stands in", async () => {
@@ -101,21 +154,24 @@ test("a database that doesn't answer: this server's own count stands in", async 
     throw new Error("down");
   };
   let ok = 0;
-  for (let i = 0; i < 600; i++) if ((await startRound(A, { paced: false, now: T0 + i })).ok) ok++;
+  for (let i = 0; i < 600; i++) if ((await startRound(A, { now: T0 + i * 6_000 })).ok) ok++;
   assert.equal(ok, 500);
 });
 
-test("proxy: covers every game's new round, not boosts, tables or signed-out visitors", async () => {
+test("proxy: the slot and the tables have their limits; live rounds, open hands and signed-out visitors don't", async () => {
   const day = new Date().toISOString().slice(0, 10);
   meter(0);
   await globalThis.__simpKV!.hset(playKey(day), A, 500);
+  await globalThis.__simpKV!.hset(spinKey(day), A, 50);
   const cookie = `${SESSION_COOKIE}=${encodeSession({ address: A, method: "siwe", balance: 0 })}`;
   const go = async (path: string, c?: string) => {
     globalThis.__simpPlay = undefined;
+    globalThis.__simpSpins = undefined;
     const r = await proxy(new NextRequest(`https://simpcult.com${path}`, { method: "POST", headers: { host: "simpcult.com", origin: "https://simpcult.com", "content-length": "2", ...(c ? { cookie: c } : {}) }, body: "{}" }));
     return r.headers.get("x-middleware-next") ? 200 : r.status;
   };
-  for (const p of ["slot/spin", "roulette/spin", "blackjack/deal", "arena/chog-fight/play", "arena/live/bet"]) assert.equal(await go(`/api/games/${p}`, cookie), 409, p);
+  for (const p of ["slot/spin", "roulette/spin", "blackjack/deal", "arena/chog-fight/play"]) assert.equal(await go(`/api/games/${p}`, cookie), 409, p);
+  assert.equal(await go("/api/games/arena/live/bet", cookie), 200, "live has no limit");
   assert.equal(await go("/api/games/arena/live/boost", cookie), 200);
   assert.equal(await go("/api/games/blackjack/action", cookie), 200, "an open hand always finishes");
   assert.equal(await go("/api/points/checkin", cookie), 200);
