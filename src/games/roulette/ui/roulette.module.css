@@ -1266,9 +1266,12 @@
     z-index: 2;
     gap: 6px;
   }
-  .railKeys .btn {
+  .railKeys :global(.btn) {
     padding-inline: 9px;
     font-size: 13px;
+  }
+  .railKeys :global(.btn-icon) {
+    padding: 0;
   }
   .railActions {
     display: flex;
@@ -1431,5 +1434,15 @@
       opacity: 0;
       transform: translateX(-50%);
     }
+  }
+}
+
+/* the narrowest phones: the keys stay clear of the title plate */
+@media (max-width: 380px) {
+  .railKeys {
+    gap: 4px;
+  }
+  .railKeys :global(.btn:not(.btn-icon)) {
+    padding-inline: 6px;
   }
 }
