@@ -1,7 +1,7 @@
 import "server-only";
 import type { Redis } from "@upstash/redis";
 import { redis } from "@/lib/server/redis";
-import { scriptCost } from "@/lib/server/usage";
+import { isLimitError, scriptCost } from "@/lib/server/usage";
 import { StorageUnconfiguredError } from "@/lib/server/store";
 
 /**
@@ -39,7 +39,7 @@ export function isStorageUnconfigured(e: unknown): boolean {
 
 /** true when Upstash refuses commands because the plan's monthly command budget is used up */
 export function isStorageLimit(e: unknown): boolean {
-  return e instanceof Error && /max requests limit exceeded/i.test(e.message);
+  return isLimitError(e);
 }
 
 export type ApplyArgs = {
@@ -153,7 +153,7 @@ export interface PointsStore {
  * Returns {code, balance, extra}: code 1 ok, 2 duplicate, 0 refused.
  * ARGV values arrive as strings — everything numeric goes through tonumber.
  */
-const APPLY_LUA = `
+const APPLY_LUA = `-- simp:apply
 local got = redis.call('MGET', KEYS[2], KEYS[1])
 local prev = got[1]
 local bal = tonumber(got[2] or '0')
@@ -211,7 +211,7 @@ scriptCost(APPLY_LUA, (a, r) => {
 });
 
 /** KEYS: 1 ref, 2 zset   ARGV: 1 ref ttl, 2 member, 3 zset ttl → 1 counted, 0 already counted */
-const COUNT_ONCE_LUA = `
+const COUNT_ONCE_LUA = `-- simp:count-once
 if not redis.call('SET', KEYS[1], '1', 'NX', 'EX', tonumber(ARGV[1])) then return 0 end
 redis.call('ZINCRBY', KEYS[2], 1, ARGV[2])
 redis.call('EXPIRE', KEYS[2], tonumber(ARGV[3]))

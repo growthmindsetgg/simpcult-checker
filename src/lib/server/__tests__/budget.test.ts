@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_CONFIG, FREE_LIMIT, MIN_RESERVE, budget, type Day, type UsageConfig } from "../budget";
+import { DAILY_LIMIT, DEFAULT_CONFIG, FREE_LIMIT, MIN_RESERVE, budget, restingMessage, type Day, type UsageConfig } from "../budget";
 
 const at = (day: string, h = 12) => Date.parse(`${day}T00:00:00Z`) + h * 3_600_000;
 const day = (d: string, games: number, points = 0): Day => ({ day: d, games, points, other: 0, total: games + points });
@@ -50,4 +50,21 @@ test("budget: no cap means the games never rest, unless the owner closes them", 
   const d = [day("2027-01-05", 9_000_000)];
   assert.equal(budget(d, cfg({ limit: null }), at("2027-01-05")).gamesResting, false);
   assert.equal(budget(d, cfg({ limit: null, games: "closed" }), at("2027-01-05")).why, "owner");
+});
+
+test("budget: on Cloudflare the day is the plan: games rest with a quarter left, and midnight starts it again", () => {
+  const c = cfg({ per: "day", limit: DAILY_LIMIT });
+  const full = [day("2027-01-05", 900_000), day("2027-01-06", DAILY_LIMIT - MIN_RESERVE)];
+  const b = budget(full, c, at("2027-01-06"));
+  assert.equal(b.why, "share");
+  assert.equal(b.remaining, MIN_RESERVE);
+  assert.equal(b.resetsAt, at("2027-01-07", 0));
+  assert.match(restingMessage(b), /until 00:00 UTC/);
+  const next = budget(full, c, at("2027-01-07", 0));
+  assert.equal(next.gamesResting, false);
+  assert.equal(next.used, 0, "yesterday and the rest of the month don't count");
+  const open = budget(full, { ...c, games: "open" }, at("2027-01-06"));
+  assert.equal(open.why, "reserve", "the reserve holds even when the owner opened the games");
+  assert.match(restingMessage(open), /until 00:00 UTC/);
+  assert.equal(budget([day("2027-01-06", DAILY_LIMIT)], c, at("2027-01-06")).level, "over");
 });

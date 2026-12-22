@@ -7,11 +7,15 @@ import { due, flush, noteFailure, record } from "./usage";
  * The one Redis client. `kv()` and the points `store()` both use it, so every command the site
  * sends passes through the usage meter (usage.ts).
  *
- * The Vercel-managed store (SIMPDB_*, Production only) wins; UPSTASH_* is the older manual one. In
- * production that older database is only the mirror (mirror.ts): never the live store.
+ * The first of these that is set is the live store: POINTS_DB_* (our own on Cloudflare's free plan,
+ * cloudflare/points-db, which speaks Upstash's REST protocol), the Vercel-managed SIMPDB_*, the older
+ * manual UPSTASH_*. The next one set is only the mirror (mirror.ts): never the live store.
  */
+const OURS = () => ({ url: process.env.POINTS_DB_URL, token: process.env.POINTS_DB_TOKEN });
 const MAIN = () => ({ url: process.env.SIMPDB_KV_REST_API_URL, token: process.env.SIMPDB_KV_REST_API_TOKEN });
 const OLD = () => ({ url: process.env.UPSTASH_REDIS_REST_URL, token: process.env.UPSTASH_REDIS_REST_TOKEN });
+
+const connected = () => [OURS(), MAIN(), OLD()].filter((d): d is { url: string; token: string } => !!d.url && !!d.token);
 
 declare global {
   var __simpRedis: Redis | undefined;
@@ -39,10 +43,9 @@ export function commandsOf(req: Req): unknown[][] {
 /** the live store's client, or null when no credentials are set */
 export function redis(): Redis | null {
   if (globalThis.__simpRedis) return globalThis.__simpRedis;
-  const main = MAIN();
-  const { url, token } = main.url && main.token ? main : OLD();
-  if (!url || !token) return null;
-  const r = new Redis({ url, token });
+  const [live] = connected();
+  if (!live) return null;
+  const r = new Redis(live);
   r.use(async (req, next) => {
     const res = await next(req).catch((e: unknown) => {
       noteFailure(e);
@@ -60,10 +63,9 @@ export function redis(): Redis | null {
   return r;
 }
 
-/** the second, older database, only when it isn't the live store: where the daily copy goes */
+/** the next database after the live one, if there is one: where the daily copy goes */
 export function mirrorRedis(): Redis | null {
-  const main = MAIN();
-  const old = OLD();
-  if (!main.url || !main.token || !old.url || !old.token || main.url === old.url) return null;
-  return new Redis({ url: old.url, token: old.token, retry: false });
+  const [live, ...rest] = connected();
+  const next = rest.find((d) => d.url !== live.url);
+  return next ? new Redis({ ...next, retry: false }) : null;
 }

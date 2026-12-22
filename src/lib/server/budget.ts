@@ -10,6 +10,13 @@
  * Sign-in, check-ins, posts, reviews and payouts are never paused.
  */
 export const FREE_LIMIT = 500_000;
+/**
+ * Cloudflare's free plan counts by the day instead: 100,000 requests and 100,000 rows written, reset
+ * at 00:00 UTC (developers.cloudflare.com/durable-objects/platform/pricing). Our count of commands is
+ * never below either (a command is at most one request, and writes at most about one row for each
+ * call it is billed as), so it is held to the same number.
+ */
+export const DAILY_LIMIT = 100_000;
 /** never less than this is kept for the essentials: above one even day of the free plan (16,129) */
 export const MIN_RESERVE = 25_000;
 
@@ -18,7 +25,9 @@ export const AREAS: Area[] = ["games", "points", "other"];
 
 export type GamesMode = "auto" | "open" | "closed";
 export type UsageConfig = {
-  /** commands a month the plan allows; null = no cap (a fixed plan) */
+  /** what `limit` covers and when it starts again; missing = a calendar month */
+  per?: "day" | "month";
+  /** commands the plan allows in that time; null = no cap (a fixed plan) */
   limit: number | null;
   /** auto: the games rest when their share is used; open / closed: the owner's override */
   games: GamesMode;
@@ -32,6 +41,7 @@ export const DEFAULT_CONFIG: UsageConfig = { limit: FREE_LIMIT, games: "auto", c
 export type Day = { day: string } & Record<Area, number> & { total: number };
 export type Level = "ok" | "watch" | "saver" | "over";
 export type Budget = {
+  per: "day" | "month";
   month: string;
   limit: number | null;
   used: number;
@@ -58,13 +68,15 @@ export function budget(days: Day[], cfg: UsageConfig, now: number): Budget {
   const month = monthOf(now);
   const today = dayOf(now);
   const d = new Date(now);
-  const resetsAt = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+  const per = cfg.per ?? "month";
+  const daily = per === "day";
+  const resetsAt = daily ? Date.parse(`${today}T00:00:00Z`) + DAY : Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
   const daysLeft = Math.max(1, Math.ceil((resetsAt - Date.parse(`${today}T00:00:00Z`)) / DAY));
   const mine = days.filter((x) => x.day.startsWith(month));
   const metered = mine.reduce((a, x) => a + x.total, 0);
   const c = cfg.calib?.month === month ? cfg.calib : null;
-  const used = c ? c.used + Math.max(0, metered - c.metered) : metered;
   const usedToday = mine.find((x) => x.day === today)?.total ?? 0;
+  const used = daily ? usedToday : c ? c.used + Math.max(0, metered - c.metered) : metered;
   const { limit } = cfg;
   const reserve = limit === null ? 0 : Math.min(Math.max(MIN_RESERVE, Math.round(limit * 0.05)), Math.round(limit / 2));
   const remaining = limit === null ? null : Math.max(0, limit - used);
@@ -72,12 +84,13 @@ export function budget(days: Day[], cfg: UsageConfig, now: number): Budget {
   const todayShare = remaining === null ? null : Math.max(0, Math.floor((remaining + usedToday - reserve) / daysLeft));
   const inReserve = remaining !== null && remaining <= reserve;
   const shareGone = todayShare !== null && usedToday >= todayShare;
-  const why = cfg.games === "closed" ? "owner" : cfg.games === "open" ? (inReserve ? "reserve" : null) : inReserve ? "reserve" : shareGone ? "share" : null;
+  const why = cfg.games === "closed" ? "owner" : cfg.games === "open" ? (inReserve ? "reserve" : null) : inReserve && !daily ? "reserve" : shareGone ? "share" : null;
   const full = mine.filter((x) => x.day < today).slice(-3);
   const avg = full.length ? full.reduce((a, x) => a + x.total, 0) / full.length : usedToday;
   const level: Level =
-    remaining === null || limit === null ? "ok" : remaining === 0 ? "over" : inReserve ? "saver" : used >= limit * 0.7 || shareGone ? "watch" : "ok";
+    remaining === null || limit === null ? "ok" : remaining === 0 ? "over" : inReserve && !daily ? "saver" : used >= limit * 0.7 || shareGone ? "watch" : "ok";
   return {
+    per,
     month,
     limit,
     used,
@@ -86,7 +99,7 @@ export function budget(days: Day[], cfg: UsageConfig, now: number): Budget {
     reserve,
     todayShare,
     daysLeft,
-    daysOfRunway: remaining === null || avg <= 0 ? null : Math.round((remaining / avg) * 10) / 10,
+    daysOfRunway: daily || remaining === null || avg <= 0 ? null : Math.round((remaining / avg) * 10) / 10,
     gamesResting: why !== null,
     why,
     level,
@@ -95,9 +108,9 @@ export function budget(days: Day[], cfg: UsageConfig, now: number): Budget {
 }
 
 /** what a player reads when a new round is refused */
-export function restingMessage(b: Pick<Budget, "why" | "resetsAt">): string {
+export function restingMessage(b: Pick<Budget, "why" | "resetsAt"> & { per?: Budget["per"] }): string {
   if (b.why === "paused") return "Games are paused for now. Your points are safe.";
   if (b.why === "owner") return "The tables are closed for now. Your points are safe.";
-  if (b.why === "reserve") return `The tables are resting until ${new Date(b.resetsAt).toISOString().slice(0, 10)}. Your points are safe, and check-ins still work.`;
+  if (b.why === "reserve" && b.per !== "day") return `The tables are resting until ${new Date(b.resetsAt).toISOString().slice(0, 10)}. Your points are safe, and check-ins still work.`;
   return "The tables are resting until 00:00 UTC. Your points are safe, and check-ins still work.";
 }

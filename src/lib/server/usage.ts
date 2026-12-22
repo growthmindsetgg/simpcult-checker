@@ -1,5 +1,5 @@
 import "server-only";
-import { AREAS, DEFAULT_CONFIG, budget, dayOf, monthOf, type Area, type Budget, type Day, type UsageConfig } from "./budget";
+import { AREAS, DAILY_LIMIT, DEFAULT_CONFIG, budget, dayOf, monthOf, type Area, type Budget, type Day, type UsageConfig } from "./budget";
 
 /**
  * The usage meter: counts what each database command costs, the way Upstash bills it, and keeps the
@@ -131,12 +131,21 @@ export function daysFrom(h: Record<string, unknown> | null): Day[] {
   return [...by.values()].sort((a, b) => (a.day < b.day ? -1 : 1));
 }
 
+/** the live store is our own on Cloudflare (redis.ts), whose free plan counts by the day */
+const daily = () => !!process.env.POINTS_DB_URL && !!process.env.POINTS_DB_TOKEN;
+export const defaults = (): UsageConfig => (daily() ? { ...DEFAULT_CONFIG, per: "day", limit: DAILY_LIMIT } : DEFAULT_CONFIG);
+/** a limit set for one kind of plan means nothing on the other, so each has its own field */
+const limitField = () => (daily() ? "limitDay" : "limit");
+
 function configFrom(h: Record<string, unknown> | null): UsageConfig {
-  if (!h) return DEFAULT_CONFIG;
-  const limit = h.limit === "none" ? null : Number(h.limit);
+  const base = defaults();
+  if (!h) return base;
+  const set = h[limitField()];
+  const limit = set === "none" ? null : Number(set);
   const calib = typeof h.calib === "string" ? (JSON.parse(h.calib) as UsageConfig["calib"]) : ((h.calib as UsageConfig["calib"]) ?? null);
   return {
-    limit: limit === null || (Number.isFinite(limit) && limit > 0) ? limit : DEFAULT_CONFIG.limit,
+    ...base,
+    limit: limit === null || (Number.isFinite(limit) && limit > 0) ? limit : base.limit,
     copy: typeof h.copy === "string" ? (JSON.parse(h.copy) as UsageConfig["copy"]) : ((h.copy as UsageConfig["copy"]) ?? null),
     games: h.games === "open" || h.games === "closed" ? h.games : "auto",
     calib,
@@ -145,7 +154,7 @@ function configFrom(h: Record<string, unknown> | null): UsageConfig {
 
 async function readTotals(now: number, c?: Client | null): Promise<{ days: Day[]; cfg: UsageConfig }> {
   const r = c === undefined ? await client() : c;
-  if (!r) return { days: [], cfg: DEFAULT_CONFIG };
+  if (!r) return { days: [], cfg: defaults() };
   const p = r.pipeline();
   p.hgetall(usageKey(monthOf(now)));
   p.hgetall(USAGE_CFG);
@@ -177,7 +186,7 @@ export async function saveUsageConfig(patch: Partial<UsageConfig>, c?: Client | 
   const r = c === undefined ? await client() : c;
   if (!r) return;
   const v: Record<string, unknown> = {};
-  if (patch.limit !== undefined) v.limit = patch.limit === null ? "none" : patch.limit;
+  if (patch.limit !== undefined) v[limitField()] = patch.limit === null ? "none" : patch.limit;
   if (patch.games) v.games = patch.games;
   if (patch.calib !== undefined) v.calib = JSON.stringify(patch.calib);
   if (patch.copy !== undefined) v.copy = JSON.stringify(patch.copy);
@@ -185,13 +194,16 @@ export async function saveUsageConfig(patch: Partial<UsageConfig>, c?: Client | 
   st().read = null;
 }
 
-const LIMIT_ERROR = /max requests limit exceeded/i;
+/** Upstash's own words, which cloudflare/points-db repeats; 1027 is Cloudflare refusing before our worker runs */
+const LIMIT_ERROR = /max requests limit exceeded|error code: 1027/i;
+/** the database refused for its plan's limit (every request will be, until it resets or is raised) */
+export const isLimitError = (e: unknown) => e instanceof Error && LIMIT_ERROR.test(e.message);
 /** how long one refusal keeps the games paused before the database is asked again */
 const REFUSED_MS = 15_000;
 
 /** called by the client in redis.ts with every failed request: remembers a refusal for the plan's limit */
 export function noteFailure(e: unknown, now = Date.now()) {
-  if (!(e instanceof Error) || !LIMIT_ERROR.test(e.message)) return;
+  if (!isLimitError(e)) return;
   const s = st();
   s.refusedAt = now;
   s.read = null; // what we thought was left is wrong
@@ -203,13 +215,13 @@ export function noteFailure(e: unknown, now = Date.now()) {
  * limit set too high). Any other failure counts as yes: the route behind answers for itself.
  */
 export async function gamesResting(now = Date.now(), c?: Client | null): Promise<Budget | null> {
-  const paused = (): Budget => ({ ...budget([], DEFAULT_CONFIG, now), gamesResting: true, why: "paused" });
+  const paused = (): Budget => ({ ...budget([], defaults(), now), gamesResting: true, why: "paused" });
   const at = st().refusedAt;
   if (at !== undefined && now - at < REFUSED_MS) return paused();
   try {
     const { budget: b } = await usage({ now, client: c });
     return b.gamesResting ? b : null;
   } catch (e) {
-    return e instanceof Error && LIMIT_ERROR.test(e.message) ? paused() : null;
+    return isLimitError(e) ? paused() : null;
   }
 }

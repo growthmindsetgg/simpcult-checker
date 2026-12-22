@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/components/Toast";
-import { AREAS, FREE_LIMIT, type Area, type Budget, type Day, type GamesMode, type UsageConfig } from "@/lib/server/budget";
+import { AREAS, DAILY_LIMIT, FREE_LIMIT, type Area, type Budget, type Day, type GamesMode, type UsageConfig } from "@/lib/server/budget";
 import { api, fmt, post, retryPolicy } from "../lib";
 import p from "../portal.module.css";
 import s from "./usage.module.css";
@@ -27,6 +27,12 @@ export function useUsage(fx: string | null, enabled = true) {
 /** what needs the owner's attention, worst first (null: nothing does) */
 export function usageAlert(b: Budget): { tone: "bad" | "warn"; title: string; body: string } | null {
   const reset = date(b.resetsAt);
+  if (b.per === "day") {
+    if (b.level === "over") return { tone: "bad", title: "Today’s limit is used up", body: "The database refuses requests until 00:00 UTC. Boards show the last daily copy." };
+    if (b.why === "share") return { tone: "warn", title: "Games are resting until 00:00 UTC", body: `They used today’s share. ${fmt(b.remaining ?? 0)} commands are kept for sign-in, check-ins and reviews.` };
+    if (b.level === "watch") return { tone: "warn", title: "Over 70% of today’s limit is used", body: "It starts again at 00:00 UTC." };
+    return null;
+  }
   if (b.level === "over")
     return { tone: "bad", title: "The monthly limit is used up", body: `The database refuses requests until ${reset}, or until the plan is raised. Boards show the last daily copy.` };
   if (b.level === "saver")
@@ -65,11 +71,15 @@ export function UsageStopped({ view }: { view: UsageView }) {
       <UsageAlert view={view} />
       <section className={p.velvet}>
         <h2 className={p.panelTitle}>Get it running again</h2>
-        <ol className={s.steps}>
-          <li>In Vercel, open this project, then Storage, then the points database.</li>
-          <li>Change its plan. Pay as you go with a monthly budget cap is enough for current play.</li>
-          <li>Come back here, open Usage and set the monthly limit to match the plan.</li>
-        </ol>
+        {view.budget.per === "day" ? (
+          <p className={p.outText}>Nothing to do: the limit starts again at 00:00 UTC, and the site comes back by itself.</p>
+        ) : (
+          <ol className={s.steps}>
+            <li>In Vercel, open this project, then Storage, then the points database.</li>
+            <li>Change its plan. Pay as you go with a monthly budget cap is enough for current play.</li>
+            <li>Come back here, open Usage and set the monthly limit to match the plan.</li>
+          </ol>
+        )}
         <p className={p.standNote}>
           Balances and streaks are kept.{" "}
           {view.mirror ? "Visitors see the last daily copy of the boards, if one has been made." : "Boards are unavailable until then."}
@@ -82,13 +92,14 @@ export function UsageStopped({ view }: { view: UsageView }) {
 function DayChart({ days, budget }: { days: Day[]; budget: Budget }) {
   const [at, setAt] = useState<number | null>(null);
   const start = Date.parse(`${budget.month}-01T00:00:00Z`);
-  const len = Math.round((budget.resetsAt - start) / DAY);
+  const [y, m] = budget.month.split("-").map(Number);
+  const len = Math.round((Date.UTC(y, m, 1) - start) / DAY);
   const byDay = new Map(days.map((d) => [d.day, d]));
   const cols = Array.from({ length: len }, (_, i) => {
     const day = new Date(start + i * DAY).toISOString().slice(0, 10);
     return byDay.get(day) ?? { day, games: 0, points: 0, other: 0, total: 0 };
   });
-  const even = budget.limit === null ? null : Math.round(budget.limit / len);
+  const even = budget.limit === null ? null : budget.per === "day" ? budget.limit : Math.round(budget.limit / len);
   const top = Math.max(1, even ?? 0, ...cols.map((c) => c.total)) * 1.08;
   const shown = at !== null ? cols[at] : null;
   return (
@@ -128,7 +139,7 @@ function DayChart({ days, budget }: { days: Day[]; budget: Budget }) {
       </div>
       <div className={s.axis} aria-hidden>
         <span>{date(start)}</span>
-        <span>{date(budget.resetsAt - DAY)}</span>
+        <span>{date(start + (len - 1) * DAY)}</span>
       </div>
       <details className={s.table}>
         <summary>Show the numbers</summary>
@@ -194,6 +205,8 @@ export function UsageTab({ q }: { q: ReturnType<typeof useUsage> }) {
       </section>
     );
   const b = v.budget;
+  const daily = b.per === "day";
+  const free = daily ? DAILY_LIMIT : FREE_LIMIT;
   const pct = b.limit ? Math.min(100, (b.used / b.limit) * 100) : null;
   const month = v.days.filter((d) => d.day.startsWith(b.month) && d.total > 0);
   const partial = !v.cfg.calib || v.cfg.calib.month !== b.month;
@@ -211,24 +224,26 @@ export function UsageTab({ q }: { q: ReturnType<typeof useUsage> }) {
       <UsageAlert view={v} />
       <section className={p.velvet}>
         <div className={p.panelHead}>
-          <h2 className={p.panelTitle}>This month</h2>
-          <span className="t-label">Resets {date(b.resetsAt)}</span>
+          <h2 className={p.panelTitle}>{daily ? "Today" : "This month"}</h2>
+          <span className="t-label">Resets {daily ? "00:00 UTC" : date(b.resetsAt)}</span>
         </div>
         <p className={s.big}>
           {fmt(b.used)} <span>{b.limit === null ? "commands used, no limit on this plan" : `of ${fmt(b.limit)} commands used`}</span>
         </p>
         {pct !== null && (
-          <div className={s.meter} role="meter" aria-valuemin={0} aria-valuemax={b.limit!} aria-valuenow={Math.min(b.used, b.limit!)} aria-label="Monthly limit used">
+          <div className={s.meter} role="meter" aria-valuemin={0} aria-valuemax={b.limit!} aria-valuenow={Math.min(b.used, b.limit!)} aria-label={daily ? "Daily limit used" : "Monthly limit used"}>
             <span className={s.fill} data-level={b.level} style={{ width: `${pct}%` }} />
             <span className={s.reserve} style={{ width: `${(b.reserve / b.limit!) * 100}%` }} title={`Reserve: ${fmt(b.reserve)}`} />
           </div>
         )}
         <div className={p.statGrid}>
-          {stat("Today", fmt(b.usedToday), b.todayShare === null ? undefined : `Games may play up to ${fmt(b.todayShare)} today`)}
-          {b.remaining !== null && stat("Left this month", fmt(b.remaining), `${b.daysLeft} day${b.daysLeft === 1 ? "" : "s"} to go`)}
+          {daily
+            ? b.todayShare !== null && stat("Games may use", fmt(b.todayShare), "Then they rest until 00:00 UTC")
+            : stat("Today", fmt(b.usedToday), b.todayShare === null ? undefined : `Games may play up to ${fmt(b.todayShare)} today`)}
+          {b.remaining !== null && stat(daily ? "Left today" : "Left this month", fmt(b.remaining), daily ? undefined : `${b.daysLeft} day${b.daysLeft === 1 ? "" : "s"} to go`)}
           {b.daysOfRunway !== null && stat("Lasts at this pace", b.daysOfRunway > 60 ? "60+ days" : `${b.daysOfRunway} days`)}
           {b.limit !== null && stat("Kept in reserve", fmt(b.reserve), "For sign-in, check-ins and reviews")}
-          {stat("Games", b.gamesResting ? "Resting" : "Open", b.why === "owner" ? "Paused by you" : b.why === "share" ? "Back at 00:00 UTC" : b.why === "reserve" ? `Back ${date(b.resetsAt)}` : undefined)}
+          {stat("Games", b.gamesResting ? "Resting" : "Open", b.why === "owner" ? "Paused by you" : b.why === "share" ? "Back at 00:00 UTC" : b.why === "reserve" ? `Back ${daily ? "at 00:00 UTC" : date(b.resetsAt)}` : undefined)}
           {stat(
             "Daily copy",
             v.cfg.copy?.ok ? date(v.cfg.copy.at) : v.cfg.copy ? "Failed" : "None yet",
@@ -246,7 +261,7 @@ export function UsageTab({ q }: { q: ReturnType<typeof useUsage> }) {
       <section className={p.velvet}>
         <h2 className={p.panelTitle}>Day by day</h2>
         <DayChart days={v.days} budget={b} />
-        {partial && month.length > 0 && !month[0].day.endsWith("-01") && (
+        {!daily && partial && month.length > 0 && !month[0].day.endsWith("-01") && (
           <p className={p.standNote}>
             The meter started counting on {date(month[0].day)}. For the full month, copy the number Upstash shows into “Match the meter” below.
           </p>
@@ -274,26 +289,27 @@ export function UsageTab({ q }: { q: ReturnType<typeof useUsage> }) {
               save.mutate({ limit: n });
             }}
           >
-            <label htmlFor="u-limit">Monthly limit</label>
+            <label htmlFor="u-limit">{daily ? "Daily limit" : "Monthly limit"}</label>
             <p className={p.standNote}>
-              Now {v.cfg.limit === null ? "no limit" : fmt(v.cfg.limit)}. Set it to match the Upstash plan. On pay-as-you-go, each $1 of budget is 500,000 commands.
+              Now {v.cfg.limit === null ? "no limit" : fmt(v.cfg.limit)}. {" "}
+              {daily ? "Cloudflare’s free plan answers 100,000 a day." : "Set it to match the Upstash plan. On pay-as-you-go, each $1 of budget is 500,000 commands."}
             </p>
             <div className={s.row}>
-              <input id="u-limit" className={s.input} inputMode="numeric" placeholder="2,500,000" value={limit} onChange={(e) => setLimit(e.target.value)} />
+              <input id="u-limit" className={s.input} inputMode="numeric" placeholder={daily ? "100,000" : "2,500,000"} value={limit} onChange={(e) => setLimit(e.target.value)} />
               <button className="btn btn-ghost" disabled={save.isPending || !(n >= 100_000)}>
                 Save limit
               </button>
             </div>
             <div className={s.row}>
-              <button type="button" className={p.textBtn} disabled={save.isPending || v.cfg.limit === FREE_LIMIT} onClick={() => save.mutate({ limit: FREE_LIMIT })}>
-                Free plan (500,000)
+              <button type="button" className={p.textBtn} disabled={save.isPending || v.cfg.limit === free} onClick={() => save.mutate({ limit: free })}>
+                Free plan ({fmt(free)})
               </button>
               <button type="button" className={p.textBtn} disabled={save.isPending || v.cfg.limit === null} onClick={() => save.mutate({ limit: null })}>
                 No limit (fixed plan)
               </button>
             </div>
           </form>
-          <form
+          {!daily && <form
             onSubmit={(e) => {
               e.preventDefault();
               save.mutate({ used: u });
@@ -309,7 +325,7 @@ export function UsageTab({ q }: { q: ReturnType<typeof useUsage> }) {
                 Match
               </button>
             </div>
-          </form>
+          </form>}
           <div>
             <span className={s.formTitle}>Backup</span>
             <p className={p.standNote}>Every wallet’s balance, streak and season points, as a file to keep.</p>

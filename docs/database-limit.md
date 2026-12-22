@@ -1,6 +1,7 @@
 # The database limit: cause, fix, reserve and backup
 
-The site keeps points, sign-ins and game rounds in one Upstash Redis database. Its free plan answers
+**The free way out is our own database on Cloudflare** (`cloudflare/points-db`, below). Until it is
+switched on, the site keeps points, sign-ins and game rounds in one Upstash Redis database. Its free plan answers
 **500,000 commands a calendar month**, then refuses every request, reads included, until the month
 resets ([limit](https://upstash.com/docs/redis/troubleshooting/max_requests_limit),
 [pricing](https://upstash.com/pricing/redis)).
@@ -11,7 +12,9 @@ resets ([limit](https://upstash.com/docs/redis/troubleshooting/max_requests_limi
 - The second ran out about 00:12 UTC on 22 December, after some 4.3 days: roughly 117,000 commands a
   day, against the 16,129 a day that fit the free plan.
 
-Few visitors, many commands:
+Few visitors, many commands. The limit counts database commands, not people. The live logs of
+21 December show about 10,000 requests from a handful of visitors (sampled, 24 points over the day),
+mostly open Live Arena tabs asking again and people playing, and each request made ten or more commands:
 
 1. **Every step of a game round is a command.** A Lua script is billed for itself plus every call
    inside it ([billing](https://upstash.com/docs/redis/overall/billing)). The script that moves points
@@ -56,15 +59,44 @@ one member's visit, and the daily share decides how many rounds fit. 40 wallets 
 day's share of 7,500 in 14 seconds: games rested, and check-ins, the Points page and the boards kept
 working. The meter read 2% under the billed number.
 
+## Free: our own database on Cloudflare
+
+| | Upstash free | Cloudflare free |
+| --- | --- | --- |
+| Limit | 500,000 commands a month (16,129 a day) | 100,000 requests and 100,000 rows written **a day** |
+| When it is used up | Down until the 1st | Back at 00:00 UTC the same night |
+
+Source: [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/).
+It answers the same calls as Upstash, so the site's own code is the same on either. The site uses it
+when `POINTS_DB_URL` and `POINTS_DB_TOKEN` are set; the Upstash database then becomes the daily copy.
+Games rest at 75,000 a day, which leaves 25,000 for sign-in, check-ins and reviews. Our meter never
+counts less than Cloudflare does, so its limits are not reached before ours.
+
+Switching (once):
+
+1. Upstash, the points database, Backups, **Export**, and download the `.rdb` file. It holds players'
+   data: keep it out of this repo.
+2. `npx wrangler login`, then `node scripts/points-db-setup.mjs --rdb <file>`. It deploys, copies, reads
+   everything back, compares, and only then gives the site the address. If the export isn't possible,
+   `--live` copies straight from Upstash as soon as it answers again.
+3. Deploy the site. To go back, delete the two `POINTS_DB_` settings and deploy again (points moved
+   since the switch stay on Cloudflare).
+
+## Sign-in while the database refuses
+
+Sign-in needs a one-time code. When the database refuses requests, that code travels sealed in the
+browser's own secure cookie instead (`src/lib/server/nonce.ts`), so signing in keeps working.
+
 ## Plans
 
 | Plan | Cost | Fits |
 | --- | --- | --- |
-| Free | $0 | Everything except all-day games |
-| Pay as you go, with a budget cap | $0.20 per 100,000 commands | Recommended. $1 is 500,000 commands |
+| Upstash free | $0 | Everything except all-day games |
+| Cloudflare free (above) | $0 | Six times the room, every day. Recommended |
+| Pay as you go, with a budget cap | $0.20 per 100,000 commands | $1 is 500,000 commands |
 | Fixed 250 MB | $10 a month, no command limit | Steady heavy play |
 
-To upgrade (no code changes, no data to move):
+To upgrade Upstash (no code changes, no data to move):
 
 1. Vercel, the project, Storage, the points database, change plan. Pay as you go: set a budget cap.
 2. Admin, Usage, **Monthly limit**: enter what the plan allows.

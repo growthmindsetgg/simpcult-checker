@@ -157,7 +157,7 @@ export class MemoryKV implements KV {
 }
 
 /** KEYS: 1 key   ARGV: 1 the value it must still hold */
-const DEL_IF_LUA = `
+const DEL_IF_LUA = `-- simp:del-if
 if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
 return 0
 `;
@@ -166,7 +166,7 @@ return 0
  * KEYS: 1 lock, 2 hash   ARGV: 1 token, 2 mode ('set' | 'nx' | 'del'), 3 field, 4 value
  * → 1 written / deleted, 0 nx and the field exists, -1 the lock isn't held by the token
  */
-const HWRITE_IF_LUA = `
+const HWRITE_IF_LUA = `-- simp:hwrite-if
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return -1 end
 if ARGV[2] == 'del' then
   redis.call('HDEL', KEYS[2], ARGV[3])
