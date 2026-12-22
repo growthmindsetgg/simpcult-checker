@@ -39,6 +39,22 @@ grow; the Usage tab shows that coming.
 
 What it does not do: make unlimited play fit the free plan. That takes a paid plan.
 
+## Measured
+
+The built site against a stand-in database that bills the way Upstash documents (not the live one):
+
+| Action | Commands before | Commands now |
+| --- | --- | --- |
+| Slot spin | 32 to 44 | 24 to 33 |
+| Signed-in Points page | about 90 | 43 to 51 on the first visit, then about 30 |
+| Season meters and boards, repeat | up to 24 | 0 |
+| Daily check-in | not measured | 28 to 32 |
+
+One member's day (open the page, check in, see the result) is about 110 commands, so the free plan
+carries roughly 140 members a day with games resting. 40 wallets spinning without pause used the
+day's share of 7,500 in 14 seconds: games rested, and check-ins, the Points page and the boards kept
+working. The meter read 2% under the billed number.
+
 ## Plans
 
 | Plan | Cost | Fits |

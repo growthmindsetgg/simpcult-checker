@@ -445,9 +445,9 @@ function GrantForm() {
     >
       <div className={s.member}>
         <span className={s.payTitle}>
-          Grant / revoke
+          Grant or remove points
         </span>
-        <span className={s.rollSwitch} role="tablist" aria-label="Grant or revoke" style={{ margin: 0 }}>
+        <span className={s.rollSwitch} role="tablist" aria-label="Grant or remove" style={{ margin: 0 }}>
           {MODES.map((x) => (
             <button
               type="button"
@@ -459,7 +459,7 @@ function GrantForm() {
               onClick={() => setMode(x)}
               onKeyDown={(e) => rovingKeyDown(e, MODES, mode, setMode, (id) => `mode-${id}`)}
             >
-              {x === "grant" ? "Grant" : "Revoke"}
+              {x === "grant" ? "Grant" : "Remove"}
             </button>
           ))}
         </span>
@@ -497,7 +497,7 @@ function GrantForm() {
         <input id="g-note" className={s.field} value={note} onChange={(e) => setNote(e.target.value)} />
       </div>
       <div className={s.slipFoot}>
-        <span className={s.slipHint}>Grants come out of the pool’s daily budget, with no Telegram bonus. Revokes put points back.</span>
+        <span className={s.slipHint}>Grants come out of the pool’s daily budget, with no Telegram bonus. Removed points go back to the pool.</span>
         {mode === "grant" && (
           <label className={u.double}>
             <input type="checkbox" checked={double} onChange={(e) => setDouble(e.target.checked)} /> Count 2×
@@ -509,7 +509,7 @@ function GrantForm() {
           disabled={m.isPending || !address || !amount || note.length < 3}
           aria-busy={m.isPending}
         >
-          {mode === "grant" ? "Grant" : "Revoke"}
+          {mode === "grant" ? "Grant" : "Remove"}
         </button>
       </div>
     </form>

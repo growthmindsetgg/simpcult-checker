@@ -242,10 +242,10 @@ export const POOL_LABEL: Record<PoolId, string> = {
 };
 
 export const BUCKET_LABEL: Record<BucketId, string> = {
-  active: "active simps",
-  holding: "holding",
+  active: "Simp Cult holders",
+  holding: "Holding reward",
   card: "Monad Card holders",
-  amu: "active Monad users and community holders",
+  amu: "Active Monad users and community holders",
 };
 
 /** one glossary for the whole portal (receipts, admin, tabs) */

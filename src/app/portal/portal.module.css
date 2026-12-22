@@ -1039,12 +1039,8 @@ textarea.field {
 .rollSwitch button[aria-selected="true"] {
   color: var(--d-paper-ink);
   font-weight: 700;
-}
-.rollSwitch button[aria-selected="true"]::before {
-  content: "[";
-}
-.rollSwitch button[aria-selected="true"]::after {
-  content: "]";
+  text-decoration: underline 2px;
+  text-underline-offset: 6px;
 }
 .rule {
   margin: 10px 0;
