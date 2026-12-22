@@ -229,7 +229,17 @@ export function UsageTab({ q }: { q: ReturnType<typeof useUsage> }) {
           {b.daysOfRunway !== null && stat("Lasts at this pace", b.daysOfRunway > 60 ? "60+ days" : `${b.daysOfRunway} days`)}
           {b.limit !== null && stat("Kept in reserve", fmt(b.reserve), "For sign-in, check-ins and reviews")}
           {stat("Games", b.gamesResting ? "Resting" : "Open", b.why === "owner" ? "Paused by you" : b.why === "share" ? "Back at 00:00 UTC" : b.why === "reserve" ? `Back ${date(b.resetsAt)}` : undefined)}
-          {stat("Daily copy", v.mirror ? "On" : "Off", v.mirror ? "Boards stay up if the database stops" : "No second database is connected")}
+          {stat(
+            "Daily copy",
+            v.cfg.copy?.ok ? date(v.cfg.copy.at) : v.cfg.copy ? "Failed" : "None yet",
+            v.cfg.copy?.ok
+              ? "Boards are served from it if the database stops"
+              : v.cfg.copy
+                ? `Tried ${date(v.cfg.copy.at)}. ${/max requests/i.test(v.cfg.copy.why ?? "") ? "The second database is at its own limit." : (v.cfg.copy.why ?? "")}`
+                : v.mirror
+                  ? "Made every day at 00:05 UTC"
+                  : "No second database is connected",
+          )}
         </div>
       </section>
 

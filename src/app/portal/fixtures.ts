@@ -63,6 +63,7 @@ export const FIXTURE_NAMES = [
   "tghidden",
   "tgremoved",
   "limit",
+  "limitout",
 ] as const;
 export type FixtureName = (typeof FIXTURE_NAMES)[number];
 
@@ -82,7 +83,7 @@ const ME_ADDR = "0x7a3c9e2f41b05d8a6c1e9f3b2d4a5c6e7f80911b";
 
 /** what wagmi + the session would say for this fixture */
 export function fixtureSession(f: FixtureName): { connected: boolean; address: string | null; signedIn: boolean } {
-  if (f === "signedout") return { connected: false, address: null, signedIn: false };
+  if (f === "signedout" || f === "limitout") return { connected: false, address: null, signedIn: false };
   if (f === "signin") return { connected: true, address: ME_ADDR, signedIn: false };
   return { connected: true, address: ME_ADDR, signedIn: true };
 }
@@ -109,7 +110,7 @@ type State = {
 };
 
 /** design fixture for admin → Usage: a month like December 2026, busy enough to show the alerts */
-let usageCfg: UsageConfig = DEFAULT_CONFIG;
+let usageCfg: UsageConfig = { ...DEFAULT_CONFIG, copy: { at: Date.now() - 6 * 3_600_000, ok: true } };
 function usageFixture() {
   const now = Date.now();
   const days: Day[] = Array.from({ length: new Date(now).getUTCDate() }, (_, i) => {
@@ -253,7 +254,7 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
       simps: 212,
       current: seasonAt(),
       now: Date.now(),
-      ...(name === "limit" ? { copyAt: Date.now() - 9 * HOUR } : {}),
+      ...(name === "limit" || name === "limitout" ? { copyAt: Date.now() - 9 * HOUR } : {}),
     } as T;
   }
   if (path === "/api/points/leaderboard") {
@@ -295,7 +296,7 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
       return shownName ? { ...row, name: shownName, nameVerified: i % 2 === 0 } : row;
     });
     if (board === "games") rows = [...rows].sort((a, b) => b.total - a.total).map((r, i) => ({ ...r, rank: i + 1 }));
-    return { season, board, rows, ...(name === "limit" ? { copyAt: Date.now() - 9 * HOUR } : {}) } as T;
+    return { season, board, rows, ...(name === "limit" || name === "limitout" ? { copyAt: Date.now() - 9 * HOUR } : {}) } as T;
   }
   if (path === "/api/points/me") {
     if (name === "error") throw new ApiError("something broke on our side — try again", 500);

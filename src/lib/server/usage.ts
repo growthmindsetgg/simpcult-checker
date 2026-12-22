@@ -12,10 +12,10 @@ import { AREAS, DEFAULT_CONFIG, budget, dayOf, monthOf, type Area, type Budget, 
  *
  * Counts are held in memory and written with one small pipeline (at most 3 HINCRBYs) once an
  * instance has FLUSH_AT of them or FLUSH_MS have passed, so metering costs a few percent. An
- * instance that is killed loses what it hadn't written: the admin page can be set to the figure
+ * instance that is killed loses what it hadn't written (under FLUSH_AT): the admin page can be set to the figure
  * Upstash shows, and counts on from there.
  */
-const FLUSH_AT = 120;
+const FLUSH_AT = 50;
 const FLUSH_MS = 5 * 60_000;
 /** how long an instance trusts the totals it read */
 const READ_MS = 5 * 60_000;
@@ -137,6 +137,7 @@ function configFrom(h: Record<string, unknown> | null): UsageConfig {
   const calib = typeof h.calib === "string" ? (JSON.parse(h.calib) as UsageConfig["calib"]) : ((h.calib as UsageConfig["calib"]) ?? null);
   return {
     limit: limit === null || (Number.isFinite(limit) && limit > 0) ? limit : DEFAULT_CONFIG.limit,
+    copy: typeof h.copy === "string" ? (JSON.parse(h.copy) as UsageConfig["copy"]) : ((h.copy as UsageConfig["copy"]) ?? null),
     games: h.games === "open" || h.games === "closed" ? h.games : "auto",
     calib,
   };
@@ -179,6 +180,7 @@ export async function saveUsageConfig(patch: Partial<UsageConfig>, c?: Client | 
   if (patch.limit !== undefined) v.limit = patch.limit === null ? "none" : patch.limit;
   if (patch.games) v.games = patch.games;
   if (patch.calib !== undefined) v.calib = JSON.stringify(patch.calib);
+  if (patch.copy !== undefined) v.copy = JSON.stringify(patch.copy);
   if (Object.keys(v).length) await r.hset(USAGE_CFG, v);
   st().read = null;
 }

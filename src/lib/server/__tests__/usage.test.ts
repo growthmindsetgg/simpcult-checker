@@ -54,7 +54,7 @@ test("meter: commands are filed under the part of the site they serve", () => {
 
 test("meter: counts wait in memory, go out in one small pipeline, and survive a failed write", async () => {
   const c = fake();
-  for (let i = 0; i < 100; i++) record(["get", "slot:x"], null, NOW);
+  for (let i = 0; i < 30; i++) record(["get", "slot:x"], null, NOW);
   assert.equal(due(NOW), false);
   for (let i = 0; i < 40; i++) record(["get", "{pts}:x"], null, NOW);
   assert.equal(due(NOW), true);
@@ -64,7 +64,7 @@ test("meter: counts wait in memory, go out in one small pipeline, and survive a 
   c.fail(false);
   await flush(c as never);
   assert.equal(c.sent(), 2, "one HINCRBY per area");
-  assert.deepEqual(c.h.get(usageKey("2027-01")), { "2027-01-10:games": 100, "2027-01-10:points": 40 });
+  assert.deepEqual(c.h.get(usageKey("2027-01")), { "2027-01-10:games": 30, "2027-01-10:points": 40 });
   assert.equal(due(NOW), false);
   record(["get", "slot:x"], null, NOW);
   assert.equal(due(NOW + 6 * 60_000), true, "a quiet instance still writes in time");

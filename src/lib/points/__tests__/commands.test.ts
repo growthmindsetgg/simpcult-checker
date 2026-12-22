@@ -175,3 +175,33 @@ describe("when the database refuses everything (monthly command limit)", () => {
     }
   });
 });
+
+describe("reads at the same moment", () => {
+  it("travel as one MGET, each caller gets its own values, and a read after a write sees it", async () => {
+    const { UpstashStore } = await import("../store");
+    const m = new Map<string, unknown>([["a", 1], ["b", { x: 2 }]]);
+    const sent: string[] = [];
+    const fake = {
+      get: async (k: string) => (sent.push("GET"), m.get(k) ?? null),
+      mget: async (...k: string[]) => (sent.push("MGET"), k.map((x) => m.get(x) ?? null)),
+      set: async (k: string, v: unknown) => (sent.push("SET"), m.set(k, v), "OK"),
+    };
+    const s = new UpstashStore(fake as never);
+    const [a, two, b, none, n] = await Promise.all([s.get("a"), s.mget(["b", "nope"]), s.get("b"), s.get("gone"), s.num("a")]);
+    assert.deepEqual([a, two, b, none, n], [1, [{ x: 2 }, null], { x: 2 }, null, 1]);
+    assert.deepEqual(sent, ["MGET"]);
+    await s.set("a", "9");
+    assert.equal(await s.get("a"), "9");
+    assert.deepEqual(sent, ["MGET", "SET", "GET"]);
+  });
+  it("a refused read reaches every caller", async () => {
+    const { UpstashStore } = await import("../store");
+    const no = async () => {
+      throw new Error("ERR max requests limit exceeded");
+    };
+    const s = new UpstashStore({ get: no, mget: no } as never);
+    const r = await Promise.allSettled([s.get("a"), s.get("b"), s.num("c")]);
+    assert.ok(r.every((x) => x.status === "rejected"));
+    await assert.rejects(s.get("a"), /limit exceeded/);
+  });
+});

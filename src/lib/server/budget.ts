@@ -24,6 +24,8 @@ export type UsageConfig = {
   games: GamesMode;
   /** the owner read the real number off the Upstash page: `used` then, when our meter said `metered` */
   calib: { month: string; used: number; metered: number; at: number } | null;
+  /** how the last daily copy went (src/lib/points/mirror.ts) */
+  copy?: { at: number; ok: boolean; why?: string } | null;
 };
 export const DEFAULT_CONFIG: UsageConfig = { limit: FREE_LIMIT, games: "auto", calib: null };
 

@@ -265,8 +265,30 @@ export class UpstashStore implements PointsStore {
     return { status: "insufficient", balance };
   }
 
+  /**
+   * Reads asked for at the same moment travel as one MGET, which is billed as one command however
+   * many keys it names (a Points page visit asks for about twenty). Reads that run side by side have
+   * no order among themselves, so nothing can tell the difference; a read after an awaited write
+   * still comes after it.
+   */
+  private waiting: { keys: string[]; out: Promise<unknown[]> } | null = null;
+  private read(keys: string[]): Promise<unknown[]> {
+    if (!this.waiting) {
+      const all: string[] = [];
+      const out = new Promise<void>((r) => setImmediate(r)).then(async () => {
+        this.waiting = null;
+        return all.length === 1 ? [await this.r.get(all[0])] : await this.r.mget<unknown[]>(...all);
+      });
+      this.waiting = { keys: all, out };
+    }
+    const w = this.waiting;
+    const from = w.keys.length;
+    w.keys.push(...keys);
+    return w.out.then((v) => v.slice(from, from + keys.length));
+  }
+
   async get<T>(key: string) {
-    return ((await this.r.get<T>(key)) ?? null) as T | null;
+    return ((await this.read([key]))[0] ?? null) as T | null;
   }
   async set(key: string, value: unknown, opts?: { nx?: boolean; ex?: number }) {
     const v = typeof value === "string" ? value : JSON.stringify(value);
@@ -286,12 +308,12 @@ export class UpstashStore implements PointsStore {
     return n;
   }
   async num(key: string) {
-    return Number((await this.r.get<number | string>(key)) ?? 0);
+    return Number((await this.get<number | string>(key)) ?? 0);
   }
   async mget<T>(keys: string[]) {
     if (keys.length === 0) return [];
-    const rows = await this.r.mget<(T | null)[]>(...keys);
-    return keys.map((_, i) => rows[i] ?? null);
+    const rows = await this.read(keys);
+    return keys.map((_, i) => (rows[i] ?? null) as T | null);
   }
   async nums(keys: string[]) {
     return (await this.mget<number | string>(keys)).map((v) => Number(v ?? 0));

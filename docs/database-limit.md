@@ -29,6 +29,7 @@ Few visitors, many commands:
 | A daily share: when it is used, new game rounds rest until 00:00 UTC. Open rounds always finish | `src/lib/server/budget.ts`, `src/proxy.ts` |
 | A reserve games can't touch: 25,000 commands, or 5% of a larger plan | `budget.ts` |
 | The points script does the same work in fewer billed calls; slot pacing marks stay in memory | `src/lib/points/store.ts`, `src/lib/server/store.ts` |
+| Reads asked for at the same moment travel as one command | `src/lib/points/store.ts` |
 | Season meters and boards: one shared answer for five minutes, not one build per tab per minute | `http.ts`, `shared.ts` |
 
 Why it holds: the share is worked out from what is really left, every day, so more players means games
@@ -46,15 +47,21 @@ What it does not do: make unlimited play fit the free plan. That takes a paid pl
 | Pay as you go, with a budget cap | $0.20 per 100,000 commands | Recommended. $1 is 500,000 commands |
 | Fixed 250 MB | $10 a month, no command limit | Steady heavy play |
 
-To upgrade: Vercel, the project, Storage, the points database, change plan. Then set the same number in
-**Admin, Usage, Monthly limit**. No code changes and no data to move.
+To upgrade (no code changes, no data to move):
+
+1. Vercel, the project, Storage, the points database, change plan. Pay as you go: set a budget cap.
+2. Admin, Usage, **Monthly limit**: enter what the plan allows.
+3. Admin, Usage, **Match the meter**: enter the month's count from the Upstash page. Do this after step 2,
+   and again a day later: the two numbers should stay within a few percent.
 
 ## One-day buffer and backup
 
 1. **Reserve.** 25,000 commands is more than one average day of the whole free plan.
 2. **Daily copy.** The daily job (00:05 UTC) writes a copy to the older database: the public boards, and
    every wallet's balance, streak and season points (one per weekday, a week kept). It needs the
-   `UPSTASH_*` variables to point at a database that still answers.
+   `UPSTASH_*` variables to point at a database that still answers. On 22 December that one was at its
+   own limit too, so there is no copy to fall back on until it resets or is replaced. The Usage tab
+   shows the date of the last copy, or why it failed.
 3. **Automatic fallback.** If the live database refuses, the boards and season meters are served from
    that copy with its time, and a player sees their last known balance and streak.
 4. **Download.** Admin, Usage, Download backup.

@@ -71,20 +71,23 @@ export function Portal() {
   const season = useQuery({
     queryKey: ["points", "season", fx],
     queryFn: () => api<SeasonInfo>("/api/points/season"),
-    refetchInterval: 300_000,
+    // five minutes normally; sooner while the site is on its saved copy, to notice it is back
+    refetchInterval: (q) => (q.state.data?.copyAt || q.state.error ? 60_000 : 300_000),
     retry: retryPolicy,
   });
   const seasonWarming = isWarming(season.error);
+  // answered from the saved copy: the boards can be shown, but nobody can sign in, check in or play
+  const paused = seasonWarming || !!season.data?.copyAt;
   const me = useQuery({
     queryKey: ["points", "me", fx],
     queryFn: () => api<Me>("/api/points/me"),
-    enabled: mounted && !!address && !seasonWarming,
+    enabled: mounted && !!address && !paused,
     // the costliest read on the site: coming back to the tab reuses it for a minute (check-ins,
     // posts and the other actions refresh it themselves)
     staleTime: 60_000,
     retry: retryPolicy,
   });
-  const warming = seasonWarming || isWarming(me.error);
+  const warming = paused || isWarming(me.error);
   const last = useLastSeen(address, me.data);
 
   const view: "loading" | "warming" | "signedout" | "signin" | "jammed" | "desk" =

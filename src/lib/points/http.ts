@@ -28,11 +28,11 @@ export function ok(data: unknown, status = 200) {
  * any number of open tabs costs at most one build per five minutes, not one each. Your own balance,
  * streak and rank come from /me and are never cached. Errors never go through here.
  */
-export function okShared(data: unknown) {
+export function okShared(data: unknown, seconds = 300) {
   return NextResponse.json(data, {
     headers: {
       "cache-control": "public, max-age=0, must-revalidate",
-      "vercel-cdn-cache-control": "max-age=300, stale-while-revalidate=300",
+      "vercel-cdn-cache-control": `max-age=${seconds}, stale-while-revalidate=${seconds}`,
     },
   });
 }

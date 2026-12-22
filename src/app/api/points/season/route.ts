@@ -23,6 +23,6 @@ export const GET = handle(async (req: Request) => {
   } catch (e) {
     const copy = isStorageLimit(e) ? await cached("mirror", 300_000, fallback) : null;
     if (!copy || s !== Math.max(1, seasonAt(copy.at))) throw e;
-    return okShared({ ...(copy.season as object), copyAt: copy.at });
+    return okShared({ ...(copy.season as object), copyAt: copy.at }, 30); // briefly, so live numbers are back soon after the database is
   }
 });

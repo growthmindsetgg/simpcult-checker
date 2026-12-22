@@ -132,6 +132,8 @@ export type Profile = {
 };
 
 export type SeasonInfo = {
+  /** the live database isn't answering: these numbers are the saved copy from then */
+  copyAt?: number;
   season: number;
   live: boolean;
   start: number;
