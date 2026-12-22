@@ -261,8 +261,12 @@ const answered = (type, r) => (r === null ? null : type === "zset" || type === "
 export function rest(url, token, fetcher = fetch) {
   return async (cmds) => {
     const res = await fetcher(`${url.replace(/\/$/, "")}/pipeline`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(cmds) });
-    const body = await res.json().catch(() => null);
-    if (!Array.isArray(body)) throw new Error(`the database answered ${res.status}: ${body?.error ?? "nothing readable"}`);
+    const text = await res.text();
+    let body = null;
+    try {
+      body = JSON.parse(text);
+    } catch {}
+    if (!Array.isArray(body)) throw new Error(`the database answered ${res.status}: ${body?.error ?? (text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200) || "nothing readable")}`);
     const bad = body.find((r) => r.error);
     if (bad) throw new Error(bad.error);
     return body.map((r) => r.result);

@@ -67,13 +67,14 @@ async function main() {
 
   console.log("\n3/4  Copying, then comparing every value");
   const to = rest(url, token);
-  for (let i = 0; ; i++) {
-    // a new address and key take a few seconds to reach every Cloudflare server
-    const ok = await to([["PING"]]).then(() => true, () => false);
-    if (ok) break;
-    if (i === 30) throw new Error(`it doesn't answer yet. Run this again with --name ${name} --resume`);
-    await new Promise((r) => setTimeout(r, 3_000));
+  let last;
+  for (let i = 0, inARow = 0; inARow < 6; i++) {
+    // a new address and key take a while to reach every Cloudflare server: one good answer isn't enough
+    inARow = await to([["SCAN", 0, "MATCH", "*", "COUNT", 1]]).then(() => inARow + 1, (e) => ((last = e.message), 0));
+    if (i === 40) throw new Error(`it doesn't answer steadily yet (${last}). Run this again with --name ${name} --resume`);
+    await new Promise((r) => setTimeout(r, 2_000));
   }
+  if (last) console.log(`     (it first answered: ${last})`);
   const r = await copy(entries, to, { resume: has("--resume"), log: (m) => console.log(`     ${m}`) });
   if (r.different.length) throw new Error(`${r.different.length} of ${r.keys} values don't match. The site was not switched. Run this again with --name ${name} --resume`);
   console.log(`     All ${r.keys} values match.`);
