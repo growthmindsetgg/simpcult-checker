@@ -1133,7 +1133,7 @@
     font-size: 30px;
   }
   /* simp radio floats over the bottom left corner, on top of Double: here it waits up beside the dealer */
-  :global(body):has(.room) :global(button[aria-label$="simp radio"]) {
+  :global(body):has(.room) :global(button[data-simp-radio]) {
     left: auto;
     right: 14px;
     top: 76px;
@@ -1143,7 +1143,7 @@
     padding: 0;
     justify-content: center;
   }
-  :global(body):has(.room) :global(button[aria-label$="simp radio"]) > :last-child {
+  :global(body):has(.room) :global(button[data-simp-radio]) > :last-child {
     display: none;
   }
   .console {

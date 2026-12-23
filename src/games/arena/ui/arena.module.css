@@ -817,6 +817,13 @@
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
+/* a phone's card is too narrow for a name and the tag side by side: the tag rides the bottom edge */
+@media (max-width: 480px) {
+  .yourStake {
+    top: auto;
+    bottom: -9px;
+  }
+}
 
 /* your bets on the round: each stake, its state, its cancel window */
 .myBets {
@@ -1418,6 +1425,10 @@
   margin: 0;
 }
 @media (max-width: 480px) {
+  /* room under the results for your stake tag, which rides the bottom edge here */
+  .lineup .entrant:has(.yourStake) {
+    padding-bottom: 17px;
+  }
   /* two cards across a phone: the five results say it without the words */
   .entrant > .lastRow > span {
     display: none;

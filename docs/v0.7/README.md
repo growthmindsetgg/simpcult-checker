@@ -164,3 +164,16 @@ v0.7.5 contains all of it. Where both sides had changed the same thing:
 | Points | Main's 2x on a holder's check-in, and this release's end of the drop to 1 point (section 5) |
 | House names | Main's House tag and separate counts, also in the list of payouts |
 | Text cut in this release | "Coming up" and the long hints in the live rooms stay out |
+
+## Phone fix after the release (2026-12-23)
+
+Found while checking the live site at phone sizes:
+
+- **Slot, phone upright:** the controls had grown to two thirds of the screen and covered the reels. The
+  six keys now sit on one row, the art credits moved below the first screen, and the "last spin" row is
+  off (the counter already shows the result). The controls start at 55-70% of the screen, below the reels.
+- **Slot, phone sideways:** the controls lay on top of the machine. They now have their own column on the right.
+- **Simp Radio button:** on phones it was back over roulette's first chip and 21's points. The styles that
+  move it searched for the words on the button, and those words had changed. They now use the
+  `data-simp-radio` mark, and `src/components/__tests__/css-labels.test.ts` stops any style from
+  depending on a label's wording again.
