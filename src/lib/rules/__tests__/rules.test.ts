@@ -97,10 +97,10 @@ describe("rules: the fights", () => {
     for (const k of Object.keys(CHOG_V3.ending)) assert.ok(CHOG_ENDINGS[k as keyof typeof CHOG_ENDINGS], `no words for the ${k} ending`);
     assert.match(text("chog-fight"), /a knockout, a pin or the judges' decision\. Never a draw\./);
   });
-  it("the fight scripts the text describes are the ones live now (Chog v5 or v6, Moncock v3: KO in the last round)", () => {
+  it("the fight scripts the text describes are the ones live now (Chog v5, v6 or v7, Moncock v3: KO in the last round)", () => {
     // a new script version needs its rules looked at: this fails until the text knows it
     const now = Date.now();
-    assert.ok([5, 6].includes(liveScriptVersion("chog-fight", slotAt("chog-fight", now))));
+    assert.ok([5, 6, 7].includes(liveScriptVersion("chog-fight", slotAt("chog-fight", now))));
     assert.equal(liveScriptVersion("moncock-fight", slotAt("moncock-fight", now)), 3);
     assert.match(text("moncock-fight"), /settled by a knockout in the last one/);
   });
