@@ -1,236 +1,274 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity 0.8.28;
 
-import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
-import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+interface ISimpCultNft {
+    struct TokenOwnership {
+        address addr;
+        uint64 startTimestamp; // when this owner received the token
+        bool burned;
+        uint24 extraData;
+    }
 
-/// @title SimpDAO — on-chain governance for Simp Cult NFT holders (Monad)
-/// @notice One NFT = one vote. Votes are cast per tokenId so a token can never
-///         vote twice on the same proposal, even if it changes hands mid-vote.
-///         Fully on-chain: proposals, votes and tallies live here. No admin can
-///         alter a tally; the owner can only tune parameters and cancel spam.
-contract SimpDAO is Ownable {
-    // ───────────────────────────── types ─────────────────────────────
-    enum Support {
-        Against,
-        For,
-        Abstain
+    function explicitOwnershipOf(uint256 tokenId) external view returns (TokenOwnership memory);
+}
+
+/// @title  Simp Cult DAO
+/// @notice Proposals and votes for Simp Cult NFT holders. One wallet, one vote.
+///         A proposal passes with at least 11 votes, more than half of them For.
+/// @dev    There is no owner and no admin, the rules cannot be changed, and this
+///         contract never holds or moves money. A passed proposal is an instruction
+///         to the treasury, which carries it out with its own two signatures.
+contract SimpDAO {
+    enum Kind {
+        Decision, // words only
+        SendMon, // `amount` MON from the treasury to `to`
+        SendToken, // `amount` of the token `target` to `to`
+        SendNft, // number `amount` of the collection `target` to `to`
+        SetArtwork // change the Simp Cult NFT's metadata address to `uri`
     }
 
     enum State {
-        Pending,
         Active,
-        Canceled,
+        Passed,
         Defeated,
-        Succeeded
+        Canceled,
+        Executed
+    }
+
+    struct Action {
+        Kind kind;
+        address target;
+        address to;
+        uint256 amount;
+        string uri;
     }
 
     struct Proposal {
         address proposer;
-        uint64 start; // voting opens (unix)
-        uint64 end; // voting closes (unix)
+        uint64 start;
+        uint64 end;
         uint32 forVotes;
         uint32 againstVotes;
-        uint32 abstainVotes;
+        uint64 executedAt;
         bool canceled;
+        Action action;
         string title;
-        string description; // markdown / plain text, or an ipfs:// pointer
+        string description;
     }
 
-    // ───────────────────────────── storage ───────────────────────────
-    IERC721 public immutable nft;
-
-    /// @dev NFTs a wallet must hold to open a proposal
-    uint256 public proposalThreshold;
-    /// @dev minimum total votes (for+against+abstain) for a result to count
-    uint256 public quorum;
-    /// @dev seconds between creation and voting start
-    uint256 public votingDelay;
-    /// @dev seconds voting stays open
-    uint256 public votingPeriod;
-    /// @dev per-wallet cooldown between proposals (anti-spam)
-    uint256 public proposalCooldown;
-
-    Proposal[] private _proposals;
-    /// proposalId => tokenId => voted
-    mapping(uint256 => mapping(uint256 => bool)) public tokenVoted;
-    /// proposalId => voter => support chosen (+1 so 0 means "did not vote")
-    mapping(uint256 => mapping(address => uint8)) private _receipt;
-    /// proposer => last proposal timestamp
-    mapping(address => uint256) public lastProposalAt;
-
+    uint256 public constant QUORUM = 11;
+    uint256 public constant VOTING_PERIOD = 3 days;
+    uint256 public constant PROPOSAL_COOLDOWN = 1 days;
     uint256 public constant MAX_TITLE = 120;
     uint256 public constant MAX_DESCRIPTION = 4000;
+    uint256 public constant MAX_URI = 200;
 
-    // ───────────────────────────── events ────────────────────────────
-    event ProposalCreated(uint256 indexed id, address indexed proposer, string title, uint64 start, uint64 end);
-    event VoteCast(address indexed voter, uint256 indexed id, Support support, uint256 weight, uint256[] tokenIds);
-    event ProposalCanceled(uint256 indexed id, address indexed by);
-    event ConfigUpdated(uint256 threshold, uint256 quorum, uint256 delay, uint256 period, uint256 cooldown);
+    ISimpCultNft public immutable nft;
+    address public immutable treasury;
 
-    // ───────────────────────────── errors ────────────────────────────
-    error NotEnoughNFTs(uint256 have, uint256 need);
-    error Cooldown(uint256 until);
-    error BadInput();
-    error NotActive();
-    error NotTokenOwner(uint256 tokenId);
-    error AlreadyVoted(uint256 tokenId);
-    error NoVotes();
-    error NotAuthorized();
-    error VotingEnded();
+    uint256 public proposalCount;
+    mapping(uint256 => Proposal) private _proposals;
+    /// @dev Every vote as voter | (1 << 160 if For), so the list can be read without logs.
+    mapping(uint256 => uint256[]) private _votes;
+    /// @notice 0 = has not voted, 1 = Against, 2 = For.
+    mapping(uint256 => mapping(address => uint8)) public voteOf;
+    mapping(address => uint256) public walletCanProposeAt;
+    mapping(uint256 => uint256) public tokenCanProposeAt;
+
+    event ProposalCreated(uint256 indexed id, address indexed proposer, uint256 tokenId, Kind kind, string title);
+    event VoteCast(uint256 indexed id, address indexed voter, bool support, uint256 tokenId);
+    event ProposalCanceled(uint256 indexed id);
+    event ProposalExecuted(uint256 indexed id);
+
     error NoSuchProposal();
+    error NotAHolder();
+    error HeldTooLate();
+    error TreasuryCannotVote();
+    error OnlyTreasury();
+    error OnlyProposer();
+    error TooSoon(uint256 availableAt);
+    error BadText();
+    error BadAction();
+    error VotingClosed();
+    error AlreadyVoted();
+    error VotingStarted();
+    error NotPassed();
 
-    constructor(
-        address nft_,
-        address owner_,
-        uint256 threshold_,
-        uint256 quorum_,
-        uint256 delay_,
-        uint256 period_,
-        uint256 cooldown_
-    ) Ownable(owner_) {
-        if (nft_ == address(0) || period_ == 0) revert BadInput();
-        nft = IERC721(nft_);
-        proposalThreshold = threshold_;
-        quorum = quorum_;
-        votingDelay = delay_;
-        votingPeriod = period_;
-        proposalCooldown = cooldown_;
-        emit ConfigUpdated(threshold_, quorum_, delay_, period_, cooldown_);
+    constructor(address nft_, address treasury_) {
+        nft = ISimpCultNft(nft_);
+        treasury = treasury_;
     }
 
-    // ───────────────────────────── write ─────────────────────────────
+    // ------------------------------------------------------------------ write
 
-    /// @notice Open a proposal. Caller must hold >= proposalThreshold NFTs.
-    function propose(string calldata title, string calldata description) external returns (uint256 id) {
-        uint256 bal = nft.balanceOf(msg.sender);
-        if (bal < proposalThreshold) revert NotEnoughNFTs(bal, proposalThreshold);
-        if (bytes(title).length == 0 || bytes(title).length > MAX_TITLE) revert BadInput();
-        if (bytes(description).length > MAX_DESCRIPTION) revert BadInput();
-        uint256 last = lastProposalAt[msg.sender];
-        if (last != 0) {
-            uint256 until = last + proposalCooldown;
-            if (block.timestamp < until) revert Cooldown(until);
-        }
-
-        uint64 start = uint64(block.timestamp + votingDelay);
-        uint64 end = uint64(start + votingPeriod);
-
-        id = _proposals.length;
-        _proposals.push(
-            Proposal({
-                proposer: msg.sender,
-                start: start,
-                end: end,
-                forVotes: 0,
-                againstVotes: 0,
-                abstainVotes: 0,
-                canceled: false,
-                title: title,
-                description: description
-            })
-        );
-        lastProposalAt[msg.sender] = block.timestamp;
-        emit ProposalCreated(id, msg.sender, title, start, end);
-    }
-
-    /// @notice Vote with the NFTs you own. Pass the tokenIds; each counts once per proposal.
-    function castVote(uint256 id, Support support, uint256[] calldata tokenIds) external {
-        if (id >= _proposals.length) revert NoSuchProposal();
-        Proposal storage p = _proposals[id];
-        if (state(id) != State.Active) revert NotActive();
-        if (tokenIds.length == 0) revert NoVotes();
-
-        uint256 weight;
-        for (uint256 i = 0; i < tokenIds.length; ++i) {
-            uint256 t = tokenIds[i];
-            if (nft.ownerOf(t) != msg.sender) revert NotTokenOwner(t);
-            if (tokenVoted[id][t]) revert AlreadyVoted(t);
-            tokenVoted[id][t] = true;
-            unchecked {
-                ++weight;
-            }
-        }
-
-        // a wallet may vote in several txs (e.g. after acquiring more tokens)
-        // but must keep the same choice
-        uint8 prev = _receipt[id][msg.sender];
-        if (prev != 0 && prev != uint8(support) + 1) revert BadInput();
-        _receipt[id][msg.sender] = uint8(support) + 1;
-
-        if (support == Support.For) p.forVotes += uint32(weight);
-        else if (support == Support.Against) p.againstVotes += uint32(weight);
-        else p.abstainVotes += uint32(weight);
-
-        emit VoteCast(msg.sender, id, support, weight, tokenIds);
-    }
-
-    /// @notice Proposer or owner can cancel before voting ends (spam / mistakes).
-    function cancel(uint256 id) external {
-        if (id >= _proposals.length) revert NoSuchProposal();
-        Proposal storage p = _proposals[id];
-        if (msg.sender != p.proposer && msg.sender != owner()) revert NotAuthorized();
-        if (block.timestamp >= p.end || p.canceled) revert VotingEnded();
-        p.canceled = true;
-        emit ProposalCanceled(id, msg.sender);
-    }
-
-    // ───────────────────────────── admin ─────────────────────────────
-    function setConfig(uint256 threshold_, uint256 quorum_, uint256 delay_, uint256 period_, uint256 cooldown_)
+    /// @param tokenId a Simp Cult NFT the caller holds
+    function propose(uint256 tokenId, string calldata title, string calldata description, Action calldata action)
         external
-        onlyOwner
+        returns (uint256 id)
     {
-        if (period_ == 0) revert BadInput();
-        proposalThreshold = threshold_;
-        quorum = quorum_;
-        votingDelay = delay_;
-        votingPeriod = period_;
-        proposalCooldown = cooldown_;
-        emit ConfigUpdated(threshold_, quorum_, delay_, period_, cooldown_);
+        _requireHolder(tokenId);
+        uint256 availableAt = walletCanProposeAt[msg.sender];
+        if (tokenCanProposeAt[tokenId] > availableAt) availableAt = tokenCanProposeAt[tokenId];
+        if (block.timestamp < availableAt) revert TooSoon(availableAt);
+        if (bytes(title).length == 0 || bytes(title).length > MAX_TITLE || bytes(description).length > MAX_DESCRIPTION) revert BadText();
+        _checkAction(action);
+
+        walletCanProposeAt[msg.sender] = block.timestamp + PROPOSAL_COOLDOWN;
+        tokenCanProposeAt[tokenId] = block.timestamp + PROPOSAL_COOLDOWN;
+
+        id = ++proposalCount;
+        Proposal storage p = _proposals[id];
+        p.proposer = msg.sender;
+        p.start = uint64(block.timestamp);
+        p.end = uint64(block.timestamp + VOTING_PERIOD);
+        p.action = action;
+        p.title = title;
+        p.description = description;
+        emit ProposalCreated(id, msg.sender, tokenId, action.kind, title);
     }
 
-    // ───────────────────────────── read ──────────────────────────────
-    function proposalCount() external view returns (uint256) {
-        return _proposals.length;
+    /// @notice Vote once, for good. The NFT must have been in the caller's wallet
+    ///         since before the proposal opened, so that passing one NFT between
+    ///         wallets does not make new votes.
+    function castVote(uint256 id, bool support, uint256 tokenId) external {
+        Proposal storage p = _existing(id);
+        if (p.canceled || block.timestamp >= p.end) revert VotingClosed();
+        if (voteOf[id][msg.sender] != 0) revert AlreadyVoted();
+        if (_requireHolder(tokenId) >= p.start) revert HeldTooLate();
+
+        voteOf[id][msg.sender] = support ? 2 : 1;
+        _votes[id].push(uint256(uint160(msg.sender)) | (support ? 1 << 160 : 0));
+        if (support) ++p.forVotes;
+        else ++p.againstVotes;
+        emit VoteCast(id, msg.sender, support, tokenId);
     }
 
-    function getProposal(uint256 id) external view returns (Proposal memory) {
-        if (id >= _proposals.length) revert NoSuchProposal();
-        return _proposals[id];
+    /// @notice The proposer can take a proposal back while nobody has voted on it.
+    function cancel(uint256 id) external {
+        Proposal storage p = _existing(id);
+        if (msg.sender != p.proposer) revert OnlyProposer();
+        if (p.canceled || block.timestamp >= p.end) revert VotingClosed();
+        if (_votes[id].length != 0) revert VotingStarted();
+        p.canceled = true;
+        emit ProposalCanceled(id);
     }
 
-    /// @notice Paginated read for the frontend (newest first is done client-side).
-    function getProposals(uint256 offset, uint256 limit) external view returns (Proposal[] memory out) {
-        uint256 n = _proposals.length;
-        if (offset >= n) return out;
-        uint256 endIdx = offset + limit > n ? n : offset + limit;
-        out = new Proposal[](endIdx - offset);
-        for (uint256 i = offset; i < endIdx; ++i) {
-            out[i - offset] = _proposals[i];
-        }
+    /// @notice The treasury records that it carried out a passed proposal. It makes
+    ///         this call in the same batch as the action itself.
+    function markExecuted(uint256 id) external {
+        if (msg.sender != treasury) revert OnlyTreasury();
+        if (state(id) != State.Passed) revert NotPassed();
+        _proposals[id].executedAt = uint64(block.timestamp);
+        emit ProposalExecuted(id);
     }
+
+    // ------------------------------------------------------------------- read
 
     function state(uint256 id) public view returns (State) {
-        if (id >= _proposals.length) revert NoSuchProposal();
-        Proposal storage p = _proposals[id];
+        Proposal storage p = _existing(id);
         if (p.canceled) return State.Canceled;
-        if (block.timestamp < p.start) return State.Pending;
+        if (p.executedAt != 0) return State.Executed;
         if (block.timestamp < p.end) return State.Active;
-        uint256 total = uint256(p.forVotes) + p.againstVotes + p.abstainVotes;
-        if (total < quorum) return State.Defeated;
-        return p.forVotes > p.againstVotes ? State.Succeeded : State.Defeated;
+        uint256 total = uint256(p.forVotes) + p.againstVotes;
+        return total >= QUORUM && uint256(p.forVotes) * 2 > total ? State.Passed : State.Defeated;
     }
 
-    /// @return support+1 (0 = not voted, 1 = against, 2 = for, 3 = abstain)
-    function receipt(uint256 id, address voter) external view returns (uint8) {
-        return _receipt[id][voter];
+    function getProposal(uint256 id) external view returns (Proposal memory, State) {
+        return (_existing(id), state(id));
     }
 
-    /// @notice Which of the given tokenIds are still unused on a proposal.
-    function unusedTokens(uint256 id, uint256[] calldata tokenIds) external view returns (bool[] memory free) {
-        free = new bool[](tokenIds.length);
-        for (uint256 i = 0; i < tokenIds.length; ++i) {
-            free[i] = !tokenVoted[id][tokenIds[i]];
+    /// @notice Up to `count` proposals, newest first, starting at number `from`.
+    ///         Text and artwork addresses are included.
+    function getProposals(uint256 from, uint256 count)
+        external
+        view
+        returns (Proposal[] memory list, State[] memory states)
+    {
+        if (from > proposalCount) from = proposalCount;
+        if (count > from) count = from;
+        list = new Proposal[](count);
+        states = new State[](count);
+        for (uint256 i; i < count; ++i) {
+            list[i] = _proposals[from - i];
+            states[i] = state(from - i);
         }
+    }
+
+    /// @notice Who voted what, in the order the votes came in.
+    function getVotes(uint256 id, uint256 offset, uint256 count)
+        external
+        view
+        returns (address[] memory voters, bool[] memory support)
+    {
+        uint256[] storage all = _votes[id];
+        uint256 left = offset < all.length ? all.length - offset : 0;
+        if (count > left) count = left;
+        voters = new address[](count);
+        support = new bool[](count);
+        for (uint256 i; i < count; ++i) {
+            uint256 packed = all[offset + i];
+            voters[i] = address(uint160(packed));
+            support[i] = packed >> 160 == 1;
+        }
+    }
+
+    /// @notice The one call the treasury makes to carry out a proposal. All zero
+    ///         for a plain decision.
+    function actionCall(uint256 id) external view returns (address target, uint256 value, bytes memory data) {
+        Action storage a = _existing(id).action;
+        if (a.kind == Kind.SendMon) return (a.to, a.amount, "");
+        if (a.kind == Kind.SendToken) {
+            return (a.target, 0, abi.encodeWithSignature("transfer(address,uint256)", a.to, a.amount));
+        }
+        if (a.kind == Kind.SendNft) {
+            return (
+                a.target,
+                0,
+                abi.encodeWithSignature("safeTransferFrom(address,address,uint256)", treasury, a.to, a.amount)
+            );
+        }
+        if (a.kind == Kind.SetArtwork) {
+            return (address(nft), 0, abi.encodeWithSignature("setBaseURI(string)", a.uri));
+        }
+    }
+
+    // --------------------------------------------------------------- internal
+
+    function _existing(uint256 id) private view returns (Proposal storage p) {
+        p = _proposals[id];
+        if (p.start == 0) revert NoSuchProposal();
+    }
+
+    /// @return since when the caller received the NFT
+    function _requireHolder(uint256 tokenId) private view returns (uint256 since) {
+        if (msg.sender == treasury) revert TreasuryCannotVote();
+        ISimpCultNft.TokenOwnership memory held = nft.explicitOwnershipOf(tokenId);
+        if (held.addr != msg.sender || held.burned) revert NotAHolder();
+        return held.startTimestamp;
+    }
+
+    /// @dev Fields an action does not use must be empty, so that nothing in a
+    ///      proposal can suggest something it does not do.
+    function _checkAction(Action calldata a) private view {
+        bool ok;
+        bool noUri = bytes(a.uri).length == 0;
+        bool goodTo = a.to != address(0) && a.to != treasury;
+        if (a.kind == Kind.Decision) {
+            ok = a.target == address(0) && a.to == address(0) && a.amount == 0 && noUri;
+        } else if (a.kind == Kind.SendMon) {
+            ok = a.target == address(0) && goodTo && a.amount != 0 && noUri;
+        } else if (a.kind == Kind.SendToken) {
+            ok = _isOutsideContract(a.target) && a.target != address(nft) && goodTo && a.amount != 0 && noUri;
+        } else if (a.kind == Kind.SendNft) {
+            ok = _isOutsideContract(a.target) && goodTo && noUri;
+        } else {
+            ok = a.target == address(0) && a.to == address(0) && a.amount == 0 && !noUri
+                && bytes(a.uri).length <= MAX_URI;
+        }
+        if (!ok) revert BadAction();
+    }
+
+    function _isOutsideContract(address target) private view returns (bool) {
+        return target.code.length != 0 && target != treasury && target != address(this);
     }
 }
