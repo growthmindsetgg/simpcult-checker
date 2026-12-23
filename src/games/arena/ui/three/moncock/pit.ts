@@ -328,8 +328,10 @@ export function buildPit(tx: PitTextures, bag: Bag, opts: { quality: "high" | "m
   bag.add({ dispose: () => (posts.dispose(), finials.dispose()) });
 
   // ── v0.6 branding: MONAD x SIMPCULT on the ropes (rail sleeves), the apron (wall banners) and the
-  // corner pads. Padded vinyl, the lockup and pad prints shared, lit like the rest of the pit ──
-  const sleeveMat = bag.add(shine(new MeshPhysicalMaterial({ map: tx.lockup, roughness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.25 }), 0.7));
+  // corner pads. Padded vinyl, the lockup and pad prints shared, lit like the rest of the pit, the
+  // prints glowing a little of their own colour (the warm lamp alone drowns Monad's purple) ──
+  const glow = (print: Texture) => ({ emissive: new Color("#ffffff"), emissiveMap: print, emissiveIntensity: 0.24 });
+  const sleeveMat = bag.add(shine(new MeshPhysicalMaterial({ map: tx.lockup, roughness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.25, ...glow(tx.lockup) }), 0.7));
   const sleeves = new InstancedMesh(bag.add(sleeveGeometry()), sleeveMat, SIDES);
   for (let i = 0; i < SIDES; i++) {
     const a = (i / SIDES) * Math.PI * 2;
@@ -343,11 +345,11 @@ export function buildPit(tx: PitTextures, bag: Bag, opts: { quality: "high" | "m
   sleeves.receiveShadow = high;
   group.add(sleeves);
   bag.add({ dispose: () => sleeves.dispose() });
-  const bannerMat = bag.add(shine(new MeshPhysicalMaterial({ map: tx.lockup, roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.3 }), 0.6));
+  const bannerMat = bag.add(shine(new MeshPhysicalMaterial({ map: tx.lockup, roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.3, ...glow(tx.lockup) }), 0.6));
   const banners = new Mesh(bag.add(bannerGeometry(apothem, 0.16)), bannerMat);
   banners.receiveShadow = high;
   group.add(banners);
-  const padMat = bag.add(shine(new MeshPhysicalMaterial({ map: tx.pads, roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.25 }), 0.7));
+  const padMat = bag.add(shine(new MeshPhysicalMaterial({ map: tx.pads, roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.25, ...glow(tx.pads) }), 0.7));
   const pads = new Mesh(bag.add(padGeometry(railR / Math.cos(Math.PI / SIDES))), padMat);
   pads.receiveShadow = high;
   group.add(pads);

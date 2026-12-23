@@ -7,7 +7,7 @@
  * Colour maps are sRGB; normal and bump maps stay linear.
  */
 import { CanvasTexture, ClampToEdgeWrapping, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping, SRGBColorSpace, type Texture } from "three";
-import { BRAND, HEART_PATH, drawMonadMark, drawTextPrint } from "@/lib/brand/marks";
+import { BRAND, HEART_PATH, brandLockupAspect, drawBrandLockup, drawMonadGlyph, drawTextPrint, onCalloutFont } from "@/lib/brand/marks";
 import { rng } from "./util";
 
 function canvas(w: number, h: number) {
@@ -341,9 +341,6 @@ export function carpetTexture(): Texture {
 
 /* ── v0.6 brand prints ──────────────────────────────────────────────────────────────────── */
 
-/** the font drawTextPrint uses (marks.ts), for measuring a lockup before drawing it */
-const PRINT_FONT = (size: number, weight = 900) => `${weight} ${size}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-
 function heart(ctx: CanvasRenderingContext2D, cx: number, cy: number, w: number, fill: string) {
   const s = w / 16;
   ctx.save();
@@ -354,10 +351,10 @@ function heart(ctx: CanvasRenderingContext2D, cx: number, cy: number, w: number,
   ctx.restore();
 }
 
-/** text centred at (cx, cy), `size` px high: drawTextPrint with a box that yields exactly that size */
+/** text centred at (cx, cy) at `size` px: drawTextPrint with a box roomy enough to yield exactly that size */
 function printAt(ctx: CanvasRenderingContext2D, text: string, cx: number, cy: number, size: number, color: string) {
   const h = size / 0.6;
-  const w = (size * Math.max(3, text.length * 0.62)) / 0.92 + 1;
+  const w = size * (text.length + 1);
   drawTextPrint(ctx, text, cx - w / 2, cy - h / 2, w, h, color, 900);
 }
 
@@ -369,30 +366,49 @@ function printAt(ctx: CanvasRenderingContext2D, text: string, cx: number, cy: nu
  * back of the head; the forehead between the brows carries the house heart.
  */
 export const HEADBAND_TEMPLE = 80 / 360;
-export function headbandTexture(): Texture {
+export function headbandTexture(scale = 1): Texture {
   const W = 1024;
   const H = 64;
-  const { c, ctx } = canvas(W, H);
-  ctx.fillStyle = "#f7f3f8";
-  ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = BRAND.simpPink;
-  ctx.fillRect(0, 0, W, 6);
-  ctx.fillRect(0, H - 6, W, 6);
-  // as big as the band takes (the pink edges leave 52 px): each copy spans ~77° of the head
-  const size = 40;
-  for (const u of [0.5 - HEADBAND_TEMPLE, 0.5 + HEADBAND_TEMPLE, 0, 1]) printAt(ctx, "SIMPCULT", u * W, H / 2 + 1, size, BRAND.simpInk);
-  heart(ctx, W / 2, H / 2, 26, BRAND.simpPink);
+  const { c, ctx } = canvas(W * scale, H * scale);
+  ctx.scale(scale, scale);
+  const paint = () => {
+    ctx.fillStyle = "#f7f3f8";
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = BRAND.simpPink;
+    ctx.fillRect(0, 0, W, 6);
+    ctx.fillRect(0, H - 6, W, 6);
+    // terry: faint ribs round the band, a row of thread inside each edge
+    ctx.fillStyle = "rgba(90,50,110,0.1)";
+    for (let y = 9; y < H - 9; y += 4) ctx.fillRect(0, y, W, 1.4);
+    ctx.strokeStyle = "rgba(255,79,163,0.7)";
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([5, 3]);
+    for (const y of [9, H - 9]) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y);
+      ctx.stroke();
+    }
+    // as big as the band takes (the pink edges leave 52 px): each copy spans ~63° of the head
+    const size = 50;
+    for (const u of [0.5 - HEADBAND_TEMPLE, 0.5 + HEADBAND_TEMPLE, 0, 1]) printAt(ctx, "SIMPCULT", u * W, H / 2 + 1, size, BRAND.simpInk);
+    heart(ctx, W / 2, H / 2, 26, BRAND.simpPink);
+  };
+  paint();
   const t = tex(c, true, false);
   t.wrapS = t.wrapT = ClampToEdgeWrapping;
   t.anisotropy = 8;
+  onCalloutFont(() => {
+    paint();
+    t.needsUpdate = true;
+  });
   return t;
 }
 
 /**
- * One MONAD x SIMPCULT lockup row (W × H): ink ground, Simp-pink pinstripes top and bottom, the
- * Monad mark (the placeholder badge until the official logo lands in marks.ts), a bold white "x"
- * near the name's size (it must read as "x", not get lost by the heart), then the house heart
- * tucked against SIMPCULT in white. Drawn upright with its top at y0.
+ * One MONAD x SIMPCULT lockup row (W × H): ink ground, Simp-pink pinstripes top and bottom, and the
+ * shared lockup (marks.ts drawBrandLockup: Monad's logomark, MONAD, a pink ×, SIMPCULT), the same as
+ * on Chog's ropes. Drawn upright with its top at y0.
  */
 function lockupRow(ctx: CanvasRenderingContext2D, y0: number, W: number, H: number) {
   ctx.fillStyle = "#130a1b";
@@ -400,38 +416,17 @@ function lockupRow(ctx: CanvasRenderingContext2D, y0: number, W: number, H: numb
   ctx.fillStyle = BRAND.simpPink;
   ctx.fillRect(0, y0 + H * 0.05, W, H * 0.025);
   ctx.fillRect(0, y0 + H * 0.925, W, H * 0.025);
-  const k = H / 128;
-  const badgeW = 220 * k;
-  const badgeH = 74 * k;
-  const xSize = 52 * k;
-  const heartW = 44 * k;
-  const nameSize = 58 * k;
-  ctx.font = PRINT_FONT(nameSize);
-  const nameW = ctx.measureText("SIMPCULT").width;
-  ctx.font = PRINT_FONT(xSize);
-  const xW = ctx.measureText("x").width;
-  const gap = 28 * k;
-  const total = badgeW + gap + xW + gap + heartW + gap * 0.3 + nameW;
-  let x = (W - total) / 2;
-  const cy = y0 + H / 2;
-  drawMonadMark(ctx, x, cy - badgeH / 2, badgeW, badgeH);
-  x += badgeW + gap;
-  printAt(ctx, "x", x + xW / 2, cy - 3 * k, xSize, "#ffffff");
-  x += xW + gap;
-  heart(ctx, x + heartW / 2, cy, heartW, BRAND.simpPink);
-  x += heartW + gap * 0.3;
-  printAt(ctx, "SIMPCULT", x + nameW / 2, cy + 1, nameSize, "#ffffff");
+  drawBrandLockup(ctx, W / 2, y0 + H / 2, Math.min(H * 0.62, (W * 0.9) / brandLockupAspect(ctx)));
 }
 
 /**
- * The pit's MONAD x SIMPCULT print (1024 × 256): the top half is the lockup upright, the bottom
+ * The pit's MONAD x SIMPCULT print (`W` × W / 4): the top half is the lockup upright, the bottom
  * half the same lockup turned 180°. A rail sleeve wraps the whole height round its tube (v = 1 −
  * angle / 2π from the top), so the upright row faces out of the pit and the turned row faces in,
  * and both read the right way up from their side. A wall banner uses the top half only.
  */
-export function lockupTexture(): Texture {
-  const W = 1024;
-  const H = 128;
+export function lockupTexture(W = 1024): Texture {
+  const H = W / 8;
   const { c, ctx } = canvas(W, H * 2);
   lockupRow(ctx, 0, W, H);
   ctx.save();
@@ -446,37 +441,45 @@ export function lockupTexture(): Texture {
 }
 
 /**
- * The corner pads (512 × 128): two cells, each one full turn round a pad (u = 0.5 the side that
- * faces the pit, u = 0 / 1 the outside): the Monad mark, and the house heart over SIMPCULT. The
- * posts alternate them.
+ * The corner pads (512 × 128, times `scale`): two cells, each one full turn round a pad (u = 0.5 the
+ * side that faces the pit, u = 0 / 1 the outside): Monad's logomark, and the house heart over
+ * SIMPCULT. The posts alternate them.
  */
-export function padTexture(): Texture {
+export function padTexture(scale = 1): Texture {
   const C = 256;
   const H = 128;
-  const { c, ctx } = canvas(C * 2, H);
-  for (let cell = 0; cell < 2; cell++) {
-    const x0 = cell * C;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(x0, 0, C, H);
-    ctx.clip();
-    ctx.fillStyle = "#130a1b";
-    ctx.fillRect(x0, 0, C, H);
-    ctx.fillStyle = BRAND.simpPink;
-    ctx.fillRect(x0, 5, C, 4);
-    ctx.fillRect(x0, H - 9, C, 4);
-    for (const u of [0, 0.5, 1]) {
-      const cx = x0 + u * C;
-      if (cell === 0) drawMonadMark(ctx, cx - 58, H / 2 - 30, 116, 60);
-      else {
-        heart(ctx, cx, H / 2 - 16, 46, BRAND.simpPink);
-        printAt(ctx, "SIMPCULT", cx, H / 2 + 28, 19, "#ffffff");
+  const { c, ctx } = canvas(C * 2 * scale, H * scale);
+  ctx.scale(scale, scale);
+  const paint = () => {
+    for (let cell = 0; cell < 2; cell++) {
+      const x0 = cell * C;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x0, 0, C, H);
+      ctx.clip();
+      ctx.fillStyle = "#130a1b";
+      ctx.fillRect(x0, 0, C, H);
+      ctx.fillStyle = BRAND.simpPink;
+      ctx.fillRect(x0, 5, C, 4);
+      ctx.fillRect(x0, H - 9, C, 4);
+      for (const u of [0, 0.5, 1]) {
+        const cx = x0 + u * C;
+        if (cell === 0) drawMonadGlyph(ctx, cx - 42, H / 2 - 42, 84, 84, BRAND.monadLift);
+        else {
+          heart(ctx, cx, H / 2 - 16, 46, BRAND.simpPink);
+          printAt(ctx, "SIMPCULT", cx, H / 2 + 28, 19, "#ffffff");
+        }
       }
+      ctx.restore();
     }
-    ctx.restore();
-  }
+  };
+  paint();
   const t = tex(c, true, false);
   t.wrapS = t.wrapT = ClampToEdgeWrapping;
   t.anisotropy = 8;
+  onCalloutFont(() => {
+    paint();
+    t.needsUpdate = true;
+  });
   return t;
 }

@@ -38,7 +38,9 @@ import { Referee } from "./referee";
 import { CornerTeams } from "./corner";
 import { Venue } from "./venue";
 import { ChogBroadcast, type CardInfo } from "./broadcast";
-import { EXPR } from "./textures";
+import { EXPR, weaveNormals } from "./textures";
+import { clothFinish } from "./materials";
+import { kitDetail } from "./wardrobe";
 import { outfitFor } from "./outfit";
 import { billing } from "./billing";
 import { showPosesV3, type Place, type ShowSampleV3 } from "./moves";
@@ -83,6 +85,7 @@ const LAG_MS = 320;
 export class ChogWorld {
   group = new Group();
   private kit: ChogKit;
+  private weave: ReturnType<typeof weaveNormals> | null;
   private set: RingSet;
   private fighters: [ChogFighter, ChogFighter];
   private poses: [Pose, Pose] = [new Pose(), new Pose()];
@@ -144,7 +147,11 @@ export class ChogWorld {
     // the shared parts, at the stage's quality (mid skips the glove laces: fewer draw calls on phones)
     this.kit = new ChogKit(tier.quality);
     this.set = new RingSet(tier.quality, tier.constrained);
+    // the kits' prints at the tier's size (chog/wardrobe.ts), their cloth woven except on phones
+    kitDetail.set(high);
     this.fighters = [new ChogFighter(0, this.kit, high), new ChogFighter(1, this.kit, high)];
+    this.weave = tier.constrained ? null : weaveNormals();
+    for (const f of this.fighters) clothFinish(f.brandMat, f.shortsMat, this.weave);
     this.discs = [new FloorDisc(high ? 0.42 : 0.62), new FloorDisc(high ? 0.42 : 0.62)];
     this.confetti = new Confetti(tier.constrained ? 70 : high ? 180 : 110);
     if (high) this.dust = new Dust(90);
@@ -1205,6 +1212,8 @@ export class ChogWorld {
     this.counted = null;
     this.set.dispose();
     this.fighters.forEach((f) => f.dispose());
+    this.weave?.knit.dispose();
+    this.weave?.satin.dispose();
     this.kit.dispose();
     this.bars.forEach((b) => b.dispose());
     this.discs.forEach((d) => d.dispose());

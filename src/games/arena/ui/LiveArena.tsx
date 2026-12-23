@@ -8,11 +8,13 @@
  * result: liveRules.followGame); picking a game stays on it. The clocks run on the server's time
  * (useLiveArena.liveNow); "bets close in" counts to when the page stops taking bets.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
-import { ARENA_GAMES, BET_STEPS, DERBY_V4_ROSTER, TARGET_RTP } from "../config";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { ARENA_GAMES, BET_STEPS, DERBY_V4_ROSTER } from "../config";
 import type { Lineup } from "../engine";
 import { fighterProfile, runnerProfile, styleLabel } from "../profiles";
 import { RulesGate } from "@/components/RulesGate";
+import { SimpEyes } from "@/components/brand/SimpEyes";
 import { cornerName, cornerOf } from "@/lib/rules/corners";
 import { useRouletteTier } from "@/games/roulette/ui/tier";
 import { demoSnapshot } from "./demo";
@@ -31,7 +33,7 @@ import fg from "./form.module.css";
 import { LIVE_BETS, LIVE_GAMES, isLiveGame, phaseAt, roundsAt, upcomingLocks, type LiveGame } from "../live/schedule";
 import type { LiveBetRecord } from "../live/types";
 import { guestChipRefusal, guestResultLine } from "../../shared/guest";
-import { GuestBadge, GuestElsewhere, GuestOffer, GuestUsed, guestBetNote } from "../../shared/GuestTrial";
+import { GuestBadge, GuestOffer, GuestUsed, guestBetNote } from "../../shared/GuestTrial";
 import { NoPointsNote, cantCoverMin } from "../../shared/NoPoints";
 import s from "./arena.module.css";
 
@@ -46,7 +48,6 @@ const hueOf = (name: string) => {
   for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return h % 360;
 };
-const clockTime = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 /* ── full screen (v0.6) ───────────────────────────────────────────────────────────────────────── */
 
@@ -99,11 +100,22 @@ const FS_PATIENCE_MS = 1200;
 function useStageScreen(host: RefObject<HTMLElement | null>): StageScreen {
   const [full, setFull] = useState(false);
   const [theatre, setTheatre] = useState(false);
+  /** where the page stood when full screen was asked for: browsers don't give it back on their own */
+  const from = useRef<number | null>(null);
   useEffect(() => {
     const d = document as FsDoc;
+    let timer = 0;
     const sync = () => {
       const on = !!host.current && (d.fullscreenElement ?? d.webkitFullscreenElement ?? null) === host.current;
       setFull(on);
+      const y = from.current;
+      if (!on && y !== null) {
+        from.current = null;
+        // once the page is laid out again, and once more after a phone's bars have slid back in
+        const back = () => window.scrollTo({ top: y, behavior: "instant" });
+        requestAnimationFrame(() => requestAnimationFrame(back));
+        timer = window.setTimeout(back, 320);
+      }
       // a slow grant landing after the theatre took over: the real thing wins
       if (on) setTheatre(false);
     };
@@ -112,6 +124,7 @@ function useStageScreen(host: RefObject<HTMLElement | null>): StageScreen {
     return () => {
       document.removeEventListener("fullscreenchange", sync);
       document.removeEventListener("webkitfullscreenchange", sync);
+      clearTimeout(timer);
     };
   }, [host]);
   // theatre: the page under it holds still (no scroll), the bar steps aside (chrome.module.css), Escape leaves
@@ -149,6 +162,7 @@ function useStageScreen(host: RefObject<HTMLElement | null>): StageScreen {
     // without allowfullscreen) or left hanging (some embedded web views never answer): the theatre
     // instead, after FS_PATIENCE_MS at most
     let answered = false;
+    from.current = window.scrollY;
     try {
       void Promise.resolve(req()).then(
         () => (answered = true),
@@ -165,6 +179,21 @@ function useStageScreen(host: RefObject<HTMLElement | null>): StageScreen {
     }, FS_PATIENCE_MS);
   }, [full, theatre, host]);
   return { mode: full ? "full" : theatre ? "theatre" : "off", toggle };
+}
+
+/**
+ * Tells the page when its address changes under it: a link to another live game (the "last free try"
+ * card has them) is the same page to Next, so nothing would open. In its own Suspense, because
+ * reading the address on a static page needs one.
+ */
+function AddressWatch({ onChange }: { onChange: (g: LiveGame | null) => void }) {
+  const q = useSearchParams().get("game");
+  useEffect(() => {
+    // the address as it is now: a quick second pick may already have moved it on
+    const at = new URLSearchParams(window.location.search).get("game");
+    void Promise.resolve().then(() => onChange(isLiveGame(at) ? at : null));
+  }, [q, onChange]);
+  return null;
 }
 
 export function LiveArena() {
@@ -203,13 +232,20 @@ export function LiveArena() {
     if (g) q.set("game", g);
     else q.delete("game");
     const qs = q.toString();
-    window.history.replaceState(window.history.state, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
+    // null, not the current state: Next then keeps its own copy of the address in step (AddressWatch)
+    window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
   };
+  /** the rounds this page has seen end: the clock alone only knows a game's longest show */
+  const [over, setOver] = useState<Partial<Record<LiveGame, number>>>({});
+  const onOver = useCallback((g: LiveGame, slot: number) => setOver((o) => (o[g] === slot ? o : { ...o, [g]: slot })), []);
   return (
     <div className={s.wrap} ref={host} data-screen={screen.mode === "off" ? undefined : screen.mode}>
-      <LiveTabs now={now} game={game} follow={chosen === null} onPick={(g) => pick(g)} onFollow={() => pick(null)} />
+      <Suspense fallback={null}>
+        <AddressWatch onChange={setChosen} />
+      </Suspense>
+      <LiveTabs now={now} game={game} over={over} follow={chosen === null} onPick={(g) => pick(g)} onFollow={() => pick(null)} />
       {game ? (
-        <LiveRoom key={game} game={game} onPick={(g) => pick(g, true)} focusPicks={focus === game} onFocused={() => setFocus(null)} screen={screen} autoRules={autoRules} />
+        <LiveRoom key={game} game={game} onPick={(g) => pick(g, true)} focusPicks={focus === game} onFocused={() => setFocus(null)} onOver={onOver} screen={screen} autoRules={autoRules} />
       ) : (
         <div className={s.stage} aria-busy="true" />
       )}
@@ -230,7 +266,7 @@ function ScreenKey({ screen }: { screen: StageScreen }) {
 }
 
 /** the three live games at a glance: which is on, which close when; a tap opens one */
-function LiveTabs({ now, game, follow, onPick, onFollow }: { now: number; game: LiveGame | null; follow: boolean; onPick: (g: LiveGame) => void; onFollow: () => void }) {
+function LiveTabs({ now, game, over, follow, onPick, onFollow }: { now: number; game: LiveGame | null; over: Partial<Record<LiveGame, number>>; follow: boolean; onPick: (g: LiveGame) => void; onFollow: () => void }) {
   const rounds = now ? roundsAt(now) : [];
   return (
     <nav className={s.liveTabs} aria-label="Live games">
@@ -240,7 +276,8 @@ function LiveTabs({ now, game, follow, onPick, onFollow }: { now: number; game: 
       <div className={s.tabRow} role="tablist">
         {LIVE_GAMES.map((g) => {
           const r = rounds.find((x) => x.game === g);
-          const ph = r ? phaseAt(r, now) : "betting";
+          const at = r ? phaseAt(r, now) : "betting";
+          const ph = at === "showing" && r && over[g] === r.slot ? "result" : at;
           // counts to when the page stops taking bets (a few seconds before the off), like the room's clock
           const close = r ? betsCloseAt(r) - now : 0;
           const label = !r
@@ -249,9 +286,9 @@ function LiveTabs({ now, game, follow, onPick, onFollow }: { now: number; game: 
               ? "live now"
               : ph === "betting"
                 ? close > 0
-                  ? `bets close in ${mmss(close)}`
+                  ? `bets close ${mmss(close)}`
                   : "starting…"
-                : `next round opens in ${mmss(r.closeAt - now)}`;
+                : `opens in ${mmss(r.closeAt - now)}`;
           return (
             <button key={g} type="button" role="tab" aria-selected={game === g} className={s.tab} data-phase={ph} onClick={() => onPick(g)}>
               <span className={s.tabName}>{ARENA_GAMES[g].name}</span>
@@ -272,6 +309,7 @@ function LiveRoom({
   onPick,
   focusPicks,
   onFocused,
+  onOver,
   screen,
   autoRules,
 }: {
@@ -279,6 +317,8 @@ function LiveRoom({
   onPick: (g: LiveGame) => void;
   focusPicks: boolean;
   onFocused: () => void;
+  /** this room's round has its result */
+  onOver: (g: LiveGame, slot: number) => void;
   screen: StageScreen;
   autoRules: boolean;
 }) {
@@ -293,6 +333,10 @@ function LiveRoom({
 
   const cfg = ARENA_GAMES[game];
   const verbs = VERBS[game];
+  const endedSlot = g.phase === "result" && g.reveal ? (g.slot?.slot ?? null) : null;
+  useEffect(() => {
+    if (endedSlot !== null) onOver(game, endedSlot);
+  }, [game, endedSlot, onOver]);
   const fight = cfg.kind === "fight";
   const lineup = g.pub?.lineup ?? null;
   /** "RED · Spike" in a fight, the plain name in a race (lib/rules/corners.ts) */
@@ -314,12 +358,11 @@ function LiveRoom({
    * (and while its result is up) the cards fold to the numbers only (name, corner, price, chance,
    * your stake); "show details" opens them again.
    */
-  const compact = g.phase !== "betting";
+  const betting = g.phase === "betting";
   const [details_, setDetails] = useState(false);
-  const detailed = !compact || details_;
   // "bets close in" counts to when the page stops taking bets (liveRules.betsCloseAt), not to the off
   const closesIn = g.slot ? betsCloseAt(g.slot) - g.now : 0;
-  // signed in, or a guest whose one round is this one (or not started yet): games/shared/guest.ts
+  // signed in, or a guest with a try to play here (this round, or none yet): games/shared/guest.ts
   const canBet = g.phase === "betting" && closesIn > 0 && (g.signedIn === true || g.guest.canPlay);
   const gs = g.guest.on ? g.guest.session : null;
   const winner = g.phase === "result" && g.reveal ? g.reveal.winner : -1;
@@ -332,7 +375,6 @@ function LiveRoom({
   /** the stakes you already have on the card you're choosing (a win pays each on its own) */
   const onChosen = g.pick >= 0 ? g.stakesOn(g.pick) : [];
   const have = onChosen.reduce((a, x) => a + x, 0);
-  const field = lineup?.entrants.length ?? 0;
   const balance = g.mine?.balance ?? null;
   // signed in (not a guest) with less than the smallest stake and nothing on this round yet: no chips,
   // just why and the way to the portal (games/shared/NoPoints.tsx)
@@ -380,6 +422,7 @@ function LiveRoom({
     <>
       <header className={s.head}>
         <div>
+          <SimpEyes className={s.eyes} />
           <p className={s.kicker}>
             <span className={s.liveDot} aria-hidden /> simp arena · live
           </p>
@@ -388,10 +431,13 @@ function LiveRoom({
         <div className={s.headEnd}>
           {/* v0.6: this game's rules and guidelines, open on its own the first time (components/RulesGate.tsx) */}
           <RulesGate game={game} auto={autoRules} triggerClassName={`btn btn-ghost btn-sm ${s.rulesKey}`} />
+          {/* signed out and not playing as a guest: there is no balance to show */}
+          {g.signedIn === false && !gs && !demo ? null : (
           <div className={s.balance}>
             {gs ? <GuestBadge session={gs} /> : <span>{demo ? "demo · pretend points" : "points"}</span>}
             <strong>{g.mine ? fmt(g.mine.balance) : g.signedIn === false ? "—" : "…"}</strong>
           </div>
+          )}
         </div>
       </header>
 
@@ -456,7 +502,7 @@ function LiveRoom({
                 .map((p, i) => (
                   <li key={`${p.name}-${i}`}>
                     <span>{p.name}</span>
-                    <span>+{fmt(p.win)}</span>
+                    <span>{fmt(p.win)} back</span>
                   </li>
                 ))}
             </ul>
@@ -467,17 +513,12 @@ function LiveRoom({
       <div className={s.livePanels}>
         <div className={s.panel} ref={betEl} style={{ scrollMarginTop: 84 }}>
           <div className={s.lineupHead}>
-            <h2>{!compact ? (fight ? "back a corner" : verbs.pick) : g.phase === "showing" ? "live now · the numbers" : "the numbers"}</h2>
+            <h2>{betting ? (fight ? "back a corner" : verbs.pick) : g.phase === "showing" ? "live now · the numbers" : "the numbers"}</h2>
             <button type="button" className={fg.toggle} aria-expanded={showForm} aria-controls="form-guide" onClick={() => setShowForm((v) => !v)}>
-              {showForm ? "hide the form guide" : fight ? "form guide · tale of the tape" : "form guide · full form table"}
+              {showForm ? "hide form guide" : "form guide"}
             </button>
-            <span className={s.hint}>
-              {compact
-                ? `odds fixed before betting · paid in whole points, rounded down`
-                : `everyone bets on this same ${cfg.playUnit} · odds fixed before betting · every pick returns ${Math.round(TARGET_RTP * 1000) / 10}% (paid in whole points, rounded down)`}
-            </span>
           </div>
-          <div className={s.lineup} data-kind={cfg.kind} data-compact={compact && !details_ ? "1" : undefined} role="radiogroup" aria-label={fight ? "Corners: red or blue" : "Runners"}>
+          <div className={s.lineup} data-kind={cfg.kind} data-compact={!details_ ? "1" : undefined} role="radiogroup" aria-label={fight ? "Corners: red or blue" : "Runners"}>
             {(lineup?.entrants ?? []).map((e, i) => {
               const chance = lineup ? Math.round((e.weight / lineup.total) * 1000) / 10 : 0;
               const d = info?.[i];
@@ -531,7 +572,8 @@ function LiveRoom({
                   </span>
                   <span className={s.entrantName}>{e.name}</span>
                   <span className={s.odds}>×{e.multiplier.toFixed(2)}</span>
-                  {detailed && d ? (
+                  {/* always: the name, the odds, the chance and recent form; the rest is one tap away */}
+                  {details_ && d ? (
                     <span className={s.more}>
                       <span className={s.meta}>
                         <span>rating {rating}</span>
@@ -562,24 +604,24 @@ function LiveRoom({
                           <span>{runner.races}</span>
                         </span>
                       ) : null}
-                      {last.length ? (
-                        <span className={s.lastRow}>
-                          <span>last {last.length}</span>
-                          {last.map((r) => {
-                            const won = r.place === 1;
-                            return (
-                              <i key={r.slot} data-won={won || undefined} title={fight ? `${won ? "beat" : "lost to"} ${r.vs ?? "…"}${r.how ? ` · ${r.how}` : ""}` : `${r.place} of ${r.of}`}>
-                                {fight ? (won ? "W" : "L") : r.place}
-                              </i>
-                            );
-                          })}
-                        </span>
-                      ) : null}
                       {backs.length ? (
                         <span className={s.backers}>
                           {backs.length} backing · {fmt(backed)} pts
                         </span>
                       ) : null}
+                    </span>
+                  ) : null}
+                  {last.length ? (
+                    <span className={s.lastRow}>
+                      <span>last {last.length}</span>
+                      {last.map((r) => {
+                        const won = r.place === 1;
+                        return (
+                          <i key={r.slot} data-won={won || undefined} title={fight ? `${won ? "beat" : "lost to"} ${r.vs ?? "…"}${r.how ? ` · ${r.how}` : ""}` : `${r.place} of ${r.of}`}>
+                            {fight ? (won ? "W" : "L") : r.place}
+                          </i>
+                        );
+                      })}
                     </span>
                   ) : null}
                   <span className={s.meter} style={{ ["--p" as string]: `${Math.min(100, chance)}%` }}>
@@ -596,10 +638,9 @@ function LiveRoom({
               );
             })}
           </div>
-          {compact && lineup ? (
-            // the details folded away while the show is on: one tap brings them back
+          {lineup ? (
             <button type="button" className={s.detailsKey} aria-expanded={details_} onClick={() => setDetails((v) => !v)}>
-              {details_ ? "hide the details" : fight ? "show fighter details" : "show runner details"}
+              {details_ ? "hide details" : fight ? "fighter details" : "runner details"}
             </button>
           ) : null}
           {showForm && lineup ? (
@@ -611,12 +652,10 @@ function LiveRoom({
           {g.myBets.length ? <MyBets g={g} lineup={lineup} fight={fight} /> : null}
 
           {gs && g.guest.phase === "locked" ? (
-            // the guest try is used: what it did (pretend) and the way to keep playing; no betting
-            <GuestUsed session={gs} tone="night" />
-          ) : gs && g.guest.elsewhere && gs.round ? (
-            <GuestElsewhere session={gs} tone="night" onGo={isLiveGame(gs.round.game) && gs.round.game !== game ? () => onPick(gs.round!.game as LiveGame) : undefined} />
+            // every guest try here is used: what the last one did (pretend) and the way to keep playing
+            <GuestUsed game={game} session={gs} tone="night" />
           ) : g.signedIn === false && !g.guest.on ? (
-            <GuestOffer tone="night" title="Bet on this round" what="round" lead="Watch along, or sign in with your wallet to bet your SIMP Points." />
+            <GuestOffer game={game} tone="night" title="Bet on this round" />
           ) : broke ? (
             <p className={s.line} role="status">
               <NoPointsNote balance={balance ?? 0} minStake={BET_STEPS[0]} linkClass="link tap" />
@@ -689,14 +728,14 @@ function LiveRoom({
             <p className={s.line}>
               {gs ? "a win would pay" : "a win pays"} {fmt(winFor(lineup, g.pick, [...onChosen, g.stake], g.slot?.lockAt))}
               {have ? ` on your ${fmt(have + g.stake)}` : ""}
-              {gs ? " pretend points, not kept" : ""}. back up to {maxPicksFor(field)} · add until bets close · {cancelNote}.
+              {gs ? " pretend points" : ""} · {cancelNote}.
             </p>
           ) : null}
           {/* a guest, where they bet: what pretend points mean, and why some chips are off */}
           {canBet && gs ? (
             <p className={s.small} id={chipNoteId} aria-live="polite">
               {chipNote}
-              {guestBetNote()}
+              {guestBetNote(gs)}
             </p>
           ) : null}
 
@@ -720,7 +759,6 @@ function LiveRoom({
         <aside className={s.panel} aria-label="Who's betting">
           <div className={s.lineupHead}>
             <h2>{g.bettors.count} in the room</h2>
-            <span className={s.hint}>newest bets first</span>
           </div>
           {g.bettors.list.length === 0 ? (
             <p className={s.small}>nobody yet. be first.</p>
@@ -739,19 +777,6 @@ function LiveRoom({
               ))}
             </ul>
           )}
-          {g.pub ? (
-            <>
-              <h3 className={s.subhead}>coming up</h3>
-              <ul className={s.upcoming}>
-                {(g.now ? upcomingLocks(g.now, 4) : g.pub.upcoming).map((u) => (
-                  <li key={`${u.game}-${u.slot}`}>
-                    <span>{ARENA_GAMES[u.game].name}</span>
-                    <span title={clockTime(u.lockAt)}>starts in {mmss(u.lockAt - g.now)}</span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : null}
           {/* the round before: not while this round's own result is up */}
           {g.pub?.previous && winner < 0 ? (
             <p className={s.small}>

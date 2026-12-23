@@ -43,7 +43,7 @@
     inset 0 0 0 1px rgba(246, 220, 149, 0.06),
     inset 0 1px 0 rgba(246, 220, 149, 0.16),
     var(--shadow-1);
-  --serif: var(--font-bodoni, "Bodoni Moda", Didot, "Bodoni 72", Georgia, serif);
+  --serif: var(--display);
   --mono: var(--font-mono, ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace);
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
   /* paper fibres: dark speckle for cream stock */
@@ -105,12 +105,11 @@
 /* the page title: the same token as every h1 (globals .t-h1, --fs-h1) */
 .mastTitle {
   margin: 12px 0 0;
-  font-family: var(--serif);
-  font-optical-sizing: auto;
-  font-weight: 500;
+  font-family: var(--callout);
+  font-weight: 800;
   font-size: var(--fs-h1, clamp(44px, 6vw, 88px));
   line-height: 0.94;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.01em;
   color: var(--d-text);
   text-wrap: balance;
 }
@@ -159,10 +158,10 @@
 .panelTitle {
   margin: 0;
   font-family: var(--serif);
-  font-weight: 500;
+  font-weight: 600;
   font-size: clamp(26px, 2.6vw, 34px);
   line-height: 1.05;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
   text-wrap: balance;
 }
 
@@ -313,7 +312,7 @@
   font-weight: 600;
   font-size: clamp(28px, 2.6vw, 34px);
   line-height: 1;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
   color: var(--d-paper-ink);
 }
 .questReward {
@@ -930,7 +929,7 @@ textarea.field {
   min-width: 0;
   margin: 0;
   font-family: var(--serif);
-  font-weight: 500;
+  font-weight: 600;
   font-size: clamp(22px, 2.2vw, 26px);
   line-height: 1.1;
   letter-spacing: -0.015em;
@@ -1013,7 +1012,7 @@ textarea.field {
 }
 .rollHead strong {
   display: block;
-  font-family: var(--serif);
+  font-family: var(--font-bodoni), Didot, Georgia, serif;
   font-style: italic;
   font-size: 22px;
   font-weight: 600;
@@ -1143,7 +1142,7 @@ textarea.field {
   font-weight: 600;
   font-size: clamp(36px, 4.4vw, 50px);
   line-height: 1;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.01em;
   font-variant-numeric: lining-nums tabular-nums;
   color: var(--d-text);
 }
@@ -1487,10 +1486,10 @@ textarea.field {
 .tube {
   font-family: var(--serif);
   font-style: italic;
-  font-weight: 500;
+  font-weight: 600;
   font-size: clamp(40px, 6.4vw, 76px);
   line-height: 0.95;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
   color: transparent;
   -webkit-text-stroke: 1.2px rgba(255, 143, 214, 0.55);
   text-shadow: 0 0 22px rgba(255, 63, 174, 0.12);
@@ -1528,10 +1527,10 @@ textarea.field {
   margin: 0;
   font-family: var(--serif);
   font-style: italic;
-  font-weight: 500;
+  font-weight: 600;
   font-size: clamp(30px, 3.6vw, 40px);
   line-height: 0.95;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
   color: var(--d-paper-ink);
 }
 .printing {

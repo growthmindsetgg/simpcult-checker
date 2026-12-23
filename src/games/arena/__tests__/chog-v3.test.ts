@@ -13,14 +13,14 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 import { PIN_COUNT, fightScript, fightScriptV3, pinBeatMs, type FightEndV3, type FightEventV3, type FightRoundV3, type FightScriptV3 } from "../engine";
-import { FIGHT_V3, decisionWinner, eventIndexAt, fightFrame, fightPlan, methodOf } from "../ui/timeline";
+import { FIGHT_V3, cardLabel, decisionWinner, eventIndexAt, fightFrame, fightPlan, methodOf } from "../ui/timeline";
 import { lookFor } from "../ui/three/looks";
 import { Pose } from "../ui/three/chog/pose";
 import { showPosesV3, type Place } from "../ui/three/chog/moves";
 import { STANCE_X } from "../ui/three/chog/palette";
 import type { Body } from "../ui/three/chog/ringside";
 import { cornerAt } from "../ui/three/chog/ringside";
-import { DECISION, DECISION_MEDAL_AT, PIN_MEDAL_AT, awardV3, breakCountdown, cardText, decisionStage, hushOf, lightsV3, refereeV3, shotV3, shown, slapHand, slapTimes, traumaV3 } from "../ui/three/chog/v3";
+import { DECISION, DECISION_MEDAL_AT, PIN_MEDAL_AT, awardV3, breakCountdown, decisionStage, hushOf, lightsV3, refereeV3, shotV3, shown, slapHand, slapTimes, traumaV3 } from "../ui/three/chog/v3";
 
 /* ── fixtures ─────────────────────────────────────────────────────────────────────────────────── */
 
@@ -239,11 +239,12 @@ describe("Chog Fight v3: the fixtures are what they say", () => {
     assert.equal(decisionWinner(DEC_B.end.how === "decision" ? DEC_B.end.cards : []), 1);
     assert.match(methodOf(PIN_FIGHT) ?? "", /^PIN · R2 /);
     assert.match(methodOf(KO_FIGHT) ?? "", /^KO · R2 /);
-    assert.equal(methodOf(DEC_A), "SPLIT DECISION · 29-28 28-29 30-27");
+    assert.equal(methodOf(DEC_A), "RED BY SPLIT DECISION · 29-28 28-29 30-27");
+    assert.equal(cardLabel([28, 29]), "28 RED – 29 BLUE");
   });
 });
 
-describe("Chog Fight v3: a decision gives nothing away before the raise", () => {
+describe("Chog Fight v3: before the raise only the judges' cards say who is ahead", () => {
   it("the same fight scored the other way stages identically until the hand goes up, then differently", () => {
     const pa: [Pose, Pose] = [new Pose(), new Pose()];
     const pb: [Pose, Pose] = [new Pose(), new Pose()];
@@ -254,8 +255,9 @@ describe("Chog Fight v3: a decision gives nothing away before the raise", () => 
     for (let ms = 0; ms < raise; ms += 16) {
       const a = stageAt(DEC_A, 0, ms, pa);
       const b = stageAt(DEC_B, 1, ms, pb);
-      // the judges' cards as the graphics read them out: high–low, no corner
-      const cards = (s: FightScriptV3, f: typeof a.real) => (s.end.how === "decision" && f.outro ? s.end.cards.slice(0, f.outro.cardsShown).map(cardText).join("|") + (f.outro.split ? "S" : "") : "");
+      // the cards themselves name the corners (owner, 2026-12-23: "28 RED – 29 BLUE"); everything else on
+      // stage (poses, camera, lights, crowd) must still not lean to a side, so compare them high–low
+      const cards = (s: FightScriptV3, f: typeof a.real) => (s.end.how === "decision" && f.outro ? s.end.cards.slice(0, f.outro.cardsShown).map(([x, y]) => `${Math.max(x, y)}-${Math.min(x, y)}`).join("|") + (f.outro.split ? "S" : "") : "");
       const ha = hashOf(a.nums, `${a.kind}${cards(DEC_A, a.real)}${a.real.end ? "E" : ""}`);
       const hb = hashOf(b.nums, `${b.kind}${cards(DEC_B, b.real)}${b.real.end ? "E" : ""}`);
       if (ha !== hb) {

@@ -108,18 +108,35 @@ export function emitFx(fx: TableFx) {
 
 // ── turning server answers into timed scenes ────────────────────────────────
 
-/** chips for an amount, biggest first (denominations the table stocks) */
+/** what each chip breaks into */
+const CHANGE: Record<number, number[]> = { 1000: [500, 500], 500: [100, 100, 100, 100, 100], 100: [50, 50], 50: [10, 10, 10, 10, 10] };
+const MAX_CHIPS = 12;
+/**
+ * Chips for an amount, bottom to top (denominations the table stocks). Bigger amounts make taller
+ * stacks: the smallest chip that can be is broken into change until the stack is as tall as the
+ * amount deserves (10 → 1, 50 → 5, 100 → 6, 200 → 7, 500 → 10, 1000 → 11), never past MAX_CHIPS.
+ * Small chips lie at the bottom, so raising a bet lays bigger ones on top: from above, where you
+ * look from, the stack changes colour as it grows.
+ */
 export const DENOMS = [1000, 500, 100, 50, 10] as const;
 export function chipsFor(amount: number): number[] {
   const out: number[] = [];
   let left = amount;
   for (const d of DENOMS) {
-    while (left >= d && out.length < 12) {
+    while (left >= d && out.length < MAX_CHIPS) {
       out.push(d);
       left -= d;
     }
   }
-  return out;
+  const tall = Math.round(1 + 1.5 * Math.log2(Math.max(10, amount) / 10));
+  while (out.length < tall) {
+    let i = out.length - 1;
+    while (i >= 0 && !CHANGE[out[i]]) i--;
+    if (i < 0 || out.length - 1 + CHANGE[out[i]].length > MAX_CHIPS) break;
+    out.splice(i, 1, ...CHANGE[out[i]]);
+    out.sort((a, b) => b - a);
+  }
+  return out.reverse();
 }
 
 const cardKey = (round: number, owner: Owner, n: number) => `${round}:${owner}:${n}`;

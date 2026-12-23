@@ -137,7 +137,7 @@ vote twice on the same proposal even if sold mid-vote.
 
 ## 7. content you maintain
 
-- `data/archive-proposals.json` — pre-DAO votes shown under DAO → archive.
+- `data/archive-proposals.json`: the 12 Telegram votes from before the DAO, newest first, shown under DAO → Voting history.
 - `src/lib/config.ts` — links, team credits, addresses (env overrides).
 - `public/media/` — `Homepage.mp4` (home background), `story-image.jpg`.
 

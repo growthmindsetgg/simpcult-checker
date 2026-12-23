@@ -115,6 +115,29 @@ export const lacquerMaterial = (color = "#f472b6") =>
 export const satinMaterial = (color = "#f472b6") =>
   envLevel(capSpec(new MeshPhysicalMaterial({ color, roughness: 0.36, clearcoat: 0.7, clearcoatRoughness: 0.18, sheen: 0.6, sheenRoughness: 0.3, sheenColor: new Color("#ffffff") }), 1.1), 0.6);
 
+/**
+ * A fighter's printed cloth (rig.ts makes both as satin): the jersey is a matte performance knit, the
+ * shorts a softer satin. No lacquer coat on either (it drew a hard white streak down the prints and is
+ * a pass of shading saved), and a fine weave in the normals (`knit`, `satin`: textures.ts weaveNormals).
+ */
+export function clothFinish(jersey: MeshPhysicalMaterial, shorts: MeshPhysicalMaterial, weave: { knit: Texture; satin: Texture } | null) {
+  for (const [m, rough, sheen, env, map, bump] of [
+    [jersey, 0.66, 0.35, 0.3, weave?.knit, 0.5],
+    [shorts, 0.46, 0.6, 0.42, weave?.satin, 0.3],
+  ] as const) {
+    m.clearcoat = 0;
+    m.roughness = rough;
+    m.sheen = sheen;
+    m.sheenRoughness = 0.45;
+    if (map) {
+      m.normalMap = map;
+      m.normalScale.set(bump, bump);
+    }
+    envLevel(m, env);
+    m.needsUpdate = true;
+  }
+}
+
 /** glossy black eye: the clear coat mirrors the room's studio, the cap keeps the key glint under bloom */
 export const eyeMaterial = () => envLevel(capSpec(new MeshPhysicalMaterial({ color: CHOG.eye, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.02, ior: 1.45 }), 2.2), 1.1);
 

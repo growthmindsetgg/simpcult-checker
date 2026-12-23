@@ -25,8 +25,8 @@ const LOOK: Record<string, { room: "floor" | "arena"; neon: string; kind: string
 };
 
 const ROOMS = [
-  { id: "floor", sign: "Solo games", line: "Just you and the house, any time: one lever, one wheel, one shoe." },
-  { id: "arena", sign: "Live games", line: "Each runs a round every 5 minutes, staggered: one is on while the other two take bets. Watch together, bet before the bell." },
+  { id: "floor", sign: "Solo games", line: "Just you and the house, any time." },
+  { id: "arena", sign: "Live games", line: "A round every 5 minutes. Bet before the bell, watch together." },
 ] as const;
 
 function Cabinet({ g }: { g: GameEntry }) {
@@ -69,7 +69,7 @@ export default function GamesHub() {
         <h1 className={`t-h1 ${styles.title}`}>
           Pick your <span className={styles.neonWord}>table</span>
         </h1>
-        <p className={styles.lead}>Your SIMP Points, put to work. Every game is settled on the server, and every result can be checked.</p>
+        <p className={styles.lead}>Put your SIMP Points to work. Every result can be checked.</p>
       </header>
 
       <LiveBanner />
@@ -105,7 +105,7 @@ export default function GamesHub() {
           ))}
         </div>
       )}
-      <p className={styles.house}>House rules: points only. The machine keeps a small edge, and tells you exactly how small.</p>
+      <p className={styles.house}>Points only, never money.</p>
     </section>
   );
 }

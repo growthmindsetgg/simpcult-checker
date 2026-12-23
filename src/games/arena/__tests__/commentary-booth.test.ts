@@ -136,7 +136,7 @@ describe("the two-person booth: who says it", () => {
         const next = sh.calls[i + 1];
         assert.equal(c.voice, "pbp", `${sh.tag}: the throw is the play-by-play's`);
         assert.ok(next && next.voice === "colour" && /^(colour\.read|card|stats|accuracy)/.test(next.pool!), `${sh.tag}: "${c.text}" answered by ${next?.pool}`);
-        assert.ok(next.at - (c.at + c.hold) <= COMMENTARY.gapMs * sh.pace + 2, `${sh.tag}: the answer comes straight after`);
+        assert.ok(next.at - (c.at + c.hold) <= COMMENTARY.rhythm.answer[1] * sh.pace + 2, `${sh.tag}: the answer comes straight after`);
         assert.ok(!c.text.includes(crewOf(sh.booth).pbp.short), "nobody hands over to themselves");
       });
       // nobody says their own name
@@ -182,10 +182,52 @@ describe("the two-person booth: the analyst never steps on a big moment", () => 
         if (c.voice !== "colour" || !next) return;
         assert.notEqual(c.energy, "peak", `${sh.tag}: the analyst at peak: "${c.text}"`);
         if (next.energy === "peak") assert.ok(next.at - (c.at + c.hold) >= gap + clear - 2, `${sh.tag}: "${c.text}" runs into the peak "${next.text}"`);
-        // a woven line also keeps clear of a surge
-        if (woven(c) && next.intensity >= 2) assert.ok(next.at - (c.at + c.hold) >= gap + clear - 2, `${sh.tag}: "${c.text}" runs into "${next.text}"`);
+        // a thought cut off by the action is the exception: the next call lands right on it (never a peak: above)
+        if (c.pool === "colour.cut") return;
+        // a woven line also keeps clear of the play-by-play's surge (its own second thought may follow an "Ohh!")
+        if (woven(c) && next.voice === "pbp" && next.intensity >= 2) assert.ok(next.at - (c.at + c.hold) >= gap + clear - 2, `${sh.tag}: "${c.text}" runs into "${next.text}"`);
       });
     }
+  });
+
+  it("starts a thought the action cuts off now and then: straight into the next call, once or twice a show at most, unfinished", () => {
+    let cuts = 0;
+    for (const sh of shows) {
+      const mine = sh.calls.filter((c) => c.pool === "colour.cut");
+      cuts += mine.length;
+      assert.ok(mine.length <= COMMENTARY.rhythm.maxCuts[sh.booth], `${sh.tag}: ${mine.length} thoughts cut off`);
+      for (const c of mine) {
+        assert.match(c.text, /…$/, `${sh.tag}: "${c.text}" is unfinished`);
+        const next = sh.calls[sh.calls.indexOf(c) + 1];
+        assert.ok(next && next.voice === "pbp" && next.energy !== "peak", `${sh.tag}: "${c.text}" is cut off by ${next?.pool}`);
+        assert.ok(next.at - (c.at + c.hold) <= COMMENTARY.gapMs * sh.pace + 2, `${sh.tag}: the action lands right on it`);
+      }
+    }
+    assert.ok(cuts >= 30, `${cuts} thoughts cut off in ${shows.length} shows`);
+  });
+
+  it("calls back only to what this booth really said earlier in the show, once each", () => {
+    let backs = 0;
+    const from: Record<string, (c: Call) => boolean> = {
+      "colour.back.right": (c) => c.pool === "colour.read",
+      "colour.back.wrong": (c) => c.pool === "colour.read",
+      "colour.back.down": (c) => c.kind === "down",
+      "colour.back.near": (c) => c.pool === "nearFall",
+      "colour.back.miss": (c) => /^flying(\.top)?\.miss$/.test(c.pool!),
+      "colour.back.hurt": (c) => c.kind === "hurt",
+      "colour.back.big": (c) => c.pool === "big",
+      "colour.back.led": (c) => c.pool === "early",
+      "colour.back.move": (c) => c.kind === "move",
+    };
+    for (const sh of shows) {
+      sh.calls.forEach((c, i) => {
+        if (!c.pool!.startsWith("colour.back.")) return;
+        backs++;
+        assert.ok(sh.calls.slice(0, i).some((x) => from[c.pool!](x) && x.lane === c.lane), `${sh.tag}: "${c.text}" calls back to nothing`);
+        assert.ok(!sh.calls.slice(0, i).some((x) => x.pool === c.pool), `${sh.tag}: "${c.text}": the same callback twice`);
+      });
+    }
+    assert.ok(backs >= 30, `${backs} callbacks`);
   });
 
   it("stays out of a knockdown's count, a cover, the climb up top and the finish", () => {

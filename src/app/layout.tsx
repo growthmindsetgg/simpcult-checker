@@ -9,18 +9,32 @@ import { Footer } from "@/components/Footer";
 import { Toaster } from "@/components/Toast";
 import { SITE } from "@/lib/config";
 
-/* body text: Inter cut to Latin (+ the few arrows/maths symbols the site uses), weights 400–800,
-   both axes (opsz, wght) and the cv11/ss01/ss03 look features kept: 68KB instead of the full
-   344KB InterVariable. Cut with fonttools pyftsubset + varLib.instancer from InterVariable 4.x.
-   Preloaded: without it the late swap re-laid the page out after first paint on slow phones. */
-const inter = localFont({
-  src: "./fonts/InterLatin.woff2",
-  variable: "--font-inter",
+/* The three game faces (v0.7.5), all SIL OFL 1.1, Latin cuts as published by Fontsource:
+   Saira Condensed 800 for callouts and the big headings, Saira for buttons, labels and every
+   number (tabular figures on for the whole site in globals.css, so a counting balance never jitters), Hanken Grotesk for
+   reading text. 86KB together, preloaded: they are what the first paint is set in. */
+const callout = localFont({
+  src: "./fonts/SairaCondensed-800.woff2",
+  variable: "--font-callout",
   display: "swap",
-  weight: "400 800",
+  weight: "800",
+  fallback: ["Arial Narrow", "Impact", "sans-serif"],
+});
+const ui = localFont({
+  src: "./fonts/Saira-var.woff2",
+  variable: "--font-ui",
+  display: "swap",
+  weight: "100 900",
+});
+const body = localFont({
+  src: "./fonts/HankenGrotesk-var.woff2",
+  variable: "--font-body",
+  display: "swap",
+  weight: "100 900",
 });
 
-/* casino signage: Bodoni Moda, variable (opsz 6–96 + wght 400–900) */
+/* the brand's own signage only: the wordmark, neon signs, cards and felt. Bodoni Moda, variable
+   (opsz 6–96 + wght 400–900) */
 const bodoni = localFont({
   src: [
     { path: "../../node_modules/@fontsource-variable/bodoni-moda/files/bodoni-moda-latin-standard-normal.woff2", style: "normal" },
@@ -30,17 +44,6 @@ const bodoni = localFont({
   display: "swap",
   weight: "400 900",
   fallback: ["Didot", "Georgia", "serif"],
-});
-
-/* ledgers, tickets, numbers. Not preloaded: nothing above the fold needs it before first paint,
-   and on a slow phone link the preload competed with the CSS and the hero's fonts */
-const mono = localFont({
-  src: "../../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2",
-  variable: "--font-mono",
-  display: "swap",
-  preload: false,
-  weight: "100 800",
-  fallback: ["ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace"],
 });
 
 const NAME = "simp machine";
@@ -79,7 +82,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       .filter((c) => c.startsWith("wagmi."))
       .join("; ") || null;
   return (
-    <html lang="en" className={`${inter.variable} ${bodoni.variable} ${mono.variable} h-full antialiased`}>
+    <html lang="en" className={`${callout.variable} ${ui.variable} ${body.variable} ${bodoni.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col">
         <a href="#main" className="skip-link">skip to content</a>
         <Providers cookie={cookie}>

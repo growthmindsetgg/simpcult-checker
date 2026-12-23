@@ -46,7 +46,7 @@ export async function payActivity(
     const r = await emit(bucket, address, units, reason, refId, { ...meta, ...marks });
     return { ...r, multiplier, units, simpDay: r.duplicate ? Number(r.entry.meta?.simpDay ?? 1) : simpDay };
   }
-  const q = await quote(bucket, units, address);
+  const q = await quote(bucket, units);
   const r = await emit(bucket, address, q.instant, reason, refId, {
     ...meta,
     ...marks,

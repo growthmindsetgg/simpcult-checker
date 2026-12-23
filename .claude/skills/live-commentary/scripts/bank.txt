@@ -16,6 +16,9 @@
 2 They jump, and the Molandak Derby is under way!
 2 And off they scamper! {N} in the field, {trip} to run.
 1 There they go. {N} hopefuls, {trip}, one trophy.
+2 And away they go! {N} of them, and what a noise!
+2 There they go! Oh, that's a lovely start!
+2 And… they're off!
 
 -- off2
 2 And they're off! A match race, {a} against {b}.
@@ -54,17 +57,21 @@
 0 {a} leads by {gap} from {b}, then {c}. {z} brings up the rear.
 0 Front to back: {a}, {b}, {c}, and {z} last of all.
 0 {a} heads them, {b} second, {c} third. {z} is last.
-0 {a} still leads, {b} tracking, {c} in third. {z} at the back.
+0 {a} leads, {b} tracking, {c} in third. {z} at the back.
 0 Here's how they run: {a} by {gap}, then {b}, then {c}.
 0 {a} sets the pace, {b} on the heels, {c} handy in third.
 0 {a} in front by {gap}. {b} and {c} lead the chase.
-0 {a} the pacemaker, {b} poised second, {c} third, {z} out the back.
 0 {a} is bowling along in front, {b} and {c} next up.
 0 Leading, {a}. Second, {b}. Third, {c}. Last of all, {z}.
 0 {a} leads them along, {b} and {c} sitting pretty. {z} has work to do.
 0 {a} out in front, {gap} clear, with {b} and {c} in pursuit.
 0 {z} is the back marker, {gapz} behind the leader {a}.
-1 {a} still in charge, but {b} and {c} are lurking.
+1 {a} in charge, but {b} and {c} are lurking.
+0 {a}, from {b}, from {c}. And {z}, well, {z} is enjoying the view.
+0 {a}. {b} next. Then {c}.
+0 And it's {a}, {b}, {c}. In that order.
+0 {a} by {gap}. Then {b}, then {c}. {z} has to get going.
+0 {a}, then {b}. The rest are still thinking.
 
 -- order.wide
 0 {a} is {gap} clear! {b} heads the rest, {c} third.
@@ -92,6 +99,8 @@
 0 Three runners: {a} at the head, {b} tracking, {c} waiting.
 0 {a} leads the three, {b} on the heels, {c} in behind.
 1 {a} out front, {b} sitting on the shoulder, {c} biding time.
+0 {a}. Then {b}. Then {c}.
+0 {a}, {b}, {c}. In that order.
 
 -- order3.wide
 0 {a} is {gap} clear, with {b} and {c} a long way back.
@@ -117,6 +126,8 @@
 0 {a} by {gap}, {b} content to stalk.
 0 {a} dictating, {b} biding time {gap} back.
 0 It's {a} by {gap}. {b} is in no hurry.
+0 It's {a}. {b} is just sitting there.
+0 {a} out front, and {b}… {b} is waiting.
 
 -- order2.wide
 0 {a} has {b} {gap} adrift.
@@ -149,6 +160,9 @@
 2 Look out, {a} has taken charge!
 2 {a} storms to the front, {b} swallowed up!
 1 A new leader, and it's {a}, {gap} up on {b}.
+2 Oh, here we go! {a} hits the front!
+2 Hang on… {a} has gone past!
+2 And that's {a}! {a} in front!
 
 -- lead.late
 3 {a} goes past! {a} leads!
@@ -206,6 +220,9 @@
 2 Watch {a} go! From the back to {place} in a flash!
 2 {a} is on the march! Into {place}!
 2 Out of nowhere, {a}! Up into {place}!
+2 Hello! Where did {a} come from?
+2 Wait, look at {a}! {Place} now!
+2 Oh, {a} is moving! {Place}!
 
 -- move.last
 2 {a} was dead last, and now {a} is {place}!
@@ -243,6 +260,8 @@
 2 {a} has {b} in sight, {gap} to find!
 1 {a} is hunting {b} down, {gap} to make up.
 0 {a} is chipping away, {gap} behind {b}.
+1 Oh, {b} can feel this. {a} is only {gap} away.
+2 It's coming down! {a} is right there!
 
 -- bunch
 1 Only {gap} covers the first four!
@@ -265,7 +284,7 @@
 -- lap
 1 Lap {lap}, and {a} leads by {gap} from {b}.
 0 Into lap {lap}: {a} in front, {b} second.
-0 That's lap {done} done, and {a} is still in charge.
+0 That's lap {done} done, and {a} is in charge.
 1 They start lap {lap}, {a} by {gap}, {b} in pursuit.
 1 {Done} down, {togo} to go, and {a} leads the way!
 0 Past the post for lap {lap}, {a} heads {b}.
@@ -294,7 +313,7 @@
 2 Last lap now, and {a} is {gap} in front!
 2 One lap to go, and {a} is the one to catch!
 3 Ding! Final lap! {a} by {gap}!
-2 There goes the bell, and {a} still leads! {b} is next!
+2 There goes the bell! {a} leads, and {b} is next!
 2 The last lap! {a} in front, {b} in pursuit!
 
 -- bell.level
@@ -379,6 +398,8 @@
 3 {a}! {a} is storming home!
 2 Here's {a}, with a burst of pace!
 2 What a late run from {a}!
+2 Oh, look at {a}!
+2 Wait for {a}… here comes {a}!
 
 -- fade
 1 {a} is tiring!
@@ -393,6 +414,8 @@
 1 Going backwards! {a} is spent!
 1 {a}'s legs have gone!
 1 That's the end of the challenge from {a}.
+1 Oh no. {a} is stopping!
+1 And {a}… {a} has had enough.
 
 -- nearLine
 3 {a} by {gap}, the line is coming!
@@ -622,6 +645,8 @@
 1 Back at it! Round {round}!
 1 Round {round}! Fresh legs, fresh plans!
 1 The bell goes for round {round}, and so do they!
+1 Okay. Round {round}. Here we go again.
+1 And here they come. Round {round}!
 
 -- round.last
 2 Final round! Everything on the line!
@@ -638,7 +663,6 @@
 -- feel
 0 A breather, both circling.
 0 Both fighters circling, looking for an opening.
-0 Plenty of feints, nobody committing.
 0 {a} takes the centre of the ring.
 0 {a} is stalking, {b} moving well.
 0 Cagey stuff. The crowd wants someone to let go.
@@ -648,6 +672,14 @@
 0 Both looking for the big one, neither finding the opening.
 0 {b} on the move, {a} following.
 0 The calm before the storm, maybe.
+0 They circle. Nobody wants to go first.
+0 Little feint there. Nothing behind it.
+0 {a} inches forward. And stops.
+0 Hands up, eyes locked. Waiting.
+0 Nothing doing for the moment.
+0 {b} gives a little ground. {a} takes it.
+0 It's gone very quiet in here.
+0 {a} is looking. Still looking.
 
 -- big
 2 Big shot from {a}!
@@ -659,11 +691,16 @@
 2 Ooh, the crowd felt that! {b} eats {shot}!
 2 {a} rocks {b} with {shot}!
 2 Oh my! {Shot} right on the button from {a}!
-2 {a} plants {shot} on {b}! The crowd erupts!
-2 Unbelievable! {Shot} from {a}!
 2 {a} uncorks {shot}! {b} is rattled!
 2 Crack! {a} with {shot}!
 2 Huge! {a} lands {shot} flush!
+2 Oh, what a shot!
+2 Whoa! {a} with {shot}!
+2 {Shot}! Right on the money!
+2 There it is! {a}! {Shot}!
+2 Ohh, {b} got caught!
+2 Oh, that landed! {Shot}!
+2 {b} walked right into that! {Shot}!
 
 -- combo
 2 {a} unloads! {N} shots, all landing!
@@ -675,10 +712,13 @@
 2 {a} strings {n} together! {b} covers up!
 1 Quick hands! {a} with a {n}-shot burst.
 2 A flurry! {N} from {a}!
-2 {a} empties the arsenal, {n} strikes landed!
 2 Lightning hands from {a}! {N} shots!
 1 Tidy little burst there, {n} from {a}.
 2 {a} is teeing off! {N} shots on {b}!
+2 One, two, and more! {a} is relentless!
+2 Look at the hands go! {a}!
+2 Still going! {N} in a row from {a}!
+2 {a} is all over {b}! {N} of them!
 
 -- land
 0 {a} lands {shot}.
@@ -693,6 +733,10 @@
 0 Good work from {a}, {shot} on the mark.
 0 {a} chips away with {shot}.
 0 {b} walks onto {shot}.
+0 {a}. {Shot}.
+0 Little one there from {a}.
+0 And again, {a}.
+0 {Shot}. {a} takes that all day.
 
 -- slip
 0 Lovely head movement! {a} slips the {kind}.
@@ -706,6 +750,9 @@
 0 {b} fires the {kind}, and {a} is long gone.
 1 What reflexes from {a}! {b} finds nothing!
 0 Whoosh! The {kind} sails right past {a}.
+1 Ooh, just missed! {a} slips it.
+0 Missed. {a} saw it.
+0 {a} leans back, and it's gone.
 
 -- whiff
 1 {a} swings and misses with the {kind}!
@@ -736,12 +783,14 @@
 0 Into the clinch they go.
 0 {a} grabs hold, and the referee is watching.
 0 They're tangled up in the clinch.
-0 {a} smothers the work.
 0 Clinch, and the referee wants them working.
 0 {a} holds on, {b} trying to break free.
 0 {a} wraps {b} up. Breather time.
 0 {a} hugs it out. Smart, or desperate?
 0 A bear hug from {a}! The referee is not impressed.
+0 Tied up. And… break.
+0 {a} grabs on. Everybody take a breath.
+0 They lean on each other for a second.
 
 -- clinch.long
 1 Long clinch, and the crowd is booing!
@@ -778,7 +827,9 @@
 2 {a} has {b} on the run!
 1 Listen to this crowd! {a} is taking every exchange!
 2 {a} senses it! The pressure is relentless!
-2 {a} owns this ring right now!
+2 Here comes {a}! Here comes {a}!
+2 Something's changed! {a} smells it!
+1 Hang on, this is turning. {a} is all over it.
 
 -- hurt
 2 {a} is hurt!
@@ -793,16 +844,20 @@
 2 {a} is holding on for dear life!
 2 That one shook {a} to the boots!
 2 Oh, that hurt! {a} is seeing stars!
+2 Wait, wait… {a} is hurt!
+2 Oh, {a} is hurt here!
+2 Hang on… {a} is wobbling!
+2 {a} doesn't know where the ropes are!
 
 -- stats
-0 Listen to this crowd! {La} landed for {a}, {lb} for {b}.
-0 Look at this pace! {a} on {la}, {b} on {lb}.
-0 Count them up: {la} for {a}, {lb} for {b}. Plenty to shout about!
-0 Here's the count! {a} has landed {la}, {b} {lb}.
-0 {a} on {la}, {b} on {lb}, and this crowd wants more!
-0 Strikes landed? {La} for {a}, {lb} for {b}. What a show!
-0 Still plenty of fight left! {La} for {a}, {lb} for {b}.
-0 This crowd is loving it! {La} strikes for {a}, {lb} for {b}.
+0 If anybody's counting, that's {la} landed for {a}, {lb} for {b}.
+0 {La} landed for {a} now. {Lb} for {b}.
+0 {La} to {lb}, that's the count. {a} has the busier hands.
+0 {La} shots in for {a}. {b} has {lb}.
+0 By our count, {a} has landed {la}. {b}, {lb}.
+0 That's {la} for {a}, and it feels like more.
+0 {a} with {la} landed. {b} back on {lb}.
+0 {La} for {a}, {lb} for {b}. And plenty more coming, I think.
 
 -- tenSecs
 1 Ten seconds left in the round!
@@ -813,6 +868,9 @@
 1 Ten seconds! Steal the round!
 1 Ten to go! Somebody make a statement!
 1 There's the clapper! Ten seconds!
+1 Ten seconds! Go on!
+1 Ten more seconds! Who wants it?
+1 There's ten seconds! Hands up!
 
 -- down
 3 Down goes {b}! {Shot} from {a}!
@@ -929,6 +987,8 @@
 2 {a} was down, and {a} wins it!
 2 Up off the floor to win! That's {a}!
 2 {a} refused to lose! Canvas to the win!
+2 {a} was done! And look at this!
+2 From the floor to this! {a}!
 
 -- verdict.dominant
 1 What a performance from {a}! {La} to {lb}!
@@ -937,6 +997,8 @@
 2 {a} made that look easy. {la} to {lb}!
 2 A masterclass from {a}!
 1 {a} ran the show from the opening bell.
+2 That was all {a}. All night!
+1 {a} didn't put a foot wrong.
 
 -- verdict.war
 2 What a war! {a} survives it!
@@ -944,7 +1006,10 @@
 2 A classic! {a} wins a back-and-forth battle.
 2 Fight of the night! {a} survives a slugfest!
 2 Give them both a raise! {a} wins!
-2 Down, up, down again! {a} wins the madness!
+2 Down, up, down again! {a} wins it!
+2 I need to sit down! What a fight!
+2 Both of them down! {a} walks out with it!
+2 What did we just watch? {a}!
 
 -- verdict
 1 Job done for {a}! {La} strikes landed!
@@ -953,6 +1018,8 @@
 2 {a} wins, and what a performance!
 2 Statement made! {a} wins!
 1 {a} does the business tonight!
+2 {a}! How about that!
+2 Take a bow, {a}!
 
 -- pick.ahead
 1 Your pick {p} is ahead on the numbers, {pl} landed to {ol}.
@@ -1135,6 +1202,10 @@
 0 Round {round} begins. Plenty still to fight for.
 0 The bell goes, round {round}.
 1 Round {round}. Let's see what the corners said.
+1 Round {round}. Off we go again.
+0 And here's round {round}.
+1 Up they get. Round {round}.
+1 Round {round}, then. Who blinks first?
 
 -- round.last
 2 The third and final round! This is where it's decided!
@@ -1147,6 +1218,8 @@
 2 Final round in the pit! Hearts and lungs now!
 1 The last round. The championship round.
 2 Here we go, the final round, and it's wide open!
+2 Last round! Leave nothing in the corner!
+2 Here it is! The last round!
 
 -- feel
 0 Both measuring the distance.
@@ -1158,9 +1231,15 @@
 0 {a} is controlling the distance here.
 0 This is a chess match at the moment.
 0 {b} is happy to counter. {a} has to lead.
-0 A tactical spell, lots of feints.
 0 {a} walking forward, {b} on the back foot.
 0 Both fighters looking for the counter.
+0 {a} takes a look. Thinks better of it.
+0 A half step in. A half step out.
+0 Quiet, this. Very quiet.
+0 {b} waits. {a} waits.
+0 Nothing doing for now.
+0 {a} is measuring. No hurry at all.
+0 They circle. The pit settles.
 
 -- big
 2 Good shot! {Shot} from {a}.
@@ -1168,7 +1247,6 @@
 2 {a} lands {shot}, and {b} felt that one!
 2 Beautiful! {Shot} from {a}, right down the middle!
 2 {a} times {b} with {shot}!
-2 That's a statement shot from {a}!
 2 {b} walked straight onto {shot}!
 2 Crisp! {Shot} from {a}, and the head snaps back!
 2 {a} sits down on {shot}!
@@ -1177,6 +1255,11 @@
 2 What a punch from {a}! {Shot}, perfectly timed!
 1 {Shot}! {a} has some pop in those gloves.
 2 Ooh! {b} will feel that one tomorrow. {Shot} from {a}!
+2 Oh, that's a peach! {a}!
+2 Oh, yes! {Shot} from {a}!
+2 Ohh! {b} was caught cold!
+2 There! {Shot}! That's the one {a} wanted!
+2 Oh, what a punch!
 
 -- combo
 1 {a} with a {n}-punch combination.
@@ -1190,7 +1273,8 @@
 2 Hands in bunches from {a}! {N} landed!
 1 {a} finishes with a flourish, {n} shots in all.
 1 That's sharp combination work from {a}, {n} landed.
-2 {a} doubles down! {N} shots, and {b} has no answer!
+2 And another! And another! {a}!
+1 And again, and again. Lovely from {a}.
 
 -- land
 0 {a} lands {shot}.
@@ -1202,9 +1286,12 @@
 0 {b} takes {shot}.
 0 Clean {kind} from {a}.
 0 {a} keeps it simple. {Shot}, and out.
-0 Point scored: {shot} from {a}.
 0 Neat work. {a} lands {shot} and moves.
 0 {a} touches {b} with {shot}.
+0 {a}. {Shot}. Good.
+0 {a} again.
+0 That got through. {a}.
+0 {Shot}, just enough on it.
 
 -- slip
 0 {a} slips the {kind}. Lovely head movement.
@@ -1252,6 +1339,9 @@
 0 {a} grabs and holds. The referee steps in.
 0 {a} ties up the arms. The referee waits.
 0 Chest to chest, {a} doing the holding.
+0 And they hold.
+0 Tied up. Break, says the referee.
+0 A little rest for both of them.
 
 -- clinch.long
 0 Too much holding, and the crowd lets them know.
@@ -1287,6 +1377,8 @@
 1 {a} is putting rounds in the bank here.
 2 {a} is walking {b} down! Hands flying!
 2 {a} has solved the puzzle! {b} is in trouble!
+2 It's turning! {a} has it now!
+1 There's a shift. {a} is walking forward now.
 
 -- hurt
 2 {a} is hurt!
@@ -1299,16 +1391,19 @@
 2 {a} is badly shaken! The referee is watching closely!
 2 The pit is up! {a} is trying to clear the head!
 2 Big trouble for {a}! {b} is pressing!
+2 Hold on… {a} is hurt!
+2 Oh, {a} didn't like that at all!
+2 Wait… the legs have gone! {a} is in trouble!
 
 -- stats
-0 Loud in the pit! {La} landed for {a}, {lb} for {b}.
-0 The judges will have noted this. {a} has landed {la}, {b} {lb}.
-0 The pit is loving this. {La} landed for {a}, {lb} for {b}.
-0 {a} on {la}, {b} on {lb}, and the pit wants more.
-0 On our count, {la} clean punches for {a}, {lb} for {b}.
-0 Listen to the pit! {a} has landed {la}, {b} {lb}.
-0 Plenty to talk about. {a} {la} landed, {b} {lb}.
-0 What a pace! {La} clean punches for {a}, {lb} for {b}.
+0 On our count, {la} clean punches for {a}. {Lb} for {b}.
+0 {La} landed for {a}, by my count. {b} has {lb}.
+0 {a}, {la}. {b}, {lb}. Clean punches only.
+0 That's {la} clean ones for {a} now, and {lb} for {b}.
+0 {La} to {lb} in clean punches. {a} is the busier of the two.
+0 I make it {la} for {a}, and {lb} for {b}.
+0 {a} has landed {la} by now. It hasn't gone unnoticed.
+0 {La} landed for {a}. {b} will want to better {lb}.
 
 -- tenSecs
 0 Ten seconds left in round {round}.
@@ -1317,6 +1412,11 @@
 0 Into the last ten seconds of the round.
 1 Ten seconds to go. Close the round strong.
 1 Ten seconds. The judges remember the last thing they see.
+0 Ten seconds.
+1 Ten to go in the round. Somebody take a chance.
+0 The clapper goes. Ten seconds.
+1 Last ten seconds of round {round}.
+0 Ten more seconds of this.
 
 -- down
 3 Down goes {b}! {Shot} from {a}!
@@ -1425,6 +1525,8 @@
 1 Off the sand to win. Heart from {a}.
 1 {a} weathered the storm and found the finish.
 2 From the floor to the knockout! Remarkable, {a}!
+1 Down, and then back. {a}.
+1 {a} was on the sand. Remember that?
 
 -- verdict.dominant
 1 A masterclass from {a}! {La} landed to {lb}.
@@ -1433,6 +1535,9 @@
 1 A dominant display from {a}.
 1 Clinical. {a} gave {b} nothing.
 1 {a} out-boxed {b} at every turn.
+1 That was {a}'s night, start to finish.
+1 All {a}, start to finish.
+1 {a} never looked in doubt.
 
 -- verdict.war
 2 Both down, and {a} came through!
@@ -1441,6 +1546,13 @@
 1 A proper slugfest, and {a} survived it.
 1 Toe to toe for three rounds. {a} prevails.
 2 What a fight! The pit salutes {a}!
+2 What a fight! Oh, what a fight!
+1 Both of them down, and {a} got up last.
+1 Somebody had to lose that. It wasn't {a}.
+1 That was a proper war.
+1 What a scrap that was.
+1 Somebody give them both a chair.
+1 I'm worn out just watching.
 
 -- verdict
 1 {a} gets the win, on {la} clean punches!
@@ -1449,6 +1561,9 @@
 1 Hands raised! The pit roars for {a}!
 1 {a} did the business tonight.
 1 Job done for {a}.
+1 Lovely work from {a}. Lovely.
+1 {a} will sleep well tonight.
+1 That's a big night for {a}.
 
 -- pick.ahead
 1 Your pick {p} is ahead on the punch stats, {pl} to {ol}.
@@ -1619,7 +1734,7 @@
 2 {Move}! {a} plants {b}!
 2 {a} with {move}! What a throw!
 2 Huge! {Move} from {a}!
-2 Timber! {b} hits the mat hard!
+2 Slammed! {b} hits the mat hard!
 2 {Move}! The whole ring shakes!
 2 Wow! {a} puts {b} on the mat!
 
@@ -2076,7 +2191,6 @@ a flying knee
 0 {a}, for me.
 0 {a}. No question.
 0 {a}, clearly. Cleaner work.
-0 It's {a}, {pbp}. Sharper, busier, cleaner.
 0 {a} has the edge. The work is just crisper.
 0 I like what {a} is doing. Patient, then explosive.
 0 {a}, no question. {b} needs to get busier.
@@ -2086,6 +2200,9 @@ a flying knee
 0 Right now? {a}. But one shot changes everything in here.
 0 {a}. {b} is being far too predictable.
 0 It's {a}'s fight at the moment. {b} has to open up.
+0 Hmm. {a}, but only just.
+0 I mean… {a}. It has to be {a}.
+0 Honestly? {a}. I didn't expect to say that.
 
 -- colour.read.level | needs: a, b, pbp | fires: booth: the answer to a throw: level
 0 Dead even.
@@ -2098,9 +2215,10 @@ a flying knee
 0 I can't split them yet, {pbp}.
 0 Even so far. This is anybody's fight.
 0 Razor thin. One exchange could tip it.
+0 Ask me in a minute, {pbp}.
+0 Oof. Don't make me pick yet.
 
 -- colour.lull | needs: a, b, pbp | fires: booth: a lull in the action (the analyst fills it)
-0 Both of them are being so patient right now.
 0 This is the chess part of the fight, {pbp}.
 0 One mistake could decide this, and they both know it.
 0 The crowd is getting restless. Somebody let go!
@@ -2108,12 +2226,16 @@ a flying knee
 0 Look at the breathing, {pbp}. Both are pacing themselves.
 0 Big respect between these two. Nobody is forcing it.
 0 Reading each other now. A staring contest with gloves on.
-0 The first clean shot here could swing everything.
+0 One clean shot here swings everything.
 0 Lots of looks, not much landing. That changes fast in here.
-0 Both corners are begging for more output.
-0 This is where conditioning starts to tell, {pbp}.
 0 I love this. Pure tension.
 0 Somebody is going to blink first.
+0 I like this. Nobody's panicking.
+0 Hear that? That's a crowd holding its breath.
+0 Okay. Somebody's planning something.
+0 Mm. {a} is thinking about it.
+0 See the feet, {pbp}? They keep creeping closer.
+0 I'd be a nervous wreck in there.
 
 -- colour.spec | needs: a, b, pbp, spec | fires: booth: a lull: {a}'s specialty (any the lines below don't cover)
 0 {a} brings the {spec} game tonight, {pbp}.
@@ -2183,6 +2305,9 @@ a flying knee
 0 Short, sharp, and flush.
 1 {b} needs to tighten up after that.
 1 That's a fight-changer if {a} follows up.
+1 Everybody heard that one!
+1 I felt that from here!
+1 Okay! Okay, {a}!
 
 -- colour.combo | needs: a, b, pbp | fires: booth: after a combination ({a} landed it)
 1 Beautiful hands!
@@ -2476,11 +2601,12 @@ a flying knee
 0 {a}, {pbp}. The cleaner work, the better feet.
 0 I'd give the edge to {a}. More accurate, more patient.
 0 {a} is boxing the better fight so far.
-0 {a} has been more effective. {b} needs to let the hands go.
 0 It's {a} on my card. Steady, sensible work.
 0 {a}. Simple as that. Better shot selection.
 0 {a} is in charge of the range, {pbp}.
 0 The better work is coming from {a}. Not by much.
+0 Hmm. {a}, by a whisker.
+0 {a}, I think. Ask me again in a minute.
 
 -- colour.read.level | needs: a, b, pbp | fires: booth: the answer to a throw: level
 0 Level, I'd say.
@@ -2499,13 +2625,15 @@ a flying knee
 0 Feet, feints, and patience. Proper boxing.
 0 The pit has gone quiet. Everyone's waiting.
 0 Neither wants to lead. That suits a counter-puncher.
-0 This is where the fitness work pays off.
 0 Lots of feinting, very little committing.
-0 Good discipline from both corners.
 0 They're reading each other now. Very cagey.
 0 One clean shot changes the shape of this fight.
 0 Fights like this are decided in the small moments.
-0 Both are working behind the guard, waiting.
+0 I rather like this, {pbp}. It's honest.
+0 Mm. {a} is waiting for a mistake.
+0 It's the quiet spells that worry the corners.
+0 Somebody has an idea in there. Not sure who.
+0 Watch the feet. The feet always tell it first.
 
 -- colour.spec | needs: a, b, pbp, spec | fires: booth: a lull: {a}'s specialty
 0 {a} brings the {spec} style, {pbp}. It shows.
@@ -2580,6 +2708,9 @@ a flying knee
 1 Brave from {a}. The question is what's left.
 1 {a} is up. The referee takes a long look.
 1 Good recovery. {a} needs to tie up and buy time.
+1 Up. Just.
+1 That took some doing.
+1 I didn't think {a} was getting up.
 
 -- colour.round.kd | needs: a, b, pbp | fires: booth: after a round's bell, the round {a}'s with a knockdown
 0 A ten-eight round for {a}, {pbp}. That knockdown is gold.
@@ -2635,6 +2766,8 @@ a flying knee
 0 {a} has everything going right at the moment.
 0 I like the way {a} is going. Very relaxed.
 0 {a} is setting it up nicely, but it's a long way home.
+0 Hmm. {a}. Ask me again later, though.
+0 {a}, I think. That's a lovely, easy action.
 
 -- colour.read.level | needs: a, b, pbp | fires: booth: the answer to a throw: the top two close
 0 Wide open, {pbp}.
@@ -2655,6 +2788,10 @@ a flying knee
 0 Lovely to watch. Nobody is wasting a stride.
 0 Who has the most left? That's the question now.
 0 All eyes on {a}, {pbp}. The one to catch.
+0 Look at those little legs go.
+0 Somebody back there has a plan, {pbp}. I'm sure of it.
+0 I love this part. Everybody thinking, nobody saying.
+0 Mm. I'd be saving something, if it were me.
 
 -- colour.early | needs: a, b, pbp | fires: booth: after the early pace call ({a} quickest away)
 0 Good start from {a}, {pbp}. Nicely away.
@@ -2778,3 +2915,226 @@ a flying knee
 1 {a} out-thinks people for a living.
 1 Technician, {pbp}. {a} wastes nothing.
 1 {a} fights like a chess player.
+
+# ======================================================================================
+# TWO PEOPLE IN A ROOM (v0.7.5): the gasp straight on a big moment (colour.gasp), a thought the
+# action cuts off (colour.cut, always ending on an ellipsis) and what's said about that
+# (colour.resume), and callbacks to something this booth really said earlier in the same show
+# (colour.back.*). {when} is "earlier on" (the same round) or "back in round one".
+# ======================================================================================
+== _new/chog-fight
+
+-- colour.gasp | needs: pbp | fires: booth: straight on a big shot, a slam, a flying move, a kick-out: the reaction before the thought (no names)
+1 Ohh!
+1 Oh my!
+1 Ooh!
+1 Whoa!
+1 Oh, wow!
+1 Oof!
+1 Oh, come on!
+1 Get out of here!
+1 Oh no, no, no!
+1 Hey now!
+1 Yes! Yes!
+1 Are we serious?
+1 No way!
+1 Oh, man!
+1 Ohh, that's nasty!
+1 What was that?
+
+-- colour.cut | needs: a, b, pbp | fires: booth: a thought the next piece of action lands on (the analyst never finishes it)
+0 The thing about {a} is…
+0 See, the problem for {b} is…
+0 What I'd love to see from {a} is…
+0 And the other thing, {pbp}, is…
+0 If I'm in that corner, I'm telling {a}…
+0 I was just about to say, {pbp}…
+0 There's a reason {a} keeps…
+0 If this carries on like this…
+0 I'll be honest, {pbp}, I think…
+0 Now, watch what {b} does with…
+0 I had a feeling that…
+
+-- colour.resume | needs: a, pbp | fires: booth: right after the action cut the analyst off ({a} did it)
+1 That! That's what I was getting at!
+1 And that's my point, {pbp}!
+1 Well… never mind, then!
+1 Forget what I was saying!
+1 I'll finish that thought later!
+1 So much for my point!
+1 {a} made the point for me!
+1 Rude! I was talking!
+1 Okay, that's better than what I had!
+
+-- colour.back.right | needs: a, b, pbp, when | fires: booth: a lull, long after the analyst read the fight as {a}'s, and it still is
+0 I said {a} {when}. I'm sticking with it.
+0 {a} was my answer {when}. Still is.
+0 Same answer as before, {pbp}. {a}.
+0 Nothing's changed my mind. It's still {a}.
+0 I liked {a} {when}. I like {a} even more now.
+0 Remember I said {a}? Yeah. Still {a}.
+0 I hate to say I told everybody. But… {a}.
+
+-- colour.back.wrong | needs: a, b, pbp, when | fires: booth: a lull, long after the analyst read the fight as {a}'s, and now it's {b}'s
+0 I said {a} {when}. I take it back, {pbp}.
+0 Remember when I said {a}? Let's never speak of it.
+0 Okay, I was wrong {when}. {b} has turned this around.
+0 I had {a} {when}. {b} clearly wasn't listening.
+0 So much for my read {when}. This is {b}'s fight now.
+0 I'll put my hand up. I said {a}, and {b} flipped it.
+
+-- colour.back.down | needs: a, b, pbp, when | fires: booth: a lull, long after {a} knocked {b} down
+0 I keep thinking about that knockdown {when}. {b} got up from that!
+0 {b} was on the floor {when}, {pbp}. And here we are.
+0 That knockdown {when} is still in the legs of {b}. Look.
+0 {a} is hunting for the same shot that did it {when}.
+0 Ever since that knockdown, {b} is a little more careful.
+0 {b} hasn't forgotten that knockdown. I haven't either.
+
+-- colour.back.near | needs: a, b, pbp, when | fires: booth: a lull, long after {a} kicked out at two
+0 I still can't believe {a} kicked out {when}.
+0 That kick-out {when}, {pbp}. I'm not over it.
+0 {b} thought it was done {when}. So did I!
+0 {a} should be in the showers by now. Two and a half, that was.
+0 How close was that kick-out {when}? My heart!
+
+-- colour.back.miss | needs: a, b, pbp, when | fires: booth: a lull, long after {a}'s flying move missed
+0 {a} is still feeling that crash {when}, {pbp}.
+0 {a} might think twice before taking off again.
+0 That big miss {when} cost {a}. It really did.
+0 I'm still wincing at that landing {when}. Poor {a}.
+0 {a} went flying {when} and found nobody. That stings for a while.
+
+-- colour.back.hurt | needs: a, b, pbp, when | fires: booth: a lull, long after {a} was hurt
+0 {a} was in real trouble {when}. Look now.
+0 I thought {a} was finished {when}. I did.
+0 {b} had {a} hurt {when}, {pbp}. That was the chance.
+0 {a} got through that bad spell {when}. That takes something.
+0 It nearly ended for {a} {when}. Nearly.
+
+-- colour.back.big | needs: a, b, pbp, when | fires: booth: a lull, long after a big shot from {a}
+0 {b} is still thinking about that shot {when}. I would be.
+0 That big shot {when}? {a} wants another one just like it.
+0 Ever since {a} landed that big one, {b} is standing further back.
+0 {a} keeps looking for the shot that landed {when}.
+0 My ears are still ringing from that shot {when}, {pbp}.
+
+== _new/moncock-fight
+
+-- colour.gasp | needs: pbp | fires: booth: straight on a big shot or a hurt: the reaction before the thought (no names)
+1 Ohh.
+1 Oh, lovely!
+1 Ooh.
+1 Oh, yes!
+1 My word!
+1 Goodness me!
+1 Oh dear.
+1 Oh, that's good!
+1 Hello!
+1 Oh, I say!
+1 Ouch.
+1 Oof.
+1 Oh, that's nasty!
+1 There it is!
+1 Blimey!
+
+-- colour.cut | needs: a, b, pbp | fires: booth: a thought the next piece of action lands on (the analyst never finishes it)
+0 What I like about {a} is…
+0 The trouble for {b} is…
+0 If I were in that corner, I'd…
+0 And the thing with {a}, {pbp}, is…
+0 I was about to say, {pbp}…
+0 There's a reason {b} keeps…
+0 I do wonder whether {a}…
+0 The question now is whether…
+
+-- colour.resume | needs: a, pbp | fires: booth: right after the action cut the analyst off ({a} did it)
+0 Well. That was my point.
+0 Never mind. {a} said it better.
+0 I'll come back to that, {pbp}.
+0 As I was saying…
+0 Yes, well. That.
+0 And there goes my train of thought.
+
+-- colour.back.right | needs: a, b, pbp, when | fires: booth: a lull, long after the analyst read the fight as {a}'s, and it still is
+0 I had {a} {when}, {pbp}. Nothing's changed.
+0 Same answer as before. {a}.
+0 I liked {a} {when}, and I like {a} now.
+0 Still {a} for me. I'm not moving.
+0 {a}, as I said {when}. Steady as anything.
+
+-- colour.back.wrong | needs: a, b, pbp, when | fires: booth: a lull, long after the analyst read the fight as {a}'s, and now it's {b}'s
+0 I had {a} {when}. I'll take that back.
+0 I said {a}, didn't I? Well. {b} had other ideas.
+0 Credit to {b}. I had this going the other way {when}.
+0 I may have spoken too soon {when}, {pbp}. It's {b} now.
+0 So much for my card. {b} has turned it.
+
+-- colour.back.down | needs: a, b, pbp, when | fires: booth: a lull, long after {a} knocked {b} down
+0 {b} was on the sand {when}. That takes some getting over.
+0 That knockdown {when} is still in those legs, {pbp}.
+0 {a} is looking for the same punch again. The one from before.
+0 Since the knockdown, {b} hasn't stood quite so tall.
+0 I keep coming back to that knockdown {when}.
+
+-- colour.back.hurt | needs: a, b, pbp, when | fires: booth: a lull, long after {a} was hurt
+0 {a} was hurt {when}, {pbp}. Hides it well.
+0 I thought {a} was going {when}. I really did.
+0 {b} had the chance {when}. It may not come twice.
+0 {a} nearly didn't make it past that spell {when}.
+0 That was a bad moment for {a} {when}. Well survived.
+
+-- colour.back.big | needs: a, b, pbp, when | fires: booth: a lull, long after a big shot from {a}
+0 That punch {when} is still on the mind of {b}.
+0 {a} would love another like the one {when}.
+0 {b} is a touch wary now. That big one did it.
+0 I'm still thinking about that punch {when}, {pbp}. Lovely thing.
+0 Since that big punch, {b} has been half a step further away.
+
+== _new/molandak-race
+
+-- colour.gasp | needs: pbp | fires: booth: straight on a lead change, a run from the back, a surge, before the final turn (no names)
+1 Oh, hello!
+1 Ooh!
+1 Oh, wow!
+1 Whoa!
+1 Oh, look out!
+1 Ohh, I like that!
+1 Oh my!
+1 Well, well!
+1 Here we go!
+1 Oh, yes!
+1 Look at that!
+1 Goodness!
+
+-- colour.cut | needs: a, b, pbp | fires: booth: a thought the next piece of action lands on, before the final turn (the analyst never finishes it)
+0 The thing about {a} is…
+0 What I'd be worried about is…
+0 I was just going to say, {pbp}…
+0 If I'm {b}, I'm thinking…
+0 Now, the one I'm watching is…
+0 It's all about who can…
+0 There's something about {b} that…
+0 I do have a feeling, {pbp}, that…
+
+-- colour.resume | needs: a, pbp | fires: booth: right after the race cut the analyst off ({a} did it)
+1 Well, that! That's what I meant!
+1 Never mind me!
+1 And {a} says it for me!
+1 I'll finish that one later!
+1 Yes! Exactly that, {pbp}!
+1 Forget I spoke!
+
+-- colour.back.led | needs: a, b, pbp | fires: booth: a lull: {a} led early and isn't in front any more ({b} leads)
+0 Funny, {pbp}. {a} looked so good early on.
+0 {a} had this all to do at the front early. Not anymore.
+0 I did like {a} at the start. Now I'm not so sure.
+0 All that early speed from {a}, and it's {b} up there now.
+0 {a} blazed away early. That costs something.
+
+-- colour.back.move | needs: a, b, pbp | fires: booth: a lull: {a} came from the back earlier and has kept its place in the front half
+0 {a} was nowhere a while ago, {pbp}. Now look.
+0 I haven't forgotten that run from {a}. It isn't done yet.
+0 Remember {a} at the back? Me neither.
+0 That move from {a} is holding up nicely.
+0 {a} came through all that traffic, and still looks fresh.

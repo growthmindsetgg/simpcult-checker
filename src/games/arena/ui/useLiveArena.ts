@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSession } from "@/lib/useSession";
-import { GUEST_TRIAL, finishGuestRound, guestPhase, guestStore, stakeRefusal } from "../../shared/guest";
+import { finishGuestRound, guestPhase, guestStoreOf, stakeRefusal } from "../../shared/guest";
 import { useGuest } from "../../shared/useGuest";
 import { guestLiveBet, guestLiveCancel, guestLiveMine, guestLiveMissed, guestLiveOutcome, guestLiveSettle, liveGuestId } from "./guestLive";
 import { DEFAULT_BET } from "../config";
@@ -142,7 +142,9 @@ export function useLiveArena(game: LiveGame) {
    * guest try stored, /me waits until the session is known, and a signed-in session always gets
    * today's flow. Demo mode (?demo=1, dev and previews) is its own path, untouched.
    */
-  const guest = useGuest();
+  const guest = useGuest(game);
+  /** this game's guest seat (each game has its own tries) */
+  const guestStore = guestStoreOf(game);
   const demo = useSyncExternalStore(demoSnapshot.subscribe, demoSnapshot.get, demoSnapshot.server);
   const guestOn = !demo && guest.session !== null && sessionAddr === null;
   /** a guest try is stored but the session isn't known yet: nothing is asked of /me until it is */
@@ -150,7 +152,7 @@ export function useLiveArena(game: LiveGame) {
   /** loadMine held /me back for a stored guest try while the session was unknown: ask once it's known */
   const heldMe = useRef(false);
   /** the same test inside callbacks, read fresh (storage and the session as they are now) */
-  const guestNow = useCallback(() => !demoOn() && guestStore.get() !== null && sessionRef.current === null, []);
+  const guestNow = useCallback(() => !demoOn() && guestStore.get() !== null && sessionRef.current === null, [guestStore]);
   const guestMine = useMemo(() => (guestOn ? guestLiveMine(guest.session, game, 0) : null), [guestOn, guest.session, game]);
   const mine = guestOn ? guestMine : serverMine;
   const guestName = guest.session?.name ?? null;
@@ -178,6 +180,13 @@ export function useLiveArena(game: LiveGame) {
       return !m;
     });
   }, []);
+
+  // "cancelled. 50 back." is news for a moment, not for the whole show
+  useEffect(() => {
+    if (!message?.startsWith("cancelled.")) return;
+    const id = window.setTimeout(() => setMessage((m) => (m === message ? null : m)), 5_000);
+    return () => window.clearTimeout(id);
+  }, [message]);
 
   /* ── the public round ── */
   const loadPublic = useCallback(async (key: string) => {
@@ -234,7 +243,7 @@ export function useLiveArena(game: LiveGame) {
       setSignedIn(false);
       setMine(null);
     }
-  }, [serverNow]);
+  }, [serverNow, guestStore]);
 
   // the session the 401 memo compares with (set before the first /me below runs)
   useEffect(() => {
@@ -391,7 +400,7 @@ export function useLiveArena(game: LiveGame) {
       const on = myBets.filter((b) => b.pick === p && HOLDING.has(b.status)).reduce((a, b) => a + b.stake, 0);
       if (on + amount > LIVE_BETS.maxPerPick) return `that's over ${LIVE_BETS.maxPerPick.toLocaleString()} on one pick (you have ${on.toLocaleString()} on it).`;
       if (myBets.length >= LIVE_BETS.maxStakes) return "that's the most bets you can place on one round.";
-      // a guest: one round of one game, and never more than the pretend points left
+      // a guest: a try to play, and never more than the pretend points left
       if (guestOn && slot) return stakeRefusal(guest.session, slot.game, liveGuestId(slot.slot), amount);
       return null;
     },
@@ -518,7 +527,7 @@ export function useLiveArena(game: LiveGame) {
     setMessage(null);
     if (guestNow()) {
       // a guest's pretend stake: written to this browser's storage, never sent. The write re-reads
-      // storage and re-checks the rules, so a try used meanwhile (another tab, another game) refuses it
+      // storage and re-checks the rules
       const r = guestStore.update((s) => guestLiveBet(s, pub, sent, stake, t, clock.offset));
       setPlacing(false);
       if (r.ok) done();
@@ -580,7 +589,7 @@ export function useLiveArena(game: LiveGame) {
     }
     // reconcile with what the server actually holds
     await loadMine();
-  }, [pub, placing, pick, stake, limitFor, serverNow, loadMine, loadPublic, guestNow]);
+  }, [pub, placing, pick, stake, limitFor, serverNow, loadMine, loadPublic, guestNow, guestStore]);
 
   /** take back one stake (inside its 5 s): the points come straight back */
   const cancel = useCallback(
@@ -650,7 +659,7 @@ export function useLiveArena(game: LiveGame) {
       }
       await loadMine();
     },
-    [pub, cancelling, cancelLeft, loadMine, loadPublic, guestNow],
+    [pub, cancelling, cancelLeft, loadMine, loadPublic, guestNow, guestStore],
   );
 
   /* ── v0.6: the fight power boost (live/boost.ts) ──
@@ -841,20 +850,20 @@ export function useLiveArena(game: LiveGame) {
     if (!o) return;
     const at = Date.now();
     guestStore.update((s) => (o === "missed" ? guestLiveMissed(s, game, at) : guestLiveSettle(s, game, o.slot, o.lineup, o.winner, at)));
-  }, [guestOn, guest.session, game, pub, phase]);
+  }, [guestOn, guest.session, game, pub, phase, guestStore]);
   const guestPh = guestPhase(guest.session);
   const guestRound = guest.session?.round;
-  /** this room's guest round: the one on now (null: none, or it's elsewhere) */
+  /** this room's guest round is the one on now */
   const guestHere = !!guestRound && guestRound.game === game && !!slot && guestRound.id === liveGuestId(slot.slot);
   /** the guest's result is on screen here right now */
   const guestResultHere = guestOn && guestPh === "settled" && guestHere && phase === "result";
-  // the result has been on screen: the try is used (shown here, it stays up a moment first; a result
-  // settled from the round before, or one this room isn't showing, is on the locked card itself)
+  // the try is over once its result has left the screen: shown here, it stays up until the next round
+  // opens; one settled from the round before ends at once
   useEffect(() => {
-    if (!guestOn || guestPh !== "settled") return;
-    const id = window.setTimeout(() => guestStore.update((s) => finishGuestRound(s, Date.now())), guestResultHere ? GUEST_TRIAL.resultHoldMs : 0);
+    if (!guestOn || guestPh !== "settled" || guestResultHere) return;
+    const id = window.setTimeout(() => guestStore.update((s) => finishGuestRound(s, Date.now())), 0);
     return () => window.clearTimeout(id);
-  }, [guestOn, guestPh, guestResultHere]);
+  }, [guestOn, guestPh, guestResultHere, guestStore]);
 
   /* who's in the room: everyone's bets as they arrive, one row per bettor and pick */
   const bettors = useMemo(() => {
@@ -884,9 +893,7 @@ export function useLiveArena(game: LiveGame) {
       phase: guestPh,
       /** a stake can go on this round (no round yet, or this one's under way) */
       canPlay: guestOn && (guestPh === "ready" || (guestPh === "playing" && guestHere)),
-      /** the try is under way on another game's round (or an earlier one of this game's, settling) */
-      elsewhere: guestOn && guestPh === "playing" && !guestHere,
-      /** the result is up here, the try about to lock */
+      /** the result is up here */
       resultHere: guestResultHere,
     }),
     [guestOn, guestHold, guest.session, guestPh, guestHere, guestResultHere],

@@ -43,10 +43,73 @@ export type Commentator = {
 export type Crew = { readonly pbp: Commentator; readonly colour: Commentator };
 
 export const COMMENTARY = {
-  /** speaking-time estimate (ms) for a line: base + per word + pauses; tuned against the browser's English voices at the rates in speech.ts */
-  speech: { baseMs: 260, wordMs: 300, commaMs: 110, stopMs: 220, ellipsisMs: 300 },
-  /** breath between two lines (ms, real time) */
-  gapMs: 280,
+  /**
+   * speaking-time estimate (ms) for a line at delivery.ts's refRate: base + per word + pauses. Fitted
+   * (v0.7.5) to 147 lines timed on Edge's Andrew and Ava and Chrome's Google UK Male and US English:
+   * a stop is worth about 300 ms and a comma 250, two to three times what was assumed before.
+   */
+  speech: { baseMs: 440, wordMs: 245, commaMs: 240, stopMs: 310, ellipsisMs: 250 },
+  /** the least silence between any two lines (ms, real time): a quick hand-off. How much there really is: `rhythm` */
+  gapMs: 100,
+  /**
+   * THE RHYTHM (v0.7.5): silence is part of the call. People don't talk at a metronome: they jump in
+   * on a big shot, let the crowd have a knockdown, and leave a lull alone. Every silence is drawn from
+   * a range by the moment (from the show's seed, so everyone hears the same show); before this, a
+   * reply always came exactly 280 ms after the line it answered, and two thirds of a show was talk.
+   * All in real ms, [least, most].
+   */
+  rhythm: {
+    /**
+     * the silence a line needs around it, by how much it matters (its slot's priority): the big
+     * calls go in at their moment; the run of play has room to breathe; chatter (the feel-out, the
+     * stats, a slip, the running order) only goes into a real lull, never squeezed between two calls
+     */
+    air: {
+      big: [160, 420],
+      /** the show's own ritual (the count, the cover, the cards, the photo and its verdict): on its beat, whatever was said before */
+      ritual: [0, 180],
+      play: [380, 1150],
+      chat: [900, 2700],
+    },
+    /** slots at or above this priority are "big", at or below `chatAt` "chat", the rest "play" */
+    bigAt: 7,
+    chatAt: 3,
+    /** low-priority kinds that are still part of the action or the show's furniture: spaced as play */
+    playKinds: ["tenSecs", "card", "stuffed", "taunt", "bunch"] as readonly string[],
+    ritualKinds: ["count", "up", "cover", "climb", "nearFall", "distance", "judges", "scorecard", "suspense", "photo", "result", "pick"] as readonly string[],
+    /** the crowd's beat after a line, by its intensity, before anything that isn't hot itself: a big call is left alone */
+    crowd: [[0, 0], [0, 300], [500, 1100], [900, 1700]],
+    /** nobody but a big call speaks this close to the finish (the KO, the three, the line) */
+    hushMs: 650,
+    /** how long after a blow lands its call may start: nobody reacts on the same frame every time */
+    lagMs: [0, 220],
+    /** after the winner (or the line) is called: the crowd's moment before the replay and the verdict */
+    afterResult: [700, 1500],
+    /** the same after the line: the race is over sooner, and the placings still have to be read */
+    afterLine: [450, 1000],
+    /** the analyst: straight in on a big moment ("Ohh!"), or after a normal beat */
+    react: { quickShare: 0.6, quick: [0, 160], normal: [380, 1200], roomMs: 2600 },
+    /** a second thought after an "Ohh!": the moment lands first */
+    afterThought: [650, 1500],
+    /** the answer to the play-by-play's question: some answers come straight back, some need a think */
+    answer: [140, 780],
+    /** a lull is left alone this long before anyone speaks into it (room allowing) */
+    lull: [900, 2200],
+    /** ... and leaves at least this much of it to say something in */
+    lullTalkMs: 2900,
+    /** a silence this long is dead air, not a breath: the analyst may speak into it sooner after the last time */
+    deadAirMs: 5600,
+    /** silence after the analyst before a calm line (before a surge or a peak: booth.clearMs) */
+    afterAnalyst: [250, 900],
+    /** the share of silences before the next piece of action in which the analyst starts a thought and gets cut off by it */
+    cutShare: 0.45,
+    /** at most this many cut-off thoughts a show (a trick heard three times is a trick) */
+    maxCuts: { race: 1, fightNight: 2, boxing: 1, walkout: 0 },
+    /** the share of lulls given to a callback (a moment from earlier in this show), when there is one */
+    callbackShare: 0.6,
+    /** a moment is old enough to be called back to after this long (ms, show clock) */
+    callbackAfterMs: 14_000,
+  },
   /** the longest a line may be once filled in (characters): the ticker's two lines on a phone; a longer one is not dealt */
   maxChars: 100,
   /** a line may still be running this long after the show ends (ms); the voice is cut at end + resultTailMs + 500 */
@@ -58,7 +121,7 @@ export const COMMENTARY = {
   resultTailMs: 3500,
   /** the same kind of line no closer than this (ms, show clock); kinds not listed: no limit */
   kindGapMs: {
-    order: 7000,
+    order: 8000,
     gap: 6000,
     closing: 7000,
     bunch: 14000,
@@ -68,9 +131,9 @@ export const COMMENTARY = {
     control: 12000,
     defence: 9000,
     land: 5000,
-    clinch: 6000,
-    feel: 7000,
-    stats: 14000,
+    clinch: 7000,
+    feel: 9000,
+    stats: 24000,
     taunt: 6000,
     jab: 15000,
     // Chog Fight v3
@@ -150,15 +213,15 @@ export const COMMENTARY = {
     /** silence (ms, real time) a colour line leaves before a surge or a peak: the analyst never runs into the big call */
     clearMs: 800,
     /** a colour reaction no sooner than this after the last colour line (ms, show clock) */
-    reactGapMs: 4500,
+    reactGapMs: 5000,
     /** a colour line in a lull (or the play-by-play handing over) no sooner than this after the last colour line */
-    lullGapMs: 9000,
+    lullGapMs: 5500,
     /** a lull needs this much silence (ms, real time) before a lull line is worth it */
-    lullRoomMs: 2600,
-    /** a lull line waits this long (ms, real time) after the line before it, room allowing: the moment breathes first */
-    lullDelayMs: 500,
+    lullRoomMs: 3300,
     /** the share of reactions taken (the rest left as silence: the analyst doesn't talk after every shot) */
-    reactShare: 0.7,
+    reactShare: 0.62,
+    /** after an "Ohh!", the share that get the thought behind it too (the rest: that said it all) */
+    afterGaspShare: 0.45,
     /** the share of lulls given to a hand-over (the play-by-play asks, the analyst answers) when there's room for both */
     throwShare: 0.4,
     /** the share of the analyst's own answering lines (the card, the stats) the play-by-play hands over to, room allowing */
@@ -327,6 +390,12 @@ export const COMMENTARY = {
       "colour.gap": 0,
       "colour.surge": 1,
       "colour.fade": 0,
+      // two people in a room (v0.7.5): the gasp, the thought cut off, and what was said about it, callbacks
+      "colour.gasp": 1,
+      "colour.cut": 0,
+      "colour.resume": 1,
+      "colour.back.led": 0,
+      "colour.back.move": 0,
     } as HeatTable,
     /**
      * Chog Fight (fight night). Phases: [round one, the middle round, the last round]: late
@@ -448,6 +517,17 @@ export const COMMENTARY = {
       "colour.land": 0,
       "colour.defence": 0,
       "colour.clock": 1,
+      // two people in a room (v0.7.5): the gasp, the thought cut off, and what was said about it, callbacks
+      "colour.gasp": 1,
+      "colour.cut": 0,
+      "colour.resume": 1,
+      "colour.back.right": 0,
+      "colour.back.wrong": 0,
+      "colour.back.down": 0,
+      "colour.back.near": 0,
+      "colour.back.miss": 0,
+      "colour.back.hurt": 0,
+      "colour.back.big": 0,
     } as HeatTable,
     /**
      * Moncock Fight (the boxing booth): calmer at 0 and 1 so the peaks land harder. As Chog's
@@ -532,6 +612,15 @@ export const COMMENTARY = {
       "colour.land": 0,
       "colour.defence": 0,
       "colour.clock": 0,
+      // two people in a room (v0.7.5): the gasp, the thought cut off, and what was said about it, callbacks
+      "colour.gasp": 1,
+      "colour.cut": 0,
+      "colour.resume": 0,
+      "colour.back.right": 0,
+      "colour.back.wrong": 0,
+      "colour.back.down": 0,
+      "colour.back.hurt": 0,
+      "colour.back.big": 0,
     } as HeatTable,
     /** Chog Fight's ring walks: hype, not climax (3 is saved for the fight) */
     walkout: {

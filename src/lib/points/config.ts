@@ -228,12 +228,18 @@ export const POINTS_CONFIG = {
    *          the reward table). Expected units = yesterday's units in this
    *          season (day 1: `priorUnits`), never below `minUnits`, both
    *          quoted at season-1 value and halved each season.
-   *   Once instant payouts reach instantFraction of the allowance, actions
-   *   pay 1 point instantly; their weight still counts for the close.
+   *   Once instant payouts reach instantFraction of the allowance, actions pay
+   *   `slowShare` of that for the rest of the day; their full weight still
+   *   counts for the close.
    */
   pace: {
     instantFraction: 0.25,
-    /** no wallet's day total (instant + day share) may exceed this share of the day's allowance; the excess rolls forward */
+    /** past instantFraction of the day's allowance, an action pays this share of its usual instant amount (it was a flat 1 point until 2026-12-23) */
+    slowShare: 0.25,
+    /**
+     * the day share tops no wallet up past this share of the day's allowance (instant payouts included); the excess
+     * rolls forward. Instant payouts themselves are never cut by it (2026-12-23: they were, down to 1 point an action)
+     */
     walletCapShare: 0.05,
     priorUnits: { active: 5_000_000, card: 700_000, amu: 700_000 } as Record<string, number>,
     minUnits: { active: 60_000, card: 35_000, amu: 35_000 } as Record<string, number>,

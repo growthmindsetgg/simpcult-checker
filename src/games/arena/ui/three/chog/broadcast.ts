@@ -9,21 +9,21 @@
  *  - the result: "WINNER · by KO · R3 1:47".
  *
  * Chog Fight v3 (script v5) adds: the break's countdown to the bell (until the next round's card),
- * a decision's "TO THE JUDGES" and the three cards read one at a time (high–low, no corner: who
- * they are for is only said at the raise), "SPLIT / UNANIMOUS DECISION" for the suspense, the pin
- * replay's tag, and the method on the winner card ("BY PIN · R2 1:12", "SPLIT DECISION · 29-28
- * 28-29 30-27": timeline.methodOf). The winner card only ever comes from the official end (v3.shown).
+ * a decision's "TO THE JUDGES" and the three cards read one at a time (each score with its corner, "28 RED – 29 BLUE",
+ * the higher one in its corner's colour), "SPLIT / UNANIMOUS DECISION" for the suspense, the pin
+ * replay's tag, and the method on the winner card ("BY PIN · R2 1:12", "RED BY SPLIT DECISION ·
+ * 29-28 28-29 30-27": timeline.methodOf). The winner card only ever comes from the official end (v3.shown).
  *
  * Only what the lineup and the script say is shown: no invented records. Pure in the show clock
  * (the PreFrame / FightFrame); each plate redraws only when its text changes.
  */
 import { Group, type PerspectiveCamera } from "three";
-import { FIGHT, FIGHT_V3, methodOf, type FightFrame, type FightPlan } from "../../timeline";
+import { FIGHT, FIGHT_V3, cardLabel, methodOf, type FightFrame, type FightPlan } from "../../timeline";
 import { billing } from "./billing";
 import { Plate, brassText, plainText } from "../fight/overlay";
 import { CORNER } from "../looks";
 import { AWARD } from "./ringside";
-import { V3_ROUND_LINE, breakCountdown, cardText, shown } from "./v3";
+import { V3_ROUND_LINE, breakCountdown, shown } from "./v3";
 import type { PreFrame } from "./entrance";
 
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -70,15 +70,22 @@ function plate(c: CanvasRenderingContext2D, w: number, h: number, left: string, 
   c.fillRect(0, h * 0.955, w * 0.97, h * 0.045);
 }
 
+/** the winner card's words: the method line is as big as its length allows (a decision's names three cards) */
+function winnerCard(c: CanvasRenderingContext2D, w: number, h: number, side: number, name: string, how: string) {
+  plainText(c, "WINNER", w / 2, h * 0.18, h * 0.13, side === 0 ? "#ff8a95" : "#8db4ff", 900, 0);
+  brassText(c, name, w / 2, h * 0.47, Math.min(h * 0.32, (w * 1.45) / Math.max(5, name.length)));
+  plainText(c, how, w / 2, h * 0.8, Math.min(h * 0.17, (w * 1.95) / Math.max(10, how.length)), "#fff1d6", 900, 0.1);
+}
+
 export class ChogBroadcast {
   group = new Group();
   private third = new Plate(1024, 200, 8);
   private tape = new Plate(1024, 620, 9);
   private round = new Plate(1024, 300, 10);
-  private winner = new Plate(1024, 400, 11);
+  private winner = new Plate(1024, 360, 11);
   /** v3: the break's countdown, the judges' cards, the pin replay's tag */
   private count = new Plate(512, 256, 10);
-  private judges = new Plate(1024, 560, 10);
+  private judges = new Plate(1024, 440, 10);
   private tag = new Plate(512, 128, 12);
   private all = [this.third, this.tape, this.round, this.winner, this.count, this.judges, this.tag];
 
@@ -180,12 +187,10 @@ export class ChogBroadcast {
       const how = plan.v3 ? `BY ${methodOf(plan.script) ?? `KO · R${r}`}` : `BY KO · R${r} ${mmss(at)}`;
       this.winner.draw(`win${name}${how}${w}`, (c, cw, ch) => {
         plate(c, cw, ch, CORNER[w], CORNER[w]);
-        plainText(c, "WINNER", cw / 2, ch * 0.2, ch * 0.11, w === 0 ? "#ff8a95" : "#8db4ff", 900, 0);
-        brassText(c, name, cw / 2, ch * 0.5, Math.min(ch * 0.27, (cw * 1.45) / Math.max(5, name.length)));
-        plainText(c, how, cw / 2, ch * 0.8, ch * 0.09, "#fff1d6", 900, 0.12);
+        winnerCard(c, cw, ch, w, name, how);
       });
       const t = (f.koMs - AWARD.resultMs) / 500;
-      this.winner.show(clamp01(t * 1.5), 0, 0.62, fit(1.2) * (0.85 + 0.15 * (reduced ? 1 : outBack(t))), H);
+      this.winner.show(clamp01(t * 1.5), 0, 0.65, fit(1.6) * (0.85 + 0.15 * (reduced ? 1 : outBack(t))), H);
     }
   }
 
@@ -223,30 +228,40 @@ export class ChogBroadcast {
       this.tag.show(blink * clamp01(o.t * 8), -Math.min(1.3, aspect * 0.95) + 0.36, 0.86, fit(0.62), H);
     }
 
-    /* a decision: to the judges, the cards one at a time, the suspense (no corner until the raise) */
+    /* a decision: to the judges, the cards one at a time with their corners, the suspense */
     const D = FIGHT_V3.decision;
     if (o.kind === "decision" && (o.phase === "cards" || o.phase === "suspense") && plan.end.how === "decision") {
       const cards = plan.end.cards;
       const shownCards = o.cardsShown;
       const sus = o.phase === "suspense";
-      const verdict = sus ? `AND THE WINNER, BY ${o.split ? "SPLIT" : "UNANIMOUS"} DECISION…` : "";
-      const lines = cards.slice(0, shownCards).map((c, k) => `JUDGE ${k + 1}    ${cardText(c)}`);
-      this.judges.draw(`judges${lines.join("|")}${verdict}`, (c, w, h) => {
+      const verdict = sus ? `BY ${o.split ? "SPLIT" : "UNANIMOUS"} DECISION…` : "";
+      const read = cards.slice(0, shownCards);
+      this.judges.draw(`judges${read.map(cardLabel).join("|")}${verdict}`, (c, w, h) => {
         plate(c, w, h, CORNER[0], CORNER[1]);
-        brassText(c, "TO THE JUDGES", w / 2, h * 0.13, h * 0.1);
-        lines.forEach((ln, k) => {
-          const y = h * (0.32 + k * 0.16);
-          c.fillStyle = k % 2 ? "rgba(255,255,255,0.04)" : "rgba(255,255,255,0.08)";
-          c.fillRect(w * 0.08, y - h * 0.065, w * 0.84, h * 0.13);
-          plainText(c, ln, w / 2, y, h * 0.085, "#fff1d6", 900, 0.1);
+        if (verdict) plainText(c, verdict, w / 2, h * 0.14, h * 0.13, "#ff8cd0", 900, 0.08);
+        else brassText(c, "TO THE JUDGES", w / 2, h * 0.14, h * 0.13);
+        read.forEach((card, k) => {
+          const y = h * (0.35 + k * 0.235);
+          const up = card[0] > card[1] ? 0 : card[1] > card[0] ? 1 : null;
+          c.fillStyle = "rgba(255,255,255,0.07)";
+          c.fillRect(w * 0.05, y - h * 0.105, w * 0.9, h * 0.21);
+          // the higher score sits on its corner's colour
+          if (up !== null) {
+            c.fillStyle = CORNER[up];
+            c.fillRect(w * (up ? 0.65 : 0.235), y - h * 0.105, w * 0.3, h * 0.21);
+          }
+          plainText(c, `JUDGE ${k + 1}`, w * 0.142, y, h * 0.085, "#ffd9a0", 800, 0.06);
+          plainText(c, `${card[0]} RED`, w * 0.385, y, h * 0.18, up === 0 ? "#ffffff" : "#ff9aa4", 900, 0.1);
+          plainText(c, "–", w * 0.593, y, h * 0.18, "#fff1d6", 900, 0.1);
+          plainText(c, `${card[1]} BLUE`, w * 0.8, y, h * 0.18, up === 1 ? "#ffffff" : "#9dbdff", 900, 0.1);
         });
-        if (verdict) plainText(c, verdict, w / 2, h * 0.84, h * 0.06, "#ff8cd0", 900, 0.08);
       });
       const into = f.koMs - D.cardsAt;
       const pop = reduced ? 1 : 0.9 + 0.1 * outBack(into / 400);
       // fades as the lights go down for the last beat of the suspense
       const a = clamp01(into / 250) * (1 - (sus ? 0.25 * o.t : 0));
-      this.judges.show(a, 0, 0.5, fit(1.05) * pop, H);
+      // low in the frame: the three faces above it are the suspense
+      this.judges.show(a, 0, -0.52, fit(1.85) * pop, H);
     }
 
     /* the winner card: only from the official end (a pin's celebration, a decision's raise) */
@@ -258,12 +273,10 @@ export class ChogBroadcast {
       const name = info.names[w].toUpperCase();
       this.winner.draw(`win${name}${how}${w}`, (c, cw, ch) => {
         plate(c, cw, ch, CORNER[w], CORNER[w]);
-        plainText(c, "WINNER", cw / 2, ch * 0.2, ch * 0.11, w === 0 ? "#ff8a95" : "#8db4ff", 900, 0);
-        brassText(c, name, cw / 2, ch * 0.5, Math.min(ch * 0.27, (cw * 1.45) / Math.max(5, name.length)));
-        plainText(c, how, cw / 2, ch * 0.8, Math.min(ch * 0.09, (cw * 1.7) / Math.max(10, how.length)), "#fff1d6", 900, 0.1);
+        winnerCard(c, cw, ch, w, name, how);
       });
       const t = at / 500;
-      this.winner.show(clamp01(t * 1.5), 0, 0.62, fit(1.2) * (0.85 + 0.15 * (reduced ? 1 : outBack(t))), H);
+      this.winner.show(clamp01(t * 1.5), 0, 0.65, fit(1.6) * (0.85 + 0.15 * (reduced ? 1 : outBack(t))), H);
     }
   }
 

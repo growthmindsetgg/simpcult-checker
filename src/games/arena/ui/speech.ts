@@ -21,14 +21,23 @@
  * - A surge or a peak is said in beats (one utterance each: "And here comes…" then "Comet!", the
  *   second faster, higher and louder), a peak after a held breath. One generation counter per line
  *   guards every beat, pause and watchdog, so a cut-off line never says another word.
+ * - What the engine is given is delivery.ts's `forSpeech` (numbers and noises as words, no symbols;
+ *   the ticker keeps the written line) in `voicingFor`'s voicing: inside the range where that class
+ *   of voice still sounds natural, and never twice the same. The time each voice takes to start is
+ *   measured as the show goes (`latencyOf`: network voices need about 0.4 s), so a held breath or a
+ *   pause between beats isn't added on top of it.
+ * - A device with only robotic voices is given fewer, shorter lines (delivery.ts's `plainSpoken`).
+ * - The HD voice (ui/voice, hidden for now) can take the last step instead: each beat is made on this
+ *   device by a small neural voice. A beat it can't start in time is said by the device's own voice.
  * - It is quiet when the arena sound is off (sound.ts's switch), when the viewer turns the voice
  *   off (remembered on this device), in a hidden tab, and whenever the ticker says the round isn't
  *   being watched live (a skip, a faster reduced-motion show, a jump in the clock).
  */
 import type { ArenaGameId } from "../config";
 import type { Call } from "../commentary";
-import { crowdCue, cutsIn, pickCrewVoices, planLine, tierFor, type BoothId, type CrewVoices, type LinePlan } from "./delivery";
+import { DELIVERY, boothFor, crowdCue, cutsIn, forSpeech, pickCrewVoices, plainSpoken, planLine, tierFor, voiceClass, voicingFor, type BoothId, type CrewVoices, type LinePlan } from "./delivery";
 import { boothCue, boothRelease, boothSting, isMuted, onMuteChange, setCommentator } from "./sound";
+import { hdName, hdOn, hdSay, onHdChange, type HdJob } from "./voice/hd";
 
 const VOICE_KEY = "simp-arena-voice";
 /** a line said later than this after its moment (ms) is dropped */
@@ -46,19 +55,41 @@ type Seats = CrewVoices<SpeechSynthesisVoice>;
 const NO_VOICE: Seats = { pbp: null, colour: null, colourPitch: 1 };
 let voices: Record<BoothId, Seats> = { race: NO_VOICE, fightNight: NO_VOICE, boxing: NO_VOICE };
 let voicesSeen = false;
+let voicesListed = 0;
 function pickVoice() {
   const s = synth();
   if (!s) return;
   const all = s.getVoices();
   if (!all.length) return;
   voicesSeen = true;
+  voicesListed = all.length;
   voices = pickCrewVoices(all);
   voiceListeners.forEach((f) => f());
+}
+/**
+ * The list arrives late, and in parts: Edge and Chrome start at none, list the local voices, then
+ * the network ones (the good ones) a moment later, usually with a `voiceschanged` for each part.
+ * Some browsers miss the event, so the list is looked at again a few times too, and picked from
+ * again whenever it has grown or shrunk.
+ */
+const LOOK_AGAIN_MS = [250, 1000, 2500, 6000, 15000];
+function lookAgain() {
+  const n = synth()?.getVoices().length ?? 0;
+  if (n && n !== voicesListed) pickVoice();
+}
+
+/** how long each voice takes from speak() to its first sound (ms), as heard so far (a running average) */
+const latency = new Map<string, number>();
+const latencyOf = (name: string | null | undefined) => (name ? latency.get(name) : undefined) ?? DELIVERY.utteranceGapMs;
+function heardStart(name: string, ms: number) {
+  if (!(ms >= 0 && ms < 2000)) return;
+  const was = latency.get(name);
+  latency.set(name, was === undefined ? ms : was + 0.3 * (ms - was));
 }
 const voiceListeners = new Set<() => void>();
 const anyVoice = () => voices.race.pbp ?? voices.fightNight.pbp ?? voices.boxing.pbp;
 /** the voice a line's seat says it in, and the pitch on top of its plan (the analyst falls back to the partner's voice) */
-const voiceFor = (plan: LinePlan): { voice: SpeechSynthesisVoice | null; pitch: number } => {
+const voiceFor = (plan: Pick<LinePlan, "booth" | "seat">): { voice: SpeechSynthesisVoice | null; pitch: number } => {
   const v = voices[plan.booth];
   // the analyst has a voice whenever the play-by-play has one (pickCrewVoices): theirs, or the partner's at a pitch offset
   if (plan.seat === "colour" && v.colour) return { voice: v.colour, pitch: v.colourPitch };
@@ -86,11 +117,12 @@ function heard(spoke: boolean) {
 }
 
 /** an English voice is available (after the browser has listed its voices) and really speaks */
-export const hasVoice = () => anyVoice() !== null && !voiceDead;
+export const hasVoice = () => hdOn() || (anyVoice() !== null && !voiceDead);
 /** the voice a game's booth uses (any booth's when no game is given), for the ticker's tooltip */
 export const voiceName = (booth?: BoothId) => (booth ? voices[booth].pbp : anyVoice())?.name ?? null;
 /** a booth's two voices by name (the analyst's null when they share the partner's), for the ticker's tooltip */
 export const crewVoiceNames = (booth: BoothId): { pbp: string | null; colour: string | null; shared: boolean } => {
+  if (hdOn()) return { pbp: hdName(booth, "pbp"), colour: hdName(booth, "colour"), shared: false };
   const v = voices[booth];
   return { pbp: v.pbp?.name ?? null, colour: v.colour?.name ?? null, shared: v.colour !== null && v.colour === v.pbp };
 };
@@ -104,9 +136,11 @@ function init() {
   ready = true;
   pickVoice();
   s.addEventListener?.("voiceschanged", pickVoice);
+  for (const ms of LOOK_AGAIN_MS) window.setTimeout(lookAgain, ms);
   onMuteChange((m) => {
     if (m) stop();
   });
+  onHdChange(() => voiceListeners.forEach((f) => f()));
   // iOS Safari only speaks after a first utterance from a tap: a silent one on the first touch
   const prime = () => {
     window.removeEventListener("pointerdown", prime, true);
@@ -165,11 +199,11 @@ export const canSpeak = () => {
  * Development only: who said each line in which voice (window.__simpVoiceLog, the last 40), so a
  * check in a browser can see the two seats get two voices without hearing them.
  */
-function logVoice(line: Line, voice: SpeechSynthesisVoice, pitch: number) {
+function logVoice(line: Line, voice: string, pitch: number) {
   if (process.env.NODE_ENV === "production" || typeof window === "undefined") return;
   const w = window as unknown as { __simpVoiceLog?: unknown[] };
   const log = (w.__simpVoiceLog ??= []);
-  log.push({ seat: line.plan.seat, speaker: line.call.speaker ?? null, energy: line.call.energy ?? null, voice: voice.name, pitch, text: line.call.text });
+  log.push({ seat: line.plan.seat, speaker: line.call.speaker ?? null, energy: line.call.energy ?? null, voice, pitch, text: line.call.text });
   if (log.length > 40) log.splice(0, log.length - 40);
 }
 
@@ -184,6 +218,10 @@ type Line = {
   /** performance.now() it went on air (its pre-beat included); 0 until then */
   t0: number;
 };
+/** a line said in beats leaves this much of the silence after it alone (ms) */
+const ROOM_BREATH_MS = 350;
+/** performance.now() the last line ended */
+let quietSince = -Infinity;
 let speaking: Line | null = null;
 let waiting: Line | null = null;
 let gen = 0;
@@ -193,10 +231,15 @@ let gen = 0;
 let utterance: SpeechSynthesisUtterance | null = null;
 let watchdog = 0;
 let pause = 0;
+/** the beat the HD voice is saying, when it's the one speaking */
+let hdJob: HdJob | null = null;
 /** the line being said right now (null in its pre-beat, or when nothing is) */
-export const sayingNow = (): string | null => (utterance ? (speaking?.call.text ?? utterance.text) : null);
+export const sayingNow = (): string | null => (utterance || hdJob ? (speaking?.call.text ?? utterance?.text ?? null) : null);
 
+/** nothing of the line on air may go on: its timers, and its beat if the HD voice has it */
 function clearTimers() {
+  hdJob?.cancel();
+  hdJob = null;
   if (typeof window === "undefined") return;
   window.clearTimeout(watchdog);
   window.clearTimeout(pause);
@@ -206,6 +249,7 @@ function clearTimers() {
 function finished(my: number) {
   if (my !== gen) return;
   clearTimers();
+  quietSince = performance.now();
   speaking = null;
   utterance = null;
   const next = waiting;
@@ -233,7 +277,7 @@ function start(line: Line) {
   const { voice, pitch: seatPitch } = voiceFor(line.plan);
   const now = performance.now();
   // too late by now (its pre-beat included): drop it, and give the waiting one its turn
-  if (!s || !voice || now - line.due + line.plan.preBeatMs > MAX_LATE_MS) {
+  if (!s || !(voice || hdOn()) || now - line.due + line.plan.preBeatMs > MAX_LATE_MS) {
     if (speaking === line) speaking = null;
     const next = waiting;
     waiting = null;
@@ -249,25 +293,62 @@ function start(line: Line) {
   cueRoom(line, true);
   let started = false;
   let t1 = 0;
+  const hd = hdName(plan.booth, plan.seat);
+  /** a beat's first sound */
+  const begun = (i: number, name: string, asked: number) => {
+    heardStart(name, performance.now() - asked);
+    if (my !== gen) return;
+    if (!started) {
+      started = true;
+      heard(true);
+    }
+    if (i === plan.emphasis) cueSting(line);
+  };
   const beat = (i: number) => {
     if (my !== gen) return;
+    if (hdOn()) hdBeat(i);
+    else deviceBeat(i);
+  };
+  const hdBeat = (i: number) => {
+    const b = plan.beats[i];
+    const v = voicingFor(b, "natural");
+    if (i === 0) logVoice(line, hd, 1);
+    const asked = performance.now();
+    if (i === 0) t1 = asked;
+    hdJob = hdSay(forSpeech(b.text), {
+      booth: plan.booth,
+      seat: plan.seat,
+      rate: v.rate,
+      volume: v.volume,
+      onStart: () => begun(i, hd, asked),
+      onEnd: () => {
+        if (my !== gen) return;
+        hdJob = null;
+        if (i === plan.beats.length - 1) finished(my);
+        else pause = window.setTimeout(() => beat(i + 1), plan.gapMs);
+      },
+      // not in time, or not at all: the device's own voice says it
+      onFail: () => {
+        if (my !== gen) return;
+        hdJob = null;
+        deviceBeat(i);
+      },
+    });
+  };
+  const deviceBeat = (i: number) => {
+    if (!voice) return finished(my);
     const b = plan.beats[i];
     const last = i === plan.beats.length - 1;
-    const u = new SpeechSynthesisUtterance(b.text);
+    const v = voicingFor(b, voiceClass(voice.name), seatPitch);
+    const u = new SpeechSynthesisUtterance(forSpeech(b.text));
     u.voice = voice;
     u.lang = voice.lang;
-    u.rate = b.rate;
-    u.pitch = Math.round(Math.min(2, Math.max(0, b.pitch * seatPitch)) * 1000) / 1000;
-    u.volume = b.volume;
-    if (i === 0) logVoice(line, voice, u.pitch);
-    u.onstart = () => {
-      if (my !== gen) return;
-      if (!started) {
-        started = true;
-        heard(true);
-      }
-      if (i === plan.emphasis) cueSting(line);
-    };
+    u.rate = v.rate;
+    u.pitch = v.pitch;
+    u.volume = v.volume;
+    if (i === 0) logVoice(line, voice.name, u.pitch);
+    const asked = performance.now();
+    u.onstart = () => begun(i, voice.name, asked);
     u.onend = () => {
       if (my !== gen) return;
       if (!last) {
@@ -309,7 +390,9 @@ function start(line: Line) {
         else if (speaking === next) speaking = null;
       }, 40);
   }, plan.estMs * 1.6 + 1200);
-  if (plan.preBeatMs > 0) pause = window.setTimeout(() => beat(0), plan.preBeatMs);
+  // the held breath before a peak: a voice that takes its time to start has already taken it
+  const breath = Math.max(0, Math.min(plan.preBeatMs, plan.preBeatMs + DELIVERY.utteranceGapMs - latencyOf(hdOn() ? hd : voice?.name)));
+  if (breath > 0) pause = window.setTimeout(() => beat(0), breath);
   else beat(0);
 }
 
@@ -351,17 +434,26 @@ function roomOnly(call: Call, game: ArenaGameId) {
 
 /**
  * Say a commentary line now, in `game`'s booth. `lateMs`: how long ago (real ms) its moment was.
- * The caller decides whether the round is live; this checks the device, the switches and the queue.
+ * `roomMs`: how long until the next line's moment, so a big call can be said in beats when there's
+ * silence for them. The caller decides whether the round is live; this checks the device, the
+ * switches and the queue.
  */
-export function say(call: Call, lateMs = 0, game: ArenaGameId = "molandak-race") {
+export function say(written: Call, lateMs = 0, game: ArenaGameId = "molandak-race", roomMs = 0) {
   if (lateMs > MAX_LATE_MS) return;
   if (!canSpeak()) {
     // a voice that's merely switched off, muted or hidden stays quiet; a device with no voice keeps the room
-    if (!(speechSupported() && hasVoice())) roomOnly(call, game);
+    if (!(speechSupported() && hasVoice())) roomOnly(written, game);
     return;
   }
   const now = performance.now();
-  const line: Line = { call, game, plan: planLine(game, call), due: now - Math.max(0, lateMs), t0: 0 };
+  const booth = boothFor(game).id;
+  const seat = written.voice === "colour" ? "colour" : "pbp";
+  const { voice } = voiceFor({ booth, seat });
+  // only robotic voices here: the calls that matter, short (the ticker shows them all, whole)
+  const call = voice && !hdOn() && voiceClass(voice.name) === "robotic" ? plainSpoken(written, speaking ? 0 : now - quietSince) : written;
+  if (!call) return;
+  const plan = planLine(game, { ...call, hold: Math.max(call.hold, roomMs - ROOM_BREATH_MS) }, latencyOf(hdOn() ? hdName(booth, seat) : voice?.name));
+  const line: Line = { call, game, plan, due: now - Math.max(0, lateMs), t0: 0 };
   // nothing of ours on air: straight on
   if (!speaking) {
     waiting = null;
@@ -370,7 +462,7 @@ export function say(call: Call, lateMs = 0, game: ArenaGameId = "molandak-race")
   }
   // a surge or a peak over a lesser line (or the result): cut in
   const remaining = speaking.t0 ? speaking.t0 + speaking.plan.estMs - now : Infinity;
-  if (cutsIn({ priority: call.priority, intensity: line.plan.intensity }, { priority: speaking.call.priority, intensity: speaking.plan.intensity }, remaining)) {
+  if (cutsIn({ priority: call.priority, intensity: line.plan.intensity }, { priority: speaking.call.priority, intensity: speaking.plan.intensity, pool: speaking.call.pool }, remaining)) {
     waiting = null;
     begin(line);
     return;

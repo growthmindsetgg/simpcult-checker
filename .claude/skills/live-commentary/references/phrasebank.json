@@ -62,6 +62,18 @@
    {
     "text": "There they go. {N} hopefuls, {trip}, one trophy.",
     "tier": 1
+   },
+   {
+    "text": "And away they go! {N} of them, and what a noise!",
+    "tier": 2
+   },
+   {
+    "text": "There they go! Oh, that's a lovely start!",
+    "tier": 2
+   },
+   {
+    "text": "And… they're off!",
+    "tier": 2
    }
   ],
   "off2": [
@@ -192,7 +204,7 @@
     "tier": 0
    },
    {
-    "text": "{a} still leads, {b} tracking, {c} in third. {z} at the back.",
+    "text": "{a} leads, {b} tracking, {c} in third. {z} at the back.",
     "tier": 0
    },
    {
@@ -205,10 +217,6 @@
    },
    {
     "text": "{a} in front by {gap}. {b} and {c} lead the chase.",
-    "tier": 0
-   },
-   {
-    "text": "{a} the pacemaker, {b} poised second, {c} third, {z} out the back.",
     "tier": 0
    },
    {
@@ -232,8 +240,28 @@
     "tier": 0
    },
    {
-    "text": "{a} still in charge, but {b} and {c} are lurking.",
+    "text": "{a} in charge, but {b} and {c} are lurking.",
     "tier": 1
+   },
+   {
+    "text": "{a}, from {b}, from {c}. And {z}, well, {z} is enjoying the view.",
+    "tier": 0
+   },
+   {
+    "text": "{a}. {b} next. Then {c}.",
+    "tier": 0
+   },
+   {
+    "text": "And it's {a}, {b}, {c}. In that order.",
+    "tier": 0
+   },
+   {
+    "text": "{a} by {gap}. Then {b}, then {c}. {z} has to get going.",
+    "tier": 0
+   },
+   {
+    "text": "{a}, then {b}. The rest are still thinking.",
+    "tier": 0
    }
   ],
   "order.wide": [
@@ -324,6 +352,14 @@
    {
     "text": "{a} out front, {b} sitting on the shoulder, {c} biding time.",
     "tier": 1
+   },
+   {
+    "text": "{a}. Then {b}. Then {c}.",
+    "tier": 0
+   },
+   {
+    "text": "{a}, {b}, {c}. In that order.",
+    "tier": 0
    }
   ],
   "order3.wide": [
@@ -405,6 +441,14 @@
    },
    {
     "text": "It's {a} by {gap}. {b} is in no hurry.",
+    "tier": 0
+   },
+   {
+    "text": "It's {a}. {b} is just sitting there.",
+    "tier": 0
+   },
+   {
+    "text": "{a} out front, and {b}… {b} is waiting.",
     "tier": 0
    }
   ],
@@ -516,6 +560,18 @@
    {
     "text": "A new leader, and it's {a}, {gap} up on {b}.",
     "tier": 1
+   },
+   {
+    "text": "Oh, here we go! {a} hits the front!",
+    "tier": 2
+   },
+   {
+    "text": "Hang on… {a} has gone past!",
+    "tier": 2
+   },
+   {
+    "text": "And that's {a}! {a} in front!",
+    "tier": 2
    }
   ],
   "lead.late": [
@@ -720,6 +776,18 @@
    {
     "text": "Out of nowhere, {a}! Up into {place}!",
     "tier": 2
+   },
+   {
+    "text": "Hello! Where did {a} come from?",
+    "tier": 2
+   },
+   {
+    "text": "Wait, look at {a}! {Place} now!",
+    "tier": 2
+   },
+   {
+    "text": "Oh, {a} is moving! {Place}!",
+    "tier": 2
    }
   ],
   "move.last": [
@@ -850,6 +918,14 @@
    {
     "text": "{a} is chipping away, {gap} behind {b}.",
     "tier": 0
+   },
+   {
+    "text": "Oh, {b} can feel this. {a} is only {gap} away.",
+    "tier": 1
+   },
+   {
+    "text": "It's coming down! {a} is right there!",
+    "tier": 2
    }
   ],
   "bunch": [
@@ -922,7 +998,7 @@
     "tier": 0
    },
    {
-    "text": "That's lap {done} done, and {a} is still in charge.",
+    "text": "That's lap {done} done, and {a} is in charge.",
     "tier": 0
    },
    {
@@ -1026,7 +1102,7 @@
     "tier": 3
    },
    {
-    "text": "There goes the bell, and {a} still leads! {b} is next!",
+    "text": "There goes the bell! {a} leads, and {b} is next!",
     "tier": 2
    },
    {
@@ -1316,6 +1392,14 @@
    {
     "text": "What a late run from {a}!",
     "tier": 2
+   },
+   {
+    "text": "Oh, look at {a}!",
+    "tier": 2
+   },
+   {
+    "text": "Wait for {a}… here comes {a}!",
+    "tier": 2
    }
   ],
   "fade": [
@@ -1365,6 +1449,14 @@
    },
    {
     "text": "That's the end of the challenge from {a}.",
+    "tier": 1
+   },
+   {
+    "text": "Oh no. {a} is stopping!",
+    "tier": 1
+   },
+   {
+    "text": "And {a}… {a} has had enough.",
     "tier": 1
    }
   ],
@@ -2138,6 +2230,14 @@
    {
     "text": "The bell goes for round {round}, and so do they!",
     "tier": 1
+   },
+   {
+    "text": "Okay. Round {round}. Here we go again.",
+    "tier": 1
+   },
+   {
+    "text": "And here they come. Round {round}!",
+    "tier": 1
    }
   ],
   "round.last": [
@@ -2192,10 +2292,6 @@
     "tier": 0
    },
    {
-    "text": "Plenty of feints, nobody committing.",
-    "tier": 0
-   },
-   {
     "text": "{a} takes the centre of the ring.",
     "tier": 0
    },
@@ -2229,6 +2325,38 @@
    },
    {
     "text": "The calm before the storm, maybe.",
+    "tier": 0
+   },
+   {
+    "text": "They circle. Nobody wants to go first.",
+    "tier": 0
+   },
+   {
+    "text": "Little feint there. Nothing behind it.",
+    "tier": 0
+   },
+   {
+    "text": "{a} inches forward. And stops.",
+    "tier": 0
+   },
+   {
+    "text": "Hands up, eyes locked. Waiting.",
+    "tier": 0
+   },
+   {
+    "text": "Nothing doing for the moment.",
+    "tier": 0
+   },
+   {
+    "text": "{b} gives a little ground. {a} takes it.",
+    "tier": 0
+   },
+   {
+    "text": "It's gone very quiet in here.",
+    "tier": 0
+   },
+   {
+    "text": "{a} is looking. Still looking.",
     "tier": 0
    }
   ],
@@ -2270,14 +2398,6 @@
     "tier": 2
    },
    {
-    "text": "{a} plants {shot} on {b}! The crowd erupts!",
-    "tier": 2
-   },
-   {
-    "text": "Unbelievable! {Shot} from {a}!",
-    "tier": 2
-   },
-   {
     "text": "{a} uncorks {shot}! {b} is rattled!",
     "tier": 2
    },
@@ -2287,6 +2407,34 @@
    },
    {
     "text": "Huge! {a} lands {shot} flush!",
+    "tier": 2
+   },
+   {
+    "text": "Oh, what a shot!",
+    "tier": 2
+   },
+   {
+    "text": "Whoa! {a} with {shot}!",
+    "tier": 2
+   },
+   {
+    "text": "{Shot}! Right on the money!",
+    "tier": 2
+   },
+   {
+    "text": "There it is! {a}! {Shot}!",
+    "tier": 2
+   },
+   {
+    "text": "Ohh, {b} got caught!",
+    "tier": 2
+   },
+   {
+    "text": "Oh, that landed! {Shot}!",
+    "tier": 2
+   },
+   {
+    "text": "{b} walked right into that! {Shot}!",
     "tier": 2
    }
   ],
@@ -2328,10 +2476,6 @@
     "tier": 2
    },
    {
-    "text": "{a} empties the arsenal, {n} strikes landed!",
-    "tier": 2
-   },
-   {
     "text": "Lightning hands from {a}! {N} shots!",
     "tier": 2
    },
@@ -2341,6 +2485,22 @@
    },
    {
     "text": "{a} is teeing off! {N} shots on {b}!",
+    "tier": 2
+   },
+   {
+    "text": "One, two, and more! {a} is relentless!",
+    "tier": 2
+   },
+   {
+    "text": "Look at the hands go! {a}!",
+    "tier": 2
+   },
+   {
+    "text": "Still going! {N} in a row from {a}!",
+    "tier": 2
+   },
+   {
+    "text": "{a} is all over {b}! {N} of them!",
     "tier": 2
    }
   ],
@@ -2392,6 +2552,22 @@
    {
     "text": "{b} walks onto {shot}.",
     "tier": 0
+   },
+   {
+    "text": "{a}. {Shot}.",
+    "tier": 0
+   },
+   {
+    "text": "Little one there from {a}.",
+    "tier": 0
+   },
+   {
+    "text": "And again, {a}.",
+    "tier": 0
+   },
+   {
+    "text": "{Shot}. {a} takes that all day.",
+    "tier": 0
    }
   ],
   "slip": [
@@ -2437,6 +2613,18 @@
    },
    {
     "text": "Whoosh! The {kind} sails right past {a}.",
+    "tier": 0
+   },
+   {
+    "text": "Ooh, just missed! {a} slips it.",
+    "tier": 1
+   },
+   {
+    "text": "Missed. {a} saw it.",
+    "tier": 0
+   },
+   {
+    "text": "{a} leans back, and it's gone.",
     "tier": 0
    }
   ],
@@ -2542,10 +2730,6 @@
     "tier": 0
    },
    {
-    "text": "{a} smothers the work.",
-    "tier": 0
-   },
-   {
     "text": "Clinch, and the referee wants them working.",
     "tier": 0
    },
@@ -2563,6 +2747,18 @@
    },
    {
     "text": "A bear hug from {a}! The referee is not impressed.",
+    "tier": 0
+   },
+   {
+    "text": "Tied up. And… break.",
+    "tier": 0
+   },
+   {
+    "text": "{a} grabs on. Everybody take a breath.",
+    "tier": 0
+   },
+   {
+    "text": "They lean on each other for a second.",
     "tier": 0
    }
   ],
@@ -2692,8 +2888,16 @@
     "tier": 2
    },
    {
-    "text": "{a} owns this ring right now!",
+    "text": "Here comes {a}! Here comes {a}!",
     "tier": 2
+   },
+   {
+    "text": "Something's changed! {a} smells it!",
+    "tier": 2
+   },
+   {
+    "text": "Hang on, this is turning. {a} is all over it.",
+    "tier": 1
    }
   ],
   "hurt": [
@@ -2744,39 +2948,55 @@
    {
     "text": "Oh, that hurt! {a} is seeing stars!",
     "tier": 2
+   },
+   {
+    "text": "Wait, wait… {a} is hurt!",
+    "tier": 2
+   },
+   {
+    "text": "Oh, {a} is hurt here!",
+    "tier": 2
+   },
+   {
+    "text": "Hang on… {a} is wobbling!",
+    "tier": 2
+   },
+   {
+    "text": "{a} doesn't know where the ropes are!",
+    "tier": 2
    }
   ],
   "stats": [
    {
-    "text": "Listen to this crowd! {La} landed for {a}, {lb} for {b}.",
+    "text": "If anybody's counting, that's {la} landed for {a}, {lb} for {b}.",
     "tier": 0
    },
    {
-    "text": "Look at this pace! {a} on {la}, {b} on {lb}.",
+    "text": "{La} landed for {a} now. {Lb} for {b}.",
     "tier": 0
    },
    {
-    "text": "Count them up: {la} for {a}, {lb} for {b}. Plenty to shout about!",
+    "text": "{La} to {lb}, that's the count. {a} has the busier hands.",
     "tier": 0
    },
    {
-    "text": "Here's the count! {a} has landed {la}, {b} {lb}.",
+    "text": "{La} shots in for {a}. {b} has {lb}.",
     "tier": 0
    },
    {
-    "text": "{a} on {la}, {b} on {lb}, and this crowd wants more!",
+    "text": "By our count, {a} has landed {la}. {b}, {lb}.",
     "tier": 0
    },
    {
-    "text": "Strikes landed? {La} for {a}, {lb} for {b}. What a show!",
+    "text": "That's {la} for {a}, and it feels like more.",
     "tier": 0
    },
    {
-    "text": "Still plenty of fight left! {La} for {a}, {lb} for {b}.",
+    "text": "{a} with {la} landed. {b} back on {lb}.",
     "tier": 0
    },
    {
-    "text": "This crowd is loving it! {La} strikes for {a}, {lb} for {b}.",
+    "text": "{La} for {a}, {lb} for {b}. And plenty more coming, I think.",
     "tier": 0
    }
   ],
@@ -2811,6 +3031,18 @@
    },
    {
     "text": "There's the clapper! Ten seconds!",
+    "tier": 1
+   },
+   {
+    "text": "Ten seconds! Go on!",
+    "tier": 1
+   },
+   {
+    "text": "Ten more seconds! Who wants it?",
+    "tier": 1
+   },
+   {
+    "text": "There's ten seconds! Hands up!",
     "tier": 1
    }
   ],
@@ -3216,6 +3448,14 @@
    {
     "text": "{a} refused to lose! Canvas to the win!",
     "tier": 2
+   },
+   {
+    "text": "{a} was done! And look at this!",
+    "tier": 2
+   },
+   {
+    "text": "From the floor to this! {a}!",
+    "tier": 2
    }
   ],
   "verdict.dominant": [
@@ -3242,6 +3482,14 @@
    {
     "text": "{a} ran the show from the opening bell.",
     "tier": 1
+   },
+   {
+    "text": "That was all {a}. All night!",
+    "tier": 2
+   },
+   {
+    "text": "{a} didn't put a foot wrong.",
+    "tier": 1
    }
   ],
   "verdict.war": [
@@ -3266,7 +3514,19 @@
     "tier": 2
    },
    {
-    "text": "Down, up, down again! {a} wins the madness!",
+    "text": "Down, up, down again! {a} wins it!",
+    "tier": 2
+   },
+   {
+    "text": "I need to sit down! What a fight!",
+    "tier": 2
+   },
+   {
+    "text": "Both of them down! {a} walks out with it!",
+    "tier": 2
+   },
+   {
+    "text": "What did we just watch? {a}!",
     "tier": 2
    }
   ],
@@ -3294,6 +3554,14 @@
    {
     "text": "{a} does the business tonight!",
     "tier": 1
+   },
+   {
+    "text": "{a}! How about that!",
+    "tier": 2
+   },
+   {
+    "text": "Take a bow, {a}!",
+    "tier": 2
    }
   ],
   "pick.ahead": [
@@ -3878,6 +4146,22 @@
    {
     "text": "Round {round}. Let's see what the corners said.",
     "tier": 1
+   },
+   {
+    "text": "Round {round}. Off we go again.",
+    "tier": 1
+   },
+   {
+    "text": "And here's round {round}.",
+    "tier": 0
+   },
+   {
+    "text": "Up they get. Round {round}.",
+    "tier": 1
+   },
+   {
+    "text": "Round {round}, then. Who blinks first?",
+    "tier": 1
    }
   ],
   "round.last": [
@@ -3920,6 +4204,14 @@
    {
     "text": "Here we go, the final round, and it's wide open!",
     "tier": 2
+   },
+   {
+    "text": "Last round! Leave nothing in the corner!",
+    "tier": 2
+   },
+   {
+    "text": "Here it is! The last round!",
+    "tier": 2
    }
   ],
   "feel": [
@@ -3960,15 +4252,39 @@
     "tier": 0
    },
    {
-    "text": "A tactical spell, lots of feints.",
-    "tier": 0
-   },
-   {
     "text": "{a} walking forward, {b} on the back foot.",
     "tier": 0
    },
    {
     "text": "Both fighters looking for the counter.",
+    "tier": 0
+   },
+   {
+    "text": "{a} takes a look. Thinks better of it.",
+    "tier": 0
+   },
+   {
+    "text": "A half step in. A half step out.",
+    "tier": 0
+   },
+   {
+    "text": "Quiet, this. Very quiet.",
+    "tier": 0
+   },
+   {
+    "text": "{b} waits. {a} waits.",
+    "tier": 0
+   },
+   {
+    "text": "Nothing doing for now.",
+    "tier": 0
+   },
+   {
+    "text": "{a} is measuring. No hurry at all.",
+    "tier": 0
+   },
+   {
+    "text": "They circle. The pit settles.",
     "tier": 0
    }
   ],
@@ -3991,10 +4307,6 @@
    },
    {
     "text": "{a} times {b} with {shot}!",
-    "tier": 2
-   },
-   {
-    "text": "That's a statement shot from {a}!",
     "tier": 2
    },
    {
@@ -4027,6 +4339,26 @@
    },
    {
     "text": "Ooh! {b} will feel that one tomorrow. {Shot} from {a}!",
+    "tier": 2
+   },
+   {
+    "text": "Oh, that's a peach! {a}!",
+    "tier": 2
+   },
+   {
+    "text": "Oh, yes! {Shot} from {a}!",
+    "tier": 2
+   },
+   {
+    "text": "Ohh! {b} was caught cold!",
+    "tier": 2
+   },
+   {
+    "text": "There! {Shot}! That's the one {a} wanted!",
+    "tier": 2
+   },
+   {
+    "text": "Oh, what a punch!",
     "tier": 2
    }
   ],
@@ -4076,8 +4408,12 @@
     "tier": 1
    },
    {
-    "text": "{a} doubles down! {N} shots, and {b} has no answer!",
+    "text": "And another! And another! {a}!",
     "tier": 2
+   },
+   {
+    "text": "And again, and again. Lovely from {a}.",
+    "tier": 1
    }
   ],
   "land": [
@@ -4118,15 +4454,27 @@
     "tier": 0
    },
    {
-    "text": "Point scored: {shot} from {a}.",
-    "tier": 0
-   },
-   {
     "text": "Neat work. {a} lands {shot} and moves.",
     "tier": 0
    },
    {
     "text": "{a} touches {b} with {shot}.",
+    "tier": 0
+   },
+   {
+    "text": "{a}. {Shot}. Good.",
+    "tier": 0
+   },
+   {
+    "text": "{a} again.",
+    "tier": 0
+   },
+   {
+    "text": "That got through. {a}.",
+    "tier": 0
+   },
+   {
+    "text": "{Shot}, just enough on it.",
     "tier": 0
    }
   ],
@@ -4292,6 +4640,18 @@
    {
     "text": "Chest to chest, {a} doing the holding.",
     "tier": 0
+   },
+   {
+    "text": "And they hold.",
+    "tier": 0
+   },
+   {
+    "text": "Tied up. Break, says the referee.",
+    "tier": 0
+   },
+   {
+    "text": "A little rest for both of them.",
+    "tier": 0
    }
   ],
   "clinch.long": [
@@ -4414,6 +4774,14 @@
    {
     "text": "{a} has solved the puzzle! {b} is in trouble!",
     "tier": 2
+   },
+   {
+    "text": "It's turning! {a} has it now!",
+    "tier": 2
+   },
+   {
+    "text": "There's a shift. {a} is walking forward now.",
+    "tier": 1
    }
   ],
   "hurt": [
@@ -4456,39 +4824,51 @@
    {
     "text": "Big trouble for {a}! {b} is pressing!",
     "tier": 2
+   },
+   {
+    "text": "Hold on… {a} is hurt!",
+    "tier": 2
+   },
+   {
+    "text": "Oh, {a} didn't like that at all!",
+    "tier": 2
+   },
+   {
+    "text": "Wait… the legs have gone! {a} is in trouble!",
+    "tier": 2
    }
   ],
   "stats": [
    {
-    "text": "Loud in the pit! {La} landed for {a}, {lb} for {b}.",
+    "text": "On our count, {la} clean punches for {a}. {Lb} for {b}.",
     "tier": 0
    },
    {
-    "text": "The judges will have noted this. {a} has landed {la}, {b} {lb}.",
+    "text": "{La} landed for {a}, by my count. {b} has {lb}.",
     "tier": 0
    },
    {
-    "text": "The pit is loving this. {La} landed for {a}, {lb} for {b}.",
+    "text": "{a}, {la}. {b}, {lb}. Clean punches only.",
     "tier": 0
    },
    {
-    "text": "{a} on {la}, {b} on {lb}, and the pit wants more.",
+    "text": "That's {la} clean ones for {a} now, and {lb} for {b}.",
     "tier": 0
    },
    {
-    "text": "On our count, {la} clean punches for {a}, {lb} for {b}.",
+    "text": "{La} to {lb} in clean punches. {a} is the busier of the two.",
     "tier": 0
    },
    {
-    "text": "Listen to the pit! {a} has landed {la}, {b} {lb}.",
+    "text": "I make it {la} for {a}, and {lb} for {b}.",
     "tier": 0
    },
    {
-    "text": "Plenty to talk about. {a} {la} landed, {b} {lb}.",
+    "text": "{a} has landed {la} by now. It hasn't gone unnoticed.",
     "tier": 0
    },
    {
-    "text": "What a pace! {La} clean punches for {a}, {lb} for {b}.",
+    "text": "{La} landed for {a}. {b} will want to better {lb}.",
     "tier": 0
    }
   ],
@@ -4516,6 +4896,26 @@
    {
     "text": "Ten seconds. The judges remember the last thing they see.",
     "tier": 1
+   },
+   {
+    "text": "Ten seconds.",
+    "tier": 0
+   },
+   {
+    "text": "Ten to go in the round. Somebody take a chance.",
+    "tier": 1
+   },
+   {
+    "text": "The clapper goes. Ten seconds.",
+    "tier": 0
+   },
+   {
+    "text": "Last ten seconds of round {round}.",
+    "tier": 1
+   },
+   {
+    "text": "Ten more seconds of this.",
+    "tier": 0
    }
   ],
   "down": [
@@ -4888,6 +5288,14 @@
    {
     "text": "From the floor to the knockout! Remarkable, {a}!",
     "tier": 2
+   },
+   {
+    "text": "Down, and then back. {a}.",
+    "tier": 1
+   },
+   {
+    "text": "{a} was on the sand. Remember that?",
+    "tier": 1
    }
   ],
   "verdict.dominant": [
@@ -4913,6 +5321,18 @@
    },
    {
     "text": "{a} out-boxed {b} at every turn.",
+    "tier": 1
+   },
+   {
+    "text": "That was {a}'s night, start to finish.",
+    "tier": 1
+   },
+   {
+    "text": "All {a}, start to finish.",
+    "tier": 1
+   },
+   {
+    "text": "{a} never looked in doubt.",
     "tier": 1
    }
   ],
@@ -4940,6 +5360,34 @@
    {
     "text": "What a fight! The pit salutes {a}!",
     "tier": 2
+   },
+   {
+    "text": "What a fight! Oh, what a fight!",
+    "tier": 2
+   },
+   {
+    "text": "Both of them down, and {a} got up last.",
+    "tier": 1
+   },
+   {
+    "text": "Somebody had to lose that. It wasn't {a}.",
+    "tier": 1
+   },
+   {
+    "text": "That was a proper war.",
+    "tier": 1
+   },
+   {
+    "text": "What a scrap that was.",
+    "tier": 1
+   },
+   {
+    "text": "Somebody give them both a chair.",
+    "tier": 1
+   },
+   {
+    "text": "I'm worn out just watching.",
+    "tier": 1
    }
   ],
   "verdict": [
@@ -4965,6 +5413,18 @@
    },
    {
     "text": "Job done for {a}.",
+    "tier": 1
+   },
+   {
+    "text": "Lovely work from {a}. Lovely.",
+    "tier": 1
+   },
+   {
+    "text": "{a} will sleep well tonight.",
+    "tier": 1
+   },
+   {
+    "text": "That's a big night for {a}.",
     "tier": 1
    }
   ],
@@ -5510,6 +5970,14 @@
      {
       "text": "{a} is setting it up nicely, but it's a long way home.",
       "tier": 0
+     },
+     {
+      "text": "Hmm. {a}. Ask me again later, though.",
+      "tier": 0
+     },
+     {
+      "text": "{a}, I think. That's a lovely, easy action.",
+      "tier": 0
      }
     ]
    },
@@ -5593,6 +6061,22 @@
      },
      {
       "text": "All eyes on {a}, {pbp}. The one to catch.",
+      "tier": 0
+     },
+     {
+      "text": "Look at those little legs go.",
+      "tier": 0
+     },
+     {
+      "text": "Somebody back there has a plan, {pbp}. I'm sure of it.",
+      "tier": 0
+     },
+     {
+      "text": "I love this part. Everybody thinking, nobody saying.",
+      "tier": 0
+     },
+     {
+      "text": "Mm. I'd be saving something, if it were me.",
       "tier": 0
      }
     ]
@@ -5874,6 +6358,197 @@
       "tier": 0
      }
     ]
+   },
+   "colour.gasp": {
+    "needs": [
+     "pbp"
+    ],
+    "fires": "booth: straight on a lead change, a run from the back, a surge, before the final turn (no names)",
+    "lines": [
+     {
+      "text": "Oh, hello!",
+      "tier": 1
+     },
+     {
+      "text": "Ooh!",
+      "tier": 1
+     },
+     {
+      "text": "Oh, wow!",
+      "tier": 1
+     },
+     {
+      "text": "Whoa!",
+      "tier": 1
+     },
+     {
+      "text": "Oh, look out!",
+      "tier": 1
+     },
+     {
+      "text": "Ohh, I like that!",
+      "tier": 1
+     },
+     {
+      "text": "Oh my!",
+      "tier": 1
+     },
+     {
+      "text": "Well, well!",
+      "tier": 1
+     },
+     {
+      "text": "Here we go!",
+      "tier": 1
+     },
+     {
+      "text": "Oh, yes!",
+      "tier": 1
+     },
+     {
+      "text": "Look at that!",
+      "tier": 1
+     },
+     {
+      "text": "Goodness!",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.cut": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: a thought the next piece of action lands on, before the final turn (the analyst never finishes it)",
+    "lines": [
+     {
+      "text": "The thing about {a} is…",
+      "tier": 0
+     },
+     {
+      "text": "What I'd be worried about is…",
+      "tier": 0
+     },
+     {
+      "text": "I was just going to say, {pbp}…",
+      "tier": 0
+     },
+     {
+      "text": "If I'm {b}, I'm thinking…",
+      "tier": 0
+     },
+     {
+      "text": "Now, the one I'm watching is…",
+      "tier": 0
+     },
+     {
+      "text": "It's all about who can…",
+      "tier": 0
+     },
+     {
+      "text": "There's something about {b} that…",
+      "tier": 0
+     },
+     {
+      "text": "I do have a feeling, {pbp}, that…",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.resume": {
+    "needs": [
+     "a",
+     "pbp"
+    ],
+    "fires": "booth: right after the race cut the analyst off ({a} did it)",
+    "lines": [
+     {
+      "text": "Well, that! That's what I meant!",
+      "tier": 1
+     },
+     {
+      "text": "Never mind me!",
+      "tier": 1
+     },
+     {
+      "text": "And {a} says it for me!",
+      "tier": 1
+     },
+     {
+      "text": "I'll finish that one later!",
+      "tier": 1
+     },
+     {
+      "text": "Yes! Exactly that, {pbp}!",
+      "tier": 1
+     },
+     {
+      "text": "Forget I spoke!",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.back.led": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: a lull: {a} led early and isn't in front any more ({b} leads)",
+    "lines": [
+     {
+      "text": "Funny, {pbp}. {a} looked so good early on.",
+      "tier": 0
+     },
+     {
+      "text": "{a} had this all to do at the front early. Not anymore.",
+      "tier": 0
+     },
+     {
+      "text": "I did like {a} at the start. Now I'm not so sure.",
+      "tier": 0
+     },
+     {
+      "text": "All that early speed from {a}, and it's {b} up there now.",
+      "tier": 0
+     },
+     {
+      "text": "{a} blazed away early. That costs something.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.back.move": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: a lull: {a} came from the back earlier and has kept its place in the front half",
+    "lines": [
+     {
+      "text": "{a} was nowhere a while ago, {pbp}. Now look.",
+      "tier": 0
+     },
+     {
+      "text": "I haven't forgotten that run from {a}. It isn't done yet.",
+      "tier": 0
+     },
+     {
+      "text": "Remember {a} at the back? Me neither.",
+      "tier": 0
+     },
+     {
+      "text": "That move from {a} is holding up nicely.",
+      "tier": 0
+     },
+     {
+      "text": "{a} came through all that traffic, and still looks fresh.",
+      "tier": 0
+     }
+    ]
    }
   },
   "chog-fight": {
@@ -6048,7 +6723,7 @@
       "tier": 2
      },
      {
-      "text": "Timber! {b} hits the mat hard!",
+      "text": "Slammed! {b} hits the mat hard!",
       "tier": 2
      },
      {
@@ -7046,10 +7721,6 @@
       "tier": 0
      },
      {
-      "text": "It's {a}, {pbp}. Sharper, busier, cleaner.",
-      "tier": 0
-     },
-     {
       "text": "{a} has the edge. The work is just crisper.",
       "tier": 0
      },
@@ -7083,6 +7754,18 @@
      },
      {
       "text": "It's {a}'s fight at the moment. {b} has to open up.",
+      "tier": 0
+     },
+     {
+      "text": "Hmm. {a}, but only just.",
+      "tier": 0
+     },
+     {
+      "text": "I mean… {a}. It has to be {a}.",
+      "tier": 0
+     },
+     {
+      "text": "Honestly? {a}. I didn't expect to say that.",
       "tier": 0
      }
     ]
@@ -7134,6 +7817,14 @@
      {
       "text": "Razor thin. One exchange could tip it.",
       "tier": 0
+     },
+     {
+      "text": "Ask me in a minute, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "Oof. Don't make me pick yet.",
+      "tier": 0
      }
     ]
    },
@@ -7145,10 +7836,6 @@
     ],
     "fires": "booth: a lull in the action (the analyst fills it)",
     "lines": [
-     {
-      "text": "Both of them are being so patient right now.",
-      "tier": 0
-     },
      {
       "text": "This is the chess part of the fight, {pbp}.",
       "tier": 0
@@ -7178,19 +7865,11 @@
       "tier": 0
      },
      {
-      "text": "The first clean shot here could swing everything.",
+      "text": "One clean shot here swings everything.",
       "tier": 0
      },
      {
       "text": "Lots of looks, not much landing. That changes fast in here.",
-      "tier": 0
-     },
-     {
-      "text": "Both corners are begging for more output.",
-      "tier": 0
-     },
-     {
-      "text": "This is where conditioning starts to tell, {pbp}.",
       "tier": 0
      },
      {
@@ -7199,6 +7878,30 @@
      },
      {
       "text": "Somebody is going to blink first.",
+      "tier": 0
+     },
+     {
+      "text": "I like this. Nobody's panicking.",
+      "tier": 0
+     },
+     {
+      "text": "Hear that? That's a crowd holding its breath.",
+      "tier": 0
+     },
+     {
+      "text": "Okay. Somebody's planning something.",
+      "tier": 0
+     },
+     {
+      "text": "Mm. {a} is thinking about it.",
+      "tier": 0
+     },
+     {
+      "text": "See the feet, {pbp}? They keep creeping closer.",
+      "tier": 0
+     },
+     {
+      "text": "I'd be a nervous wreck in there.",
       "tier": 0
      }
     ]
@@ -7490,6 +8193,18 @@
      },
      {
       "text": "That's a fight-changer if {a} follows up.",
+      "tier": 1
+     },
+     {
+      "text": "Everybody heard that one!",
+      "tier": 1
+     },
+     {
+      "text": "I felt that from here!",
+      "tier": 1
+     },
+     {
+      "text": "Okay! Okay, {a}!",
       "tier": 1
      }
     ]
@@ -8457,6 +9172,410 @@
       "tier": 2
      }
     ]
+   },
+   "colour.gasp": {
+    "needs": [
+     "pbp"
+    ],
+    "fires": "booth: straight on a big shot, a slam, a flying move, a kick-out: the reaction before the thought (no names)",
+    "lines": [
+     {
+      "text": "Ohh!",
+      "tier": 1
+     },
+     {
+      "text": "Oh my!",
+      "tier": 1
+     },
+     {
+      "text": "Ooh!",
+      "tier": 1
+     },
+     {
+      "text": "Whoa!",
+      "tier": 1
+     },
+     {
+      "text": "Oh, wow!",
+      "tier": 1
+     },
+     {
+      "text": "Oof!",
+      "tier": 1
+     },
+     {
+      "text": "Oh, come on!",
+      "tier": 1
+     },
+     {
+      "text": "Get out of here!",
+      "tier": 1
+     },
+     {
+      "text": "Oh no, no, no!",
+      "tier": 1
+     },
+     {
+      "text": "Hey now!",
+      "tier": 1
+     },
+     {
+      "text": "Yes! Yes!",
+      "tier": 1
+     },
+     {
+      "text": "Are we serious?",
+      "tier": 1
+     },
+     {
+      "text": "No way!",
+      "tier": 1
+     },
+     {
+      "text": "Oh, man!",
+      "tier": 1
+     },
+     {
+      "text": "Ohh, that's nasty!",
+      "tier": 1
+     },
+     {
+      "text": "What was that?",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.cut": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: a thought the next piece of action lands on (the analyst never finishes it)",
+    "lines": [
+     {
+      "text": "The thing about {a} is…",
+      "tier": 0
+     },
+     {
+      "text": "See, the problem for {b} is…",
+      "tier": 0
+     },
+     {
+      "text": "What I'd love to see from {a} is…",
+      "tier": 0
+     },
+     {
+      "text": "And the other thing, {pbp}, is…",
+      "tier": 0
+     },
+     {
+      "text": "If I'm in that corner, I'm telling {a}…",
+      "tier": 0
+     },
+     {
+      "text": "I was just about to say, {pbp}…",
+      "tier": 0
+     },
+     {
+      "text": "There's a reason {a} keeps…",
+      "tier": 0
+     },
+     {
+      "text": "If this carries on like this…",
+      "tier": 0
+     },
+     {
+      "text": "I'll be honest, {pbp}, I think…",
+      "tier": 0
+     },
+     {
+      "text": "Now, watch what {b} does with…",
+      "tier": 0
+     },
+     {
+      "text": "I had a feeling that…",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.resume": {
+    "needs": [
+     "a",
+     "pbp"
+    ],
+    "fires": "booth: right after the action cut the analyst off ({a} did it)",
+    "lines": [
+     {
+      "text": "That! That's what I was getting at!",
+      "tier": 1
+     },
+     {
+      "text": "And that's my point, {pbp}!",
+      "tier": 1
+     },
+     {
+      "text": "Well… never mind, then!",
+      "tier": 1
+     },
+     {
+      "text": "Forget what I was saying!",
+      "tier": 1
+     },
+     {
+      "text": "I'll finish that thought later!",
+      "tier": 1
+     },
+     {
+      "text": "So much for my point!",
+      "tier": 1
+     },
+     {
+      "text": "{a} made the point for me!",
+      "tier": 1
+     },
+     {
+      "text": "Rude! I was talking!",
+      "tier": 1
+     },
+     {
+      "text": "Okay, that's better than what I had!",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.back.right": {
+    "needs": [
+     "a",
+     "b",
+     "pbp",
+     "when"
+    ],
+    "fires": "booth: a lull, long after the analyst read the fight as {a}'s, and it still is",
+    "lines": [
+     {
+      "text": "I said {a} {when}. I'm sticking with it.",
+      "tier": 0
+     },
+     {
+      "text": "{a} was my answer {when}. Still is.",
+      "tier": 0
+     },
+     {
+      "text": "Same answer as before, {pbp}. {a}.",
+      "tier": 0
+     },
+     {
+      "text": "Nothing's changed my mind. It's still {a}.",
+      "tier": 0
+     },
+     {
+      "text": "I liked {a} {when}. I like {a} even more now.",
+      "tier": 0
+     },
+     {
+      "text": "Remember I said {a}? Yeah. Still {a}.",
+      "tier": 0
+     },
+     {
+      "text": "I hate to say I told everybody. But… {a}.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.back.wrong": {
+    "needs": [
+     "a",
+     "b",
+     "pbp",
+     "when"
+    ],
+    "fires": "booth: a lull, long after the analyst read the fight as {a}'s, and now it's {b}'s",
+    "lines": [
+     {
+      "text": "I said {a} {when}. I take it back, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "Remember when I said {a}? Let's never speak of it.",
+      "tier": 0
+     },
+     {
+      "text": "Okay, I was wrong {when}. {b} has turned this around.",
+      "tier": 0
+     },
+     {
+      "text": "I had {a} {when}. {b} clearly wasn't listening.",
+      "tier": 0
+     },
+     {
+      "text": "So much for my read {when}. This is {b}'s fight now.",
+      "tier": 0
+     },
+     {
+      "text": "I'll put my hand up. I said {a}, and {b} flipped it.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.back.down": {
+    "needs": [
+     "a",
+     "b",
+     "pbp",
+     "when"
+    ],
+    "fires": "booth: a lull, long after {a} knocked {b} down",
+    "lines": [
+     {
+      "text": "I keep thinking about that knockdown {when}. {b} got up from that!",
+      "tier": 0
+     },
+     {
+      "text": "{b} was on the floor {when}, {pbp}. And here we are.",
+      "tier": 0
+     },
+     {
+      "text": "That knockdown {when} is still in the legs of {b}. Look.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is hunting for the same shot that did it {when}.",
+      "tier": 0
+     },
+     {
+      "text": "Ever since that knockdown, {b} is a little more careful.",
+      "tier": 0
+     },
+     {
+      "text": "{b} hasn't forgotten that knockdown. I haven't either.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.back.near": {
+    "needs": [
+     "a",
+     "b",
+     "pbp",
+     "when"
+    ],
+    "fires": "booth: a lull, long after {a} kicked out at two",
+    "lines": [
+     {
+      "text": "I still can't believe {a} kicked out {when}.",
+      "tier": 0
+     },
+     {
+      "text": "That kick-out {when}, {pbp}. I'm not over it.",
+      "tier": 0
+     },
+     {
+      "text": "{b} thought it was done {when}. So did I!",
+      "tier": 0
+     },
+     {
+      "text": "{a} should be in the showers by now. Two and a half, that was.",
+      "tier": 0
+     },
+     {
+      "text": "How close was that kick-out {when}? My heart!",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.back.miss": {
+    "needs": [
+     "a",
+     "b",
+     "pbp",
+     "when"
+    ],
+    "fires": "booth: a lull, long after {a}'s flying move missed",
+    "lines": [
+     {
+      "text": "{a} is still feeling that crash {when}, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "{a} might think twice before taking off again.",
+      "tier": 0
+     },
+     {
+      "text": "That big miss {when} cost {a}. It really did.",
+      "tier": 0
+     },
+     {
+      "text": "I'm still wincing at that landing {when}. Poor {a}.",
+      "tier": 0
+     },
+     {
+      "text": "{a} went flying {when} and found nobody. That stings for a while.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.back.hurt": {
+    "needs": [
+     "a",
+     "b",
+     "pbp",
+     "when"
+    ],
+    "fires": "booth: a lull, long after {a} was hurt",
+    "lines": [
+     {
+      "text": "{a} was in real trouble {when}. Look now.",
+      "tier": 0
+     },
+     {
+      "text": "I thought {a} was finished {when}. I did.",
+      "tier": 0
+     },
+     {
+      "text": "{b} had {a} hurt {when}, {pbp}. That was the chance.",
+      "tier": 0
+     },
+     {
+      "text": "{a} got through that bad spell {when}. That takes something.",
+      "tier": 0
+     },
+     {
+      "text": "It nearly ended for {a} {when}. Nearly.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.back.big": {
+    "needs": [
+     "a",
+     "b",
+     "pbp",
+     "when"
+    ],
+    "fires": "booth: a lull, long after a big shot from {a}",
+    "lines": [
+     {
+      "text": "{b} is still thinking about that shot {when}. I would be.",
+      "tier": 0
+     },
+     {
+      "text": "That big shot {when}? {a} wants another one just like it.",
+      "tier": 0
+     },
+     {
+      "text": "Ever since {a} landed that big one, {b} is standing further back.",
+      "tier": 0
+     },
+     {
+      "text": "{a} keeps looking for the shot that landed {when}.",
+      "tier": 0
+     },
+     {
+      "text": "My ears are still ringing from that shot {when}, {pbp}.",
+      "tier": 0
+     }
+    ]
    }
   },
   "chog-walkout": {
@@ -9355,10 +10474,6 @@
       "tier": 0
      },
      {
-      "text": "{a} has been more effective. {b} needs to let the hands go.",
-      "tier": 0
-     },
-     {
       "text": "It's {a} on my card. Steady, sensible work.",
       "tier": 0
      },
@@ -9372,6 +10487,14 @@
      },
      {
       "text": "The better work is coming from {a}. Not by much.",
+      "tier": 0
+     },
+     {
+      "text": "Hmm. {a}, by a whisker.",
+      "tier": 0
+     },
+     {
+      "text": "{a}, I think. Ask me again in a minute.",
       "tier": 0
      }
     ]
@@ -9451,15 +10574,7 @@
       "tier": 0
      },
      {
-      "text": "This is where the fitness work pays off.",
-      "tier": 0
-     },
-     {
       "text": "Lots of feinting, very little committing.",
-      "tier": 0
-     },
-     {
-      "text": "Good discipline from both corners.",
       "tier": 0
      },
      {
@@ -9475,7 +10590,23 @@
       "tier": 0
      },
      {
-      "text": "Both are working behind the guard, waiting.",
+      "text": "I rather like this, {pbp}. It's honest.",
+      "tier": 0
+     },
+     {
+      "text": "Mm. {a} is waiting for a mistake.",
+      "tier": 0
+     },
+     {
+      "text": "It's the quiet spells that worry the corners.",
+      "tier": 0
+     },
+     {
+      "text": "Somebody has an idea in there. Not sure who.",
+      "tier": 0
+     },
+     {
+      "text": "Watch the feet. The feet always tell it first.",
       "tier": 0
      }
     ]
@@ -9786,6 +10917,18 @@
      {
       "text": "Good recovery. {a} needs to tie up and buy time.",
       "tier": 1
+     },
+     {
+      "text": "Up. Just.",
+      "tier": 1
+     },
+     {
+      "text": "That took some doing.",
+      "tier": 1
+     },
+     {
+      "text": "I didn't think {a} was getting up.",
+      "tier": 1
      }
     ]
    },
@@ -9933,6 +11076,304 @@
      },
      {
       "text": "That'll annoy {b}.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.gasp": {
+    "needs": [
+     "pbp"
+    ],
+    "fires": "booth: straight on a big shot or a hurt: the reaction before the thought (no names)",
+    "lines": [
+     {
+      "text": "Ohh.",
+      "tier": 1
+     },
+     {
+      "text": "Oh, lovely!",
+      "tier": 1
+     },
+     {
+      "text": "Ooh.",
+      "tier": 1
+     },
+     {
+      "text": "Oh, yes!",
+      "tier": 1
+     },
+     {
+      "text": "My word!",
+      "tier": 1
+     },
+     {
+      "text": "Goodness me!",
+      "tier": 1
+     },
+     {
+      "text": "Oh dear.",
+      "tier": 1
+     },
+     {
+      "text": "Oh, that's good!",
+      "tier": 1
+     },
+     {
+      "text": "Hello!",
+      "tier": 1
+     },
+     {
+      "text": "Oh, I say!",
+      "tier": 1
+     },
+     {
+      "text": "Ouch.",
+      "tier": 1
+     },
+     {
+      "text": "Oof.",
+      "tier": 1
+     },
+     {
+      "text": "Oh, that's nasty!",
+      "tier": 1
+     },
+     {
+      "text": "There it is!",
+      "tier": 1
+     },
+     {
+      "text": "Blimey!",
+      "tier": 1
+     }
+    ]
+   },
+   "colour.cut": {
+    "needs": [
+     "a",
+     "b",
+     "pbp"
+    ],
+    "fires": "booth: a thought the next piece of action lands on (the analyst never finishes it)",
+    "lines": [
+     {
+      "text": "What I like about {a} is…",
+      "tier": 0
+     },
+     {
+      "text": "The trouble for {b} is…",
+      "tier": 0
+     },
+     {
+      "text": "If I were in that corner, I'd…",
+      "tier": 0
+     },
+     {
+      "text": "And the thing with {a}, {pbp}, is…",
+      "tier": 0
+     },
+     {
+      "text": "I was about to say, {pbp}…",
+      "tier": 0
+     },
+     {
+      "text": "There's a reason {b} keeps…",
+      "tier": 0
+     },
+     {
+      "text": "I do wonder whether {a}…",
+      "tier": 0
+     },
+     {
+      "text": "The question now is whether…",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.resume": {
+    "needs": [
+     "a",
+     "pbp"
+    ],
+    "fires": "booth: right after the action cut the analyst off ({a} did it)",
+    "lines": [
+     {
+      "text": "Well. That was my point.",
+      "tier": 0
+     },
+     {
+      "text": "Never mind. {a} said it better.",
+      "tier": 0
+     },
+     {
+      "text": "I'll come back to that, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "As I was saying…",
+      "tier": 0
+     },
+     {
+      "text": "Yes, well. That.",
+      "tier": 0
+     },
+     {
+      "text": "And there goes my train of thought.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.back.right": {
+    "needs": [
+     "a",
+     "b",
+     "pbp",
+     "when"
+    ],
+    "fires": "booth: a lull, long after the analyst read the fight as {a}'s, and it still is",
+    "lines": [
+     {
+      "text": "I had {a} {when}, {pbp}. Nothing's changed.",
+      "tier": 0
+     },
+     {
+      "text": "Same answer as before. {a}.",
+      "tier": 0
+     },
+     {
+      "text": "I liked {a} {when}, and I like {a} now.",
+      "tier": 0
+     },
+     {
+      "text": "Still {a} for me. I'm not moving.",
+      "tier": 0
+     },
+     {
+      "text": "{a}, as I said {when}. Steady as anything.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.back.wrong": {
+    "needs": [
+     "a",
+     "b",
+     "pbp",
+     "when"
+    ],
+    "fires": "booth: a lull, long after the analyst read the fight as {a}'s, and now it's {b}'s",
+    "lines": [
+     {
+      "text": "I had {a} {when}. I'll take that back.",
+      "tier": 0
+     },
+     {
+      "text": "I said {a}, didn't I? Well. {b} had other ideas.",
+      "tier": 0
+     },
+     {
+      "text": "Credit to {b}. I had this going the other way {when}.",
+      "tier": 0
+     },
+     {
+      "text": "I may have spoken too soon {when}, {pbp}. It's {b} now.",
+      "tier": 0
+     },
+     {
+      "text": "So much for my card. {b} has turned it.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.back.down": {
+    "needs": [
+     "a",
+     "b",
+     "pbp",
+     "when"
+    ],
+    "fires": "booth: a lull, long after {a} knocked {b} down",
+    "lines": [
+     {
+      "text": "{b} was on the sand {when}. That takes some getting over.",
+      "tier": 0
+     },
+     {
+      "text": "That knockdown {when} is still in those legs, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "{a} is looking for the same punch again. The one from before.",
+      "tier": 0
+     },
+     {
+      "text": "Since the knockdown, {b} hasn't stood quite so tall.",
+      "tier": 0
+     },
+     {
+      "text": "I keep coming back to that knockdown {when}.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.back.hurt": {
+    "needs": [
+     "a",
+     "b",
+     "pbp",
+     "when"
+    ],
+    "fires": "booth: a lull, long after {a} was hurt",
+    "lines": [
+     {
+      "text": "{a} was hurt {when}, {pbp}. Hides it well.",
+      "tier": 0
+     },
+     {
+      "text": "I thought {a} was going {when}. I really did.",
+      "tier": 0
+     },
+     {
+      "text": "{b} had the chance {when}. It may not come twice.",
+      "tier": 0
+     },
+     {
+      "text": "{a} nearly didn't make it past that spell {when}.",
+      "tier": 0
+     },
+     {
+      "text": "That was a bad moment for {a} {when}. Well survived.",
+      "tier": 0
+     }
+    ]
+   },
+   "colour.back.big": {
+    "needs": [
+     "a",
+     "b",
+     "pbp",
+     "when"
+    ],
+    "fires": "booth: a lull, long after a big shot from {a}",
+    "lines": [
+     {
+      "text": "That punch {when} is still on the mind of {b}.",
+      "tier": 0
+     },
+     {
+      "text": "{a} would love another like the one {when}.",
+      "tier": 0
+     },
+     {
+      "text": "{b} is a touch wary now. That big one did it.",
+      "tier": 0
+     },
+     {
+      "text": "I'm still thinking about that punch {when}, {pbp}. Lovely thing.",
+      "tier": 0
+     },
+     {
+      "text": "Since that big punch, {b} has been half a step further away.",
       "tier": 0
      }
     ]

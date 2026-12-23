@@ -7,6 +7,7 @@
 import { CanvasTexture, LinearFilter, RepeatWrapping, SRGBColorSpace, NoColorSpace } from "three";
 import { loadSignFont } from "@/casino/scene/textures";
 import { BRAND, HEART_PATH, drawTextPrint } from "@/lib/brand/marks";
+import { calloutFont, repaintOnFaces, uiFont } from "../crowd/faces";
 import { rng } from "./layout";
 
 const DISPLAY = `"Bodoni Moda Variable", "SimpSignBodoni", Didot, "Bodoni 72", Georgia, serif`;
@@ -127,8 +128,6 @@ function inkFor(hex: string) {
   return L > 150 ? "#1a0b24" : "#ffffff";
 }
 
-const NUM_FONT = `900 %px "Arial Black", "Helvetica Neue", Arial, sans-serif`;
-
 /**
  * Saddle cloths, one cell (256 × 128) per lane, side by side: satin in the lane's accent colour,
  * a hem in its body colour under a gold piping (printed SIMPCULT since v0.6), and the lane number
@@ -186,7 +185,7 @@ export function clothAtlas(silks: readonly Silks[]) {
         ctx.translate(cx, cy);
         ctx.rotate(side < 0 ? Math.PI / 2 : -Math.PI / 2);
         ctx.fillStyle = "#1a0b24";
-        ctx.font = NUM_FONT.replace("%", "50");
+        ctx.font = calloutFont(50);
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText(String(k + 1), 0, 3);
@@ -196,6 +195,7 @@ export function clothAtlas(silks: readonly Silks[]) {
   };
   draw();
   const t = tex(c);
+  repaintOnFaces(t, draw);
   return { map: t, stop: () => {} };
 }
 
@@ -207,28 +207,33 @@ export function tagAtlas(silks: readonly Silks[]) {
   const C = 128;
   const n = silks.length;
   const { c, ctx } = canvas(C * n, C);
-  for (let k = 0; k < n; k++) {
-    const cx = k * C + C / 2;
-    const cy = C / 2;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 56, 0, Math.PI * 2);
-    ctx.fillStyle = "#e9bf5a";
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(cx, cy, 50, 0, Math.PI * 2);
-    ctx.fillStyle = "#fbf6ec";
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(cx, cy, 44, 0, Math.PI * 2);
-    ctx.fillStyle = silks[k].accent;
-    ctx.fill();
-    ctx.fillStyle = inkFor(silks[k].accent);
-    ctx.font = NUM_FONT.replace("%", "62");
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(String(k + 1), cx, cy + 4);
-  }
-  return tex(c);
+  const draw = () => {
+    for (let k = 0; k < n; k++) {
+      const cx = k * C + C / 2;
+      const cy = C / 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 56, 0, Math.PI * 2);
+      ctx.fillStyle = "#e9bf5a";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 50, 0, Math.PI * 2);
+      ctx.fillStyle = "#fbf6ec";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 44, 0, Math.PI * 2);
+      ctx.fillStyle = silks[k].accent;
+      ctx.fill();
+      ctx.fillStyle = inkFor(silks[k].accent);
+      ctx.font = calloutFont(62);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(k + 1), cx, cy + 4);
+    }
+  };
+  draw();
+  const t = tex(c);
+  repaintOnFaces(t, draw);
+  return t;
 }
 
 /* ── your pick ─────────────────────────────────────────────────────────────────────────── */
@@ -242,56 +247,60 @@ export function pickLabel(lead: boolean) {
   const W = 640;
   const H = 200;
   const { c, ctx } = canvas(W, H);
-  const x0 = 18;
-  const x1 = W - 18;
-  const y0 = 12;
-  const y1 = 138;
-  const r = (y1 - y0) / 2;
-  const shape = () => {
-    ctx.beginPath();
-    ctx.moveTo(x0 + r, y0);
-    ctx.lineTo(x1 - r, y0);
-    ctx.arc(x1 - r, y0 + r, r, -Math.PI / 2, Math.PI / 2);
-    ctx.lineTo(W / 2 + 40, y1);
-    ctx.lineTo(W / 2, H - 6);
-    ctx.lineTo(W / 2 - 40, y1);
-    ctx.lineTo(x0 + r, y1);
-    ctx.arc(x0 + r, y0 + r, r, Math.PI / 2, (Math.PI * 3) / 2);
-    ctx.closePath();
+  const draw = () => {
+    ctx.clearRect(0, 0, W, H);
+    const x0 = 18;
+    const x1 = W - 18;
+    const y0 = 12;
+    const y1 = 138;
+    const r = (y1 - y0) / 2;
+    const shape = () => {
+      ctx.beginPath();
+      ctx.moveTo(x0 + r, y0);
+      ctx.lineTo(x1 - r, y0);
+      ctx.arc(x1 - r, y0 + r, r, -Math.PI / 2, Math.PI / 2);
+      ctx.lineTo(W / 2 + 40, y1);
+      ctx.lineTo(W / 2, H - 6);
+      ctx.lineTo(W / 2 - 40, y1);
+      ctx.lineTo(x0 + r, y1);
+      ctx.arc(x0 + r, y0 + r, r, Math.PI / 2, (Math.PI * 3) / 2);
+      ctx.closePath();
+    };
+    // a dark halo so it reads over the floodlit dirt and the sky alike
+    ctx.save();
+    ctx.shadowColor = "rgba(10, 4, 18, 0.85)";
+    ctx.shadowBlur = 14;
+    shape();
+    ctx.fillStyle = "rgba(10, 4, 18, 0.6)";
+    ctx.fill();
+    ctx.restore();
+    shape();
+    if (lead) {
+      const g = ctx.createLinearGradient(0, y0, 0, H);
+      g.addColorStop(0, "#fff0b0");
+      g.addColorStop(0.5, "#ffcf5a");
+      g.addColorStop(1, "#e9a62e");
+      ctx.fillStyle = g;
+    } else ctx.fillStyle = "#2a0f3a";
+    ctx.fill();
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = lead ? "#fff6dc" : "#ffcf6e";
+    ctx.lineJoin = "round";
+    ctx.stroke();
+    const text = "YOUR PICK";
+    let size = 84;
+    ctx.font = calloutFont(size);
+    while (size > 40 && ctx.measureText(text).width > x1 - x0 - 2 * r * 0.55) {
+      size -= 2;
+      ctx.font = calloutFont(size);
+    }
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = lead ? "#2a0f3a" : "#ffd36e";
+    ctx.fillText(text, W / 2, (y0 + y1) / 2 + 4);
   };
-  // a dark halo so it reads over the floodlit dirt and the sky alike
-  ctx.save();
-  ctx.shadowColor = "rgba(10, 4, 18, 0.85)";
-  ctx.shadowBlur = 14;
-  shape();
-  ctx.fillStyle = "rgba(10, 4, 18, 0.6)";
-  ctx.fill();
-  ctx.restore();
-  shape();
-  if (lead) {
-    const g = ctx.createLinearGradient(0, y0, 0, H);
-    g.addColorStop(0, "#fff0b0");
-    g.addColorStop(0.5, "#ffcf5a");
-    g.addColorStop(1, "#e9a62e");
-    ctx.fillStyle = g;
-  } else ctx.fillStyle = "#2a0f3a";
-  ctx.fill();
-  ctx.lineWidth = 7;
-  ctx.strokeStyle = lead ? "#fff6dc" : "#ffcf6e";
-  ctx.lineJoin = "round";
-  ctx.stroke();
-  const text = "YOUR PICK";
-  let size = 84;
-  ctx.font = NUM_FONT.replace("%", String(size));
-  while (size > 40 && ctx.measureText(text).width > x1 - x0 - 2 * r * 0.55) {
-    size -= 2;
-    ctx.font = NUM_FONT.replace("%", String(size));
-  }
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = lead ? "#2a0f3a" : "#ffd36e";
-  ctx.fillText(text, W / 2, (y0 + y1) / 2 + 4);
-  return { canvas: c, aspect: W / H };
+  draw();
+  return { canvas: c, aspect: W / H, draw };
 }
 
 /* ── the tote board ────────────────────────────────────────────────────────────────────── */
@@ -321,7 +330,7 @@ export function toteBoard() {
     ctx.textAlign = "right";
     if (photo) {
       // the PHOTO lamp: amber, boxed
-      ctx.font = NUM_FONT.replace("%", "56");
+      ctx.font = calloutFont(56);
       const w = ctx.measureText(lap).width + 36;
       ctx.fillStyle = "#ffb43a";
       ctx.fillRect(W - 36 - w, 20, w, 76);
@@ -329,7 +338,7 @@ export function toteBoard() {
       ctx.fillText(lap, W - 54, 60);
     } else {
       ctx.fillStyle = "#7df3ff";
-      ctx.font = NUM_FONT.replace("%", "54");
+      ctx.font = calloutFont(54);
       ctx.fillText(lap, W - 36, 58);
     }
     ctx.fillStyle = "#e9bf5a";
@@ -343,7 +352,7 @@ export function toteBoard() {
       const yy = (per === 5 ? 128 : 140) + (k % per) * rowH;
       ctx.textAlign = "left";
       ctx.fillStyle = k === 0 && !undecided ? "#ffe08a" : "#d9c9f5";
-      ctx.font = NUM_FONT.replace("%", String(Math.round(44 * k0)));
+      ctx.font = calloutFont(Math.round(44 * k0));
       ctx.fillText(k < undecided ? "–" : `${k + 1}`, x, yy + 22);
       ctx.beginPath();
       ctx.arc(x + 88 * k0 + (per === 5 ? 6 : 0), yy + 22, 30 * k0, 0, Math.PI * 2);
@@ -354,11 +363,11 @@ export function toteBoard() {
       ctx.stroke();
       ctx.fillStyle = inkFor(r.accent);
       ctx.textAlign = "center";
-      ctx.font = NUM_FONT.replace("%", String(Math.round(34 * k0)));
+      ctx.font = calloutFont(Math.round(34 * k0));
       ctx.fillText(`${r.lane + 1}`, x + 88 * k0 + (per === 5 ? 6 : 0), yy + 24);
       ctx.textAlign = "left";
       ctx.fillStyle = "#fbf6ec";
-      ctx.font = `600 ${Math.round(46 * k0)}px "Helvetica Neue", Arial, sans-serif`;
+      ctx.font = uiFont(Math.round(46 * k0));
       ctx.fillText(r.name.toUpperCase(), x + 136 * k0 + (per === 5 ? 10 : 0), yy + 24);
     });
     t.needsUpdate = true;
@@ -481,7 +490,7 @@ export function drawPhotoPrint(c: HTMLCanvasElement, w: number, h: number, dpr: 
     ctx.fillStyle = "#e9bf5a";
     ctx.fillRect(bx - cw * 0.6, cy - ch * 0.5, cw, Math.max(1, ch * 0.1));
     ctx.fillStyle = inkFor(ru.accent);
-    ctx.font = NUM_FONT.replace("%", String(Math.max(8, Math.round(ch * 0.66))));
+    ctx.font = calloutFont(Math.max(8, Math.round(ch * 0.66)));
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(String(ru.lane + 1), bx - cw * 0.1, cy + 1);
@@ -500,7 +509,7 @@ export function drawPhotoPrint(c: HTMLCanvasElement, w: number, h: number, dpr: 
   runners.forEach((ru, k) => {
     const cy = top + band * (k + 0.55);
     const pl = ru.place ?? k;
-    ctx.font = `700 ${fs}px "Helvetica Neue", Arial, sans-serif`;
+    ctx.font = uiFont(fs, 700);
     const label = `${call ? `${pl + 1}${pl === 0 ? "st" : pl === 1 ? "nd" : pl === 2 ? "rd" : "th"} · ` : ""}${ru.lane + 1} ${ru.name.toUpperCase()}`;
     const tw = ctx.measureText(label).width;
     ctx.fillStyle = call && pl === 0 ? "rgba(255, 207, 110, 0.95)" : "rgba(26, 11, 36, 0.78)";
@@ -510,7 +519,7 @@ export function drawPhotoPrint(c: HTMLCanvasElement, w: number, h: number, dpr: 
   });
   // the judge's call, stamped on the right
   if (call) {
-    ctx.font = `800 ${Math.max(10, Math.min(15, h * 0.16))}px "Helvetica Neue", Arial, sans-serif`;
+    ctx.font = uiFont(Math.max(10, Math.min(15, h * 0.16)), 800);
     ctx.textAlign = "right";
     const tw = ctx.measureText(call).width;
     ctx.fillStyle = "rgba(216, 32, 63, 0.92)";
@@ -685,25 +694,30 @@ export function capBandTexture() {
   const W = 1024;
   const H = 64;
   const { c, ctx } = canvas(W, H);
-  ctx.fillStyle = "#f7f3f8";
-  ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = BRAND.simpPink;
-  ctx.fillRect(0, 0, W, 6);
-  ctx.fillRect(0, H - 6, W, 6);
-  const size = 36;
-  const bw = (size * 8 * 0.62) / 0.92 + 1;
-  const bh = size / 0.6;
-  for (const u of CAP_BAND_COPIES) drawTextPrint(ctx, "SIMPCULT", u * W - bw / 2, H / 2 + 1 - bh / 2, bw, bh, BRAND.simpInk, 900);
-  // the heart at the back of the cap, split across the seam (u = 0 / 1)
-  const hw = 26;
-  const s = hw / 16;
-  for (const cx of [0, W]) {
-    ctx.save();
-    ctx.translate(cx - hw / 2, H / 2 - (14 * s) / 2);
-    ctx.scale(s, s);
+  const draw = () => {
+    ctx.fillStyle = "#f7f3f8";
+    ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = BRAND.simpPink;
-    ctx.fill(new Path2D(HEART_PATH));
-    ctx.restore();
-  }
-  return tex(c);
+    ctx.fillRect(0, 0, W, 6);
+    ctx.fillRect(0, H - 6, W, 6);
+    const size = 36;
+    const bw = (size * 8 * 0.62) / 0.92 + 1;
+    const bh = size / 0.6;
+    for (const u of CAP_BAND_COPIES) drawTextPrint(ctx, "SIMPCULT", u * W - bw / 2, H / 2 + 1 - bh / 2, bw, bh, BRAND.simpInk, 900);
+    // the heart at the back of the cap, split across the seam (u = 0 / 1)
+    const hw = 26;
+    const s = hw / 16;
+    for (const cx of [0, W]) {
+      ctx.save();
+      ctx.translate(cx - hw / 2, H / 2 - (14 * s) / 2);
+      ctx.scale(s, s);
+      ctx.fillStyle = BRAND.simpPink;
+      ctx.fill(new Path2D(HEART_PATH));
+      ctx.restore();
+    }
+  };
+  draw();
+  const t = tex(c);
+  repaintOnFaces(t, draw);
+  return t;
 }

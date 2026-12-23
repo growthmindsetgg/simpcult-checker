@@ -44,6 +44,7 @@ import { LEG_LEN, bodyGeometry, capBandGeometry, clothGeometry, legGeometry, qui
 import type { ShowFrame } from "./frame";
 import { MAX_FIELD, RACER_SCALE, S_START, capOnScreen, clamp01, easeOutBack, markDirty, rng, setValue, smooth } from "./layout";
 import { capBandTexture, clothAtlas, pickLabel, placeAtlas, softDot, tagAtlas } from "./textures";
+import { repaintOnFaces } from "../crowd/faces";
 
 /** the body centre's height above the track, standing */
 const BODY_Y = 0.1 + LEG_LEN + 0.012;
@@ -174,6 +175,7 @@ export function Racers({ frame, entrants: fallback, tier, reduced }: { frame: Re
       const map = new CanvasTexture(l.canvas);
       map.colorSpace = "srgb";
       map.anisotropy = 4;
+      repaintOnFaces(map, l.draw);
       const mat = new MeshBasicMaterial({ map, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false, color: new Color(1, 1, 1).multiplyScalar(lead ? 1.12 : 1) });
       // the chevron's tip at the origin, so it hangs right over the runner whatever its size
       const geo = new PlaneGeometry(l.aspect, 1).translate(0, 0.5, 0);

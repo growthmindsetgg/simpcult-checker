@@ -126,7 +126,7 @@ export class RingSet {
     add(new PlaneGeometry(40, 40).rotateX(-Math.PI / 2).translate(0, -RING.apron, 0), floorMat);
 
     /* the canvas */
-    const mt = matTexture();
+    const mt = matTexture(high ? 2048 : 1024);
     this.texs.push(mt);
     const matMat = envLevel(new MeshPhysicalMaterial({ map: mt, roughness: 0.8, sheen: 0.4, sheenRoughness: 0.6, sheenColor: new Color("#b08ae0") }), 0.12);
     add(new PlaneGeometry(2 * H + 0.1, 2 * H + 0.1).rotateX(-Math.PI / 2), matMat, { receive: true });

@@ -54,6 +54,7 @@
   gap: 10px;
   margin-bottom: 6px;
   font-family: var(--display);
+  font-weight: 600;
   font-size: 1.15rem;
 }
 .tapeHead > span:first-child {
@@ -326,6 +327,7 @@
 .fighterName {
   color: color-mix(in oklab, var(--c, #fff) 70%, white);
   font-family: var(--display);
+  font-weight: 600;
   font-size: 1.55rem;
   line-height: 1.05;
   letter-spacing: 0.02em;
@@ -345,6 +347,7 @@
 .vsBig {
   color: var(--gold, #d9a845);
   font-family: var(--display);
+  font-weight: 600;
   font-size: 1.3rem;
   font-style: italic;
 }
@@ -412,6 +415,7 @@
 .logHead {
   color: color-mix(in oklab, var(--c, #fff) 70%, white);
   font-family: var(--display);
+  font-weight: 600;
   font-size: 1.05rem;
 }
 .traits {
@@ -786,6 +790,7 @@
 .specName {
   color: color-mix(in oklab, var(--c, #fff) 70%, white);
   font-family: var(--display);
+  font-weight: 600;
   font-size: 1rem;
 }
 .specLabel {

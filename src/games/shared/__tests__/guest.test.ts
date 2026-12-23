@@ -4,6 +4,7 @@ import {
   GUEST_TRIAL,
   cancelGuestStake,
   cleanGuestName,
+  createGuestSeats,
   createGuestStore,
   expireGuestRound,
   finishGuestRound,
@@ -11,7 +12,10 @@ import {
   guestChipRefusal,
   guestNameError,
   guestPhase,
+  guestKey,
   guestResultLine,
+  guestTriesLeft,
+  guestTryNumber,
   parseGuest,
   placeGuestStake,
   playGuestRound,
@@ -25,7 +29,7 @@ import {
   type StorageLike,
 } from "../guest";
 
-/** an in-memory localStorage */
+/** an in-memory sessionStorage */
 function memStorage(): StorageLike & { map: Map<string, string> } {
   const map = new Map<string, string>();
   return {
@@ -94,7 +98,7 @@ describe("guest trial: the name", () => {
     const a = fresh("first");
     assert.equal(sess(startGuest(a, "second", T0 + 5)).name, "second");
     const playing = sess(placeGuestStake(a, live(100)));
-    refused(startGuest(playing, "third", T0 + 6), /already under way/);
+    refused(startGuest(playing, "third", T0 + 6), /still under way/);
   });
 });
 
@@ -140,22 +144,59 @@ describe("guest trial: 1,000 pretend points and the stake limits", () => {
     s = sess(settleGuestRound(s, { game: "chog-fight", id: "700", at: T0 + 2, wins: { 0: 1_870 } }));
     assert.equal(s.balance, 600);
     assert.equal(s.round?.returned, 1_870);
-    assert.match(guestResultLine(s.round), /you'd have won 1,870 on 400 staked \(\+1,470\)\. pretend points, not kept\./);
+    assert.match(guestResultLine(s.round), /you'd have won 1,870 on 400 staked \(\+1,470\)\. Pretend points, not kept\./);
+    // the next try starts on the full 1,000 again: neither the win nor the stake carries over
     s = sess(finishGuestRound(s, T0 + 3));
-    assert.equal(s.balance, 600);
+    assert.equal(s.balance, 1_000);
+  });
+
+  it("a guest who stakes everything and loses still gets every try", () => {
+    let s = fresh();
+    for (let k = 0; k < GUEST_TRIAL.rounds; k++) {
+      assert.equal(guestPhase(s), "ready", `try ${k + 1}`);
+      s = sess(playGuestRound(s, { game: "slot", id: `all-in-${k}`, amount: 1_000, at: T0 + k, returned: 0 }));
+      assert.equal(s.balance, 0);
+      s = sess(finishGuestRound(s, T0 + k));
+    }
+    assert.equal(guestPhase(s), "locked");
   });
 });
 
-describe("guest trial: one round, then the session locks", () => {
-  it("a solo spin is the round; the lock lands only after the result", () => {
+describe("guest trial: three tries of a game, then it locks", () => {
+  it("the owner's rule: at least three", () => assert.ok(GUEST_TRIAL.rounds >= 3));
+
+  it("tries count down, and the lock lands only after the last result has been seen", () => {
+    let s = fresh();
+    for (let k = 1; k <= 3; k++) {
+      assert.equal(guestTryNumber(s), k);
+      assert.equal(guestTriesLeft(s), 4 - k);
+      s = sess(playGuestRound(s, { game: "roulette", id: `r-${k}`, amount: 100, at: T0 + k, returned: 0 }));
+      assert.equal(guestPhase(s), "settled");
+      assert.equal(s.lockedAt, undefined, "not before its result has been on screen");
+      s = sess(finishGuestRound(s, T0 + k));
+      if (k < 3) {
+        assert.equal(guestPhase(s), "ready");
+        assert.equal(s.last?.id, `r-${k}`);
+        assert.equal(s.round, undefined);
+      }
+    }
+    assert.equal(guestPhase(s), "locked");
+    assert.equal(s.round?.id, "r-3", "the locked card shows the last result");
+    assert.equal(guestTriesLeft(s), 0);
+    assert.equal(guestTryNumber(s), 3);
+    refused(placeGuestStake(s, { game: "roulette", id: "r-4", amount: 10, at: T0 + 9 }), /3 guest tries here are used/);
+  });
+
+  it("with one try, a solo spin is the round; the lock lands only after the result", () => {
+    const one: GuestTrialConfig = { ...GUEST_TRIAL, rounds: 1 };
     let s = fresh();
     assert.equal(guestPhase(s), "ready");
     s = sess(playGuestRound(s, { game: "slot", id: "slot-guest-1", amount: 100, at: T0 + 1, returned: 0 }));
     assert.equal(guestPhase(s), "settled");
     // the result is known but not yet shown: no second round, and not locked yet
-    refused(placeGuestStake(s, { game: "slot", id: "slot-guest-2", amount: 10, at: T0 + 2 }), /guest try is used/);
+    refused(placeGuestStake(s, { game: "slot", id: "slot-guest-2", amount: 10, at: T0 + 2 }), /last result is still up/);
     assert.equal(s.lockedAt, undefined);
-    s = sess(finishGuestRound(s, T0 + 3));
+    s = sess(finishGuestRound(s, T0 + 3, one));
     assert.equal(guestPhase(s), "locked");
     assert.equal(s.played, 1);
     assert.match(guestResultLine(s.round), /you'd have lost 100/);
@@ -168,25 +209,26 @@ describe("guest trial: one round, then the session locks", () => {
     refused(finishGuestRound(fresh(), T0 + 2), /result isn't in yet/);
   });
 
-  it("a locked session can't place, cancel, settle or start again, in any game", () => {
-    let s = sess(placeGuestStake(fresh(), live(100)));
+  it("a locked session can't place, cancel, settle or start again", () => {
+    let s: GuestSession = { ...fresh(), played: GUEST_TRIAL.rounds - 1 };
+    s = sess(placeGuestStake(s, live(100)));
     s = sess(settleGuestRound(s, { game: "chog-fight", id: "700", at: T0 + 2, wins: {} }));
     s = sess(finishGuestRound(s, T0 + 3));
     for (const game of ["chog-fight", "molandak-race", "moncock-fight", "slot", "roulette", "blackjack"] as const) {
       assert.equal(guestCanPlay(s, game), false, game);
-      assert.match(stakeRefusal(s, game, "701", 10) ?? "", /guest try is used/);
-      refused(placeGuestStake(s, { game, id: "701", amount: 10, at: T0 + 4 }), /guest try is used/);
+      assert.match(stakeRefusal(s, game, "701", 10) ?? "", /guest tries here are used/);
+      refused(placeGuestStake(s, { game, id: "701", amount: 10, at: T0 + 4 }), /guest tries here are used/);
     }
     refused(cancelGuestStake(s, { game: "chog-fight", id: "700", n: 0 }), /nothing to cancel/);
     refused(settleGuestRound(s, { game: "chog-fight", id: "700", at: T0 + 5, returned: 0 }), /no round/);
-    refused(startGuest(s, "again", T0 + 6), /guest try is used/);
+    refused(startGuest(s, "again", T0 + 6), /guest tries here are used/);
   });
 
-  it("a round under way keeps other games and other rounds out", () => {
+  it("a seat's round under way takes only its own stakes", () => {
     const s = sess(placeGuestStake(fresh(), live(100, 0, "700")));
     assert.equal(guestCanPlay(s, "chog-fight"), true);
     assert.equal(guestCanPlay(s, "slot"), false);
-    refused(placeGuestStake(s, { game: "slot", id: "x", amount: 10, at: T0 + 2 }), /under way in Chog Fight/);
+    refused(placeGuestStake(s, { game: "slot", id: "x", amount: 10, at: T0 + 2 }), /belongs to another game/);
     refused(placeGuestStake(s, live(100, 0, "701")), /another round of this game/);
     // top-ups on the same round are fine
     assert.equal(sess(placeGuestStake(s, live(100, 1, "700"))).round?.stakes.length, 2);
@@ -202,7 +244,63 @@ describe("guest trial: one round, then the session locks", () => {
     s = sess(playGuestRound(s, { game: "roulette", id: "b", amount: 100, at: T0 + 3, returned: 0 }, cfg));
     s = sess(finishGuestRound(s, T0 + 4, cfg));
     assert.equal(guestPhase(s), "locked");
-    assert.equal(s.balance, 800);
+    assert.equal(s.balance, 900);
+  });
+});
+
+describe("guest trial: every game has its own seat", () => {
+  const GAMES = ["chog-fight", "molandak-race", "moncock-fight", "slot", "roulette", "blackjack"] as const;
+
+  it("starting in one game seats the guest in all six, with three tries each", () => {
+    const st = memStorage();
+    const seats = createGuestSeats(() => st);
+    sess(seats.start("slot", "hopper", T0));
+    for (const g of GAMES) {
+      assert.equal(seats.stores[g].get()?.name, "hopper", g);
+      assert.equal(guestTriesLeft(seats.stores[g].get()), 3, g);
+      assert.equal(seats.stores[g].get()?.balance, 1_000, g);
+    }
+    assert.deepEqual([...st.map.keys()].sort(), GAMES.map((g) => guestKey(g)).sort());
+  });
+
+  it("using one game up leaves the others whole", () => {
+    const seats = createGuestSeats(() => mem);
+    const mem = memStorage();
+    sess(seats.start("slot", "hopper", T0));
+    for (let k = 0; k < 3; k++) {
+      sess(seats.stores.slot.update((s) => playGuestRound(s, { game: "slot", id: `s-${k}`, amount: 1_000, at: T0 + k, returned: 0 })));
+      sess(seats.stores.slot.update((s) => finishGuestRound(s, T0 + k)));
+    }
+    assert.equal(guestPhase(seats.stores.slot.get()), "locked");
+    for (const g of GAMES) if (g !== "slot") assert.equal(guestTriesLeft(seats.stores[g].get()), 3, g);
+    // locked stays locked: starting again there is refused, and starting elsewhere doesn't reopen it
+    refused(seats.start("slot", "again", T0 + 9), /tries here are used/);
+    sess(seats.start("roulette", "hopper", T0 + 9));
+    assert.equal(guestPhase(seats.stores.slot.get()), "locked");
+  });
+
+  it("a live bet can run while the guest spins the slot", () => {
+    const st = memStorage();
+    const seats = createGuestSeats(() => st);
+    sess(seats.start("chog-fight", "busy", T0));
+    sess(seats.stores["chog-fight"].update((s) => placeGuestStake(s, live(400))));
+    sess(seats.stores.slot.update((s) => playGuestRound(s, { game: "slot", id: "s-1", amount: 100, at: T0 + 2, returned: 0 })));
+    assert.equal(guestPhase(seats.stores["chog-fight"].get()), "playing");
+    assert.equal(seats.stores["chog-fight"].get()?.balance, 600);
+    assert.equal(seats.stores.slot.get()?.balance, 900);
+  });
+
+  it("a refused name seats nobody", () => {
+    const st = memStorage();
+    const seats = createGuestSeats(() => st);
+    refused(seats.start("slot", " ", T0), /enter a guest name/i);
+    assert.equal(st.map.size, 0);
+  });
+
+  it("a new browser session (empty storage) starts over with three tries", () => {
+    const seats = createGuestSeats(() => memStorage());
+    assert.equal(seats.stores.slot.get(), null);
+    assert.equal(guestTriesLeft(null), 3);
   });
 });
 
@@ -239,9 +337,10 @@ describe("guest trial: a live round nobody saw the end of", () => {
     const s = sess(placeGuestStake(fresh(), live(100)));
     refused(expireGuestRound(s, T0 + 60_000), /still running/);
     const out = sess(expireGuestRound(s, T0 + 60_001));
-    assert.equal(guestPhase(out), "locked");
-    assert.equal(out.round?.returned, null);
-    assert.match(guestResultLine(out.round), /left before the result/);
+    assert.equal(guestPhase(out), "ready");
+    assert.equal(out.played, 1);
+    assert.equal(out.last?.returned, null);
+    assert.match(guestResultLine(out.last), /left before the result/);
   });
 });
 
@@ -258,9 +357,9 @@ describe("guest trial: storage", () => {
       "[]",
       '"text"',
       "x".repeat(30_000),
-      good.replace('"v":1', '"v":0'),
-      good.replace('"v":1', '"v":2'),
-      good.replace('"v":1,', ""),
+      good.replace('"v":2', '"v":1'),
+      good.replace('"v":2', '"v":3'),
+      good.replace('"v":2,', ""),
       good.replace('"balance":1000', '"balance":1001'),
       good.replace('"balance":1000', '"balance":-1'),
       good.replace('"balance":1000', '"balance":"1000"'),
@@ -364,9 +463,8 @@ describe("guest trial: storage", () => {
     // the page reloads: a new store over the same storage
     const tab2 = createGuestStore(() => st);
     assert.equal(guestPhase(tab2.get()), "playing");
-    refused(tab2.update((s) => startGuest(s, "reloader", T0 + 2)), /already under way/);
+    refused(tab2.update((s) => startGuest(s, "reloader", T0 + 2)), /still under way/);
     refused(tab2.update((s) => placeGuestStake(s, { game: "blackjack", id: "bj-2", amount: 100, at: T0 + 2 })), /another round/);
-    refused(tab2.update((s) => playGuestRound(s, { game: "slot", id: "s-1", amount: 10, at: T0 + 2, returned: 0 })), /under way in 21/);
     // and a solo round, written with its result in one go, stays used after a reload too
     const st2 = memStorage();
     const a = createGuestStore(() => st2);
@@ -374,7 +472,7 @@ describe("guest trial: storage", () => {
     sess(a.update((s) => playGuestRound(s, { game: "slot", id: "s-1", amount: 10, at: T0 + 1, returned: 0 })));
     const b = createGuestStore(() => st2);
     assert.equal(guestPhase(b.get()), "settled");
-    refused(b.update((s) => playGuestRound(s, { game: "slot", id: "s-2", amount: 10, at: T0 + 2, returned: 0 })), /guest try is used/);
+    refused(b.update((s) => playGuestRound(s, { game: "slot", id: "s-2", amount: 10, at: T0 + 2, returned: 0 })), /last result is still up/);
   });
 
   it("the trial switched off: no session, nothing written", () => {
@@ -388,15 +486,15 @@ describe("guest trial: storage", () => {
     assert.match(stakeRefusal(fresh(), "slot", "x", 10, cfg) ?? "", /off right now/);
   });
 
-  it("only the one versioned key is used", () => {
+  it("a store uses only its one versioned key", () => {
     const st = memStorage();
     const store = createGuestStore(() => st);
     store.available();
     sess(store.update((s) => startGuest(s, "keys", T0)));
     sess(store.update((s) => placeGuestStake(s, live(100))));
-    assert.deepEqual([...st.map.keys()], ["simp:guest:v1"]);
-    const stored = JSON.parse(st.map.get("simp:guest:v1")!);
-    assert.equal(stored.v, 1);
+    assert.deepEqual([...st.map.keys()], ["simp:guest:v2"]);
+    const stored = JSON.parse(st.map.get("simp:guest:v2")!);
+    assert.equal(stored.v, 2);
     assert.equal(stored.name, "keys");
   });
 });

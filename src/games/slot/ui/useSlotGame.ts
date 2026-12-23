@@ -7,12 +7,13 @@ import { randomHex, verifySpin, CLIENT_SEED_RE } from "../fair";
 import type { RecentSpin, SlotError, SlotState, SpinResponse } from "../types";
 import { artCredits, useSymbolArt, type SymbolArtMap } from "./symbols";
 import { applyFaces, setFaceOwner, useFaces } from "./faces";
-import { loadMuted, setMuted as persistMuted, sfx, unlockAudio } from "./sound";
+import { leave as leaveSound, loadMuted, setMuted as persistMuted, sfx, unlockAudio } from "./sound";
+import { celebrate, endCelebration } from "../../shared/bigWinRule";
 import type { Verification } from "./Fairness";
 import { toast } from "@/components/Toast";
 import { casino, type CasinoControls } from "@/casino/contract";
-import { GUEST_TRIAL, guestCanPlay, guestPhase, guestStore } from "../../shared/guest";
-import { lockGuestAfter, useGuestLock, useGuestSession, useSignedInAs } from "../../shared/useGuest";
+import { GUEST_TRIAL, guestCanPlay, guestPhase, guestStoreOf } from "../../shared/guest";
+import { endGuestTryAfter, useGuestLock, useGuestSession, useSignedInAs } from "../../shared/useGuest";
 import { guestSlot } from "./guestSlot";
 
 /**
@@ -213,16 +214,16 @@ export function useSlotGame({
 
   /**
    * Guest mode (games/shared/guest.ts): the server says signed out and a guest try is started, so
-   * the machine runs here (./guestSlot) for pretend points; nothing is sent. One spin: the try
-   * locks once its result has been on screen (`guestShowing` until then).
+   * the machine runs here (./guestSlot) for pretend points; nothing is sent. Each try is one
+   * spin, over once its result has been on screen (`guestShowing` until then).
    */
-  const guest = useGuestSession();
-  const guestApi = useMemo(() => guestSlot(guestStore), []);
+  const guest = useGuestSession("slot");
+  const guestApi = useMemo(() => guestSlot(guestStoreOf("slot")), []);
   const guestRef = useRef(false);
   const [guestMode, setGuestMode] = useState(false);
   const [guestShowing, setGuestShowing] = useState(false);
   const guestUnlock = useRef<(() => void) | null>(null);
-  useGuestLock(guest, guestShowing);
+  useGuestLock("slot", guest, guestShowing);
   useEffect(() => () => guestUnlock.current?.(), []);
 
   /** next line from a set, in rotation (no repeats back to back) */
@@ -244,7 +245,7 @@ export function useSlotGame({
       alive.current = false;
       mq.removeEventListener("change", onMq);
       countCancel.current?.();
-      sfx.stopWhir();
+      leaveSound();
     };
   }, []);
 
@@ -370,26 +371,33 @@ export function useSlotGame({
   const seedValid = CLIENT_SEED_RE.test(clientSeed);
   /** with a stage on screen, spins wait for its intro and its controls */
   const stageReady = !stageExpected || (!!controls && (introDone || introGraceOver));
-  /** a guest's one spin is still to come */
+  /** a guest with a try to play (the last one's result has been seen) */
   const guestReady = !guestMode || guestPhase(guest) === "ready";
   const canSpin = status === "ready" && !!hash && canAfford && seedValid && artReady && stageReady && guestReady;
 
   // ── the spin ──────────────────────────────────────────────────────────────
   const spin = async () => {
     if (busy.current || !canSpin || !hash) return;
-    // a guest: storage as it is now (another tab or page may have used the try)
-    if (guestRef.current && guestPhase(guestStore.get()) !== "ready") return;
+    // a guest: storage as it is now
+    if (guestRef.current && guestPhase(guestStoreOf("slot").get()) !== "ready") return;
     busy.current = true;
     if (guestRef.current) setGuestShowing(true);
-    /** a guest's spin has had its result on screen: lock the try (after the hold) */
+    /** a guest's spin has had its result on screen (after the hold): on to the next try, or the locked card */
     const guestAfter = (ms: number) => {
       if (!guestRef.current) return;
       guestUnlock.current?.();
-      guestUnlock.current = lockGuestAfter(ms + GUEST_TRIAL.resultHoldMs, () => {
-        if (alive.current) setGuestShowing(false);
+      guestUnlock.current = endGuestTryAfter("slot", ms + GUEST_TRIAL.resultHoldMs, (s) => {
+        if (!alive.current) return;
+        setGuestShowing(false);
+        // the next try starts with the full pretend points
+        if (s && guestPhase(s) === "ready") {
+          setBalance(s.balance);
+          setServerBalance(s.balance);
+        }
       });
     };
     unlockAudio();
+    endCelebration();
     countCancel.current?.();
     setSpinning(true);
     setWinCells(new Set());
@@ -422,8 +430,12 @@ export function useSlotGame({
       pulled = settle(stage.pullLever(), LEVER_TIMEOUT_MS).then(() => {
         t0 = performance.now();
         reels.startSpin();
+        if (!stage.cabinet && !reduceMotion) sfx.domReels();
       });
-    } else reels.startSpin();
+    } else {
+      reels.startSpin();
+      if (!reduceMotion) sfx.domReels(); // the 3D drums report their own motion
+    }
 
     // Each spin uses a seed the server has never seen: the one shown (auto or
     // typed) for this spin, then a fresh one for the next. Reusing a seed would
@@ -529,6 +541,7 @@ export function useSlotGame({
     const showBanner = won === "big" || won === "mega";
     if (won === "small") sfx.smallWin();
     else sfx.win(won);
+    celebrate(res.bet, res.totalWin);
     if (showBanner) setBanner({ tier: won, amount: res.totalWin, key: Date.now() });
     const ms = reduceMotion ? 0 : won === "mega" ? 2600 : won === "big" ? 1700 : won === "nice" ? 650 : 300;
     const settleBalance = () => {

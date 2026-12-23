@@ -36,7 +36,8 @@
   position: absolute;
   inset: auto 0 0;
   z-index: 2;
-  padding-bottom: max(44px, calc(env(safe-area-inset-bottom) + 28px));
+  /* clears the radio button in the corner (SimpMusic: 44 px, 16 px off the edge) */
+  padding-bottom: calc(max(16px, env(safe-area-inset-bottom)) + 52px);
   pointer-events: none;
 }
 .heroCopy > * {
@@ -60,16 +61,19 @@
     max-width: none;
   }
 }
+/* a short phone has no room for it above the machine (the footer says it too) */
+@media (max-width: 899px) and (max-height: 700px) {
+  .heroEyebrow {
+    display: none;
+  }
+}
 .heroTitle {
-  max-width: 9ch;
-  font-family: var(--display);
-  /* Chrome drops Bodoni Moda's hairlines on big glyphs (2x screens) above roughly
-     opsz 30 ("lct's"); 24 keeps them, checked at 1x and 2x */
-  font-variation-settings: "opsz" 24;
+  max-width: 12ch;
+  font-family: var(--callout);
   font-size: var(--fs-h1); /* the one h1 token */
-  font-weight: 500;
+  font-weight: 800;
   line-height: 0.9;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.005em;
   color: var(--text);
   /* no entrance on the hero copy. it is the first paint (and the LCP), and an
      opacity-from-0 entrance on a delay was held at 0 while hydration and the 3D
@@ -199,7 +203,7 @@
   line-height: 1;
 }
 .simpMark {
-  font-family: var(--display);
+  font-family: var(--font-bodoni), Didot, Georgia, serif;
   font-style: italic;
   font-weight: 700;
   font-size: 15px;
@@ -376,7 +380,7 @@
   font-weight: 600;
   font-style: italic;
   line-height: 1;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.01em;
 }
 .ledger {
   margin-top: 18px;
@@ -533,7 +537,7 @@
   font-size: clamp(28px, 2.4vw, 34px);
   font-weight: 600;
   line-height: 1;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.01em;
 }
 .plaqueNote {
   margin-top: 10px;
@@ -620,7 +624,7 @@
   font-size: clamp(28px, 2.6vw, 36px); /* printed card title, not a section headline */
   font-weight: 600;
   line-height: 1;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.01em;
 }
 .cardLead {
   max-width: 36ch;
@@ -694,9 +698,9 @@
   font-family: var(--display);
   font-variation-settings: "opsz" 24;
   font-size: clamp(40px, 4.2vw, 56px);
-  font-weight: 500;
+  font-weight: 600;
   line-height: 0.9;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.015em;
   font-variant-numeric: lining-nums tabular-nums;
   color: var(--paper-ink);
 }
@@ -858,9 +862,9 @@
   font-family: var(--display);
   font-variation-settings: "opsz" 24;
   font-size: 30px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.01em;
   font-variant-numeric: lining-nums;
   color: #ffffff;
 }
@@ -890,13 +894,12 @@
   }
 }
 .wallTitle {
-  max-width: 11ch;
-  font-family: var(--display);
-  font-variation-settings: "opsz" 24;
+  max-width: 14ch;
+  font-family: var(--callout);
   font-size: clamp(40px, 5.2vw, 76px);
-  font-weight: 500;
+  font-weight: 800;
   line-height: 0.94;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.005em;
   color: var(--lav-ink);
   text-wrap: balance;
 }

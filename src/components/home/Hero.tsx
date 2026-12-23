@@ -71,14 +71,14 @@ export function Hero() {
       <CharacterCustomizer />
 
       <div className={`shell ${s.heroCopy}`}>
-        <p className={`t-eyebrow ${s.heroEyebrow}`}>The official Simp Cult site · NFT holders on Monad</p>
+        <p className={`t-eyebrow ${s.heroEyebrow}`}>The official Simp Cult site</p>
         <h1 id="hero-title" className={s.heroTitle}>
           <span className="sr-only">simp machine. </span>
           let&rsquo;s go simping.
         </h1>
         <p className={s.heroLead}>
-          Check in daily, post about Simp Cult on X and share alpha to earn SIMP&nbsp;Points. Spend them on the machine.
-          Free to join with your Monad wallet.
+          Check in, post on X and share alpha to earn SIMP&nbsp;Points, then play them in the games. Free with a Monad
+          wallet.
         </p>
         <div className={s.heroActions}>
           <HeroStart />

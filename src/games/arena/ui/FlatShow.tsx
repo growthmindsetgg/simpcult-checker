@@ -8,7 +8,7 @@
  *
  * Chog Fight v3 also shows the corner rest counting down to the bell, a fighter on the mat, the
  * referee's count over a cover (and the kick-out), and its endings: the pin, and the decision's
- * judges' cards (high score first, nobody's name on them until the hand goes up), the suspense and
+ * judges' cards (each score with its corner, "28 RED – 29 BLUE"), the suspense and
  * the raise, then how it was won (timeline.methodOf).
  *
  * Chog Fight v6 adds each fighter's specialty under its name, and a dive off the top rope as it
@@ -19,7 +19,7 @@ import { cornerOf } from "@/lib/rules/corners";
 import { ARENA_GAMES, SPECIALTY_INFO } from "../config";
 import { arenaShow, arenaStage } from "./showStore";
 import { photoAt, photoHeld, photoPlanOf } from "./three/molandak/photo";
-import { fightFrame, fightOf, fightPlan, methodOf, raceFrame, showDuration, type FightFrame, type FightPlan, type RopePart } from "./timeline";
+import { cardLabel, fightFrame, fightOf, fightPlan, methodOf, raceFrame, showDuration, type FightFrame, type FightPlan, type RopePart } from "./timeline";
 import s from "./arena.module.css";
 
 /** v3: the big line under the round clock (null: nothing to add) */
@@ -53,13 +53,13 @@ function ropeStyle(f: FightFrame | null, i: number): CSSProperties | undefined {
   return { transform: `translate(${34 * toward}px, -10px) rotate(${18 * toward}deg)`, transition: "transform 0.35s ease-in" };
 }
 
-/** v3 decision: the cards read so far, each high–low (whose they are only once the hand is up) */
+/** v3 decision: the cards read so far, one a line, each score with its corner */
 function cardsV3(f: FightFrame, plan: FightPlan): string | null {
   if (!f.outro || f.outro.kind !== "decision" || plan.end.how !== "decision" || !f.outro.cardsShown) return null;
   return plan.end.cards
     .slice(0, f.outro.cardsShown)
-    .map(([a, b]) => `${Math.max(a, b)}–${Math.min(a, b)}`)
-    .join("   ");
+    .map((c, k) => `JUDGE ${k + 1}   ${cardLabel(c)}`)
+    .join("\n");
 }
 
 /** a field this big runs in slim lanes (ten fit a 375 px phone's stage) */

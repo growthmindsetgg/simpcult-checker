@@ -51,6 +51,7 @@
 }
 .net {
   font-family: var(--display);
+  font-weight: 600;
   font-size: clamp(26px, 6vw, 34px);
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -114,4 +115,16 @@
   .slip:not([data-tone="idle"]) .readout {
     animation: none;
   }
+}
+
+/* nothing to report yet (signed out): just the way back to the other games, no empty tray */
+.slip[data-bare] {
+  justify-content: flex-end;
+  padding-block: 0;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+.slip[data-bare] .readout {
+  display: none;
 }

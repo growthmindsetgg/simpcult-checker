@@ -1,14 +1,16 @@
 "use client";
 /**
  * The dealer: the shared croupier (src/casino/character/croupier) in the blackjack look (platinum
- * bob, black satin vest, pink bow tie, MONAD and Simp Cult tattoos on her arms and shoulder), behind
- * the tray. Her moves are dealerMoves.ts, a pure function of the table scene and the clock, read
- * each frame like Play.tsx reads the cards, so she can't fall out of step with them.
+ * bob, the black Simp Cult tee with pink ringer trim, a tattoo on each forearm), behind the tray.
+ * Her moves are dealerMoves.ts, a pure function of the table scene and the clock, read each frame
+ * like Play.tsx reads the cards, so she can't fall out of step with them. While her hands are free
+ * she also answers you: a tap on the table draws her eyes to it, then up to you with a grin.
  */
 import { useCallback, useRef } from "react";
 import { Croupier } from "@/casino/character/croupier/Croupier";
 import { BLACKJACK_LOOK, croupierGeometry, croupierMaterials } from "@/casino/character/croupier/build";
 import type { CroupierController } from "@/casino/character/croupier/controller";
+import { getTouch } from "../preview";
 import { getScene } from "../scene";
 import { DEALER, dealerAt, makeDealerOut } from "./dealerMoves";
 import type { Kit } from "./kit";
@@ -18,6 +20,9 @@ export function prepareDealer(quality: "high" | "mid", kit: Kit) {
   croupierGeometry(quality);
   croupierMaterials(BLACKJACK_LOOK, kit.env);
 }
+
+/** a tap's answer (ms): eyes on the spot, then up to you, then back to the table */
+const REACT = { look: 480, total: 1700 } as const;
 
 export function Dealer({ kit, quality, shadows, reducedMotion }: { kit: Kit; quality: "high" | "mid"; shadows: boolean; reducedMotion: boolean }) {
   const out = useRef(makeDealerOut());
@@ -42,6 +47,18 @@ export function Dealer({ kit, quality, shadows, reducedMotion }: { kit: Kit; qua
       g.mouth = o.mouth;
       g.happy = o.happy;
       g.browUp = o.browUp;
+      const touch = getTouch();
+      const since = performance.now() - touch.at;
+      if (since < REACT.total && o.l.w < 0.05 && o.r.w < 0.05 && o.glance < 0.05) {
+        g.lookW = 1;
+        g.browUp = Math.max(o.browUp, 0.7);
+        if (since < REACT.look || reducedMotion) g.look.set(touch.x, 0, touch.z);
+        else {
+          g.glance = 1;
+          g.mouth = "grin";
+          g.happy = Math.max(o.happy, 0.6);
+        }
+      }
     },
     [reducedMotion],
   );

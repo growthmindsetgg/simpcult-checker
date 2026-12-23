@@ -1,11 +1,12 @@
 /**
  * The croupiers: one original, stylised vinyl-toy woman built entirely in code (lathes, capsules,
  * spheres, tori, a parametric hair shell), dressed per table by a CroupierLook:
- *   ROULETTE_LOOK   dark high ponytail with curtain bangs, an off-white tee printed with the SIMP
- *                   CULT mark over the MONAD badge, gold hoops
- *   BLACKJACK_LOOK  platinum bob with blunt bangs, a black satin dealer's vest (sleeveless) with a
- *                   pink bow tie and gold buttons, tattoos of the MONAD mark and the Simp Cult heart
- *                   on her forearms, right shoulder and left upper arm
+ *   ROULETTE_LOOK   dark high ponytail with curtain bangs, gold hoops, an off-white Simp Cult tee
+ *                   with Monad-purple ringer trim
+ *   BLACKJACK_LOOK  platinum bob with blunt bangs, the same tee in black with pink ringer trim (a
+ *                   light one would bloom under that table's lamp), a tattoo on each forearm
+ * The tee is one garment for both: a fitted body falling over the hips, set-in short sleeves with
+ * ribbed cuffs, a crew neck, the chest print, a small back print and a mark on each sleeve.
  * No downloaded models, rigs, textures or photos. Fan art, not affiliated with Monad.
  *
  * Proportions: big-head toy, 1.40 m to the crown, shoulders at 0.91 m (FD below). She works behind
@@ -49,7 +50,8 @@ import {
 import type { Quality } from "../../contract";
 import { capDirectSpecular } from "@/games/slot/ui/three/materials";
 import { hairStrandMap } from "../build";
-import { TATTOO_CELLS, drawBlush, drawTattoos, drawTeeFront, type TattooCell } from "./prints";
+import { onCalloutFont } from "@/lib/brand/marks";
+import { TATTOO_CELLS, TEE_CELLS, drawBlush, drawTattoos, drawTeePrints } from "./prints";
 
 // ── looks ───────────────────────────────────────────────────────────────────
 
@@ -62,14 +64,9 @@ export type CroupierLook = {
   skinShade: string;
   iris: string;
   lips: string;
-  /** tee: short sleeves, printed front; vest: sleeveless satin with a bow tie */
-  top: "tee" | "vest";
-  topColor: string;
-  topSheen: string;
-  trim: string;
-  /** the tee's front print (prints.ts drawTeeFront) */
-  print: boolean;
-  /** the dealer's tattoo set (prints.ts drawTattoos) */
+  /** the Simp Cult tee: cloth, its sheen, the ribbed collar, cuffs and hem, and whether its ink is light */
+  tee: { color: string; sheen: string; trim: string; trimSheen: string; dark: boolean };
+  /** the dealer's forearm tattoos (prints.ts drawTattoos) */
   tattoos: boolean;
 };
 
@@ -82,11 +79,7 @@ export const ROULETTE_LOOK: CroupierLook = {
   skinShade: "#b97f5c",
   iris: "#4a2a1c",
   lips: "#c94a68",
-  top: "tee",
-  topColor: "#f1ede6",
-  topSheen: "#ffffff",
-  trim: "#e4ded4",
-  print: true,
+  tee: { color: "#ece6df", sheen: "#ffffff", trim: "#6e54ff", trimSheen: "#c3b6ff", dark: false },
   tattoos: false,
 };
 
@@ -99,11 +92,7 @@ export const BLACKJACK_LOOK: CroupierLook = {
   skinShade: "#d7a582",
   iris: "#5c4a8a",
   lips: "#d2506e",
-  top: "vest",
-  topColor: "#16131b",
-  topSheen: "#5a5068",
-  trim: "#ff4fa3",
-  print: false,
+  tee: { color: "#1d1624", sheen: "#6a5a86", trim: "#ff4fa3", trimSheen: "#ffc4e0", dark: true },
   tattoos: true,
 };
 
@@ -304,7 +293,7 @@ function vinyl(color: string, extra: Partial<ConstructorParameters<typeof MeshPh
 function fabric(color: string, sheen: string, extra: Partial<ConstructorParameters<typeof MeshPhysicalMaterial>[0]> = {}) {
   return new MeshPhysicalMaterial({ color: new Color(color), roughness: 0.8, sheen: 1, sheenColor: new Color(sheen), sheenRoughness: 0.45, ...extra });
 }
-function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void) {
+function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, anisotropy = 4) {
   let c: HTMLCanvasElement | undefined;
   if (typeof document !== "undefined") {
     c = document.createElement("canvas");
@@ -315,7 +304,20 @@ function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D,
   }
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = anisotropy;
+  return t;
+}
+/** …for a sheet lettered in the site's callout face: painted again if the face arrives after it */
+function letteredTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void) {
+  const t = canvasTexture(w, h, draw);
+  let gone = false;
+  t.addEventListener("dispose", () => (gone = true));
+  onCalloutFont(() => {
+    const g = (t.image as HTMLCanvasElement | undefined)?.getContext("2d");
+    if (gone || !g) return;
+    draw(g, w, h);
+    t.needsUpdate = true;
+  });
   return t;
 }
 
@@ -338,7 +340,8 @@ function makeMaterials(look: CroupierLook, env: Texture | null) {
     glint: new MeshBasicMaterial({ color: "#fffaf4" }),
     lash: new MeshPhysicalMaterial({ color: new Color("#120c12"), roughness: 0.5, clearcoat: 0.4 }),
     brow: new MeshPhysicalMaterial({ color: new Color(look.hair === "bob" ? "#8a7058" : "#1d1216"), roughness: 0.75 }),
-    hair: new MeshPhysicalMaterial({
+    // (capped, dark hair far lower: the table lamp hangs right over her crown and streaked it white)
+    hair: capDirectSpecular(new MeshPhysicalMaterial({
       normalMap: strands,
       normalScale: new Vector2(1.1, 1.1),
       color: new Color(look.hairColor),
@@ -350,24 +353,25 @@ function makeMaterials(look: CroupierLook, env: Texture | null) {
       clearcoatRoughness: 0.4,
       side: DoubleSide,
       ...envOpts,
-    }),
-    top: fabric(look.topColor, look.topSheen, look.top === "vest" ? { roughness: 0.42, sheenRoughness: 0.3, clearcoat: 0.35, clearcoatRoughness: 0.35 } : {}),
-    trim: look.top === "vest" ? vinyl(look.trim, { roughness: 0.4, sheen: 0.6, sheenColor: new Color("#ffd0e8") }) : fabric(look.trim, look.topSheen, { roughness: 0.75 }),
+      ...(look.hair === "bob" ? null : { envMapIntensity: 0.35, sheen: 0.35, clearcoat: 0.08 }),
+    }), look.hair === "bob" ? 0.25 : 0.06),
+    top: fabric(look.tee.color, look.tee.sheen, { roughness: 0.88, sheen: 0.7 }),
+    trim: fabric(look.tee.trim, look.tee.trimSheen, { roughness: 0.8, sheen: 0.5 }),
     pants: fabric("#24222b", "#545066"),
     shoe: vinyl("#1a161d", { roughness: 0.35, clearcoat: 0.9 }),
     gold: capDirectSpecular(new MeshStandardMaterial({ color: new Color("#f0c060"), metalness: 1, roughness: 0.25, ...envOpts })),
     print: new MeshStandardMaterial({
-      map: canvasTexture(512, 362, drawTeeFront),
+      map: canvasTexture(1024, 1024, (g, w, h) => drawTeePrints(g, w, h, look.tee.dark), 8),
       transparent: true,
       depthWrite: false,
-      roughness: 0.8,
+      roughness: 0.88,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     }),
     tattoo: capDirectSpecular(
       new MeshPhysicalMaterial({
-        map: canvasTexture(512, 512, drawTattoos),
+        map: letteredTexture(512, 256, drawTattoos),
         transparent: true,
         depthWrite: false,
         roughness: 0.5,
@@ -402,9 +406,11 @@ function lathe(points: [number, number][], segs: number, radial: number, phiStar
 
 /** the torso's chest profile (on the chest group), shared by the top mesh and the print patch */
 const CHEST: [number, number][] = [
-  [0, -0.08],
-  [0.126, -0.078],
-  [0.139, -0.02],
+  [0, -0.095],
+  [0.085, -0.0945],
+  [0.114, -0.082],
+  [0.126, -0.055],
+  [0.139, -0.015],
   [0.149, 0.035],
   [0.146, 0.08],
   [0.118, 0.116],
@@ -446,6 +452,22 @@ function patch(r: (y: number) => number, phi0: number, phi1: number, y0: number,
   return g;
 }
 
+/** a ribbed band `h` tall (radius r0 at the bottom, r1 at the top), centred on y = 0, its edges rolled in */
+function band(r0: number, r1: number, h: number, radial: number) {
+  const t = Math.min(0.004, h * 0.3);
+  return new LatheGeometry(
+    [
+      [r0 - t * 1.6, -h / 2],
+      [r0 - t * 0.4, -h / 2],
+      [r0, -h / 2 + t],
+      [r1, h / 2 - t],
+      [r1 - t * 0.4, h / 2],
+      [r1 - t * 1.6, h / 2],
+    ].map(([x, y]) => new Vector2(x, y)),
+    radial,
+  );
+}
+
 function chestRadius() {
   const curve = new SplineCurve(CHEST.map(([x, y]) => new Vector2(x, y)));
   const prof = curve.getPoints(160);
@@ -459,10 +481,40 @@ function chestRadius() {
   };
 }
 
-/** the canvas cell of a tattoo, as a UV rectangle (x, y, w, h) with v up (flipY) */
-function cellUV(c: TattooCell) {
-  const [x, y, w, h] = TATTOO_CELLS[c];
-  return [x, 1 - y - h, w, h];
+/** a canvas cell (x, y, w, h from the top left) as a UV rectangle with v up (flipY) */
+const cellUV = ([x, y, w, h]: readonly [number, number, number, number]) => [x, 1 - y - h, w, h];
+
+/** the sleeve's profile on the upper arm (radius, y from the shoulder joint): a set-in cap easing out to the cuff */
+const SLEEVE: [number, number][] = [
+  [0, -0.088],
+  [0.042, -0.09],
+  [0.0435, -0.05],
+  [0.0435, -0.012],
+  [0.0405, 0.014],
+  [0.026, 0.035],
+  [0, 0.041],
+];
+/** the sleeve's radius where its marks sit */
+const SLEEVE_R = 0.0445;
+
+/**
+ * Soft folds pressed into a lathe: shallow vertical waves that fade in towards `y1` (the hem) from
+ * `y0`, so the cloth hangs instead of reading as turned plastic.
+ */
+function drape(g: BufferGeometry, y0: number, y1: number, depth: number) {
+  const p = g.getAttribute("position");
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i);
+    const z = p.getZ(i);
+    const r = Math.hypot(x, z);
+    if (r < 0.02) continue;
+    const a = Math.atan2(x, z);
+    const k = sstep(y0, y1, p.getY(i)) * depth * (0.6 * Math.sin(a * 5 + 0.8) + 0.4 * Math.sin(a * 8 - 1.3));
+    p.setX(i, x * (1 + k / r));
+    p.setZ(i, z * (1 + k / r));
+  }
+  g.computeVertexNormals();
+  return g;
 }
 
 function makeGeometry(q: Quality) {
@@ -471,6 +523,8 @@ function makeGeometry(q: Quality) {
   const rad = hi ? 18 : 11;
   const lseg = hi ? 26 : 14;
   const lrad = hi ? 36 : 20;
+  // the tee's two parts share one count round, so their crossing is a clean line
+  const body = hi ? 60 : 32;
   const cr = chestRadius();
   const g = {
     head: lathe(HEAD_PROFILE, lseg, lrad),
@@ -502,8 +556,9 @@ function makeGeometry(q: Quality) {
     shin: new CapsuleGeometry(FD.shinR, FD.shin - 0.02, cap, rad),
     upperArm: new CapsuleGeometry(FD.upperArmR, FD.upperArm, cap, rad),
     forearm: new CapsuleGeometry(FD.forearmR, FD.forearm, cap, rad),
-    sleeve: new CapsuleGeometry(0.046, 0.05, cap, rad),
-    sleeveHem: new TorusGeometry(0.044, 0.0075, hi ? 8 : 5, rad),
+    sleeve: lathe(SLEEVE, hi ? 26 : 14, hi ? 28 : 16),
+    // ribbed cuffs and hem: flat bands with a rounded lip, standing just proud of the cloth
+    cuff: band(0.0474, 0.0462, 0.017, hi ? 28 : 16),
     thumb: new CapsuleGeometry(0.015, 0.024, cap, hi ? 10 : 7),
     pelvis: lathe(
       [
@@ -518,31 +573,41 @@ function makeGeometry(q: Quality) {
       lseg,
       lrad,
     ),
-    waist: lathe(
-      [
-        [0, -0.085],
-        [0.13, -0.082],
-        [0.133, -0.045],
-        [0.12, 0.015],
-        [0.116, 0.06],
-        [0.124, 0.1],
-        [0, 0.106],
-      ],
-      lseg,
-      lrad,
+    // the tee below the chest: in at the waist, then falling over the hips (it covers the trousers'
+    // top). Its top runs up inside the chest, so the two cross at a shallow angle and read as one cloth
+    waist: drape(
+      lathe(
+        [
+          [0, -0.094],
+          [0.156, -0.092],
+          [0.1655, -0.078],
+          [0.163, -0.05],
+          [0.15, -0.012],
+          [0.131, 0.025],
+          [0.1205, 0.055],
+          [0.1195, 0.08],
+          [0.122, 0.105],
+          [0.1, 0.14],
+          [0, 0.15],
+        ],
+        lseg,
+        body,
+      ),
+      0.02,
+      -0.09,
+      0.0024,
     ),
-    chest: lathe(CHEST, lseg, lrad),
-    crew: new TorusGeometry(0.062, 0.011, hi ? 10 : 6, lrad),
-    hem: new TorusGeometry(0.128, 0.008, hi ? 8 : 5, lrad),
-    // the bow tie's loops
-    bowLoop: new SphereGeometry(1, hi ? 16 : 10, hi ? 12 : 8),
-    // the tee print: the front of the chest, 0.24 × 0.17 m
-    printPatch: patch(cr, -0.8, 0.8, -0.07, 0.1, 0.003, TORSO_D, hi ? 26 : 14, hi ? 12 : 7),
-    // tattoos: patches on the arm capsules (the capsule's cylinder runs y −L/2..L/2 about its centre)
-    tatForeR: patch(() => FD.forearmR, -1.0, 1.0, -0.08, 0.06, 0.0012, 1, 16, 10, cellUV("foreR")),
-    tatForeL: patch(() => FD.forearmR, -1.0, 1.0, -0.08, 0.06, 0.0012, 1, 16, 10, cellUV("foreL")),
-    tatUpperL: patch(() => FD.upperArmR, Math.PI / 2 - 1.05, Math.PI / 2 + 1.05, -0.085, 0.06, 0.0012, 1, 16, 10, cellUV("upperL")),
-    tatShoulderR: patch((y) => Math.sqrt(Math.max(0, 0.041 * 0.041 - y * y)), -Math.PI / 2 - 1.1, -Math.PI / 2 + 1.1, -0.012, 0.04, 0.0012, 1, 16, 10, cellUV("shoulderR")),
+    chest: lathe(CHEST, lseg, body),
+    crew: new TorusGeometry(0.0615, 0.0105, hi ? 10 : 6, lrad),
+    hem: band(0.1672, 0.1665, 0.017, body),
+    // the tee's prints (prints.ts TEE_CELLS): chest, between the shoulders, the outer front of each sleeve
+    teeFront: patch(cr, -0.95, 0.95, -0.072, 0.106, 0.0025, TORSO_D, hi ? 30 : 16, hi ? 14 : 8, cellUV(TEE_CELLS.front)),
+    teeBack: patch(cr, Math.PI - 0.55, Math.PI + 0.55, 0.018, 0.094, 0.0025, TORSO_D, hi ? 16 : 9, hi ? 8 : 5, cellUV(TEE_CELLS.back)),
+    teeSleeveL: patch(() => SLEEVE_R, Math.PI / 2 - 1.02, Math.PI / 2 - 0.18, -0.068, -0.02, 0.001, 1, 8, 4, cellUV(TEE_CELLS.sleeveL)),
+    teeSleeveR: patch(() => SLEEVE_R, -Math.PI / 2 + 0.18, -Math.PI / 2 + 1.02, -0.068, -0.02, 0.001, 1, 8, 4, cellUV(TEE_CELLS.sleeveR)),
+    // tattoos: patches on the forearm capsules (the capsule's cylinder runs y −L/2..L/2 about its centre)
+    tatForeR: patch(() => FD.forearmR, -1.0, 1.0, -0.08, 0.06, 0.0012, 1, 16, 10, cellUV(TATTOO_CELLS.foreR)),
+    tatForeL: patch(() => FD.forearmR, -1.0, 1.0, -0.08, 0.06, 0.0012, 1, 16, 10, cellUV(TATTOO_CELLS.foreL)),
     // face
     lash: new TorusGeometry(0.029, 0.0042, hi ? 6 : 4, hi ? 18 : 10, Math.PI * 0.78),
     wing: new CapsuleGeometry(0.0032, 0.012, cap, 6),
@@ -617,18 +682,10 @@ function buildArm(chest: Group, side: 1 | -1, G: CroupierGeometry, M: CroupierMa
   const upper = group(shoulder);
   const upperMesh = mesh(G.upperArm, M.skin, upper, cast);
   upperMesh.position.y = -FD.upperArm / 2;
-  if (look.top === "tee") {
-    const sleeve = mesh(G.sleeve, M.top, upper, cast);
-    sleeve.position.y = -0.03;
-    const hem = mesh(G.sleeveHem, M.trim, upper, cast);
-    hem.rotation.x = Math.PI / 2;
-    hem.position.y = -0.078;
-  } else {
-    // bare shoulder: a soft cap over the joint
-    const cap = mesh(G.sphere, M.skin, upper, cast);
-    cap.scale.setScalar(0.041);
-    cap.position.y = -0.004;
-  }
+  mesh(G.sleeve, M.top, upper, cast);
+  const cuff = mesh(G.cuff, M.trim, upper, cast);
+  cuff.position.y = -0.086;
+  mesh(side > 0 ? G.teeSleeveL : G.teeSleeveR, M.print, upper, null).renderOrder = 1;
   const fore = group(upper, 0, -FD.upperArm, 0);
   const foreMesh = mesh(G.forearm, M.skin, fore, cast);
   foreMesh.position.y = -FD.forearm / 2;
@@ -639,24 +696,8 @@ function buildArm(chest: Group, side: 1 | -1, G: CroupierGeometry, M: CroupierMa
   const thumb = mesh(G.thumb, M.skin, hand, cast);
   thumb.position.set(-side * 0.021, -0.03, 0.028);
   thumb.rotation.set(0.5, 0, side * 0.55);
-  if (look.tattoos) {
-    // forearms: on the face that turns up as she reaches across the felt; right shoulder cap; left upper arm
-    const t = mesh(side < 0 ? G.tatForeR : G.tatForeL, M.tattoo, foreMesh, null);
-    t.renderOrder = 1;
-    if (side > 0) {
-      const u = mesh(G.tatUpperL, M.tattoo, upperMesh, null);
-      u.renderOrder = 1;
-    } else {
-      const capMesh = upper.children.find((c) => c !== upperMesh && (c as Mesh).isMesh) as Mesh | undefined;
-      if (capMesh) {
-        const s = new Mesh(G.tatShoulderR, M.tattoo);
-        s.renderOrder = 1;
-        // the patch is built at the cap's true size; undo the cap's unit-sphere scale
-        s.scale.setScalar(1 / 0.041);
-        capMesh.add(s);
-      }
-    }
-  }
+  // forearms: on the face that turns up as she reaches across the felt
+  if (look.tattoos) mesh(side < 0 ? G.tatForeR : G.tatForeL, M.tattoo, foreMesh, null).renderOrder = 1;
   return { shoulder, upper, upperMesh, fore, foreMesh, hand, palm, thumb };
 }
 
@@ -815,58 +856,24 @@ export function buildCroupier(q: Quality, look: CroupierLook, env: Texture | nul
   const body = group(root, 0, 0, 0, "body");
   const hips = group(body, 0, FD.hipsY, 0, "hips");
   const pelvis = mesh(G.pelvis, M.pants, hips, cast);
-  pelvis.scale.z = 0.86;
+  pelvis.scale.set(0.98, 1, 0.78); // inside the tee
 
   const spine = group(hips, 0, FD.spineUp, 0, "spine");
   const waist = mesh(G.waist, M.top, spine, cast);
-  waist.scale.z = TORSO_D + 0.04;
+  waist.scale.z = TORSO_D;
   waist.position.y = -0.02;
 
   const chest = group(spine, 0, FD.chestUp, 0, "chest");
   const torso = mesh(G.chest, M.top, chest, cast);
   torso.scale.set(1, 1, TORSO_D);
-  if (look.top === "tee") {
-    const crew = mesh(G.crew, M.trim, chest, cast);
-    crew.rotation.x = Math.PI / 2 - 0.14;
-    crew.position.set(0, 0.124, 0.004);
-    crew.scale.set(1, 0.86, 1);
-    const hem = mesh(G.hem, M.trim, spine, null);
-    hem.rotation.x = Math.PI / 2;
-    hem.position.y = -0.085;
-    hem.scale.set(1.02, TORSO_D + 0.06, 1);
-    if (look.print) {
-      const pr = mesh(G.printPatch, M.print, chest, null);
-      pr.name = "teePrint";
-      pr.renderOrder = 1;
-    }
-  } else {
-    // the dealer's vest: a high satin collar with a pink bow tie at the throat, gold buttons
-    const collar = mesh(G.crew, M.top, chest, cast);
-    collar.rotation.x = Math.PI / 2 - 0.14;
-    collar.position.set(0, 0.128, 0.004);
-    collar.scale.set(1, 0.86, 1.6);
-    const bow = group(chest, 0, 0.13, 0.066);
-    bow.rotation.x = -0.25;
-    for (const s of [1, -1]) {
-      const loop = mesh(G.bowLoop, M.trim, bow, null);
-      loop.scale.set(0.022, 0.014, 0.009);
-      loop.position.x = s * 0.019;
-      loop.rotation.z = s * 0.22;
-    }
-    const knot = mesh(G.sphereLo, M.trim, bow, null);
-    knot.scale.set(0.009, 0.011, 0.01);
-    knot.position.z = 0.003;
-    for (let i = 0; i < 3; i++) {
-      const b = mesh(G.sphereLo, M.gold, chest, null);
-      b.scale.setScalar(0.0075);
-      const y = 0.02 - i * 0.042;
-      b.position.set(0, y, faceZChest(y) + 0.004);
-    }
-    const hem = mesh(G.hem, M.top, spine, null);
-    hem.rotation.x = Math.PI / 2;
-    hem.position.y = -0.085;
-    hem.scale.set(1.02, TORSO_D + 0.06, 1);
-  }
+  const crew = mesh(G.crew, M.trim, chest, cast);
+  crew.rotation.x = Math.PI / 2 + 0.05;
+  crew.position.set(0, 0.1335, 0.001);
+  crew.scale.set(1, 0.86, 1);
+  const hem = mesh(G.hem, M.trim, spine, null);
+  hem.position.y = -0.106;
+  hem.scale.z = TORSO_D;
+  for (const g of [G.teeFront, G.teeBack]) mesh(g, M.print, chest, null).renderOrder = 1;
 
   const neck = group(chest, 0, FD.neckUp, 0, "neck");
   const neckMesh = mesh(G.sphereLo, M.skin, neck, cast);
@@ -893,10 +900,3 @@ export function buildCroupier(q: Quality, look: CroupierLook, env: Texture | nul
 
   return { root, body, hips, spine, chest, neck, head, headMesh, arms, legs, face, tail, look, shadowCasters: cast };
 }
-
-/** the vest front's z at height y on the chest (for the buttons) */
-function faceZChest(y: number) {
-  return chestRadiusFn(y) * TORSO_D;
-}
-let _cr: ((y: number) => number) | null = null;
-const chestRadiusFn = (y: number) => (_cr ??= chestRadius())(y);

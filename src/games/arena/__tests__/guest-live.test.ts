@@ -69,7 +69,7 @@ describe("guest live: pretend stakes on the real rounds", () => {
     assert.equal(guestLiveCancel(s, { game: GAME, slot: SLOT, n: undefined }).ok, false);
   });
 
-  it("settles each stake as the server would, credits nothing, and locks only when finished", () => {
+  it("settles each stake as the server would, credits nothing, and the next try opens only when finished", () => {
     let s = guest();
     s = sess(guestLiveBet(s, pubAt(SLOT), 0, 400, T0 + 1));
     s = sess(guestLiveBet(s, pubAt(SLOT), 1, 100, T0 + 2));
@@ -88,10 +88,15 @@ describe("guest live: pretend stakes on the real rounds", () => {
       ],
     );
     assert.equal(guestPhase(s), "settled");
-    assert.match(guestResultLine(s.round), /you'd have won .* on 500 staked .*pretend points, not kept/);
+    assert.match(guestResultLine(s.round), /you'd have won .* on 500 staked .*Pretend points, not kept/);
+    assert.equal(guestLiveBet(s, pubAt(SLOT + 3), 0, 10, T0 + 11).ok, false, "not while the result is up");
     s = sess(finishGuestRound(s, T0 + 12));
+    assert.equal(guestPhase(s), "ready");
+    assert.equal(s.balance, 1_000);
+    // the third try's end locks the room
+    s = sess(finishGuestRound(sess(guestLiveSettle(sess(guestLiveBet({ ...s, played: 2 }, pubAt(SLOT + 3), 0, 10, T0 + 13)), GAME, SLOT + 3, lineup, 0, T0 + 14)), T0 + 15));
     assert.equal(guestPhase(s), "locked");
-    assert.equal(guestLiveBet(s, pubAt(SLOT + 3), 0, 10, T0 + 13).ok, false);
+    assert.equal(guestLiveBet(s, pubAt(SLOT + 4), 0, 10, T0 + 16).ok, false);
   });
 
   it("the expiry is kept in the browser's clock: a browser 8 minutes fast doesn't end the try before the round runs", () => {
@@ -138,11 +143,12 @@ describe("guest live: where the result comes from", () => {
     assert.equal(guestLiveOutcome(guest(), GAME, pubAt(SLOT, { reveal: reveal(0) }), true), null);
   });
 
-  it("a round left open past its expiry ends as missed and locks", () => {
+  it("a round left open past its expiry ends as missed and uses one try", () => {
     const at = liveGuestExpiry(GAME, SLOT) + 1;
     assert.ok(at > slotInfo(GAME, SLOT + 1).closeAt);
     const out = sess(expireGuestRound(s, at));
-    assert.equal(guestPhase(out), "locked");
+    assert.equal(guestPhase(out), "ready");
+    assert.equal(out.played, 1);
   });
 });
 
@@ -161,7 +167,7 @@ describe("guest data never reaches the network", () => {
     globalThis.fetch = realFetch;
   });
 
-  it("a whole live try (start, stakes, cancel, settle, lock) makes no request", () => {
+  it("a whole live try (start, stakes, cancel, settle, finish) makes no request", () => {
     const map = new Map<string, string>();
     const st: StorageLike = { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => void map.set(k, v), removeItem: (k) => void map.delete(k) };
     const store = createGuestStore(() => st);
@@ -174,7 +180,7 @@ describe("guest data never reaches the network", () => {
     guestLiveOutcome(store.get(), GAME, pubAt(SLOT, { reveal: reveal(0) }), true);
     sess(store.update((x) => guestLiveSettle(x, GAME, SLOT, lineup, 0, T0 + 4)));
     sess(store.update((x) => finishGuestRound(x, T0 + 5)));
-    assert.equal(guestPhase(store.get()), "locked");
+    assert.equal(guestPhase(store.get()), "ready");
     assert.deepEqual(calls, []);
   });
 

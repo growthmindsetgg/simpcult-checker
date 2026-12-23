@@ -23,6 +23,18 @@
   gap: 16px;
   margin-bottom: 14px;
 }
+/* the his & hers eyes logo over the "simp arena" line (components/brand/SimpEyes.tsx) */
+.eyes {
+  display: block;
+  width: 66px;
+  height: auto;
+  margin: 0 0 6px -2px;
+}
+@media (max-width: 640px) {
+  .eyes {
+    width: 56px;
+  }
+}
 .kicker {
   font-size: var(--fs-xs);
   letter-spacing: 0.18em;
@@ -30,7 +42,8 @@
   color: var(--gold);
 }
 .title {
-  font-family: var(--display);
+  font-family: var(--callout);
+  font-weight: 800;
   font-size: clamp(2rem, 5vw, 3.4rem);
   line-height: 1;
 }
@@ -154,6 +167,7 @@
 }
 .flatName {
   font-family: var(--display);
+  font-weight: 600;
   font-size: 1.05rem;
 }
 .flatBar {
@@ -288,6 +302,7 @@
 }
 .lineupHead h2 {
   font-family: var(--display);
+  font-weight: 600;
   font-size: 1.35rem;
 }
 .hint,
@@ -433,6 +448,7 @@
   background: #fbf6ea;
   color: #1a1024;
   font-family: var(--display);
+  font-weight: 600;
   font-size: 0.8rem;
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -440,6 +456,7 @@
 .entrantName {
   grid-area: name;
   font-family: var(--display);
+  font-weight: 600;
   font-size: 1.15rem;
   line-height: 1.1;
   min-width: 0;
@@ -459,6 +476,7 @@
 .odds {
   grid-area: odds;
   font-family: var(--display);
+  font-weight: 600;
   font-size: 1.35rem;
   line-height: 1;
   color: var(--gold-hi);
@@ -585,7 +603,7 @@
   color: var(--mute);
 }
 .mono {
-  font-family: var(--f-mono);
+  font-family: var(--code);
   font-size: 0.78rem;
   word-break: break-all;
 }
@@ -767,7 +785,7 @@
 .yourStake {
   position: absolute;
   top: -9px;
-  left: 12px;
+  right: 10px;
   padding: 1px 8px;
   border-radius: 999px;
   background: linear-gradient(180deg, var(--gold-hi), var(--gold));
@@ -957,12 +975,23 @@
   color: #7ff0b8;
 }
 @media (max-width: 560px) {
+  /* three across on a phone too, so the show starts higher up the page */
   .tabRow {
-    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
   }
   .tab {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
+    padding: 9px 8px;
+  }
+  .tabName {
+    font-family: var(--callout);
+    font-weight: 800;
+    font-size: min(1.0625rem, 3.7vw);
+    white-space: nowrap;
+  }
+  .tabState {
+    font-size: min(var(--fs-xs), 3.2vw);
+    letter-spacing: 0;
+    white-space: nowrap;
   }
 }
 .jump {
@@ -1359,5 +1388,18 @@
 @media (max-width: 480px) {
   .lineup[data-compact] .cornerTag {
     margin-inline: -10px;
+  }
+}
+
+/* recent form: always on the card, a row of its own under the chance */
+.entrant > .lastRow {
+  grid-column: 1 / -1;
+  flex-wrap: nowrap;
+  margin: 0;
+}
+@media (max-width: 480px) {
+  /* two cards across a phone: the five results say it without the words */
+  .entrant > .lastRow > span {
+    display: none;
   }
 }

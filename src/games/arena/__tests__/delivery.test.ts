@@ -10,11 +10,15 @@ import { ARENA_GAME_IDS, type ArenaGameId } from "../config";
 import { COMMENTARY } from "../commentary/config";
 import type { Call, Intensity } from "../commentary/core";
 import { speakMs } from "../commentary/core";
+import { BOXING_LINES } from "../commentary/boxingLines";
 import { fightCalls } from "../commentary/fight";
+import { FIGHT_LINES } from "../commentary/fightLines";
+import { RACE_LINES } from "../commentary/raceLines";
+import { WALKOUT_LINES } from "../commentary/walkoutLines";
 import { raceCalls } from "../commentary/race";
 import { walkoutCalls } from "../commentary/walkout";
 import { fightScript, lineupFor, raceScriptV3 } from "../engine";
-import { BOOTH_ORDER, DELIVERY, boothFor, crowdCue, cutsIn, genderOf, intensityOfCall, pickCrewVoices, pickVoices, planLine, plannedMs, rolesOf, splitBeats, tierFor, voiceScore, type VoiceLike } from "../ui/delivery";
+import { BOOTH_ORDER, DELIVERY, boothFor, crowdCue, cutsIn, forSpeech, genderOf, intensityOfCall, pickCrewVoices, pickVoices, plainSpoken, planLine, plannedMs, rolesOf, splitBeats, tierFor, voiceClass, voiceScore, voicingFor, type VoiceClass, type VoiceLike } from "../ui/delivery";
 
 const TIERS: Intensity[] = [0, 1, 2, 3];
 const norm = (s: string) => s.trim().replace(/\s+/g, " ");
@@ -134,13 +138,15 @@ describe("beats", () => {
   it("says a surge or a peak in one breath when its beats wouldn't fit the room it has", () => {
     for (const g of ARENA_GAME_IDS) {
       const text = "Comet goes past Nova! Comet leads!";
-      const roomy = planLine(g, { text, priority: 9, intensity: 3, hold: speakMs(text) });
+      const roomy = planLine(g, { text, priority: 9, intensity: 3, hold: speakMs(text) * 1.3 });
       assert.equal(roomy.beats.length, 2, g);
       const tight = planLine(g, { text, priority: 9, intensity: 3, hold: speakMs(text) * 0.75 });
       assert.equal(tight.beats.length, 1, g);
       assert.equal(tight.beats[0].text, text);
       assert.equal(tight.beats[0].rate, tierFor(g, 3).rate, "still at the peak's pace");
       // the engine's own dead air between utterances is in the budget
+      // and a voice that leaves more of it (a network voice) gets the line in one breath sooner
+      assert.equal(planLine(g, { text, priority: 9, intensity: 3, hold: speakMs(text) * 1.3 }, 900).beats.length, 1, g);
       assert.ok(roomy.estMs >= roomy.preBeatMs + roomy.beats[0].estMs + roomy.beats[1].estMs + roomy.gapMs + DELIVERY.utteranceGapMs);
     }
   });
@@ -159,7 +165,7 @@ describe("beats", () => {
 describe("the time budget", () => {
   const bytesOf = (tag: string, i: number) => new Uint8Array(createHash("sha256").update(`delivery-test:${tag}:${i}`).digest());
   const hashOf = (i: number) => createHash("sha256").update(`delivery-walk:${i}`).digest("hex");
-  const slack = COMMENTARY.gapMs / 2;
+  const slack = DELIVERY.slackMs;
   const fits = (g: ArenaGameId, c: Call) => {
     const ms = plannedMs(g, c);
     assert.ok(ms <= c.hold + slack, `${g} [${c.intensity}] "${c.text}": ${ms} ms said vs ${c.hold} ms held`);
@@ -439,3 +445,75 @@ describe("the two-person booth", () => {
   });
 });
 
+describe("what the voice is really given", () => {
+  it("stays inside the range where that class of voice sounds natural, whatever the moment, and is never twice the same", () => {
+    const texts = ["Comet leads!", "Oh! Brick lands a heavy hook!", "And here comes… Comet!", "Down goes Brick! A right hand from Spike!"];
+    for (const cls of ["natural", "standard", "robotic"] as VoiceClass[]) {
+      const lim = DELIVERY.limits[cls];
+      const seen = new Set<string>();
+      for (const g of ARENA_GAME_IDS)
+        for (const i of TIERS)
+          for (const text of texts)
+            for (const b of planLine(g, { text, priority: 9, intensity: i, energy: i === 3 ? "peak" : "calm" }).beats) {
+              const v = voicingFor(b, cls);
+              assert.ok(v.rate >= lim.rate[0] && v.rate <= lim.rate[1], `${cls} rate ${v.rate}`);
+              assert.ok(v.pitch >= lim.pitch[0] && v.pitch <= lim.pitch[1], `${cls} pitch ${v.pitch}`);
+              assert.ok(v.volume > 0.5 && v.volume <= 1);
+              assert.deepEqual(voicingFor(b, cls), v, "the same line, the same reading for everyone");
+              seen.add(`${v.rate}/${v.pitch}/${v.volume}`);
+            }
+      assert.ok(seen.size >= 20, `${cls}: ${seen.size} different readings`);
+    }
+    // a natural voice still climbs from a steady line to a peak
+    const at = (i: Intensity) => voicingFor(planLine("chog-fight", { text: "Spike is down!", priority: 9, intensity: i }).beats[0], "natural");
+    assert.ok(at(3).rate > at(0).rate + 0.08 && at(3).pitch > at(0).pitch + 0.08);
+  });
+
+  it("says numbers and noises as words, and no symbol aloud", () => {
+    assert.equal(forSpeech("29 to 28 for Spike."), "twenty-nine to twenty-eight for Spike.");
+    assert.equal(forSpeech("Ohh! Ooooh. Mm. Two... and out!"), "Oh! Ooh. Hmm. Two… and out!");
+    assert.equal(forSpeech("Spike & Zen — level, 60%!"), "Spike and Zen, level, sixty percent!");
+    assert.equal(forSpeech("Comet leads by a length and three-quarters."), "Comet leads by a length and three-quarters.");
+    for (const lines of [FIGHT_LINES, BOXING_LINES, RACE_LINES, WALKOUT_LINES])
+      for (const ls of Object.values(lines))
+        for (const t of ls) assert.match(forSpeech(t.replace(/\{[A-Za-z]+\}/g, "Comet")), /^[A-Za-z ,.!?'’:…-]+$/, t);
+  });
+
+  it("gives a robotic voice fewer, shorter lines: the calls that matter, the first sentence of a long one", () => {
+    const c = (text: string, intensity: Intensity, priority: number, voice: "pbp" | "colour" = "pbp") => ({ text, intensity, priority, voice });
+    assert.equal(plainSpoken(c("Both circling.", 0, 1)), null);
+    assert.equal(plainSpoken(c("Good defence.", 1, 1, "colour")), null);
+    assert.equal(plainSpoken(c("Nova slips past Orbit.", 1, 5), 500), null, "too soon after the last one");
+    assert.equal(plainSpoken(c("Nova slips past Orbit.", 1, 5), 5000)!.text, "Nova slips past Orbit.");
+    assert.equal(plainSpoken(c("Down goes Brick! A right hand from Spike, right on the button!", 3, 9), 0)!.text, "Down goes Brick!");
+    assert.equal(plainSpoken(c("And here comes… Comet, with a wet sail and a mile of running left!", 3, 9), 0)!.text.length > 30, true, "a setup isn't left hanging");
+    // about half the talk of a show, and never less than the big moments
+    const lu = lineupFor("chog-fight", createHash("sha256").update("plain").digest("hex"));
+    const calls = fightCalls(fightScript(new Uint8Array(createHash("sha256").update("plain").digest()), 0), lu);
+    const said = calls.map((x) => plainSpoken(x)).filter((x) => x !== null);
+    assert.ok(said.length <= calls.length * 0.75 && said.length >= calls.filter((x) => x.priority >= 8).length);
+  });
+
+  it("knows a natural voice from a fair one from a robot, by today's names", () => {
+    const is = (cls: VoiceClass, ...names: string[]) => names.forEach((n) => assert.equal(voiceClass(n), cls, n));
+    is("natural", "Microsoft AndrewMultilingual Online (Natural) - English (United States)", "Google US English 4 (Natural)", "Ava (Premium)", "Evan (Enhanced)", "en-us-x-iom-network");
+    is("standard", "Google US English", "Google UK English Male", "Samantha", "Aaron", "en-us-x-tpd-local", "English United States");
+    is("robotic", "Microsoft David - English (United States)", "Microsoft George - English (United Kingdom)", "Microsoft Zira Desktop - English (United States)", "eSpeak English (America)");
+    // never: novelty voices, Apple's Eloquence set, children
+    for (const n of ["Eddy (English (US))", "Grandma (English (US))", "Superstar", "Microsoft Ana Online (Natural) - English (United States)", "Microsoft Maisie Online (Natural) - English (United Kingdom)"])
+      assert.equal(voiceScore({ name: n, lang: "en-US" }), -Infinity, n);
+    // eSpeak only when there's nothing else
+    const sp = (names: string[]) => pickVoices(names.map((name) => ({ name, lang: "en-US" }))).race!.name;
+    assert.equal(sp(["eSpeak English (America)", "Microsoft Zira - English (United States)"]), "Microsoft Zira - English (United States)");
+    assert.equal(sp(["eSpeak English (America)"]), "eSpeak English (America)");
+    // Android and ChromeOS: the coded names' genders
+    assert.equal(genderOf("en-us-x-iom-network"), "male");
+    assert.equal(genderOf("en-us-x-tpf-local"), "female");
+    assert.equal(genderOf("Google US English 4 (Natural)"), "male");
+    assert.equal(genderOf("Google US English 5 (Natural)"), "female");
+    const droid = pickCrewVoices(["en-us-x-tpf-local", "en-us-x-iom-local", "en-us-x-iol-local", "en-us-x-sfg-network"].map((name) => ({ name, lang: "en-US" })));
+    assert.equal(droid.fightNight.pbp!.name, "en-us-x-iom-local");
+    assert.equal(droid.fightNight.colour!.name, "en-us-x-sfg-network");
+    assert.equal(droid.boxing.colour!.name, "en-us-x-iol-local", "Leon: the second man");
+  });
+});

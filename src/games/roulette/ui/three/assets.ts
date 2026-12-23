@@ -13,7 +13,9 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { POCKETS } from "../../config";
 import { POCKET_ANGLE, W } from "../ballPlan";
-import { A_END, B_START, NUM_H, loadDisplayFont, paintBlob, paintFelt, paintNumerals, paintSign, paintWood } from "./paint";
+import { monArtReady } from "@/casino/character/monArt";
+import { CROUPIER } from "./croupierMoves";
+import { A_END, B_START, HUB_CAP, NUM_H, loadDisplayFont, paintBlob, paintFelt, paintHub, paintInlay, paintNumerals, paintSign, paintWood } from "./paint";
 
 const lin = (r: number, g: number, b: number) => new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace);
 export const BRASS_F0 = () => lin(0.89, 0.72, 0.36);
@@ -32,7 +34,7 @@ const CARDS: Card[] = [
   { size: [5, 1.6], at: [0.4, 0.6, 3.6], rgb: [0.5, 0.36, 0.28] },
   // the neon sign behind the wheel
   { size: [2.6, 0.2], at: [0, 0.9, -2.6], rgb: [1.0, 0.16, 0.55] },
-  // an amber practical, front right: warmth on the mahogany
+  // an amber practical, front right: warmth on the lacquer
   { size: [0.9, 0.9], at: [2.4, 0.7, 2.2], rgb: [1.4, 0.8, 0.3] },
   // Monad-purple side wash, left
   { size: [1.6, 3.2], at: [-3.6, 1.2, 0.4], rgb: [0.31, 0.19, 1.0] },
@@ -131,6 +133,8 @@ export type Assets = {
   wood: THREE.Texture;
   woodLight: THREE.Texture;
   felt: THREE.Texture;
+  hub: THREE.Texture;
+  inlay: THREE.Texture;
   sign: THREE.Texture;
   blob: THREE.Texture;
 };
@@ -147,7 +151,7 @@ export function prepareJobs(gl: THREE.WebGLRenderer): (() => Promise<void> | voi
       a.env ??= buildEnv(gl);
     },
     async () => {
-      family = await loadDisplayFont();
+      [family] = await Promise.all([loadDisplayFont(), monArtReady()]);
     },
     () => {
       a.numerals ??= canvasTexture(paintNumerals(family), gl);
@@ -164,10 +168,19 @@ export function prepareJobs(gl: THREE.WebGLRenderer): (() => Promise<void> | voi
       gl.initTexture(a.woodLight);
     },
     () => {
-      a.felt ??= canvasTexture(paintFelt(), gl, true, [10, 10]);
+      a.felt ??= canvasTexture(paintFelt(), gl, true, [20, 20]);
       a.blob ??= canvasTexture(paintBlob(), gl, false);
       gl.initTexture(a.felt);
       gl.initTexture(a.blob);
+    },
+    () => {
+      a.hub ??= canvasTexture(paintHub(), gl);
+      gl.initTexture(a.hub);
+    },
+    () => {
+      const phone = window.matchMedia("(max-width: 639px)").matches;
+      a.inlay ??= canvasTexture(paintInlay(phone ? 1024 : 1536, { phi: CROUPIER.phi, c: CROUPIER.railC }), gl);
+      gl.initTexture(a.inlay);
     },
     () => {
       a.sign ??= canvasTexture(paintSign(family), gl);
@@ -178,7 +191,7 @@ export function prepareJobs(gl: THREE.WebGLRenderer): (() => Promise<void> | voi
 
 export function assets(): Assets {
   const a = cache?.a;
-  if (!a?.env || !a.numerals || !a.wood || !a.woodLight || !a.felt || !a.sign || !a.blob) throw new Error("roulette assets not prepared");
+  if (!a?.env || !a.numerals || !a.wood || !a.woodLight || !a.felt || !a.hub || !a.inlay || !a.sign || !a.blob) throw new Error("roulette assets not prepared");
   return a as Assets;
 }
 
@@ -195,6 +208,19 @@ export function lathe(points: [number, number][], segments = 128): THREE.LatheGe
     segments,
   );
 }
+
+/**
+ * The hub sheet laid over a turned part from straight above (canvas top = away from the player):
+ * a point `rOut` from the axis lands on the circle `to` of the way from the sheet's middle to its edge.
+ */
+export function fromAbove<G extends THREE.BufferGeometry>(g: G, rOut: number, to = 1): G {
+  const pos = g.attributes.position;
+  const uv = g.attributes.uv as THREE.BufferAttribute;
+  const k = to / (2 * rOut);
+  for (let i = 0; i < pos.count; i++) uv.setXY(i, 0.5 + pos.getX(i) * k, 0.5 - pos.getZ(i) * k);
+  return g;
+}
+export { HUB_CAP };
 
 /**
  * A flat-ish annulus with angular UVs: u = angle fraction (segment k of the numerals strip sits at

@@ -206,6 +206,10 @@ moment), so a big moment is the play-by-play at peak followed by the analyst at 
 | `colour.lead*`, `colour.move`, `colour.surge` | | | 1 | a lead change, a run, a late run |
 | `colour.walk`, `colour.spec*` (ring walk) | 1 | | | the billing slot |
 | `boost` (boost.ts) | 2 | 1 | | a backer's power boost |
+| `colour.gasp` (v0.7.5) | 1 | 1 | 1 | straight after a big moment, 0 to 160 ms |
+| `colour.cut` (v0.7.5) | 0 | 0 | 0 | a thought the next call cuts off; always ends in "…" |
+| `colour.resume` (v0.7.5) | 1 | 0 | 1 | sometimes, after that call |
+| `colour.back.*` (v0.7.5) | 0 | 0 | 0 | a lull: a call really said earlier in this show |
 | `flying.climb` (play-by-play) | 2 | | | a move with `top`, before contact |
 | `flying.top`, `flying.top.cover` | 3 | | | the landing |
 | `flying.top.miss` | 2 | | | |

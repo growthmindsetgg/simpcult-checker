@@ -6,6 +6,7 @@ import { SPOTS } from "../bets";
 import { BOARD_SPOTS, cellRect, lineIsHorizontal, spotCenter, ASPECT, type BoardSpot, type Orientation } from "./boardGeometry";
 import { fmt, type Layout, type Result } from "./useRouletteGame";
 import { devCount } from "./devCount";
+import { MONAD_GLYPH_BOX, MONAD_GLYPH_PATH } from "@/lib/brand/marks";
 import styles from "./roulette.module.css";
 
 /**
@@ -19,8 +20,62 @@ import styles from "./roulette.module.css";
  * takes one back.
  */
 
-const TALL_QUERY = "(max-width: 639px)";
 const pct = (v: number) => `${(v * 100).toFixed(4)}%`;
+
+/** the two blocks of the grid that hold no bet (under the zero, beside the columns): the animals go there */
+const BLANKS = (
+  [
+    [0, ["chog", "molandak"]],
+    [13, ["moyaki", "monad"]],
+  ] as const
+).map(([c0, marks]) => {
+  const style: Record<string, string> = {};
+  for (const [o, p] of [
+    ["wide", "w"],
+    ["tall", "t"],
+  ] as const) {
+    const r = cellRect(o, { type: "cell", c0, c1: c0 + 1, r0: 3, r1: 5 });
+    Object.assign(style, { [`--${p}x`]: pct(r.x), [`--${p}y`]: pct(r.y), [`--${p}w`]: pct(r.w), [`--${p}h`]: pct(r.h) });
+  }
+  return { style, marks };
+});
+const GLYPH = MONAD_GLYPH_BOX.join(" ");
+const Logomark = () => (
+  <svg viewBox={GLYPH} width="100%" height="100%">
+    <path d={MONAD_GLYPH_PATH} fill="currentColor" fillRule="evenodd" />
+  </svg>
+);
+
+/** the cloth under the grid: Monad's logomark woven all over, the mon animals inlaid. Nothing here takes a tap. */
+const Cloth = memo(function Cloth() {
+  return (
+    <div className={styles.felt} aria-hidden>
+      <svg className={styles.weave}>
+        <defs>
+          <pattern id="rl-weave" width="52" height="52" patternUnits="userSpaceOnUse">
+            {[7, 33].map((at) => (
+              <svg key={at} x={at} y={at} width="12" height="12" viewBox={GLYPH}>
+                <path d={MONAD_GLYPH_PATH} fill="#a493ff" fillRule="evenodd" />
+              </svg>
+            ))}
+          </pattern>
+        </defs>
+        <rect width="100%" height="100%" fill="url(#rl-weave)" />
+      </svg>
+      {BLANKS.map((b) => (
+        <div key={b.marks[0]} className={styles.inlay} style={b.style}>
+          {b.marks.map((m) => (
+            <i key={m} data-mark={m}>
+              {m === "monad" && <Logomark />}
+            </i>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+});
+
+const TALL_QUERY = "(max-width: 639px)";
 
 type Pos = Record<string, string>;
 function placement(s: BoardSpot): { style: Pos; lines: { w: string; t: string } } {
@@ -160,7 +215,7 @@ export const Board = memo(function Board({ layout, result, chip, onPlace, onRemo
       data-result={result ? true : undefined}
       onPointerLeave={() => setHover(null)}
     >
-      <div className={styles.felt} aria-hidden />
+      <Cloth />
       {PLACED.map((p) => {
         const amount = layout[p.key] ?? 0;
         const isNumber = p.kind === "straight";
@@ -261,6 +316,8 @@ function Picker({
   onClose(): void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
+  /** a press began in this panel. The hold that opened it lets go over one of its keys, and that isn't a bet */
+  const pressed = useRef(false);
   useEffect(() => {
     panel.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -280,7 +337,22 @@ function Picker({
     };
   }, [onClose]);
   return (
-    <div ref={panel} className={styles.picker} role="dialog" aria-label={`bets on ${n}`} onKeyDown={(e) => e.stopPropagation()}>
+    <div
+      ref={panel}
+      className={styles.picker}
+      role="dialog"
+      aria-label={`bets on ${n}`}
+      onKeyDown={(e) => e.stopPropagation()}
+      onPointerDownCapture={() => {
+        pressed.current = true;
+      }}
+      onClickCapture={(e) => {
+        // detail 0: a keyboard or a screen reader, which press nothing first
+        if (pressed.current || e.detail === 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+    >
       <div className={styles.pickerHead}>
         <span>
           Bets on <b>{n}</b> · {fmt(chip)} a tap
