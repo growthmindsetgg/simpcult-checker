@@ -91,14 +91,14 @@ export type Signed = { signer: Address; signature: Hex };
 
 /**
  * The two signatures in the form a Safe wants: 65 bytes each, lowest address first. One is always the
- * main wallet's, the other any other signer's, or `coSigner`'s when it has to be that one. The sender
+ * main wallet's, the other any other signer's, or one of `able` (see coSigners) when given. The sender
  * counts for nothing: the agent takes real key signatures only, also from the wallet that sends.
  * Null while one is missing.
  */
-export function packSignatures(t: { mainWallet: Address; owners: readonly Address[] }, signed: Signed[], coSigner?: Address): Hex | null {
+export function packSignatures(t: { mainWallet: Address; owners: readonly Address[] }, signed: Signed[], able?: readonly Address[]): Hex | null {
   const by = (who: (signer: Address) => boolean) => signed.find((s) => who(s.signer) && t.owners.some((o) => isAddressEqual(o, s.signer)));
   const main = by((x) => isAddressEqual(x, t.mainWallet));
-  const other = by((x) => !isAddressEqual(x, t.mainWallet) && (!coSigner || isAddressEqual(x, coSigner)));
+  const other = by((x) => !isAddressEqual(x, t.mainWallet) && (!able || able.some((a) => isAddressEqual(a, x))));
   if (!main || !other) return null;
   const pair = BigInt(main.signer) < BigInt(other.signer) ? [main, other] : [other, main];
   return concat(pair.map((s) => canonical(s.signature))).toLowerCase() as Hex;

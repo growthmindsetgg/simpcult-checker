@@ -144,6 +144,15 @@ abstract contract TreasuryBase is Test {
         return bytes.concat(sig(k[0], hash), sig(k[1], hash), sig(k[2], hash));
     }
 
+    /// @dev The signer before `owner` in the Safe's linked list.
+    function _before(address owner) internal view returns (address) {
+        address[] memory list = safe.getOwners();
+        for (uint256 i; i < list.length; ++i) {
+            if (list[i] == owner) return i == 0 ? address(1) : list[i - 1];
+        }
+        revert("not a signer");
+    }
+
     function submit(address to, uint256 value, bytes memory data, uint8 op, bytes memory signatures) internal {
         safe.execTransaction(to, value, data, op, 0, 0, 0, address(0), payable(0), signatures);
     }

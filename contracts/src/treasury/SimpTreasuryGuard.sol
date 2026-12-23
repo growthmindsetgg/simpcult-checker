@@ -30,7 +30,8 @@ contract SimpTreasuryGuard {
 
     bool private transient _running;
     bool private transient _removing;
-    /// @dev Who signed the running transaction next to the main wallet.
+    /// @dev Who signed the running transaction: the main wallet of that moment and the other one.
+    address private transient _mainSigner;
     address private transient _coSigner;
 
     /// @dev The one call that takes the agent off.
@@ -51,7 +52,7 @@ contract SimpTreasuryGuard {
     error TransactionFailed();
     error AgentMustStay();
     error NeedsTwoSignatures();
-    error MainWalletMustStaySigner();
+    error BothSignersMustStay();
     error ModulesNotAllowed();
     error HandlerMustNotChange();
 
@@ -201,6 +202,7 @@ contract SimpTreasuryGuard {
             if (!hasSigned[signer]) hasSigned[signer] = true;
         }
         if (!found) revert MainWalletMustSign();
+        _mainSigner = main;
     }
 
     // ------------------------------------------------------------------- after
@@ -210,8 +212,11 @@ contract SimpTreasuryGuard {
         if (removed) return;
         if (!success) revert TransactionFailed();
         bool removing = _removing;
+        address mainSigner = _mainSigner;
+        address coSigner = _coSigner;
         _running = false;
         _removing = false;
+        _mainSigner = address(0);
         _coSigner = address(0);
 
         ISafe safe = ISafe(msg.sender);
@@ -222,7 +227,10 @@ contract SimpTreasuryGuard {
             return;
         }
         if (safe.getThreshold() != 2) revert NeedsTwoSignatures();
-        if (!safe.isOwner(mainWallet)) revert MainWalletMustStaySigner();
+        // The two that just signed are the only keys known to work right now. While
+        // both stay, a wrong address can never lock the treasury. The main wallet
+        // is always one of them, see setMainWallet.
+        if (!safe.isOwner(mainSigner) || !safe.isOwner(coSigner)) revert BothSignersMustStay();
         // The two below cannot happen with the calls let through above. They are
         // checked again because everything depends on them.
         if (_addressAt(safe, SafeV141.HANDLER_SLOT) != handler) revert HandlerMustNotChange();

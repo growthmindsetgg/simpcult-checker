@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { encodeFunctionData, encodePacked, getAddress, parseAbi, parseEther, size, slice, zeroAddress, zeroHash, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { multiSendAbi } from "../abi";
-import { addSigner, carryOut, changeMainWallet, describe, mustCoSign, parseAddress, parseAmount, parseArtwork, replaceSigner, sendMon, sendNft, sendToken, setArtwork, splitBatch, testCall, worst } from "../actions";
+import { addSigner, carryOut, changeMainWallet, coSigners, describe, parseAddress, parseAmount, parseArtwork, removeSigner, replaceSigner, sendMon, sendNft, sendToken, setArtwork, splitBatch, testCall, worst } from "../actions";
 import { launchTx, launcherAddress, readLaunchTx } from "../launcher";
 import { MULTISEND_CALL_ONLY, canonical, packSignatures, safeTxHash, safeTxSigner, safeTypedData, toSafeTx, type Call } from "../safe";
 import { TOKENS } from "../tokens";
@@ -62,8 +62,8 @@ test("two signatures go in, lowest address first, the main wallet's always one o
   assert.ok(who.includes(main.address));
   assert.ok(BigInt(who[0]) < BigInt(who[1]));
 
-  assert.equal(packSignatures(t, [signed[0], signed[1]], backup.address), null, "it has to be the backup key");
-  const withBackup = packSignatures(t, signed, backup.address)!;
+  assert.equal(packSignatures(t, [signed[0], signed[1]], [backup.address]), null, "it has to be the backup key");
+  const withBackup = packSignatures(t, signed, [backup.address])!;
   const pair = [await safeTxSigner(treasury, tx, slice(withBackup, 0, 65)), await safeTxSigner(treasury, tx, slice(withBackup, 65, 130))];
   assert.ok(pair.includes(backup.address) && pair.includes(main.address));
 });
@@ -106,6 +106,8 @@ test("ordinary payments are said plainly, with the full address", () => {
   assert.match(vote[0].text, /vote #4/);
 });
 
+const three = { ...signers, owners: [main.address, second.address, backup.address] };
+
 test("everything that could give the treasury away is a danger", () => {
   const abi = parseAbi([
     "function approve(address,uint256)",
@@ -137,8 +139,9 @@ test("everything that could give the treasury away is a danger", () => {
     call(nft, "safeTransferFrom", [a(3), a(5), 1n, "0x"]),
     call(nft, "transferFrom", [treasury, a(5), 1n]),
     ...addSigner(signers, backup.address),
-    ...replaceSigner(signers, second.address, backup.address),
-    ...changeMainWallet({ ...signers, owners: [main.address, second.address, backup.address] }, second.address),
+    ...replaceSigner(three, second.address, a(0x77)),
+    ...removeSigner(three, second.address),
+    ...changeMainWallet(signers, second.address),
     { to: a(5), value: 0n, data: "0x12345678" },
     { to: a(5), value: 1n, data: sendToken(a(5), a(6), 1n).data },
     { ...sendNft(nft, treasury, a(5), 7n), data: `${sendNft(nft, treasury, a(5), 7n).data}00` },
@@ -154,26 +157,33 @@ test("everything that could give the treasury away is a danger", () => {
 });
 
 test("changing signers names the one before it in the list, and refuses what the agent would refuse", () => {
-  const [swap] = replaceSigner(signers, second.address, backup.address);
+  const [swap] = replaceSigner(three, second.address, stranger.address);
   assert.ok(swap.data.toLowerCase().includes(main.address.slice(2).toLowerCase()), "the one before it");
-  assert.throws(() => replaceSigner(signers, stranger.address, backup.address));
-  assert.throws(() => replaceSigner(signers, second.address, main.address));
-  assert.throws(() => replaceSigner(signers, main.address, backup.address), "the main wallet is not just swapped");
+  assert.throws(() => replaceSigner(three, stranger.address, a(5)));
+  assert.throws(() => replaceSigner(three, second.address, main.address));
+  assert.throws(() => replaceSigner(three, main.address, stranger.address), "the main wallet is not just swapped");
+  assert.throws(() => replaceSigner(signers, second.address, backup.address), "with two signers the new one is added first");
+  assert.throws(() => removeSigner(signers, second.address), "two always stay");
+  assert.throws(() => removeSigner(three, main.address));
   assert.throws(() => addSigner(signers, second.address));
+});
+
+test("whoever signs next to the main wallet has to stay a signer", () => {
+  const who = (...calls: Call[]) => coSigners(toSafeTx(calls, 0n), three);
+  assert.deepEqual(who(sendMon(a(5), 1n)), [second.address, backup.address]);
+  assert.deepEqual(who(...replaceSigner(three, second.address, stranger.address)), [backup.address]);
+  assert.deepEqual(who(...removeSigner(three, backup.address)), [second.address]);
+  assert.deepEqual(who(sendMon(a(5), 1n), ...removeSigner(three, backup.address)), [second.address], "inside a list too");
+  assert.deepEqual(who(...removeSigner(three, backup.address), ...removeSigner(three, second.address)), []);
+  assert.deepEqual(who(...removeSigner({ ...three, mainWallet: second.address }, main.address)), [], "the main wallet can't leave");
 });
 
 test("a new main wallet has to be a signer already, and to sign for it itself", () => {
   assert.throws(() => changeMainWallet(signers, backup.address));
   assert.throws(() => changeMainWallet(signers, main.address));
-  assert.deepEqual(changeMainWallet(signers, second.address).map((c) => c.to), [guard], "with two signers the old one stays");
-  const three = { ...signers, owners: [backup.address, main.address, second.address] };
-  const both = changeMainWallet(three, second.address);
-  assert.deepEqual(both.map((c) => c.to), [guard, treasury]);
-  assert.ok(both[1].data.toLowerCase().includes(backup.address.slice(2).toLowerCase()), "the one before the old main wallet");
-  assert.equal(mustCoSign(toSafeTx(both, 0n), guard), second.address);
-  assert.equal(mustCoSign(toSafeTx([both[0]], 0n), guard), second.address);
-  assert.equal(mustCoSign(toSafeTx(replaceSigner(signers, second.address, backup.address), 0n), guard), undefined);
-  assert.equal(mustCoSign({ to: guard, value: 0n, data: "0x1234", operation: 0 }, guard), undefined);
+  const hand = changeMainWallet(three, second.address);
+  assert.deepEqual(hand.map((c) => c.to), [guard]);
+  assert.deepEqual(coSigners(toSafeTx(hand, 0n), three), [second.address]);
 });
 
 test("typed amounts, addresses and artwork links", () => {

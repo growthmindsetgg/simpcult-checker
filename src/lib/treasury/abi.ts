@@ -33,7 +33,7 @@ export const guardAbi = parseAbi([
   "error TransactionFailed()",
   "error AgentMustStay()",
   "error NeedsTwoSignatures()",
-  "error MainWalletMustStaySigner()",
+  "error BothSignersMustStay()",
   "error ModulesNotAllowed()",
   "error HandlerMustNotChange()",
 ]);
@@ -56,6 +56,7 @@ export const moverAbi = parseAbi([
   "function moveToTreasury(uint256[] ids, uint256 expectedLeft)",
   "error OnlyMainWallet()",
   "error TreasuryNotTestedYet()",
+  "error TreasuryHasNoAgent()",
   "error NothingToMove()",
   "error MustKeepMore()",
   "error WrongNumberLeft(uint256 left)",

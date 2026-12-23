@@ -17,6 +17,7 @@ import {
 import { simpDaoAbi } from "@/lib/abi/simpDao";
 import { guardAbi, multiSendAbi, nftAbi, safeAbi, tokenAbi } from "./abi";
 import { MULTISEND_CALL_ONLY, type Call, type SafeTx } from "./safe";
+import { NFT_ADDRESS } from "@/lib/config";
 import { TOKENS, type Token } from "./tokens";
 
 // ---------------------------------------------------------------- making calls
@@ -43,6 +44,30 @@ export const setArtwork = (nft: Address, uri: string): Call => ({
 
 /** moves nothing: proves that both keys work before anything is entrusted to them */
 export const testCall = (treasury: Address): Call => ({ to: treasury, value: 0n, data: "0x" });
+
+/** the kinds of proposals the DAO knows (`Kind` in contracts/src/SimpDAO.sol, same numbers) */
+export const KIND = { decision: 0, mon: 1, token: 2, nft: 3, artwork: 4 } as const;
+export type Kind = (typeof KIND)[keyof typeof KIND];
+
+/** what a proposal does when it passes; unused fields are zero or empty */
+export type DaoAction = { kind: number; target: Address; to: Address; amount: bigint; uri: string };
+
+export const NO_ACTION: DaoAction = { kind: KIND.decision, target: zeroAddress, to: zeroAddress, amount: 0n, uri: "" };
+
+/** the call behind an action, the same one SimpDAO.actionCall builds; null when there is nothing to send */
+export function actionCall(a: DaoAction, treasury: Address): Call | null {
+  switch (a.kind) {
+    case KIND.mon:
+      return sendMon(a.to, a.amount);
+    case KIND.token:
+      return sendToken(a.target, a.to, a.amount);
+    case KIND.nft:
+      return sendNft(a.target, treasury, a.to, a.amount);
+    case KIND.artwork:
+      return setArtwork(NFT_ADDRESS, a.uri);
+  }
+  return null;
+}
 
 /** a passed vote: first marked as done in the DAO, so it can never be paid out twice, then done */
 export const carryOut = (dao: Address, id: bigint, action: Call | null): Call[] => [
@@ -72,39 +97,53 @@ export function addSigner(t: Signers, signer: Address): Call[] {
   return [onSafe(t, encodeFunctionData({ abi: safeAbi, functionName: "addOwnerWithThreshold", args: [signer, 2n] }))];
 }
 
-/** put a new key in the place of the second or backup key */
+/**
+ * The two wallets that sign a transaction both stay signers in it: the agent insists, because they are
+ * the only keys sure to work. So the signer that leaves can't be the one that signs next to the main
+ * wallet, and with just two signers the new one has to be added before the old one can go.
+ */
 export function replaceSigner(t: Signers, oldSigner: Address, newSigner: Address): Call[] {
   if (isAddressEqual(oldSigner, t.mainWallet)) throw new Error("the main wallet is changed another way");
   if (isSigner(t, newSigner)) throw new Error("that wallet is already a signer");
+  if (t.owners.length < 3) throw new Error("add the new wallet first, then take the old one off");
   return [onSafe(t, encodeFunctionData({ abi: safeAbi, functionName: "swapOwner", args: [before(t, oldSigner), oldSigner, newSigner] }))];
+}
+
+/** take a signer off; the main wallet and one more always stay */
+export function removeSigner(t: Signers, signer: Address): Call[] {
+  if (isAddressEqual(signer, t.mainWallet)) throw new Error("the main wallet is changed another way");
+  if (t.owners.length < 3) throw new Error("the treasury needs two signers");
+  return [onSafe(t, encodeFunctionData({ abi: safeAbi, functionName: "removeOwner", args: [before(t, signer), signer, 2n] }))];
 }
 
 /**
  * Make another signer the main wallet. The agent accepts it only when that signer signs this very
  * transaction next to the main wallet of today, so the place can't go to a key that doesn't work.
- * With three signers the old main wallet leaves; with two it has to stay, as there must be two.
+ * The old main wallet stays a normal signer until it is taken off with removeSigner.
  */
 export function changeMainWallet(t: Signers, next: Address): Call[] {
   if (!isSigner(t, next) || isAddressEqual(next, t.mainWallet)) throw new Error("make that wallet a signer first");
-  return [
-    { to: t.guard, value: 0n, data: encodeFunctionData({ abi: guardAbi, functionName: "setMainWallet", args: [next] }) },
-    ...(t.owners.length > 2
-      ? [onSafe(t, encodeFunctionData({ abi: safeAbi, functionName: "removeOwner", args: [before(t, t.mainWallet), t.mainWallet, 2n] }))]
-      : []),
-  ];
+  return [{ to: t.guard, value: 0n, data: encodeFunctionData({ abi: guardAbi, functionName: "setMainWallet", args: [next] }) }];
 }
 
-/** the signer that has to sign next to the main wallet, when it can't be just any of them */
-export function mustCoSign(tx: Pick<SafeTx, "to" | "value" | "data" | "operation">, guard: Address): Address | undefined {
+/** the signers that can sign this next to the main wallet; empty when the agent would refuse it from anyone */
+export function coSigners(tx: Pick<SafeTx, "to" | "value" | "data" | "operation">, t: Signers): Address[] {
+  let able = t.owners.filter((o) => !isAddressEqual(o, t.mainWallet));
+  const without = (who: Address) => (isAddressEqual(who, t.mainWallet) ? [] : able.filter((o) => !isAddressEqual(o, who)));
   for (const c of (tx.operation ? splitBatch(tx.data) : [tx]) ?? []) {
-    if (!isAddressEqual(c.to, guard)) continue;
     try {
-      const f = decodeFunctionData({ abi: guardAbi, data: c.data });
-      if (f.functionName === "setMainWallet") return f.args[0];
+      if (isAddressEqual(c.to, t.guard)) {
+        const f = decodeFunctionData({ abi: guardAbi, data: c.data });
+        if (f.functionName === "setMainWallet") able = able.filter((o) => isAddressEqual(o, f.args[0]));
+      } else if (isAddressEqual(c.to, t.treasury)) {
+        const f = decodeFunctionData({ abi: safeAbi, data: c.data });
+        if (f.functionName === "swapOwner" || f.functionName === "removeOwner") able = without(f.args[1]);
+      }
     } catch {
       // not a call this page makes; describe() warns about it
     }
   }
+  return able;
 }
 
 // ---------------------------------------------------------------- reading what people type

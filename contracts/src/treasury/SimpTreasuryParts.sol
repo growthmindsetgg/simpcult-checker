@@ -54,6 +54,7 @@ contract SimpTreasurySetup {
 
 interface IAgent {
     function hasSigned(address signer) external view returns (bool);
+    function removed() external view returns (bool);
 }
 
 interface INftTransfers {
@@ -78,6 +79,7 @@ contract SimpNftMover {
 
     error OnlyMainWallet();
     error TreasuryNotTestedYet();
+    error TreasuryHasNoAgent();
     error NothingToMove();
     error MustKeepMore();
     error WrongNumberLeft(uint256 left);
@@ -94,6 +96,7 @@ contract SimpNftMover {
     /// @param expectedLeft how many the main wallet must hold afterwards, or nothing moves
     function moveToTreasury(uint256[] calldata ids, uint256 expectedLeft) external {
         if (msg.sender != mainWallet) revert OnlyMainWallet();
+        if (IAgent(guard).removed()) revert TreasuryHasNoAgent();
         // Nothing goes in before every key has shown that it can sign it out again.
         address[] memory signers = ISafe(treasury).getOwners();
         for (uint256 i; i < signers.length; ++i) {

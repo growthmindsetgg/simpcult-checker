@@ -463,17 +463,8 @@ contract SimpTreasuryTest is TreasuryBase {
         assertEq(safe.getOwners().length, 4);
     }
 
-    /// @dev The signer before `owner` in the Safe's linked list.
-    function _before(address owner) private view returns (address) {
-        address[] memory list = safe.getOwners();
-        for (uint256 i; i < list.length; ++i) {
-            if (list[i] == owner) return i == 0 ? address(1) : list[i - 1];
-        }
-        revert("not a signer");
-    }
-
     function test_MainCannotBeDroppedByMistake() public {
-        bytes memory err = abi.encodeWithSelector(SimpTreasuryGuard.MainWalletMustStaySigner.selector);
+        bytes memory err = abi.encodeWithSelector(SimpTreasuryGuard.BothSignersMustStay.selector);
         execFails(MAIN, SECOND, address(safe), abi.encodeCall(ISafeAdmin.removeOwner, (_before(main), main, 2)), err);
         execFails(MAIN, SECOND, address(safe), abi.encodeCall(ISafeAdmin.swapOwner, (_before(main), main, friend)), err);
     }
@@ -501,32 +492,44 @@ contract SimpTreasuryTest is TreasuryBase {
     }
 
     function test_ReplaceTheMainWallet() public {
-        // First make the new wallet a signer, then let it sign for its new place
-        // while the old one leaves.
+        // 1. The new wallet becomes a signer.
         uint256 fresh = 0xF4E54;
         exec(MAIN, SECOND, address(safe), 0, abi.encodeCall(ISafeAdmin.addOwnerWithThreshold, (vm.addr(fresh), 2)));
-        bytes memory batch = pair(
-            address(guard),
-            abi.encodeCall(guard.setMainWallet, (vm.addr(fresh))),
-            address(safe),
-            0,
-            abi.encodeCall(ISafeAdmin.removeOwner, (_before(main), main, 2))
+
+        // 2. It signs next to the old main wallet for its new place.
+        bytes memory hand = abi.encodeCall(guard.setMainWallet, (vm.addr(fresh)));
+        execFails(
+            SECOND, BACKUP, address(guard), hand, abi.encodeWithSelector(SimpTreasuryGuard.MainWalletMustSign.selector)
         );
-        // Not without the old main wallet.
-        bytes memory s = sigs(SECOND, BACKUP, txHash(SafeV141.MULTISEND_CALL_ONLY, 0, batch, 1));
-        vm.expectRevert(SimpTreasuryGuard.MainWalletMustSign.selector);
-        submit(SafeV141.MULTISEND_CALL_ONLY, 0, batch, 1, s);
-
-        // Nor without the new one.
-        s = sigs(MAIN, SECOND, txHash(SafeV141.MULTISEND_CALL_ONLY, 0, batch, 1));
-        vm.expectRevert("GS013");
-        submit(SafeV141.MULTISEND_CALL_ONLY, 0, batch, 1, s);
-
-        execBatch(MAIN, fresh, batch);
+        execFails(MAIN, SECOND, address(guard), hand, bytes("GS013"));
+        exec(MAIN, fresh, address(guard), 0, hand);
         assertEq(guard.mainWallet(), vm.addr(fresh));
+
+        // 3. It takes the old one off together with another signer.
+        bytes memory off = abi.encodeCall(ISafeAdmin.removeOwner, (_before(main), main, 2));
+        execFails(
+            fresh, MAIN, address(safe), off, abi.encodeWithSelector(SimpTreasuryGuard.BothSignersMustStay.selector)
+        );
+        exec(fresh, SECOND, address(safe), 0, off);
         exec(fresh, SECOND, friend, 1 ether, "");
         execFails(MAIN, SECOND, friend, "", bytes("GS026"));
         execFails(SECOND, BACKUP, friend, "", abi.encodeWithSelector(SimpTreasuryGuard.MainWalletMustSign.selector));
+    }
+
+    /// @dev Without a backup the old key can only leave once the new one has signed.
+    function test_ReplaceTheSecondKeyWithoutABackup() public {
+        launch(address(0), 5);
+        vm.deal(address(safe), 2 ether);
+        uint256 fresh = 0xF4E54;
+        bytes memory swap = abi.encodeCall(ISafeAdmin.swapOwner, (_before(second), second, vm.addr(fresh)));
+        execFails(
+            MAIN, SECOND, address(safe), swap, abi.encodeWithSelector(SimpTreasuryGuard.BothSignersMustStay.selector)
+        );
+        exec(MAIN, SECOND, address(safe), 0, abi.encodeCall(ISafeAdmin.addOwnerWithThreshold, (vm.addr(fresh), 2)));
+        exec(MAIN, fresh, address(safe), 0, abi.encodeCall(ISafeAdmin.removeOwner, (_before(second), second, 2)));
+        assertEq(safe.getOwners().length, 2);
+        exec(MAIN, fresh, friend, 1 ether, "");
+        execFails(MAIN, SECOND, friend, "", bytes("GS026"));
     }
 
     // -------------------------------------------------------- removing the agent

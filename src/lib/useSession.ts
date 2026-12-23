@@ -107,7 +107,7 @@ export class WalletBusyError extends Error {
 }
 
 /** run one wallet prompt; a "request already open" refusal comes back as a WalletBusyError */
-async function walletPrompt<T>(run: () => Promise<T>): Promise<T> {
+export async function walletPrompt<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (e) {

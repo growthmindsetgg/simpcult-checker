@@ -6,6 +6,7 @@ import {ISafeAdmin, Relay} from "./SimpTreasury.t.sol";
 import {ISafe, ISafeProxyFactory, SafeV141} from "../src/treasury/ISafe.sol";
 import {SimpTreasuryGuard} from "../src/treasury/SimpTreasuryGuard.sol";
 import {SimpTreasuryLauncher} from "../src/treasury/SimpTreasuryLauncher.sol";
+import {SimpNftMover} from "../src/treasury/SimpTreasuryParts.sol";
 import {SimpDAO} from "../src/SimpDAO.sol";
 
 interface ISafeMore {
@@ -342,5 +343,136 @@ contract TreasuryAttacksTest is TreasuryBase {
         assertEq(address(safe).balance, 100 ether);
         vm.warp(vm.getBlockTimestamp() + 30 days);
         assertEq(uint8(dao.state(id)), uint8(SimpDAO.State.Expired));
+    }
+
+    // ------------------------------------- signer changes that would lock the treasury
+
+    function _swap(address out, address in_) private view returns (bytes memory) {
+        return abi.encodeCall(ISafeAdmin.swapOwner, (_before(out), out, in_));
+    }
+
+    function _bothMustStay(bytes memory batch) private {
+        bytes memory s = sigs(MAIN, SECOND, txHash(SafeV141.MULTISEND_CALL_ONLY, 0, batch, 1));
+        vm.expectRevert(SimpTreasuryGuard.BothSignersMustStay.selector);
+        submit(SafeV141.MULTISEND_CALL_ONLY, 0, batch, 1, s);
+    }
+
+    /// @dev One wrong paste, signed by both keys, must not end in a dead treasury.
+    function test_AWrongAddressCannotLockTheTreasury() public {
+        launch(address(0), 5);
+        _bothMustStay(_one(address(safe), _swap(second, thief)));
+        // The same while the main wallet's place is handed over.
+        _bothMustStay(
+            pair(address(guard), abi.encodeCall(guard.setMainWallet, (second)), address(safe), 0, _swap(main, thief))
+        );
+    }
+
+    /// @dev The main wallet can't leave a second key alone with one nobody has tried.
+    function test_HandoverCannotLeaveAnUntriedKey() public {
+        launch(thief, 5);
+        bytes memory off = abi.encodeCall(ISafeAdmin.removeOwner, (_before(main), main, 2));
+        _bothMustStay(pair(address(guard), abi.encodeCall(guard.setMainWallet, (second)), address(safe), 0, off));
+    }
+
+    /// @dev Swapping both other keys at once would let a thief hold the treasury hostage.
+    function test_BothOtherKeysCannotBeSwappedAtOnce() public {
+        address[] memory list = safe.getOwners();
+        assertTrue(list[0] == main && list[1] == second && list[2] == backup);
+        Call[] memory c = new Call[](2);
+        c[0] = Call(address(safe), 0, abi.encodeCall(ISafeAdmin.removeOwner, (second, backup, 2)));
+        c[1] = Call(address(safe), 0, abi.encodeCall(ISafeAdmin.swapOwner, (main, second, thief)));
+        _bothMustStay(pack(c));
+    }
+
+    /// @dev The second key is lost; the working backup can't be taken off by mistake.
+    function test_TheKeyThatSignsCannotBeTakenOff() public {
+        exec(MAIN, SECOND, address(1), 1, "");
+        bytes memory off = abi.encodeCall(ISafeAdmin.removeOwner, (_before(backup), backup, 2));
+        bytes memory s = sigs(MAIN, BACKUP, txHash(address(safe), 0, off, 0));
+        vm.expectRevert(SimpTreasuryGuard.BothSignersMustStay.selector);
+        submit(address(safe), 0, off, 0, s);
+    }
+
+    function test_MoverStopsWhenTheAgentIsGone() public {
+        exec(MAIN, SECOND, address(1), 1, "");
+        exec(MAIN, BACKUP, address(1), 1, "");
+        for (uint256 i = 1; i <= 8; ++i) {
+            nft.mint(main, i);
+        }
+        vm.prank(main);
+        nft.setApprovalForAll(address(mover), true);
+        bytes memory off = abi.encodeCall(ISafeAdmin.setGuard, (address(0)));
+        submit(address(safe), 0, off, 0, sigs3(txHash(address(safe), 0, off, 0)));
+        uint256[] memory ids = new uint256[](3);
+        (ids[0], ids[1], ids[2]) = (1, 2, 3);
+        vm.prank(main);
+        vm.expectRevert(SimpNftMover.TreasuryHasNoAgent.selector);
+        mover.moveToTreasury(ids, 5);
+    }
+
+    // ---------------------------------------------------- random signer changes
+
+    uint256 private _seed;
+
+    function _rand(uint256 n) private returns (uint256) {
+        _seed = uint256(keccak256(abi.encode(_seed)));
+        return _seed % n;
+    }
+
+    /// @dev Five real keys, and two addresses nobody can sign for.
+    function _key(uint256 i) private pure returns (uint256) {
+        return i == 0 ? MAIN : i == 1 ? SECOND : i == 2 ? BACKUP : 0xF0 + i;
+    }
+
+    function _who() private returns (address) {
+        uint256 k = _rand(7);
+        return k < 5 ? vm.addr(_key(k)) : k == 5 ? address(0xDEAD) : address(guard);
+    }
+
+    function _change() private returns (Call memory c) {
+        address one = _who();
+        address prev = address(1);
+        address[] memory list = safe.getOwners();
+        for (uint256 i; i < list.length && list[i] != one; ++i) {
+            prev = list[i];
+        }
+        uint256 k = _rand(4);
+        c.to = address(safe);
+        if (k == 0) {
+            c.data = abi.encodeCall(ISafeAdmin.swapOwner, (prev, one, _who()));
+        } else if (k == 1) {
+            c.data = abi.encodeCall(ISafeAdmin.removeOwner, (prev, one, _rand(5) == 0 ? 1 + _rand(3) : 2));
+        } else if (k == 2) {
+            c.data = abi.encodeCall(ISafeAdmin.addOwnerWithThreshold, (one, _rand(5) == 0 ? 1 + _rand(3) : 2));
+        } else {
+            c.to = address(guard);
+            c.data = abi.encodeCall(guard.setMainWallet, (one));
+        }
+    }
+
+    /// @dev Whatever signer changes go through, the main wallet and one more key keep working.
+    function testFuzz_SignerChangesNeverLockTheTreasury(uint256 seed) public {
+        _seed = seed;
+        if (_rand(3) == 0) launch(address(0), 5);
+        for (uint256 i; i < 25; ++i) {
+            uint256 a = _key(_rand(5));
+            for (uint256 k; k < 5; ++k) {
+                if (vm.addr(_key(k)) == guard.mainWallet()) a = _key(k);
+            }
+            uint256 b = _key(_rand(5));
+            if (a == b) continue;
+            Call[] memory c = new Call[](1 + _rand(2));
+            for (uint256 j; j < c.length; ++j) {
+                c[j] = _change();
+            }
+            bytes memory batch = pack(c);
+            bytes memory s = sigs(a, b, txHash(SafeV141.MULTISEND_CALL_ONLY, 0, batch, 1));
+            (bool ok,) = address(safe).call(_execData(SafeV141.MULTISEND_CALL_ONLY, 0, batch, 1, s));
+            if (!ok) continue;
+            address now_ = guard.mainWallet();
+            assertTrue(now_ == vm.addr(a) || now_ == vm.addr(b), "main is one of the two that signed");
+            assertTrue(safe.isOwner(vm.addr(a)) && safe.isOwner(vm.addr(b)), "both still signers");
+            assertEq(safe.getThreshold(), 2);
+        }
     }
 }
