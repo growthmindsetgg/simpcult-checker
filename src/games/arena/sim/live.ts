@@ -21,6 +21,7 @@ import { randomHex, toHex, verifyRound } from "../fair";
 import { liveArena, LiveBetError, type LiveKV } from "../live/core";
 import {
   BOT_MAX,
+  BOT_MIN,
   LIVE,
   LIVE_BETS,
   LIVE_GAMES,
@@ -477,7 +478,7 @@ assert.ok(logs.some((l) => l.includes("settlement mismatch")), "mismatch logged"
 ok("a secret rotated mid-round refunds that round's bets and logs the mismatch");
 ok(`late bets refused at the lock (${refusedLate} during the run, plus one probe per round)`);
 
-// the house crowd: deterministic, 2–10 a round, inside the window, never touching points
+// the house crowd: deterministic, BOT_MIN to BOT_MAX a round, inside the window, never touching points
 {
   const slot = slotAt("molandak-race", clock);
   const h = randomHex(32);
@@ -488,7 +489,7 @@ ok(`late bets refused at the lock (${refusedLate} during the run, plus one probe
     return botBets(hh, liveLineup("molandak-race", slot, hh), slot);
   });
   const perRound = all.map((b) => b.length);
-  assert.ok(Math.min(...perRound) >= 2 && Math.max(...perRound) <= BOT_MAX, `2 to ${BOT_MAX} in the room every round`);
+  assert.ok(Math.min(...perRound) >= BOT_MIN && Math.max(...perRound) <= BOT_MAX, `${BOT_MIN} to ${BOT_MAX} in the room every round`);
   assert.ok(new Set(perRound).size >= 6, "the room's size varies");
   assert.ok(all.flat().every((b) => b.at >= 0 && b.at < betMsOf("molandak-race", slot)));
   const chogSlot = slotAt("chog-fight", clock);

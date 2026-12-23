@@ -8,7 +8,7 @@ import { canonicalLayout, isLayoutError, type Bet } from "../bets";
 import { settle } from "../engine";
 import { CLIENT_SEED_RE, pocketFor, randomHex, sha256Hex } from "../fair";
 import type { RouletteError, RouletteSpinResponse, RouletteState } from "../types";
-import { playGuestRound, stakeRefusal, type GuestStore } from "../../shared/guest";
+import { guestShown, playGuestRound, stakeRefusal, type GuestStore } from "../../shared/guest";
 
 export type GuestResult<T> = { ok: true; data: T } | { ok: false; status: number; err: RouletteError };
 
@@ -31,7 +31,7 @@ export function guestRoulette(store: GuestStore, now: () => number = Date.now) {
   return {
     async state(): Promise<GuestResult<RouletteState>> {
       const c = commit ?? (await fresh());
-      return { ok: true, data: { address: "guest", balance: store.get()?.balance ?? 0, serverSeedHash: c.hash, nonce: c.nonce, recent: [] } };
+      return { ok: true, data: { address: "guest", balance: guestShown(store.get()), serverSeedHash: c.hash, nonce: c.nonce, recent: [] } };
     },
 
     async spin(bets: Bet[], clientSeed: string, serverSeedHash: string): Promise<GuestResult<RouletteSpinResponse>> {
@@ -63,8 +63,8 @@ export function guestRoulette(store: GuestStore, now: () => number = Date.now) {
           clientSeed,
           nextServerSeedHash: next.hash,
           nextNonce: next.nonce,
-          // the stakes left; what it won is shown as pretend, never added
-          balance: r.session.balance,
+          // the stakes left plus what they won, for the readout; the win is never stored
+          balance: guestShown(r.session),
         },
       };
     },

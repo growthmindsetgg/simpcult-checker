@@ -177,7 +177,7 @@ describe("Chog Fight v3: the script agrees with itself", () => {
       else if (s.end.how === "pin") assert.match(m, new RegExp(`^PIN · R${s.end.round} \\d:\\d\\d$`));
       else {
         const cards = s.end.cards.map((c) => `${c[w]}-${c[1 - w]}`).join(" ");
-        assert.equal(m, `${s.end.split ? "SPLIT DECISION" : "DECISION"} · ${cards}`);
+        assert.equal(m, `${w === 0 ? "RED" : "BLUE"} BY ${s.end.split ? "SPLIT DECISION" : "DECISION"} · ${cards}`);
       }
     }
   });

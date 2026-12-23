@@ -24,13 +24,13 @@ export function NewProposal({ open, onClose }: { open: boolean; onClose: () => v
   async function submit() {
     setErr(null);
     if (!isConnected) return setErr("Connect your wallet to send the proposal.");
-    if (!title.trim() || title.length > 120) return setErr("Title: 1–120 characters.");
-    if (desc.length > 4000) return setErr("Description: 4,000 characters at most.");
+    if (!title.trim() || title.length > 120) return setErr("Give the proposal a title of up to 120 characters.");
+    if (desc.length > 4000) return setErr("Keep the description to 4,000 characters or fewer.");
     try {
       setStage("wallet");
       const hash = await writeContractAsync({ ...dao, functionName: "propose", args: [title.trim(), desc.trim()] });
       setStage("mining");
-      toast.info("proposal sent", "waiting for confirmation on monad");
+      toast.info("Proposal sent", "Waiting for confirmation on Monad.");
       const rc = await client!.waitForTransactionReceipt({ hash });
       let id: number | null = null;
       for (const log of rc.logs) {
@@ -39,13 +39,13 @@ export function NewProposal({ open, onClose }: { open: boolean; onClose: () => v
           if (ev.eventName === "ProposalCreated") id = Number(ev.args.id);
         } catch { /* not ours */ }
       }
-      toast.ok("proposal live", id !== null ? `#${id} is now open for voting` : "opening now");
+      toast.ok("Proposal published", id !== null ? `Proposal #${id} is on Monad.` : "It will appear here shortly.");
       onClose();
       router.push(id !== null ? `/dao/${id}` : "/dao");
     } catch (e) {
       const msg = (e as Error).message.split("\n")[0];
       setErr(msg);
-      toast.bad("proposal failed", msg);
+      toast.bad("Proposal not sent", msg);
       setStage("idle");
     }
   }
@@ -53,20 +53,20 @@ export function NewProposal({ open, onClose }: { open: boolean; onClose: () => v
   return (
     <ModalShell open={open} onClose={onClose} className="max-w-lg">
         <h2 className="t-h2 text-[24px]">New proposal</h2>
-        <p className="mt-2 text-[13px] leading-relaxed text-dim">
+        <p className="mt-2 text-[14px] leading-relaxed text-dim">
           This sends one transaction to <span className="mono">{short(DAO_ADDRESS)}</span> (propose). Voting opens{" "}
           {cfg.data?.delay ? `after ${Math.round(cfg.data.delay / 60)} min` : "immediately"} and runs{" "}
           {cfg.data ? `${Math.round(cfg.data.period / 3600)}h` : "…"}.
         </p>
         <div className="mt-6 space-y-3">
-          <input className="input" name="title" aria-label="proposal title" autoComplete="off" placeholder="Title (120 characters max)…" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} />
-          <textarea className="input min-h-36 resize-y" name="description" aria-label="proposal description" placeholder="What are we deciding? Be specific: what, why, cost, who executes." value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={4000} />
-          <div className="text-right text-[12px] text-mute">{desc.length}/4000</div>
+          <input className="input" name="title" aria-label="Proposal title" autoComplete="off" placeholder="Title (up to 120 characters)" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} />
+          <textarea className="input min-h-36 resize-y" name="description" aria-label="Proposal description" placeholder="What are we deciding? Say what, why, what it costs and who carries it out." value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={4000} />
+          <div className="text-right text-[13px] text-mute">{desc.length.toLocaleString("en-US")} / 4,000</div>
         </div>
         {err && <p className="mt-2 text-xs text-bad">{err}</p>}
         <div className="mt-5 flex gap-2.5">
           <button className="btn btn-primary flex-1" onClick={submit} disabled={stage !== "idle" || !isConnected}>
-            {stage === "idle" ? "Submit on-chain" : stage === "wallet" ? <><Icon name="spinner" /> Confirm in wallet</> : <><Icon name="spinner" /> Mining…</>}
+            {stage === "idle" ? "Submit proposal" : stage === "wallet" ? <><Icon name="spinner" /> Confirm in wallet</> : <><Icon name="spinner" /> Confirming</>}
           </button>
           <button className="btn btn-ghost" onClick={onClose} disabled={stage === "mining"}>Cancel</button>
         </div>

@@ -406,14 +406,17 @@ export const clockOf = (ms: number): string => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
+/** a judge's card as the boards show it, each score with its corner (entrant 0 = RED, 1 = BLUE): "28 RED – 29 BLUE" */
+export const cardLabel = (c: readonly [number, number]): string => `${c[0]} RED – ${c[1]} BLUE`;
+
 /** the fighter a decision goes to (the one with at least two of the cards) */
 export const decisionWinner = (cards: readonly (readonly [number, number])[]): 0 | 1 => (cards.filter(([a, b]) => a > b).length >= 2 ? 0 : 1);
 
 /**
  * How the fight was won, for the HUD and the result overlay (null for a race). Show it only once
  * the end is known (frame.end): "KO · R2 1:12" (the round and its clock at the KO contact),
- * "PIN · R3 0:41" (at the three-count), "DECISION · 30-27 29-28 29-28" or
- * "SPLIT DECISION · 29-28 28-29 30-27" (each card with the winner's score first, as read).
+ * "PIN · R3 0:41" (at the three-count), "RED BY DECISION · 30-27 29-28 29-28" or
+ * "BLUE BY SPLIT DECISION · 29-28 28-29 30-27" (each card with the winner's score first).
  */
 export function methodOf(s: AnyScript): string | null {
   const f = fightOf(s);
@@ -422,7 +425,7 @@ export function methodOf(s: AnyScript): string | null {
   const e = p.end;
   if (e.how === "decision") {
     const w = decisionWinner(e.cards);
-    return `${e.split ? "SPLIT DECISION" : "DECISION"} · ${e.cards.map((c) => `${c[w]}-${c[1 - w]}`).join(" ")}`;
+    return `${w === 0 ? "RED" : "BLUE"} BY ${e.split ? "SPLIT DECISION" : "DECISION"} · ${e.cards.map((c) => `${c[w]}-${c[1 - w]}`).join(" ")}`;
   }
   const r = p.roundStart.length - 1;
   return `${e.how === "pin" ? "PIN" : "KO"} · R${r + 1} ${clockOf(p.koHit - p.roundStart[r])}`;

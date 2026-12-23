@@ -98,7 +98,7 @@ export type Me = {
         mine: { units: number; instant: number; provisional: number; roomLeft: number };
         yesterdayShare?: number | null;
       });
-  checkin: { checkedInToday: boolean; streak: number; nextReward: number };
+  checkin: { checkedInToday: boolean; streak: number; nextReward: number; /** 2 for Simp Cult holders: applied on every check-in */ holderBonus?: number };
   x: { handle: string; verified: boolean; code?: string } | null;
   /** the private profile; X posts need `ready` (a verified handle this wallet owns) */
   profile: Profile;
@@ -132,6 +132,8 @@ export type Profile = {
 };
 
 export type SeasonInfo = {
+  /** the live database isn't answering: these numbers are the saved copy from then */
+  copyAt?: number;
   season: number;
   live: boolean;
   start: number;
@@ -153,6 +155,8 @@ export type SeasonInfo = {
   today?: TodayPool[];
   telegramMultiplier?: number;
   simps: number;
+  /** wallets that checked in, played or posted in the last 7 days */
+  activeWeek?: number;
   current: number;
   now: number;
 };
@@ -177,7 +181,7 @@ export function isWarming(e: unknown): boolean {
   return (
     e instanceof ApiError &&
     e.status === 503 &&
-    (e.code === "storage-unconfigured" || e.code === "session-unconfigured")
+    (e.code === "storage-unconfigured" || e.code === "session-unconfigured" || e.code === "storage-limit")
   );
 }
 
@@ -210,12 +214,12 @@ export const REFUSAL_TITLE: Record<string, string> = {
   cant_read: "Couldn’t read that post",
   code_missing: "Code not found",
   handle_taken: "Handle already taken",
-  handle_cooling: "Handle cooling down",
+  handle_cooling: "That handle can’t move yet",
   bad_url: "That link doesn’t look right",
   bad_handle: "That handle doesn’t look right",
   cap: "That’s today’s limit",
-  tokens_used: "Your simps are spent today",
-  rate_limited: "Slow down a little",
+  tokens_used: "Your Simps already earned today",
+  rate_limited: "Too many tries. Wait a moment",
   pool_exhausted: "Today’s instant budget is used up",
   not_eligible: "Not in this season",
   not_holder: "Not for this wallet",
@@ -240,16 +244,16 @@ export const POOL_LABEL: Record<PoolId, string> = {
 };
 
 export const BUCKET_LABEL: Record<BucketId, string> = {
-  active: "active simps",
-  holding: "holding",
+  active: "Simp Cult holders",
+  holding: "Holding reward",
   card: "Monad Card holders",
-  amu: "active Monad users and community holders",
+  amu: "Active Monad users and community holders",
 };
 
 /** one glossary for the whole portal (receipts, admin, tabs) */
 export const KIND_LABEL: Record<SubmissionKind, string> = {
   x_post: "Post about Simp Cult",
-  simp_post: "Say simp on X",
+  simp_post: "Post “simp” on X",
   alpha: "Alpha",
   season_post: "Claim post",
 };
@@ -259,7 +263,12 @@ export function reasonLabel(e: LedgerEntry): string {
   // activity payouts: the Telegram factor (`multiplier`) and the simp day (`simpDay`, POINTS_CONFIG.simpDaily)
   const x3 =
     (Number(e.meta?.multiplier ?? 1) > 1 ? ` · ${e.meta?.multiplier}× Telegram` : "") +
-    (Number(e.meta?.simpDay ?? 1) > 1 ? ` · simp day ×${e.meta?.simpDay}` : "");
+    // one 2× at most: an admin's or the holders' check-in bonus, else the simp day
+    (Number(e.meta?.bonus ?? 1) > 1
+      ? ` · ${e.meta?.bonus}× ${e.meta?.bonusWhy === "holder" ? "holder" : "approved"}`
+      : Number(e.meta?.simpDay ?? 1) > 1
+        ? ` · ${e.meta?.simpDay}× simp day`
+        : "");
   if (r === "checkin") return `Check-in${e.meta?.streak ? ` · day ${e.meta.streak}` : ""}${x3}`;
   if (r === "holding") return `Holding · ${e.meta?.tokens ?? "?"} simp${e.meta?.tokens === 1 ? "" : "s"}`;
   if (r === "holding_drop") return `Holding bonus · season ${e.season}`;
@@ -267,7 +276,7 @@ export function reasonLabel(e: LedgerEntry): string {
   if (r === "welcome") return "Welcome bonus";
   if (r === "dayshare") return `Share of the pot · ${String(e.meta?.day ?? "").slice(5)}`;
   if (r === "x_post") return `Post about Simp Cult${x3}`;
-  if (r === "simp_post") return `Said simp on X${x3}`;
+  if (r === "simp_post") return `Posted “simp” on X${x3}`;
   if (r === "alpha") return `Alpha approved${x3}`;
   if (r === "admin:grant") return `Bonus${e.meta?.note ? ` · ${String(e.meta.note)}` : ""}`;
   if (r === "admin:revoke") return `Correction${e.meta?.note ? ` · ${String(e.meta.note)}` : ""}`;

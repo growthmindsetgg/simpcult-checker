@@ -9,7 +9,7 @@ import { isValidBet } from "../config";
 import { resolveFromBytes } from "../engine";
 import { CLIENT_SEED_RE, outcomeBytes, randomHex, sha256Hex } from "../fair";
 import type { SlotError, SlotState, SpinResponse } from "../types";
-import { playGuestRound, stakeRefusal, type GuestStore } from "../../shared/guest";
+import { guestShown, playGuestRound, stakeRefusal, type GuestStore } from "../../shared/guest";
 
 export type GuestResult<T> = { ok: true; data: T } | { ok: false; status: number; err: SlotError };
 
@@ -30,7 +30,7 @@ export function guestSlot(store: GuestStore, now: () => number = Date.now) {
     /** what /state would say: the pretend balance and the commitment for the guest's spin */
     async state(): Promise<GuestResult<SlotState>> {
       const c = commit ?? (await fresh());
-      return { ok: true, data: { address: "guest", balance: store.get()?.balance ?? 0, serverSeedHash: c.hash, recent: [] } };
+      return { ok: true, data: { address: "guest", balance: guestShown(store.get()), serverSeedHash: c.hash, recent: [] } };
     },
 
     /** the one spin: refused unless the try is unused, recorded with its result in one write */
@@ -62,8 +62,8 @@ export function guestSlot(store: GuestStore, now: () => number = Date.now) {
           serverSeedHash: c.hash,
           clientSeed,
           nextServerSeedHash: next.hash,
-          // the stake left; what it won is shown as pretend, never added
-          balance: r.session.balance,
+          // the stake left plus what it won, for the readout; the win is never stored
+          balance: guestShown(r.session),
         },
       };
     },

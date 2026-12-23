@@ -28,6 +28,8 @@ function secret(): Buffer {
 }
 
 const b64u = (b: Buffer) => b.toString("base64url");
+/** the same key for another purpose: `label` keeps one kind of seal from ever passing as another */
+export const seal = (label: string, payload: string) => sign(`${label}\n${payload}`);
 const sign = (payload: string) => b64u(createHmac("sha256", secret()).update(payload).digest());
 
 export function encodeSession(s: Omit<Session, "iat" | "exp">): string {

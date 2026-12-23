@@ -78,6 +78,42 @@ swing line to the other voice. It's a target, not a hard cap: a dense stretch wi
 give and no silence to speak in can run over. The booth test allows at most 3 over the target,
 and at most 1% of runs over it (or 2 runs, whichever is more).
 
+## The natural rhythm (v0.7.5)
+
+The spaces between lines now depend on the moment, and are drawn from the round's seed, so
+everyone still hears the same call. Settings: `COMMENTARY.rhythm`. Code: `core.ts` `schedule`,
+`booth.ts` `weave`.
+
+- **Air by moment.** Big calls follow on fast (160 to 420 ms), counts, covers and the scorecards keep
+  their own beat (0 to 180 ms), ordinary action gets 380 to 1,150 ms, chat 900 to 2,700 ms. A call
+  starts up to 220 ms after its moment, like a person reacting.
+- **Big moments breathe.** The crowd gets 0.9 to 1.7 s after a peak before an ordinary line, and
+  nobody starts small talk in the last 650 ms before the finish.
+- **Reactions** (`colour.gasp`): "Ohh, that's nasty!", 0 to 160 ms after a big shot.
+- **Unfinished thoughts** (`colour.cut`): the analyst starts one, the action cuts it off, and
+  sometimes they pick it up again (`colour.resume`: "Well. That was my point."). At most one or two
+  a show.
+- **Callbacks** (`colour.back.*`): the analyst remembers a call that was really said earlier in the
+  same show: "I still can't believe Blush kicked out earlier on."
+- **No repeats.** No line twice in a show. Each live round deals every pool from the next of four
+  hands (`slot`), so consecutive rounds use different lines.
+- **Numbers as words** in every line.
+
+Measured on 120 shows of each game as consecutive live rounds, both versions on the same
+speaking-time estimate (refitted to 147 lines timed in Edge and Chrome):
+
+| | Chog | Moncock | Derby | Ring walk |
+|---|---|---|---|---|
+| Mean silence between lines, before → after | 1.24 → 1.33 s | 1.33 → 1.47 s | 1.48 → 1.54 s | 2.20 → 2.23 s |
+| Spread (standard deviation) | 0.90 → 1.06 s | 0.91 → 1.14 s | 0.88 → 0.99 s | 1.90 → 1.51 s |
+| Shortest tenth / longest tenth | 0.36 / 2.57 → 0.22 / 2.92 s | 0.43 / 2.58 → 0.22 / 3.11 s | 0.51 / 2.74 → 0.26 / 2.91 s | 0.30 / 4.76 → 0.60 / 4.13 s |
+| Share of the show with someone talking | 64 → 62% | 66 → 62% | 66 → 64% | 43 → 43% |
+| Lines heard again within three rounds | 6.9 → 1.6% | 10.5 → 2.8% | 2.3 → 0.6% | 6.5 → 0% |
+
+Given up for the extra air: the Derby's placings are read in 51% of races (they were in 68%), and
+15% of Chog shows have a stats line (30% before). Knockdowns, counts, finishes and results air as
+often as before.
+
 ## Configuration (`COMMENTARY.booth`)
 
 | Key | Value | Meaning |
@@ -85,11 +121,10 @@ and at most 1% of runs over it (or 2 runs, whichever is more).
 | `maxRun` | race pbp 16 / colour 1; fightNight 6 / 2; boxing 6 / 2; walkout 3 / 2 | target longest run of one voice (peaks not counted) |
 | `dueRun` | race 5, fightNight 3, boxing 3, walkout 99 | after this many pbp lines the analyst takes the next silence with room |
 | `clearMs` | 800 | silence before a peak, real time |
-| `reactGapMs` | 4500 | gap after the last analyst line before a reaction, show clock |
-| `lullGapMs` | 9000 | gap before a lull line or a hand-over |
-| `lullRoomMs` | 2600 | silence a lull needs |
-| `lullDelayMs` | 500 | a lull line waits this long after the line before |
-| `reactShare` | 0.7 | share of reactions taken |
+| `reactGapMs` | 5000 | gap after the last analyst line before a reaction, show clock |
+| `lullGapMs` | 5500 | gap before a lull line or a hand-over |
+| `lullRoomMs` | 3300 | silence a lull needs |
+| `reactShare` | 0.62 | share of reactions taken |
 | `throwShare` | 0.4 | share of lulls given to a hand-over pair |
 | `handOverShare` | 0.6 | share of the analyst's card or stats lines that get a hand-over first |
 | `takeoverPools` | `["control"]` | play-by-play pools that peak at tier 2 |

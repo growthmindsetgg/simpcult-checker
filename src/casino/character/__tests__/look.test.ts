@@ -3,20 +3,21 @@ import { describe, it } from "node:test";
 import { DEFAULT_LOOK, MASKS, TEES, keoneLook, parseLook, sameLook } from "../look";
 
 describe("Keone's look (the home hero's customiser)", () => {
-  it("offers the seven tees and five masks, plain black and no mask by default", () => {
+  it("offers the seven tees and the five allowed masks, plain black and no mask by default", () => {
     assert.deepEqual(
       TEES.map((t) => t.id),
       ["plain", "simp", "monad", "r3tard", "skrumpeys", "chog", "molandak"],
     );
     assert.deepEqual(
       MASKS.map((m) => m.id),
-      ["none", "keone", "bill", "tunez", "wrichkid"],
+      ["none", "keone", "james", "eunice", "bill", "wrichkid"],
     );
     assert.deepEqual(DEFAULT_LOOK, { tee: "plain", mask: "none" });
   });
 
   it("reads back what it stored, and anything unknown or broken falls back slot by slot", () => {
-    assert.deepEqual(parseLook(JSON.stringify({ tee: "chog", mask: "tunez" })), { tee: "chog", mask: "tunez" });
+    assert.deepEqual(parseLook(JSON.stringify({ tee: "chog", mask: "james" })), { tee: "chog", mask: "james" });
+    assert.deepEqual(parseLook(JSON.stringify({ tee: "chog", mask: "tunez" })), { tee: "chog", mask: "none" }); // retired in v0.8
     assert.deepEqual(parseLook(JSON.stringify({ tee: "chog", mask: "darth" })), { tee: "chog", mask: "none" });
     assert.deepEqual(parseLook(JSON.stringify({ tee: 7, mask: "bill" })), { tee: "plain", mask: "bill" });
     for (const junk of [null, undefined, "", "{", "[]", "null", "42", '"chog"']) assert.equal(parseLook(junk), DEFAULT_LOOK);

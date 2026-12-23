@@ -234,27 +234,33 @@ export function outfitFor(id: string, name: string, side: 0 | 1, accent: string)
   };
 }
 
-/** a key that changes whenever anything painted on the shorts changes (the texture is redrawn on it) */
-export const outfitKey = (o: ChogOutfit) => [o.bottoms, o.stripe, o.motif, o.main, o.trim, o.band, o.number].join("|");
+/** a key that changes whenever anything painted on the kit changes (the textures are redrawn on it) */
+export const outfitKey = (o: ChogOutfit) => [o.style, o.bottoms, o.stripe, o.motif, o.main, o.trim, o.band, o.number].join("|");
 
 /* ── the texture layout (chog/wardrobe.ts paints it, the geometry's UVs read it) ──────────────── */
 
 /**
  * The shorts / singlet texture: u runs round the body from the back (0) through the fighter's
- * right side (0.25), the front (0.5) and its left side (0.75); v from the hem (0) to the top edge (1).
- * The thigh sleeves read the band of v below SLEEVE_V, with their outer side on a side stripe.
+ * right side (0.25), the front (0.5) and its left side (0.75). The body piece reads v in [legV, 1],
+ * v a straight line of its height (CUTS y0..y1), so a print is never warped by a hem or a neckline.
+ * Below legV: the thigh sleeves (their outer side on a side panel, u within 0.2 of it toward the
+ * front) and, where no sleeve reads, the plain swatches the rolled hems and piping take.
  */
 export const TEX = {
-  w: 512,
-  h: 256,
-  /** the waistband (trunks, shorts, tights): v from here to the top */
-  bandV: 0.8,
-  /** the hem line: v below this */
-  hemV: 0.07,
-  /** the sleeves sample v in [0, sleeveV] */
-  sleeveV: 0.34,
-  /** the singlet's chest lettering: centred at this v */
-  chestV: 0.66,
-  /** where the side stripes run (u) */
+  /** px on the high tier (chog/wardrobe.ts kitDetail halves it on the others) */
+  w: 2048,
+  h: 1024,
+  legV: 0.3,
+  /** where the side panels run (u) */
   sides: [0.25, 0.75],
+  /** a plain patch of the trim (u, v) */
+  trimAt: [0.07, 0.1],
 } as const;
+
+/** each cut (metres, chog space): the hem and top heights, the waistband's depth (0: none) */
+export const CUTS: Readonly<Record<Bottoms, { y0: number; y1: number; band: number }>> = {
+  trunks: { y0: 0.188, y1: 0.442, band: 0.054 },
+  shorts: { y0: 0.198, y1: 0.442, band: 0.05 },
+  tights: { y0: 0.205, y1: 0.436, band: 0.042 },
+  singlet: { y0: 0.212, y1: 0.84, band: 0 },
+};

@@ -19,6 +19,9 @@
  * stripped, and the bell's new name lines left out of the bank, every v2 call (both booths, both
  * paces, 160 shows) is byte-identical to the call before it (19256a58… and 9f2157b1… above it);
  * cues and show clock unchanged.
+ * And the natural rhythm (v0.7.5, COMMENTARY.rhythm): when each line starts, the refitted speaking
+ * time, new and rewritten lines, the analyst's gasps, cut-off thoughts and callbacks. Both calls
+ * re-pinned for that alone (they were 285ede7e… and 4801fe91…); cues and show clock unchanged.
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -57,14 +60,14 @@ function digests(game: "moncock-fight" | "chog-fight") {
 describe("v2 fight shows are untouched by Chog Fight v3", () => {
   it("Moncock Fight: the boxing booth's call, the sound cues and the show clock are byte-identical", () => {
     assert.deepEqual(digests("moncock-fight"), {
-      calls: "285ede7e964d37037bbb79ac662eff2a47c8cd1e5973d3d28a0ff0b59f5bc5fe",
+      calls: "2934f9b5da2782a2827c26827384ae0f136b13cd4f83dffc3f3060de36579b60",
       cues: "72ccb03ae003f9bd9038e233956cef7856b1492b77a4d18cb9531d1125c87b98",
       frames: "575080d1386fca5807d21e9604b41d9c6ab749351483eebef4f020a62a8cd7a7",
     });
   });
   it("Chog Fight v2 (rounds before the cutover): the fight-night call, the cues and the show clock are byte-identical", () => {
     assert.deepEqual(digests("chog-fight"), {
-      calls: "4801fe91407d1f3ac2f48e8acf13b7d0a709044643bd6f94969c4868e5eadd83",
+      calls: "702aafedcaa365129c4466ecf6b3086b3dc9e27c95027d9cf67721a976273f9b",
       cues: "5bef83075593b94b7359da3ff94c4e8c8099fdd7335738221628b2c6d6eeda92",
       frames: "532e2a67bfa835838fc3d5c4471e54b7becb8903aadfe2e06da018d490beae42",
     });

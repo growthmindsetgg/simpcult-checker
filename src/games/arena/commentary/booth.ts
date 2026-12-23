@@ -16,6 +16,13 @@
  *     voice when one has run too long;
  *  4. stamps each call's voice, speaker and energy (energyOf).
  *
+ * Two people, not one voice after the other (v0.7.5, COMMENTARY.rhythm): the analyst jumps straight
+ * in on a big shot ("Ohh!") and has the thought a second later, or answers after a normal beat; now
+ * and then starts a thought and is cut off by the action ("The thing about Zen is…"), and says so
+ * ("I was about to say that!"); a lull is left alone before anyone speaks into it; and what's said
+ * there may call back to a moment from earlier in the same show (each game's `lull`, from what was
+ * really said on air).
+ *
  * The analyst never talks over a big moment: never inside a quiet window (a knockdown and its
  * count, a cover and its count, the climb to the top rope, the finish: each booth's own list),
  * always leaving COMMENTARY.booth.clearMs of silence before a surge or a peak, and never at peak
@@ -24,12 +31,13 @@
 import { CHOG_SPECIALTY } from "../config";
 import type { Lineup } from "../engine";
 import { COMMENTARY, type Crew } from "./config";
-import { dealer, fnv, rng, speakMs, type Call, type Draft, type Energy, type Pools, type Tiers, type Vars, type Voice } from "./core";
+import { dealer, fnv, rng, speakMs, within, type Call, type Draft, type Energy, type Pools, type Tiers, type Vars, type Voice } from "./core";
 
 /** the booths: the walk-out is Chog's fight-night crew before the bell */
 export type BoothKey = "race" | "fightNight" | "boxing" | "walkout";
 
 const B = COMMENTARY.booth;
+const RH = COMMENTARY.rhythm;
 
 /** the crew of a booth */
 export const crewOf = (booth: BoothKey): Crew => B.crew[booth === "walkout" ? "fightNight" : booth];
@@ -119,7 +127,14 @@ export const specPool = (s: Specialty | null, pools: Pools): string | null =>
  * shares and gaps. `filler`: said only when the play-by-play has run long (COMMENTARY.booth.dueRun:
  * a word on an ordinary blow, a defence, the clock).
  */
-export type Woven = { line?: Draft; pair?: readonly [Draft, Draft]; always?: boolean; filler?: boolean };
+export type Woven = {
+  line?: Draft;
+  pair?: readonly [Draft, Draft];
+  always?: boolean;
+  filler?: boolean;
+  /** what comes out before the thought does ("Ohh!"): said straight on the call, in some of the reactions */
+  gasp?: Draft;
+};
 /** show ms [from, to) the analyst stays out of: a knockdown and its count, a cover, the climb to the top rope, the finish */
 export type Quiet = readonly [number, number];
 
@@ -132,10 +147,16 @@ export type TwoHanded = {
   end: number;
   pace?: number;
   quiet?: readonly Quiet[];
+  /** the live round's number (core.ts dealer): consecutive rounds are dealt different lines */
+  round?: number;
   /** the analyst's reaction to call `c` (it's just been said), said at show ms `at` (read the facts then), or null */
-  react?: (c: Call, at: number) => Woven | null;
-  /** something to say in a lull at show ms `at`, after call `prev`, or null */
-  lull?: (at: number, prev: Call) => Woven | null;
+  react?: (c: Call, at: number, said: readonly Call[]) => Woven | null;
+  /** something to say in a lull at show ms `at`, after call `prev`, or null (`said`: everything on air so far, for a callback) */
+  lull?: (at: number, prev: Call, said: readonly Call[]) => Woven | null;
+  /** a thought the analyst starts and never finishes, because `next` happens (said from about show ms `at`), or null */
+  cut?: (next: Call, at: number) => Draft | null;
+  /** what the analyst says after being cut off by `c`, or null */
+  resume?: (c: Call, at: number) => Draft | null;
   /**
    * the play-by-play's hand-over (a `throw`) to say just before `next`, one of the analyst's own
    * lines that answers it (the card, the stats), or null
@@ -160,6 +181,8 @@ export function twoHanded(calls: readonly Call[], o: TwoHanded): Call[] {
   voiced.forEach((c, i) => {
     const next = voiced[i + 1];
     if (c.voice === "colour" && next && peakNext(next) && next.at < c.at + c.hold + gap + guard) c.voice = "pbp";
+    // and so does an observation either could make, when it falls in a count, a cover or a climb
+    if (c.voice === "colour" && voiceOfPool(o.booth, c.pool).swing && inQuiet(o.quiet ?? [], c.at, c.at + c.hold)) c.voice = "pbp";
   });
   const woven = o.react || o.lull ? weave(voiced, o, pace) : voiced;
   alternate(woven, o, pace);
@@ -186,13 +209,16 @@ function weave(calls: Call[], o: TwoHanded, pace: number): Call[] {
   const limit = o.end + COMMENTARY.tailMs * pace;
   const quiet = o.quiet ?? [];
   const common = crewVars(o.booth);
-  const deal = dealer(o.pools, fnv("colour", o.seed), o.tiers);
+  const deal = dealer(o.pools, fnv("colour", o.seed), o.tiers, o.round);
   const r = rng(fnv("booth", o.seed));
   const reactGap = (o.reactGapMs ?? B.reactGapMs) * pace;
   const out: Call[] = [];
   let lastColour = -Infinity;
   /** the play-by-play's lines since the analyst last spoke (peaks not counted) */
   let run = 0;
+  /** thoughts cut off so far, and whether the call on air is the one that did it */
+  let cuts = 0;
+  let cutBy: Call | null = null;
   const due = B.dueRun[o.booth];
   const make = (at: number, d: Draft, maxMs: number, voice: Voice): Call | null => {
     const intensity = d.intensity ?? 0;
@@ -214,23 +240,44 @@ function weave(calls: Call[], o: TwoHanded, pace: number): Call[] {
     } else if (!momentOf(c)) run++;
     // the play-by-play has had a long run: the analyst comes in at the next chance (any reaction, any lull)
     const owed = run >= due;
-    // (two draws per silence whatever happens, so one choice never shifts the next)
-    const roll = r();
-    const pairRoll = r();
+    // (the same draws per silence whatever happens, so one choice never shifts the next)
+    const [roll, pairRoll, beatRoll, gaspRoll, cutRoll, restRoll] = [r(), r(), r(), r(), r(), r()];
+    const wasCut = cutBy === c;
+    cutBy = null;
     const next = calls[i + 1];
     const at0 = c.at + c.hold + gap;
-    // the woven line ends before the next call, with a clear beat before a surge or a peak
-    let until = next ? next.at - gap - (next.intensity >= 2 ? guard : 0) : limit;
+    // the woven line ends before the next call: a clear beat before a surge or a peak, a breath before anything else
+    let until = next ? next.at - (next.intensity >= 2 || peakNext(next) ? gap + guard : Math.max(gap, within(RH.afterAnalyst, restRoll) * pace)) : limit;
     if (quiet.some(([a, b]) => at0 >= a && at0 < b)) continue;
     for (const [a] of quiet) if (a > at0 && a < until) until = a;
-    if (until - at0 < 900 * pace) continue;
+    const say = (xs: Call[]) => {
+      out.push(...xs);
+      for (const x of xs) if (x.voice === "colour") lastColour = x.at;
+      run = 0;
+    };
+
+    // a thought that never gets finished: it starts in this silence and the next piece of action lands on it
+    if (o.cut && next && !wasCut && cuts < RH.maxCuts[o.booth] && cutRoll < RH.cutShare && next.voice === "pbp" && next.intensity >= 1 && !peakNext(next) && c.voice === "pbp" && at0 - lastColour >= 2500 * pace) {
+      const d = o.cut(next, at0);
+      const t = d ? make(at0, d, (next.at - gap - at0) / pace - RH.react.normal[0], "colour") : null;
+      if (t) {
+        t.at = Math.round(next.at - gap - t.hold);
+        if (!inQuiet(quiet, t.at, t.at + t.hold)) {
+          say([t]);
+          cuts++;
+          cutBy = next;
+          continue;
+        }
+      }
+    }
+    if (until - at0 < 700 * pace) continue;
     /** the woven call(s) for `w`, from `at`, or null when they don't fit */
     const place = (w: Woven, at: number, pair: boolean): Call[] | null => {
       if (pair && w.pair) {
         const [t, a] = w.pair;
-        const first = make(at, t, (until - at - gap) / pace - 1200, "pbp");
+        const first = make(at, t, (until - at - gap) / pace - 1500, "pbp");
         if (!first) return null;
-        const at2 = first.at + first.hold + gap;
+        const at2 = first.at + first.hold + Math.max(gap, within(RH.answer, restRoll) * pace);
         const second = make(at2, a, (until - at2) / pace, "colour");
         return second && !inQuiet(quiet, at2, second.at + second.hold) ? [first, second] : null;
       }
@@ -242,9 +289,10 @@ function weave(calls: Call[], o: TwoHanded, pace: number): Call[] {
     // a breath before it, in this share of the silences with room for it
     if (o.handOver && next && next.voice === "colour" && next.kind !== "colour" && c.voice !== "colour" && pairRoll < B.handOverShare) {
       const d = o.handOver(next, at0);
-      const t = d ? make(at0, d, (next.at - gap - at0) / pace, "pbp") : null;
+      const wait = Math.max(gap, within(RH.answer, restRoll) * pace);
+      const t = d ? make(at0, d, (next.at - wait - at0) / pace - RH.react.normal[0], "pbp") : null;
       if (t) {
-        t.at = Math.round(next.at - gap - t.hold);
+        t.at = Math.round(next.at - wait - t.hold);
         if (t.at >= at0 && !inQuiet(quiet, t.at, t.at + t.hold)) {
           out.push(t);
           continue;
@@ -253,21 +301,34 @@ function weave(calls: Call[], o: TwoHanded, pace: number): Call[] {
     }
     // the hand-over first in this share of silences that have room for it (else one line)
     const tryAll = (w: Woven, at: number) => (pairRoll < B.throwShare ? (place(w, at, true) ?? place(w, at, false)) : (place(w, at, false) ?? place(w, at, true)));
+    /** after a normal beat; a shorter one when the silence is short (a rushed beat beats the pool's one short line again) */
+    const beat = Math.min(within(RH.react.normal, beatRoll) * pace, Math.max(within(RH.react.quick, beatRoll) * pace, until - at0 - RH.react.roomMs * pace));
+    const soon = (w: Woven) => tryAll(w, at0 + beat);
     let said: Call[] | null = null;
+    // cut off a moment ago: "I was about to say that!"
+    if (wasCut && o.resume) {
+      const d = o.resume(c, at0);
+      if (d) said = place({ line: d }, at0 + within(RH.react.quick, beatRoll) * pace, false);
+    }
     // (each booth's react decides which calls get a reaction: the walk-out's follow the analyst's own billing)
-    const w = o.react ? o.react(c, at0) : null;
-    if (w && (w.filler ? owed : owed || w.always || (at0 - lastColour >= reactGap && roll < (o.reactShare ?? B.reactShare)))) said = tryAll(w, at0);
-    if (!said && o.lull && (owed || at0 - lastColour >= B.lullGapMs * pace) && (until - at0) / pace >= B.lullRoomMs) {
-      // a beat of silence first: the analyst comes in after the moment has breathed
-      const at = at0 + Math.min(B.lullDelayMs * pace, Math.max(0, until - at0 - B.lullRoomMs * pace));
-      const w = o.lull(at, c);
+    const w = said ? null : o.react ? o.react(c, at0, out) : null;
+    if (w && !w.filler && w.gasp && gaspRoll < RH.react.quickShare && at0 - lastColour >= 2500 * pace) {
+      // "Ohh!" straight on the call; the thought, if there's one worth having, once it has landed
+      const g = place({ line: w.gasp }, at0 + within(RH.react.quick, beatRoll) * pace, false);
+      if (g) {
+        const at2 = g[0].at + g[0].hold + within(RH.afterThought, beatRoll) * pace;
+        const then = w.line && roll < B.afterGaspShare ? place({ line: w.line }, at2, false) : null;
+        said = then ? [...g, ...then] : g;
+      }
+    }
+    if (!said && w && (w.filler ? owed : owed || w.always || (at0 - lastColour >= reactGap && roll < (o.reactShare ?? B.reactShare)))) said = soon(w);
+    if (!said && o.lull && (owed || at0 - lastColour >= ((until - at0) / pace >= RH.deadAirMs ? RH.react.normal[1] : B.lullGapMs) * pace) && (until - at0) / pace >= B.lullRoomMs) {
+      // the lull is left alone first: nobody fills a silence the moment it starts
+      const at = at0 + Math.min(within(RH.lull, beatRoll) * pace, Math.max(0, until - at0 - RH.lullTalkMs * pace));
+      const w = o.lull(at, c, out);
       if (w) said = tryAll(w, at);
     }
-    if (said) {
-      out.push(...said);
-      for (const x of said) if (x.voice === "colour") lastColour = x.at;
-      run = 0;
-    }
+    if (said) say(said);
   }
   return out;
 }

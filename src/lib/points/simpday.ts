@@ -17,7 +17,7 @@ import { K } from "./keys";
  * (+ a DEL only if the post's payout is refused) per switch-on.
  */
 
-export type SimpDayRecord = { at: number; kind: string; sub: string };
+export type SimpDayRecord = { at: number; kind: string; sub: string; note?: string };
 
 export type SimpDay = {
   enabled: boolean;
@@ -77,6 +77,22 @@ export async function startSimpDay(addr: string, rec: Omit<SimpDayRecord, "at">,
   const day = utcDay(now);
   const value: SimpDayRecord = { at: now, ...rec };
   return (await store().set(K.simpDay(normAddr(addr), day), value, { nx: true, ex: TTL_SEC })) ? day : null;
+}
+
+/**
+ * An admin's 2× day for one wallet (a post X couldn't show us, an event, a special contribution):
+ * the same switch a verified post flips, for today only, so it can never stack with one.
+ */
+export async function grantDoubleDay(addr: string, by: string, note: string): Promise<boolean> {
+  return (await startSimpDay(addr, { kind: "admin", sub: by, note })) !== null;
+}
+
+/** take back an admin's 2× day (never one the wallet's own post switched on); points already paid stay */
+export async function revokeDoubleDay(addr: string): Promise<boolean> {
+  const rec = await simpDayRecord(addr);
+  if (rec?.kind !== "admin") return false;
+  await store().del(K.simpDay(normAddr(addr), utcDay()));
+  return true;
 }
 
 /** undo a switch-on whose post was then refused (only if that post's submission set it) */

@@ -41,6 +41,10 @@ const REACT: Readonly<Record<string, string>> = {
   "surge.field": "colour.surge",
   fade: "colour.fade",
 };
+/** the calls the analyst gasps at before thinking ("Oh, hello!") */
+const GASP: ReadonlySet<string> = new Set(["lead", "lead.fav", "lead.outsider", "move", "move.last", "surge", "surge.field"]);
+/** the action that may cut the analyst off mid-thought */
+const CUTS_OFF: ReadonlySet<string> = new Set(["lead", "lead.fav", "lead.outsider", "pass", "move", "move.last", "closing", "gap", "bunch"]);
 /** the analyst's read of the race (an answer to the caller) holds for this long after it's asked (ms, show clock) */
 const READ_HOLD_MS = 3500;
 /** a leader this far clear (lengths) is "the one to catch" in the analyst's read */
@@ -103,8 +107,8 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
 
   const level = C.levelLengths;
   const slots: Slot[] = [];
-  const add = (at: number, kind: CallKind, priority: number, defer: number, write: (t: number) => Draft | null, key?: string, keyGap?: number) => {
-    if (Number.isFinite(at)) slots.push({ at, kind, priority, defer, write, key, keyGap });
+  const add = (at: number, kind: CallKind, priority: number, defer: number, write: (t: number) => Draft | null, key?: string, keyGap?: number, air?: readonly [number, number]) => {
+    if (Number.isFinite(at)) slots.push({ at, kind, priority, defer, write, key, keyGap, air });
   };
   /** the pool for a gap between the top two: ".level" when locked together, ".wide" when well clear */
   const shade = (pool: string, g: number) => (g < level && RACE_LINES[`${pool}.level`] ? `${pool}.level` : g >= C.wideLengths && RACE_LINES[`${pool}.wide`] ? `${pool}.wide` : pool);
@@ -364,7 +368,9 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
     const before = fr(t - 1000);
     const a = d.lane!;
     const b = d.other!;
-    return gapL(before, a, b) - (d.lengths ?? 0) >= 0.3 * K ? { ...d, pool: "nearLine.closing", intensity: heat(keyOf("nearLine.closing", d.lengths ?? 0), fr(t)) } : d;
+    const left = d.lengths ?? 0;
+    // coming fast, and near enough to matter ("Here comes {b}!" eight lengths back fools nobody)
+    return left <= 4 * K && gapL(before, a, b) - left >= 0.3 * K ? { ...d, pool: "nearLine.closing", intensity: heat(keyOf("nearLine.closing", d.lengths ?? 0), fr(t)) } : d;
   });
 
   /* ── the line: only now is the result read ── */
@@ -425,25 +431,55 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
       const f = fr(t);
       if (f.finished.length < 3) return null;
       return { pool: "placings", vars: { b: name(f.finished[1]), c: name(f.finished[2]) }, lane: f.finished[1], other: f.finished[2], place: 1, intensity: heat("placings", f) };
-    });
-  } else add(crossAt(2), "placings", 7, 2000, (t) => (fr(t).finished.length < 2 ? null : { pool: "placings.two", vars: { b: name(second) }, lane: second, place: 1, intensity: heat("placings.two", fr(t)) }));
+    }, undefined, undefined, COMMENTARY.rhythm.afterLine);
+  } else add(crossAt(2), "placings", 7, 2000, (t) => (fr(t).finished.length < 2 ? null : { pool: "placings.two", vars: { b: name(second) }, lane: second, place: 1, intensity: heat("placings.two", fr(t)) }), undefined, undefined, COMMENTARY.rhythm.afterLine);
 
   /* ── the two-person booth: the analyst now and then in the running, never from the final turn ── */
   const turnAt = first((f) => lead(f) >= C.turnAt);
   const before = (f: RaceFrame) => !f.finished.length && lead(f) < C.turnAt;
-  const react = (c: Call, at: number): Woven | null => {
-    const pool = REACT[c.pool ?? ""];
-    if (!pool || c.lane === undefined) return null;
+  /*
+   * Callbacks: something this booth said earlier in the race, once each, and only while it's true:
+   * the early leader that isn't in front any more, the runner that came from the back and still has its place.
+   */
+  const callback = (at: number, said: readonly Call[]): Draft | null => {
+    const f = fr(at);
+    const g = fr(Math.min(at + READ_HOLD_MS * pace, wc));
+    const old = said.filter((c) => c.at + COMMENTARY.rhythm.callbackAfterMs * 0.6 * pace <= at && c.lane !== undefined);
+    const early = old.find((c) => c.kind === "early" && c.pool === "early");
+    if (early && !said.some((c) => c.pool === "colour.back.led") && rankOf(f, early.lane!) > 0 && rankOf(g, early.lane!) > 0) {
+      return { pool: "colour.back.led", vars: { a: name(early.lane!), b: name(f.positions[0]) }, lane: early.lane, intensity: heat("colour.back.led", f) };
+    }
+    const moved = old.filter((c) => c.kind === "move").pop();
+    const front = (x: number, h: RaceFrame) => rankOf(h, x) < Math.ceil(n / 2);
+    if (moved && !said.some((c) => c.pool === "colour.back.move") && front(moved.lane!, f) && front(moved.lane!, g)) {
+      return { pool: "colour.back.move", vars: { a: name(moved.lane!), b: name(f.positions[0]) }, lane: moved.lane, intensity: heat("colour.back.move", f) };
+    }
+    return null;
+  };
+  const backRand = rng(fnv("back", seed));
+  const react = (c: Call, at: number, said: readonly Call[]): Woven | null => {
+    const remember = backRand() < COMMENTARY.rhythm.callbackShare;
     const f = fr(at);
     if (!before(f)) return null;
+    // the running order or a new lap is when people remember things: now and then the analyst goes back to one
+    if (remember && /^(order|lap)/.test(c.pool ?? "")) {
+      const back = callback(at, said);
+      if (back) return { line: back };
+    }
+    const pool = REACT[c.pool ?? ""];
+    if (!pool || c.lane === undefined) return null;
     // a line about the leader only while it still leads
     if ((pool === "colour.gap" || pool === "colour.early") && f.positions[0] !== c.lane) return null;
     const b = c.other ?? f.positions[c.lane === f.positions[0] ? 1 : 0];
-    return { line: { pool, vars: { a: name(c.lane), b: name(b) }, lane: c.lane, intensity: heat(pool, f) } };
+    const gasp: Draft | undefined = GASP.has(c.pool ?? "") ? { pool: "colour.gasp", vars: {}, intensity: heat("colour.gasp", f) } : undefined;
+    return { line: { pool, vars: { a: name(c.lane), b: name(b) }, lane: c.lane, intensity: heat(pool, f) }, gasp };
   };
-  const lull = (at: number): Woven | null => {
+  const lull = (at: number, _prev: Call, said: readonly Call[]): Woven | null => {
+    const r0 = backRand();
     const f = fr(at);
     if (!before(f) || at < t0 + 5000) return null;
+    const back = r0 < COMMENTARY.rhythm.callbackShare ? callback(at, said) : null;
+    if (back) return { line: back };
     const a = f.positions[0];
     const b = f.positions[1];
     const vars = { a: name(a), b: name(b) };
@@ -454,16 +490,29 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
     const read: Draft | null = clear ? { pool: "colour.read", vars, lane: a, intensity: heat("colour.read", f) } : level ? { pool: "colour.read.level", vars, intensity: heat("colour.read.level", f) } : null;
     return { pair: read ? [{ pool: "throw", vars: {}, intensity: heat("throw", f) }, read] : undefined, line: { pool: "colour.lull", vars, intensity: heat("colour.lull", f) } };
   };
-  const calls = twoHanded(schedule(slots, RACE_LINES, seed, end, pace, RACE_TIERS, crewVars("race")), {
+  // a thought the race lands on, and what the analyst says about that
+  const cut = (next: Call, at: number): Draft | null => {
+    const f = fr(at);
+    if (!CUTS_OFF.has(next.pool ?? "") || !before(f) || at < t0 + 4000) return null;
+    return { pool: "colour.cut", vars: { a: name(f.positions[0]), b: name(f.positions[1]) }, intensity: heat("colour.cut", f) };
+  };
+  const resume = (c: Call, at: number): Draft | null => {
+    const f = fr(at);
+    return before(f) && c.lane !== undefined ? { pool: "colour.resume", vars: { a: name(c.lane) }, intensity: heat("colour.resume", f) } : null;
+  };
+  const calls = twoHanded(schedule(slots, RACE_LINES, seed, end, pace, RACE_TIERS, crewVars("race"), opts.slot), {
     booth: "race",
     pools: RACE_LINES,
     tiers: RACE_TIERS,
     seed,
     end,
     pace,
+    round: opts.slot,
     quiet: Number.isFinite(turnAt) ? [[turnAt - COMMENTARY.booth.clearMs * pace, Infinity]] : [],
     react,
     lull,
+    cut,
+    resume,
   });
 
   /* ── the viewer's pick: a few mentions in the quiet moments, and how it finished ── */

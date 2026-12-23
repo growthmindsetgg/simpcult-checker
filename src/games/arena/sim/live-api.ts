@@ -13,7 +13,7 @@
 import { createHmac, randomBytes, webcrypto } from "node:crypto";
 import { settle } from "../engine";
 import { verifyRound } from "../fair";
-import { BOT_MAX, LIVE, LIVE_BETS, LIVE_GAMES, roundsAt, type LiveGame } from "../live/schedule";
+import { BOT_MAX, BOT_MIN, LIVE, LIVE_BETS, LIVE_GAMES, roundsAt, type LiveGame } from "../live/schedule";
 import type { FormGuide } from "../live/form";
 import type { LiveBetResponse, LiveCancelResponse, LiveMine, LivePublic } from "../live/types";
 
@@ -83,7 +83,7 @@ for (const g of LIVE_GAMES) {
   ok(x.slot.game === g && x.lineup && /^[0-9a-f]{64}$/.test(x.serverSeedHash), `GET ?game=${g}: its own round #${x.slot.slot}`);
 }
 ok(p.lineup.entrants.length > 1 && /^[0-9a-f]{64}$/.test(p.serverSeedHash) && p.reveal === null, `public round: ${p.slot.game} #${p.slot.slot}, lineup + hash, no reveal while betting`);
-ok(p.bots.length >= 2 && p.bots.length <= BOT_MAX && p.bots.every((b) => /^[A-Z][a-z]+ [A-Z][a-z]+$/.test(b.name)), `${p.bots.length} regulars in the room, everyday names`);
+ok(p.bots.length >= BOT_MIN && p.bots.length <= BOT_MAX && p.bots.every((b) => /^[A-Z][a-z]+$/.test(b.name)), `${p.bots.length} house names in the room, one word each`);
 ok(Math.abs(p.now - Date.now()) < 2_000, "server clock stamped fresh");
 
 // the form guide: only earlier rounds' results, never this round's, never a future round's

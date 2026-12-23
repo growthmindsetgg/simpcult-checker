@@ -23,16 +23,30 @@
   gap: 16px;
   margin-bottom: 14px;
 }
+/* the his & hers eyes logo over the "simp arena" line (components/brand/SimpEyes.tsx) */
+.eyes {
+  display: block;
+  width: 66px;
+  height: auto;
+  margin: 0 0 6px -2px;
+}
+@media (max-width: 640px) {
+  .eyes {
+    width: 56px;
+  }
+}
 .kicker {
-  font-size: var(--fs-xs);
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
+  font-size: 14px;
   color: var(--gold);
+  font-weight: 600;
 }
 .title {
-  font-family: var(--display);
+  font-family: var(--callout);
+  font-weight: 800;
   font-size: clamp(2rem, 5vw, 3.4rem);
   line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 .balance {
   display: grid;
@@ -45,6 +59,7 @@
   font-size: 1.25rem;
   color: var(--gold-hi);
   font-variant-numeric: tabular-nums;
+  font-weight: 700;
 }
 
 /* skip rides on the stage, where your eyes (and thumb) are during the show */
@@ -154,7 +169,9 @@
 }
 .flatName {
   font-family: var(--display);
+  font-weight: 600;
   font-size: 1.05rem;
+  font-weight: 650;
 }
 .flatBar {
   display: block;
@@ -171,9 +188,8 @@
 }
 .flatWin {
   font-size: var(--fs-xs);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
   color: var(--gold-hi);
+  font-weight: 600;
 }
 .flatRace {
   --runner: 22px;
@@ -288,6 +304,8 @@
 }
 .lineupHead h2 {
   font-family: var(--display);
+  font-weight: 600;
+  letter-spacing: -0.012em;
   font-size: 1.35rem;
 }
 .hint,
@@ -433,13 +451,17 @@
   background: #fbf6ea;
   color: #1a1024;
   font-family: var(--display);
-  font-size: 0.8rem;
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: -0.012em;
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 .entrantName {
   grid-area: name;
   font-family: var(--display);
+  font-weight: 600;
+  letter-spacing: -0.012em;
   font-size: 1.15rem;
   line-height: 1.1;
   min-width: 0;
@@ -459,6 +481,8 @@
 .odds {
   grid-area: odds;
   font-family: var(--display);
+  font-weight: 600;
+  letter-spacing: -0.012em;
   font-size: 1.35rem;
   line-height: 1;
   color: var(--gold-hi);
@@ -471,7 +495,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 2px 8px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-3);
   min-width: 0;
 }
@@ -487,7 +511,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
@@ -585,8 +609,8 @@
   color: var(--mute);
 }
 .mono {
-  font-family: var(--f-mono);
-  font-size: 0.78rem;
+  font-family: var(--code);
+  font-size: 13px;
   word-break: break-all;
 }
 .seed {
@@ -604,7 +628,7 @@
   gap: 4px;
   margin-top: 8px;
   font-family: var(--f-mono);
-  font-size: 0.8rem;
+  font-size: 13px;
 }
 .recent li {
   display: grid;
@@ -752,11 +776,27 @@
   font-weight: 700;
 }
 .bettorName {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  font-family: var(--f-mono);
+  font-size: 14px;
+}
+.bettorName > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--f-mono);
-  font-size: 0.85em;
+}
+/* the house crowd: run by the site, not a player */
+.houseTag {
+  flex: none;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgb(246 220 149 / 0.14);
+  color: var(--gold-hi);
+  font-size: 12px;
+  font-style: normal;
 }
 /* a card you have points on: a gold edge and your stake (stays lit when you pick another card) */
 .entrant[data-backed]:not([data-picked]) {
@@ -767,13 +807,13 @@
 .yourStake {
   position: absolute;
   top: -9px;
-  left: 12px;
+  right: 10px;
   padding: 1px 8px;
   border-radius: 999px;
   background: linear-gradient(180deg, var(--gold-hi), var(--gold));
   color: #1a0f22;
   font-family: var(--f-mono);
-  font-size: 0.72rem;
+  font-size: 13px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -820,7 +860,7 @@
 }
 .myBetState {
   color: var(--dim);
-  font-size: 0.9em;
+  font-size: 14px;
 }
 .myBet[data-status="placing"] .myBetState,
 .myBet[data-status="cancelling"] .myBetState {
@@ -843,7 +883,7 @@
   min-height: 36px;
   padding: 0 12px;
   border-radius: 999px;
-  font-size: 0.85em;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   color: #fff;
   background: rgb(255 63 174 / 0.16);
@@ -872,10 +912,9 @@
 }
 .subhead {
   margin-top: 16px;
-  font-size: var(--fs-xs);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 14px;
   color: var(--gold);
+  font-weight: 600;
 }
 
 /* ── the live games strip ── */
@@ -895,9 +934,8 @@
   background: rgb(255 255 255 / 0.04);
   color: var(--dim);
   font-size: var(--fs-xs);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   cursor: pointer;
+  font-weight: 600;
 }
 .followBtn[aria-pressed="true"] {
   border-color: rgb(255 59 92 / 0.5);
@@ -941,6 +979,7 @@
 .tabName {
   font-family: var(--f-display, inherit);
   font-size: 1.05rem;
+  font-weight: 650;
 }
 .tabState {
   display: inline-flex;
@@ -957,12 +996,23 @@
   color: #7ff0b8;
 }
 @media (max-width: 560px) {
+  /* three across on a phone too, so the show starts higher up the page */
   .tabRow {
-    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
   }
   .tab {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
+    padding: 9px 8px;
+  }
+  .tabName {
+    font-family: var(--callout);
+    font-weight: 800;
+    font-size: min(1.0625rem, 3.7vw);
+    white-space: nowrap;
+  }
+  .tabState {
+    font-size: min(var(--fs-xs), 3.2vw);
+    letter-spacing: 0;
+    white-space: nowrap;
   }
 }
 .jump {
@@ -1162,7 +1212,7 @@
 .special {
   display: grid;
   gap: 2px;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.4;
   color: var(--text-2);
 }
@@ -1175,7 +1225,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-3);
 }
 .lastRow > span {
@@ -1199,7 +1249,7 @@
   color: #7ff0b8;
 }
 .backers {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--gold-hi);
   font-variant-numeric: tabular-nums;
 }
@@ -1279,7 +1329,7 @@
   .lineup[data-compact] .laneNo {
     width: 18px;
     height: 18px;
-    font-size: 0.7rem;
+    font-size: 13px;
   }
 }
 .detailsKey {
@@ -1291,7 +1341,6 @@
   background: rgb(255 255 255 / 0.04);
   color: var(--gold-hi);
   font-size: var(--fs-xs);
-  letter-spacing: 0.04em;
   cursor: pointer;
 }
 .detailsKey:hover {
@@ -1359,5 +1408,18 @@
 @media (max-width: 480px) {
   .lineup[data-compact] .cornerTag {
     margin-inline: -10px;
+  }
+}
+
+/* recent form: always on the card, a row of its own under the chance */
+.entrant > .lastRow {
+  grid-column: 1 / -1;
+  flex-wrap: nowrap;
+  margin: 0;
+}
+@media (max-width: 480px) {
+  /* two cards across a phone: the five results say it without the words */
+  .entrant > .lastRow > span {
+    display: none;
   }
 }

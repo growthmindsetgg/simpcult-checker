@@ -52,7 +52,9 @@ const patternOf = (t: string): RegExp => {
   return re;
 };
 /** the template a line was dealt from (its pool's first that matches) */
-const templateOf = (c: Call, lines: Pools) => (lines[c.pool!] ?? []).find((t) => patternOf(t).test(c.text));
+// (the most literal one that matches: "Round {round}." matches "Round two. Off we go again." too)
+const literal = (t: string) => t.replace(/\{[A-Za-z]+\}/g, "").length;
+const templateOf = (c: Call, lines: Pools) => (lines[c.pool!] ?? []).filter((t) => patternOf(t).test(c.text)).sort((a, b) => literal(b) - literal(a))[0];
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
 const tiersOf = (calls: Call[], pools: readonly string[]) => calls.filter((c) => pools.includes(c.pool!)).map((c) => c.intensity);
 

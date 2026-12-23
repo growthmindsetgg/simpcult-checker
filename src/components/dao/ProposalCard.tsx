@@ -14,6 +14,14 @@ export const statePill: Record<StateName, string> = {
   succeeded: "pill-ok",
 };
 
+export const STATE_LABEL: Record<StateName, string> = {
+  pending: "Pending",
+  active: "Active",
+  canceled: "Canceled",
+  defeated: "Defeated",
+  succeeded: "Passed",
+};
+
 export function VoteBars({
   p,
   quorum,
@@ -32,15 +40,15 @@ export function VoteBars({
   const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0);
   return (
     <div className="space-y-3 text-xs">
-      <Row label="for" n={forVotes} pct={pct(forVotes)} color="var(--ok)" flash={pendingChoice === 1} />
-      <Row label="against" n={againstVotes} pct={pct(againstVotes)} color="var(--bad)" flash={pendingChoice === 0} />
-      <Row label="abstain" n={abstainVotes} pct={pct(abstainVotes)} color="var(--text-mute)" flash={pendingChoice === 2} />
-      <div className="flex justify-between text-mute">
+      <Row label="For" n={forVotes} pct={pct(forVotes)} color="var(--ok)" flash={pendingChoice === 1} />
+      <Row label="Against" n={againstVotes} pct={pct(againstVotes)} color="var(--bad)" flash={pendingChoice === 0} />
+      <Row label="Abstain" n={abstainVotes} pct={pct(abstainVotes)} color="var(--text-mute)" flash={pendingChoice === 2} />
+      <div className="num flex justify-between text-mute">
         <span>
           {total} vote{total === 1 ? "" : "s"}
         </span>
         <span>
-          quorum {Math.min(total, quorum)}/{quorum}
+          Quorum {Math.min(total, quorum)}/{quorum}
         </span>
       </div>
     </div>
@@ -101,14 +109,14 @@ export function ProposalCard({ p, quorum }: { p: Proposal; quorum: number }) {
               </div>
               <h3 className="t-h3 mt-2 text-[17px]">{p.title}</h3>
             </div>
-            <span className={`pill ${statePill[s]}`}>{s}</span>
+            <span className={`pill ${statePill[s]}`}>{STATE_LABEL[s]}</span>
           </div>
-          <p className="mt-3 line-clamp-2 text-[14px] leading-relaxed text-dim">{p.description}</p>
+          <p className="mt-3 line-clamp-2 text-[15px] leading-relaxed text-dim">{p.description}</p>
           <div className="mt-6 flex-1">
             <VoteBars p={p} quorum={quorum} />
           </div>
           <div className="mt-4 text-xs text-mute">
-            {s === "active" ? timeLeft(p.end) : s === "pending" ? `opens ${fmtDate(p.start)}` : `ended ${fmtDate(p.end)}`}
+            {s === "active" ? timeLeft(p.end) : s === "pending" ? `Opens ${fmtDate(p.start)}` : `Ended ${fmtDate(p.end)}`}
           </div>
         </Link>
       </Spotlight>

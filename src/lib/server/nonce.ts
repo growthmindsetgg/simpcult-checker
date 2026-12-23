@@ -3,7 +3,8 @@ import { cookies } from "next/headers";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { getAddress, type Address } from "viem";
 import { kv } from "./store";
-import { newNonce } from "./session";
+import { newNonce, seal } from "./session";
+import { isLimitError } from "./usage";
 
 /**
  * Sign-in nonces, bound to the browser that asked for them.
@@ -17,6 +18,12 @@ import { newNonce } from "./session";
  *
  * One live nonce per browser: issuing a new one replaces the cookie, which
  * orphans any nonce issued before it.
+ *
+ * While the database refuses everything (its plan's limit), sign-in goes on without it: the record
+ * travels in the same httpOnly cookie, sealed with the session key and tied to that one nonce. It
+ * is still bound to the browser and still expires; "only once" is then kept per server instance and
+ * by deleting the cookie, instead of across all of them. Holding that cookie and the wallet's
+ * signature is what signing in takes anyway, so a repeat gains nothing the first use didn't.
  */
 
 export const NONCE_COOKIE = "simp_nonce";
@@ -57,8 +64,14 @@ export async function issueNonce(address?: Address): Promise<{ nonce: string; ex
   const nonce = newNonce();
   const t = Date.now();
   const rec: NonceRecord = { t, c: digest(cookie).toString("hex"), ...(address ? { a: getAddress(address) } : {}) };
-  await kv().set(`nonce:${nonce}`, rec, ttl);
-  c.set(NONCE_COOKIE, cookie, {
+  let value = cookie;
+  try {
+    await kv().set(`nonce:${nonce}`, rec, ttl);
+  } catch (e) {
+    if (!isLimitError(e)) throw e;
+    value = sealNonce(nonce, rec, t + ttl * 1000);
+  }
+  c.set(NONCE_COOKIE, value, {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
@@ -67,6 +80,35 @@ export async function issueNonce(address?: Address): Promise<{ nonce: string; ex
   });
   return { nonce, expiresAt: t + ttl * 1000 };
 }
+
+const SEALED_RE = /^v1\.(\d{13})\.(0x[0-9a-fA-F]{40})?\.([A-Za-z0-9_-]{20,100})$/;
+const sealed = (nonce: string, exp: number, a: string) => seal("simp-nonce-v1", `${nonce}|${exp}|${a}`);
+
+export function sealNonce(nonce: string, rec: Pick<NonceRecord, "a">, exp: number): string {
+  return `v1.${exp}.${rec.a ?? ""}.${sealed(nonce, exp, rec.a ?? "")}`;
+}
+
+/** the record a sealed cookie carries for this nonce, or null (another nonce, tampered with, expired) */
+export function openNonce(cookie: string | undefined, nonce: string, now = Date.now()): NonceRecord | null {
+  const m = cookie ? SEALED_RE.exec(cookie) : null;
+  if (!m) return null;
+  const exp = Number(m[1]);
+  const want = Buffer.from(sealed(nonce, exp, m[2] ?? ""));
+  const got = Buffer.from(m[3]);
+  if (want.length !== got.length || !timingSafeEqual(want, got) || exp <= now || exp > now + TX_NONCE_TTL_SEC * 1000) return null;
+  return { t: now, c: "", ...(m[2] ? { a: m[2] as Address } : {}) };
+}
+
+/** sealed nonces this instance has seen spent: nonce → when it expires anyway */
+const spent = new Map<string, number>();
+function spendSealed(nonce: string, now = Date.now()): boolean {
+  for (const [k, exp] of spent) if (exp <= now) spent.delete(k);
+  if (spent.has(nonce)) return false;
+  spent.set(nonce, now + TX_NONCE_TTL_SEC * 1000);
+  return true;
+}
+
+const rawCookie = async () => (await cookies()).get(NONCE_COOKIE)?.value;
 
 async function nonceCookie(): Promise<string | null> {
   const cookie = (await cookies()).get(NONCE_COOKIE)?.value;
@@ -80,6 +122,8 @@ async function nonceCookie(): Promise<string | null> {
  */
 export async function peekNonce(nonce: string): Promise<NonceRecord | null> {
   if (!NONCE_RE.test(nonce)) return null;
+  const own = openNonce(await rawCookie(), nonce);
+  if (own) return own;
   const cookie = await nonceCookie();
   if (!cookie) return null;
   const rec = await kv().get<NonceRecord>(`nonce:${nonce}`);
@@ -93,6 +137,10 @@ export async function peekNonce(nonce: string): Promise<NonceRecord | null> {
  */
 export async function consumeNonce(nonce: string): Promise<boolean> {
   if (!NONCE_RE.test(nonce)) return false;
+  if (openNonce(await rawCookie(), nonce)) {
+    (await cookies()).delete({ name: NONCE_COOKIE, path: "/api/auth" });
+    return spendSealed(nonce);
+  }
   const cookie = await nonceCookie();
   if (!cookie) return false;
   const key = `nonce:${nonce}`;

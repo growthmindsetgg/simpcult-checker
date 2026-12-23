@@ -95,11 +95,9 @@
   border-radius: 999px;
   background: rgb(0 0 0 / 0.35);
   color: var(--gold-hi, #f6dc95);
-  font-size: 10.5px;
+  font-size: 13px;
   font-weight: 700;
   line-height: 14px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
   white-space: nowrap;
 }
 
@@ -267,11 +265,9 @@
   padding: 2px 6px 2px;
   border-radius: 999px;
   vertical-align: 0.14em;
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 800;
   line-height: 1;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   text-shadow: none;
   color: var(--hot);
   background: rgb(var(--hot-rgb) / 0.16);
@@ -285,7 +281,6 @@
 .whoEarlier {
   margin-right: 5px;
   font-weight: 700;
-  letter-spacing: 0.04em;
   opacity: 0.85;
 }
 
@@ -320,7 +315,7 @@
   background: rgb(0 0 0 / 0.25);
   color: var(--text-2, #d9cff5);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 13px;
   line-height: 16px;
   cursor: pointer;
   white-space: nowrap;

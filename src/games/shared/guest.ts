@@ -1,35 +1,40 @@
 /**
- * The guest trial: a visitor who isn't signed in plays ONE round of ONE game with pretend points.
+ * The guest trial: a visitor who isn't signed in plays THREE rounds of EVERY game with pretend
+ * points (v0.7.5; one round of one game before that).
  *
  * Client-only, on purpose. There is no API route, no Redis, no analytics: the guest's name, pretend
- * balance and round live in this browser's localStorage under `GUEST_TRIAL.storageKey` and are
- * never sent anywhere (no request body, header or URL carries them). Every game page reads the same
- * key, so the one round counts across all of them: the three live games (chog-fight,
- * molandak-race, moncock-fight) and the solo tables (slot, roulette, blackjack).
+ * balance and rounds live in this browser tab's sessionStorage and are never sent anywhere (no
+ * request body, header or URL carries them). Each game keeps its own seat (its own GuestSession,
+ * under `<storageKey>:<game>`): its own tries, its own pretend points and its own round under way,
+ * so a live bet can run while the guest spins the slot. Starting in one game seats the guest in all
+ * six: the three live games (chog-fight, molandak-race, moncock-fight) and the solo tables (slot,
+ * roulette, blackjack).
  *
  * The rules, as pure functions over the stored session (the pages and the games' local stand-ins
  * call them; a refusal comes back as a reason to show):
  *  - a guest name is required to start: trimmed, `name.min`–`name.max` characters, letters,
  *    digits, space, `.`, `_`, `-` (guestNameError);
- *  - "one game" is the first round in which the guest places a stake. The round is written to
- *    storage with that first stake, so a reload (or another tab, or another game page) can't start
- *    a second one: every stake re-reads storage and must belong to that same round;
+ *  - a try is a round in which the guest places a stake. The round is written to storage with that
+ *    first stake, so a reload can't get it back: every stake re-reads storage and must belong to the
+ *    round under way. The next try starts once its result has been on screen, with the pretend
+ *    points topped back up to `startPoints`;
  *  - inside the round the game's usual betting applies (a live room's picks, top-ups and 5 s
  *    cancels; 21's doubles and splits), but the stakes can never add up to more than the guest's
  *    pretend balance, which starts at `startPoints` and never exceeds `maxPoints`;
  *  - cancelling every stake of the round gives the try back (the round is dropped, nothing used);
  *  - winnings are never credited. The result is shown as pretend ("you'd have won 1,870, pretend
- *    points, not kept"); the balance only moves by the stakes, so it can't pass `maxPoints`;
- *  - the result is stored the moment it is known (settleGuestRound) and the session locks only once
- *    it has been on screen (finishGuestRound). A locked session places nothing, on any page;
- *  - a live round whose result can no longer be read (the guest left for longer than a round) locks
+ *    points, not kept"); the stored balance only moves by the stakes, so it can't pass `maxPoints`.
+ *    While a result is up the screen adds it to the points shown (guestShown), so the sum adds up;
+ *  - the result is stored the moment it is known (settleGuestRound) and the try is over only once it
+ *    has been on screen (finishGuestRound). After `rounds` of them that game locks for the guest;
+ *  - a live round whose result can no longer be read (the guest left for longer than a round) ends
  *    as "missed" once its `expiresAt` passes (expireGuestRound).
  *
- * Another try needs another browser or this site's storage cleared; real points need a sign-in.
- * That is all a client-only trial can promise, and the copy says so. A browser whose storage can't
- * be written isn't offered the trial at all (it could never be locked).
+ * A locked game opens again with a sign-in (real points) or a new browser session (a new tab, or the
+ * browser closed and opened): the owner's rule. A browser whose storage can't be written isn't
+ * offered the trial at all (it could never be locked).
  *
- * Storage (JSON, one key, `v` must match): see GuestSession below.
+ * Storage (JSON, one key per game, `v` must match): see GuestSession below.
  */
 
 export const GUEST_TRIAL = {
@@ -39,18 +44,18 @@ export const GUEST_TRIAL = {
   startPoints: 1_000,
   /** the most pretend points a guest can hold or stake in total */
   maxPoints: 1_000,
-  /** rounds a guest plays before the session locks */
-  rounds: 1,
+  /** rounds a guest plays of EACH game before that game locks for them */
+  rounds: 3,
   /** the guest name, counted in characters after trimming (inner runs of spaces become one) */
   name: { min: 2, max: 20 },
   /** letters (any script), digits, space, dot, underscore, hyphen */
   namePattern: /^[\p{L}\p{N} ._-]+$/u,
-  /** the one localStorage key every game page shares; bump the version if the format changes */
-  storageKey: "simp:guest:v1",
+  /** the sessionStorage key's prefix (`<storageKey>:<game>`); bump the version if the format changes */
+  storageKey: "simp:guest:v2",
   /** the format version stored inside the value (a mismatch reads as no session) */
-  version: 1,
-  /** how long a finished round's result stays on screen before the session locks (ms) */
-  resultHoldMs: 2_500,
+  version: 2,
+  /** how long a solo table's result stays on screen before the next try (or the locked card) (ms) */
+  resultHoldMs: 1_600,
 } as const;
 
 export type GuestTrialConfig = {
@@ -72,7 +77,7 @@ export const GUEST_GAMES: Readonly<Record<GuestGame, { name: string; href: strin
   "chog-fight": { name: "Chog Fight", href: "/games/live?game=chog-fight", live: true },
   "molandak-race": { name: "Molandak Derby", href: "/games/live?game=molandak-race", live: true },
   "moncock-fight": { name: "Moncock Fight", href: "/games/live?game=moncock-fight", live: true },
-  slot: { name: "the machine", href: "/games/slot", live: false },
+  slot: { name: "the Simp Machine", href: "/games/slot", live: false },
   roulette: { name: "roulette", href: "/games/roulette", live: false },
   blackjack: { name: "21", href: "/games/blackjack", live: false },
 };
@@ -125,18 +130,18 @@ export type GuestSession = {
   startedAt: number;
   /** pretend points not on a stake (never above maxPoints) */
   balance: number;
-  /** rounds finished */
+  /** rounds of this game finished */
   played: number;
-  /** the round under way, or the last one once the session is locked */
+  /** the round under way, or the last one once the game is locked */
   round?: GuestRound;
-  /** the previous round, when `rounds` allows more than one */
+  /** the previous round */
   last?: GuestRound;
   lockedAt?: number;
 };
 
 /**
- *  none: no session (offer the trial) · ready: started, no stake yet · playing: a round is under
- *  way · settled: its result is known, not yet shown long enough · locked: the try is used
+ *  none: no session (offer the trial) · ready: a try to play, no stake yet · playing: a round is
+ *  under way · settled: its result is known, not yet shown long enough · locked: every try is used
  */
 export type GuestPhase = "none" | "ready" | "playing" | "settled" | "locked";
 
@@ -171,6 +176,14 @@ export function guestPhase(s: GuestSession | null | undefined): GuestPhase {
   return s.round.returned === undefined ? "playing" : "settled";
 }
 
+/** tries of this game still to play, the one under way included */
+export const guestTriesLeft = (s: GuestSession | null | undefined, cfg: GuestTrialConfig = GUEST_TRIAL): number =>
+  !s ? cfg.rounds : s.lockedAt !== undefined ? 0 : Math.max(0, cfg.rounds - s.played);
+
+/** which try this is, from 1 (the last one once locked) */
+export const guestTryNumber = (s: GuestSession | null | undefined, cfg: GuestTrialConfig = GUEST_TRIAL): number =>
+  !s ? 1 : Math.min(cfg.rounds, s.lockedAt !== undefined ? s.played : s.played + 1);
+
 /** pretend points on the round (cancelled stakes hold nothing) */
 export const guestStaked = (r: GuestRound | undefined): number => (r ? r.stakes.reduce((a, x) => a + (x.status === "cancelled" ? 0 : x.stake), 0) : 0);
 
@@ -189,9 +202,10 @@ export function stakeRefusal(s: GuestSession | null | undefined, game: GuestGame
   if (!cfg.enabled) return "guest play is off right now. sign in to play.";
   if (!s) return "enter a guest name to start your try.";
   const ph = guestPhase(s);
-  if (ph === "locked" || ph === "settled") return "your guest try is used. sign in to keep playing.";
+  if (ph === "locked") return `your ${cfg.rounds} guest tries here are used. sign in to keep playing.`;
+  if (ph === "settled") return "one moment: your last result is still up.";
   if (!Number.isSafeInteger(amount) || amount <= 0) return "that stake isn't valid.";
-  if (s.round && s.round.game !== game) return `your guest try is under way in ${GUEST_GAMES[s.round.game].name}. finish it there.`;
+  if (s.round && s.round.game !== game) return "that round belongs to another game.";
   if (s.round && s.round.id !== id) return "your guest try is on another round of this game.";
   if (amount > s.balance) return s.balance > 0 ? `that's more than your ${fmtPoints(s.balance)} pretend points left.` : "no pretend points left for another stake.";
   if (guestStaked(s.round) + amount > cfg.maxPoints) return `guests can stake ${fmtPoints(cfg.maxPoints)} pretend points at most.`;
@@ -215,8 +229,8 @@ export function startGuest(prev: GuestSession | null, rawName: string, now: numb
   if (err) return no(err);
   const name = cleanGuestName(rawName);
   const ph = guestPhase(prev);
-  if (ph === "locked" || ph === "settled") return no("Your guest try is used. Sign in to keep playing.");
-  if (ph === "playing") return no("Your guest try is already under way.");
+  if (ph === "locked") return no("Your guest tries here are used. Sign in to keep playing.");
+  if (ph === "playing" || ph === "settled") return no("Your guest round is still under way.");
   if (ph === "ready") return ok({ ...prev!, name });
   return ok({ v: cfg.version, name, startedAt: now, balance: Math.min(cfg.startPoints, cfg.maxPoints), played: 0 });
 }
@@ -294,6 +308,11 @@ export function settleGuestRound(
   return ok({ ...cur, round: { ...round, stakes, returned, resultAt: r.at } });
 }
 
+/** the points to SHOW: what the stakes left, plus what the round on screen paid. Never use it to allow a stake. */
+export function guestShown(s: GuestSession | null | undefined): number {
+  return s ? s.balance + (s.round?.returned ?? 0) : 0;
+}
+
 /** a solo game's whole round in one write: the stake and its result (a reload can't split them) */
 export function playGuestRound(s: GuestSession | null, p: PlaceStake & { returned: number }, cfg: GuestTrialConfig = GUEST_TRIAL): GuestStep {
   const placed = placeGuestStake(s, p, cfg);
@@ -309,8 +328,9 @@ export function updateGuestHand(s: GuestSession | null, id: string, actions: Gue
 }
 
 /**
- * The result has been on screen: the round is over. With `rounds` used up the session locks (the
- * round stays, for the locked card's result); otherwise the next round may start.
+ * The result has been on screen: the try is over. With `rounds` used up the game locks (the round
+ * stays, for the locked card's result); otherwise the next try starts, topped back up to the full
+ * pretend points (a guest who staked everything still gets every try).
  */
 export function finishGuestRound(s: GuestSession | null, at: number, cfg: GuestTrialConfig = GUEST_TRIAL): GuestStep {
   if (guestPhase(s) !== "settled") return no("the result isn't in yet.");
@@ -318,7 +338,7 @@ export function finishGuestRound(s: GuestSession | null, at: number, cfg: GuestT
   const played = cur.played + 1;
   if (played >= cfg.rounds) return ok({ ...cur, played, lockedAt: at });
   const { round, ...rest } = cur;
-  return ok({ ...rest, played, last: round });
+  return ok({ ...rest, played, last: round, balance: Math.min(cfg.startPoints, cfg.maxPoints) });
 }
 
 /** a live round whose result can't be read any more: it ends as missed and the session moves on */
@@ -337,10 +357,10 @@ export function guestResultLine(r: GuestRound | undefined): string {
   if (r.returned === null) return "you left before the result came in, so it wasn't kept either way.";
   const staked = guestStaked(r);
   const back = r.returned;
-  if (back === 0) return `you'd have lost ${fmtPoints(staked)}. pretend points: nothing real moved.`;
-  if (back > staked) return `you'd have won ${fmtPoints(back)} on ${fmtPoints(staked)} staked (+${fmtPoints(back - staked)}). pretend points, not kept.`;
-  if (back === staked) return `you'd have got your ${fmtPoints(staked)} back. pretend points.`;
-  return `you'd have got ${fmtPoints(back)} back on ${fmtPoints(staked)} staked (−${fmtPoints(staked - back)}). pretend points.`;
+  if (back === 0) return `you'd have lost ${fmtPoints(staked)} pretend points.`;
+  if (back > staked) return `you'd have won ${fmtPoints(back)} on ${fmtPoints(staked)} staked (+${fmtPoints(back - staked)}). Pretend points, not kept.`;
+  if (back === staked) return `you'd have got your ${fmtPoints(staked)} pretend points back.`;
+  return `you'd have got ${fmtPoints(back)} back on ${fmtPoints(staked)} staked (−${fmtPoints(staked - back)}). Pretend points.`;
 }
 
 // ── storage ──────────────────────────────────────────────────────────────────
@@ -410,7 +430,7 @@ const NO_STORAGE = "this browser won't keep a guest try (its storage is off or f
  * The session in storage, for useSyncExternalStore: `get` returns the same object until the stored
  * text changes; `update` re-reads storage, applies one step and writes it back (a step that can't
  * be written is refused: an unrecorded stake would make the try endless). `storage` events keep
- * other tabs in step.
+ * frames of the same tab in step.
  */
 export function createGuestStore(getStorage: () => StorageLike | null, cfg: GuestTrialConfig = GUEST_TRIAL) {
   const listeners = new Set<() => void>();
@@ -503,5 +523,26 @@ export function createGuestStore(getStorage: () => StorageLike | null, cfg: Gues
 
 export type GuestStore = ReturnType<typeof createGuestStore>;
 
-/** the browser's guest session (no storage on the server: always none there) */
-export const guestStore: GuestStore = createGuestStore(() => (typeof window === "undefined" ? null : window.localStorage));
+/** one game's storage key */
+export const guestKey = (game: GuestGame, cfg: GuestTrialConfig = GUEST_TRIAL) => `${cfg.storageKey}:${game}`;
+
+const GAMES = Object.keys(GUEST_GAMES) as GuestGame[];
+
+/** a guest's six seats over one storage: each game's store, and `start` (a name seats the guest in every game) */
+export function createGuestSeats(getStorage: () => StorageLike | null, cfg: GuestTrialConfig = GUEST_TRIAL) {
+  const stores = Object.fromEntries(GAMES.map((g) => [g, createGuestStore(getStorage, { ...cfg, storageKey: guestKey(g, cfg) })])) as Record<GuestGame, GuestStore>;
+  /** start in `game` (its step is the answer); every other game that hasn't started is seated too */
+  const start = (game: GuestGame, name: string, now: number): GuestStep => {
+    const r = stores[game].update((s) => startGuest(s, name, now, cfg));
+    if (r.ok) for (const g of GAMES) if (g !== game && stores[g].get() === null) stores[g].update((s) => startGuest(s, name, now, cfg));
+    return r;
+  };
+  return { stores, start };
+}
+
+/**
+ * The browser's guest seats, in sessionStorage: a new browser session starts with new tries (the
+ * owner's rule). No storage on the server: always none there.
+ */
+export const guestSeats = createGuestSeats(() => (typeof window === "undefined" ? null : window.sessionStorage));
+export const guestStoreOf = (game: GuestGame): GuestStore => guestSeats.stores[game];

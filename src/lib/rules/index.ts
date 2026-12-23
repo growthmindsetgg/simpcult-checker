@@ -27,6 +27,7 @@ import { BOOST, BOOST_BACK, boostBackOn, boostChance, isBoostGame } from "@/game
 import { GUEST_GAMES, GUEST_TRIAL } from "@/games/shared/guest";
 import { eligibleShort } from "@/lib/eligible";
 import { MONAD_CARD_ENABLED, POINTS_CONFIG } from "@/lib/points/config";
+import { PLAY } from "@/lib/server/playrules";
 import { FIGHT_CORNERS } from "./corners";
 
 export { FIGHT_CORNERS, cornerName, cornerOf, type FightCorner } from "./corners";
@@ -58,17 +59,21 @@ const num = (n: number) => words[n] ?? String(n);
 /* ── shared steps ───────────────────────────────────────────────────────────────────────────── */
 
 /** who plays for real points, and the guest trial (when it's on) */
-function pointsStep(live: boolean): RuleStep {
+function pointsStep(live: boolean, slot = false): RuleStep {
   const lines = [
     "Bets use SIMP Points: play points, never money.",
     `${eligibleShort()} ${MONAD_CARD_ENABLED ? "A Monad Card or " : ""}${POINTS_CONFIG.tx.activeUser}+ Monad transactions count too. Earn points on the portal.`,
+    live
+      ? "No limit on live rounds: bet on as many as you like."
+      : slot
+        ? `Each wallet gets ${PLAY.spins.hour} spins an hour and ${PLAY.spins.day} a day (UTC). Live fights and races have no limit.`
+        : `Each wallet can normally start ${fmt(PLAY.daily)} rounds a day at roulette and blackjack together. New ones come at 00:00 UTC.`,
   ];
   if (GUEST_TRIAL.enabled) {
     const games = Object.keys(GUEST_GAMES).length;
-    const tries = GUEST_TRIAL.rounds === 1 ? "one round of one game" : `${GUEST_TRIAL.rounds} rounds`;
     lines.push(
-      `Not signed in? Try ${tries} with ${fmt(GUEST_TRIAL.startPoints)} pretend points: one try across all ${num(games)} games. Pick a guest name to start.`,
-      `Guest wins are pretend: shown, never kept. Nothing is stored on our server; the try lives in this browser only.${live ? " Cancel every stake of your round and you get the try back." : ""}`,
+      `Not signed in? You get ${num(GUEST_TRIAL.rounds)} free tries on each of the ${num(games)} games, with ${fmt(GUEST_TRIAL.startPoints)} pretend points every time.`,
+      `Guest wins are pretend and never kept.${live ? " Cancel every stake of your round and you get the try back." : ""}`,
     );
   }
   return { title: "Your points", lines };
@@ -80,10 +85,9 @@ function soloFairStep(round: "spin" | "hand"): RuleStep {
   return {
     title: "Fair play: check every " + round,
     lines: [
-      `Before every ${round} the server locks in a secret seed and shows you its fingerprint (a SHA-256 hash).`,
-      `Your browser adds its own seed, picked after the lock. Under Fairness you can type your own.`,
-      `After the ${round} the secret seed is revealed and your browser ${what} to confirm nothing changed.`,
-      `Every ${round} is decided and paid on the server, never in your browser.`,
+      `Before every ${round} the server locks a secret seed and shows you its SHA-256 hash.`,
+      "Your browser adds its own seed after that. Under Fairness you can type your own.",
+      `After the ${round} the secret is revealed, and your browser ${what} to check it.`,
     ],
   };
 }
@@ -95,7 +99,7 @@ function slotRules(): GameRules {
   const top = LINE_RULES.slice(0, 2).map((r) => `${r.label} pays ${r.pays}×`);
   return {
     game: "slot",
-    name: "The machine",
+    name: "Simp Machine",
     steps: [
       {
         title: "How it plays",
@@ -111,13 +115,13 @@ function slotRules(): GameRules {
         title: "Stakes and payouts",
         lines: [
           `${fmt(SLOT_STEPS[0])} to ${fmt(SLOT_STEPS[SLOT_STEPS.length - 1])} points a spin: ${listOf(SLOT_STEPS.map(fmt))}.`,
-          `Line wins are paid in multiples of the line bet (your spin ÷ ${LINES}): ${listOf(top)}. Pay card has the full table.`,
-          "Every payout is a whole number of points. Nothing is rounded.",
+          `Line wins are paid in multiples of the line bet (your spin ÷ ${LINES}): ${listOf(top)}. The Payouts card has the full table.`,
+          "Every payout is in whole points. Nothing is rounded.",
           `Over many spins the machine pays back ${pct(SLOT_RTP)} of the points played and keeps ${pct(SLOT_EDGE)}.`,
         ],
       },
       soloFairStep("spin"),
-      pointsStep(false),
+      pointsStep(false, true),
     ],
   };
 }
@@ -172,7 +176,7 @@ function blackjackRules(): GameRules {
           `${num(DECKS).replace(/^./, (c) => c.toUpperCase())} decks, shuffled fresh for every hand: nothing to count.`,
           "Get closer to 21 than the dealer without going over. Aces count 1 or 11, faces 10.",
           `The dealer draws to 16 and stands on every 17${DEALER_HITS_SOFT_17 ? ", but hits a soft 17" : ", soft 17 included"}.`,
-          "With an ace or a ten showing, the dealer checks for blackjack first. If it's there you lose only your bet, or push with your own blackjack.",
+          "With an ace or a ten showing, the dealer checks for blackjack first, so it only ever costs you your first bet.",
           `Double on any first two cards${DOUBLE_AFTER_SPLIT ? ", after a split too (not on split aces)" : ""}. Split two cards of the same value ${MAX_HANDS === 2 ? "once" : `into up to ${MAX_HANDS} hands`}; split aces get one card each. No insurance, no surrender.`,
           "Keys: Space or Enter deals, H hits, S stands, D doubles, P splits.",
         ],
@@ -206,7 +210,7 @@ export const chogV6Live = (now: number): boolean => liveScriptVersion("chog-figh
 
 function liveGameStep(game: LiveGame, now: number): RuleStep {
   const [red, blue] = FIGHT_CORNERS;
-  const corners = `${red.name} (left) against ${blue.name} (right). Every card and every bet names the corner, so you always know whose side you're on.`;
+  const corners = `${red.name} (left) against ${blue.name} (right).`;
   if (game === "chog-fight") {
     const endings = Object.keys(CHOG_V3.ending).map((k) => CHOG_ENDINGS[k as keyof typeof CHOG_V3.ending]);
     // from Chog v6 (config.CHOG_SPECIALTY) every fighter has a specialty that shapes the show only:
@@ -216,10 +220,10 @@ function liveGameStep(game: LiveGame, now: number): RuleStep {
     return {
       title: "Chog Fight: how it works",
       lines: [
-        `Two chogs, one ring: ${corners}`,
+        `Two Chogs, one ring: ${corners}`,
         `${num(FIGHT_FORMAT.rounds).replace(/^./, (c) => c.toUpperCase())} rounds. It ends by ${listOf(endings).replace(/ and ([^,]*)$/, " or $1")}. Never a draw.`,
-        ...(v6 ? [`Every fighter has a specialty (${kinds.replace(/ and ([^,]*)$/, " or $1")}). It shapes how it fights and how it tends to win, never its chance or its price.`] : []),
-        v6 ? "Each fighter's specialty, record and recent fights are on its card and in the form guide." : "Each fighter's style, record and recent fights are on its card and in the form guide.",
+        ...(v6 ? [`Every fighter has a specialty (${kinds.replace(/ and ([^,]*)$/, " or $1")}). It shapes the show, never its chance or its price.`] : []),
+        "Records and recent fights are in the form guide.",
       ],
     };
   }
@@ -229,16 +233,16 @@ function liveGameStep(game: LiveGame, now: number): RuleStep {
       lines: [
         `Two roosters box: ${corners}`,
         `${num(FIGHT_FORMAT.rounds).replace(/^./, (c) => c.toUpperCase())} rounds, settled by a knockout in the last one. One rooster is left standing.`,
-        "Each fighter's rating, condition and record are on its card and in the tale of the tape.",
+        "Ratings, condition and records are in the form guide.",
       ],
     };
   }
   return {
     title: "Molandak Derby: how it works",
     lines: [
-      `Up to ${DERBY_V4.maxField} molandaks race ${num(RACE_FORMAT.laps)} laps of the oval. Back a runner to win: only first place pays.`,
+      `Up to ${DERBY_V4.maxField} Molandaks race ${num(RACE_FORMAT.laps)} laps of the oval. Back a runner to win: only first place pays.`,
       "The lane number on each card is the number on that runner's saddle cloth.",
-      "Each runner's style, rating, condition and recent form are on its card and in the form guide.",
+      "Style, rating, condition and recent form are in the form guide.",
     ],
   };
 }
@@ -276,31 +280,31 @@ function liveRules(game: LiveGame, now: number): GameRules {
       {
         title: "Betting",
         lines: [
-          `A new ${cfg.playUnit} every ${LIVE.cycleMs / 60_000} minutes. Everyone bets on the same one and watches it together.`,
-          `Bets close ${seconds(LIVE.clientGraceMs)} before the start: watch the clock above the stage.`,
+          `A new ${cfg.playUnit} every ${LIVE.cycleMs / 60_000} minutes. Everyone watches the same one.`,
+          `Bets close ${seconds(LIVE.clientGraceMs)} before the start.`,
           `Stakes: ${listOf(LIVE_STEPS.map(fmt))} points.`,
           fight
-            ? `Back one corner or both. Add to a pick as often as you like until bets close: up to ${fmt(LIVE_BETS.maxPerPick)} points on one fighter, ${LIVE_BETS.maxStakes} stakes a round in all.`
-            : `Back up to ${num(picks)} different runners. Add to a pick as often as you like until bets close: up to ${fmt(LIVE_BETS.maxPerPick)} points on one runner, ${LIVE_BETS.maxStakes} stakes a round in all.`,
-          `Changed your mind? Cancel any stake within ${seconds(LIVE_BETS.cancelMs)} of placing it and get it all back, except in the last ${seconds(cancelClose)} before bets close.`,
+            ? `Back one corner or both: up to ${fmt(LIVE_BETS.maxPerPick)} points on one fighter, ${LIVE_BETS.maxStakes} stakes a round.`
+            : `Back up to ${num(picks)} different runners: up to ${fmt(LIVE_BETS.maxPerPick)} points on one runner, ${LIVE_BETS.maxStakes} stakes a round.`,
+          `Cancel any stake within ${seconds(LIVE_BETS.cancelMs)} of placing it, except in the last ${seconds(cancelClose)} before bets close.`,
         ],
       },
       {
         title: "Odds and payouts",
         lines: [
-          "The odds are fixed when the round opens, before the first bet, and never move.",
-          `×${example.toFixed(2)} means a 100-point stake returns ${Math.floor(100 * example)} if it wins, your stake included. Each stake is paid on its own, rounded down to a whole point.`,
-          `The % on each card is its real chance of winning. Every pick is priced to pay back at most ${pct(ARENA_RTP)} over time. A winning pick always pays at least ×${MIN_MULTIPLIER.toFixed(2)}.`,
-          "Some names in the room are the house's regulars, betting house points. Your points only move with your own bets.",
+          "The odds are fixed when the round opens and never move.",
+          `×${example.toFixed(2)} means a 100-point stake returns ${Math.floor(100 * example)} if it wins, your stake included. Each stake is rounded down to a whole point.`,
+          `The % on each card is its real chance. Every pick pays back at most ${pct(ARENA_RTP)} over time, and a winner at least ×${MIN_MULTIPLIER.toFixed(2)}.`,
+          "Names tagged House in the room are run by the site and bet house points. Your points only move with your own bets.",
         ],
       },
       ...(isBoostGame(game) ? [boostStep(game, now)] : []),
       {
         title: "Fair play: check every round",
         lines: [
-          "When a round opens, its server seed's fingerprint (a SHA-256 hash) is published. That hash fixes the lineup and the odds.",
-          `The seed is revealed when betting closes. With the public client seed (live-${game}-<round>) and the round number, it decides the winner and the show you watch.`,
-          "This page re-checks the lineup, the winner and the show in your browser. Open Fairness under the bets to see it.",
+          "When a round opens, its secret seed's SHA-256 hash is published. That hash fixes the lineup and the odds.",
+          `The seed is revealed when betting closes. With the public client seed (live-${game}-<round>) and the round number, it decides the winner.`,
+          "Your browser re-checks all of it: open Fairness under the bets.",
         ],
       },
       pointsStep(true),

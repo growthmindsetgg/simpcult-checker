@@ -1,18 +1,18 @@
 /**
  * Chog Fight's ring branding (v0.6): printed sleeves on the top and middle ropes of the three roped
- * sides reading "MONAD × SIMPCULT". Each sleeve carries the lockup twice round it (the ring side and
+ * sides reading "MONAD × SIMPCULT", Monad's logomark before its name. Each sleeve carries the lockup twice round it (the ring side and
  * the outside, each the right way up and round for whoever looks at it). The canvas carries the
  * lockup too, the biggest surface the main camera sees (chog/textures.ts matTexture). (No apron
  * banner: no camera frames the apron's front.) Marks only from src/lib/brand/marks.ts.
  *
- * Cost: 1 draw call (the sleeves merged), one 1024×256 canvas (half that on constrained devices). Geometry follows the ropes as chog/set.ts builds them (chog/ropes.ts
+ * Cost: 1 draw call (the sleeves merged), one 2048×512 canvas (half that on constrained devices). Geometry follows the ropes as chog/set.ts builds them (chog/ropes.ts
  * RING, ROPE: the line, the sag).
  *
  * Tuning: RING_BRAND (which ropes, how far along, the sleeve's radius, the canvas).
  */
 import { BufferGeometry, CanvasTexture, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, type Material, type Texture } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { BRAND, drawMonadMark, drawTextPrint } from "../../../../../lib/brand/marks";
+import { BRAND, brandLockupAspect, drawBrandLockup } from "../../../../../lib/brand/marks";
 import { ROPE, ropeY } from "./ropes";
 
 export const RING_BRAND = {
@@ -29,7 +29,7 @@ export const RING_BRAND = {
   /** the sleeve's radius (the rope's is ROPE.r 0.02); a fighter's torso clamp still clears it (world.ts OFF_ROPES) */
   r: 0.034,
   /** the rope canvas: width (px; constrained halves it), height = width / aspect (each face, the ring side and the outside, is half of it) */
-  texW: 1024,
+  texW: 2048,
   aspect: 4,
 } as const;
 
@@ -80,29 +80,6 @@ function sleeve(p: (s: number) => [number, number, number], len: number, side: [
   return g.toNonIndexed();
 }
 
-/** the lockup's width at height h (brandLockup) */
-export const lockupWidth = (h: number) => 6.4 * h;
-
-/**
- * The "MONAD × SIMPCULT" lockup, centred on (cx, cy), h tall (lockupWidth(h) wide): the MONAD badge
- * (drawMonadMark, the placeholder), a pink ×, SIMPCULT in `text`. Used on the ropes and the canvas
- * (chog/textures.ts matTexture).
- */
-export function brandLockup(c: CanvasRenderingContext2D, cx: number, cy: number, h: number, text = "#ffffff") {
-  const w = lockupWidth(h);
-  const x = cx - w / 2;
-  const bw = 2.4 * h;
-  drawMonadMark(c, x, cy - h / 2, bw, h);
-  c.save();
-  c.fillStyle = BRAND.simpPink;
-  c.font = `800 ${h * 0.7}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-  c.textAlign = "center";
-  c.textBaseline = "middle";
-  c.fillText("×", x + bw + 0.33 * h, cy + h * 0.02);
-  c.restore();
-  drawTextPrint(c, "SIMPCULT", x + bw + 0.66 * h, cy - h / 2, 3.34 * h, h, text, 900);
-}
-
 function ropeCanvas(w: number): { canvas: HTMLCanvasElement; tex: CanvasTexture } {
   const canvas = document.createElement("canvas");
   canvas.width = w;
@@ -115,20 +92,20 @@ function ropeCanvas(w: number): { canvas: HTMLCanvasElement; tex: CanvasTexture 
   c.fillStyle = BRAND.simpPink;
   const pipe = Math.max(2, H * 0.025);
   for (const y of [0, H / 2 - pipe, H / 2, H - pipe]) c.fillRect(0, y, w, pipe);
-  // each face's lockup fills its middle (the part that faces the viewer)
-  const h = (H / 2) * 0.74;
+  // each face's lockup fills its middle (the part that faces the viewer), with air before the next one
+  const h = Math.min((H / 2) * 0.72, (w * 0.86) / brandLockupAspect(c));
   // the ring side (v 0..0.5: the canvas's lower half, upright)
-  brandLockup(c, w / 2, (3 * H) / 4, h);
+  drawBrandLockup(c, w / 2, (3 * H) / 4, h);
   // the outside (the canvas's upper half), turned round so it reads from out there
   c.save();
   c.translate(w / 2, H / 4);
   c.rotate(Math.PI);
-  brandLockup(c, 0, 0, h);
+  drawBrandLockup(c, 0, 0, h);
   c.restore();
   const tex = new CanvasTexture(canvas);
   tex.colorSpace = SRGBColorSpace;
   tex.wrapS = RepeatWrapping;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return { canvas, tex };
 }
 
@@ -151,7 +128,8 @@ export function ringBrand(constrained: boolean): { group: Group; geos: BufferGeo
   parts.forEach((p) => p.dispose());
   const w = constrained ? RING_BRAND.texW / 2 : RING_BRAND.texW;
   const rc = ropeCanvas(w);
-  const ropeMat = new MeshStandardMaterial({ map: rc.tex, roughness: 0.55, metalness: 0.05 });
+  // the print glows a little of its own colour, so the marks read when the house lights go down
+  const ropeMat = new MeshStandardMaterial({ map: rc.tex, roughness: 0.55, metalness: 0.05, emissive: "#ffffff", emissiveMap: rc.tex, emissiveIntensity: 0.22 });
   const sleeves = new Mesh(geo, ropeMat);
   const group = new Group();
   group.add(sleeves);

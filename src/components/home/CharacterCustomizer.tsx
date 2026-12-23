@@ -1,6 +1,6 @@
 "use client";
 /**
- * "Dress Keone": the home hero's small control for the character at the machine. Pick a tee and a
+ * "Dress Keone": the home hero's small control for the character at the machine. Pick a jersey and a
  * face mask; the choice is saved in this browser (localStorage, see casino/character/look.ts) and
  * applied live to Keone in the 3D room, here and on the slot page.
  *
@@ -15,15 +15,15 @@ import s from "./CharacterCustomizer.module.css";
 
 const stageLive = () => casino.controls !== null;
 
-/** a swatch per tee, matching the 3D fabric (outfit.ts TEE_SPECS) */
+/** a swatch per jersey, matching the 3D cloth (casino/character/jerseys.ts) */
 const TEE_SWATCH: Record<TeeId, { bg: string; ink: string }> = {
   plain: { bg: "#18181c", ink: "#8b8b96" },
-  simp: { bg: "#18181c", ink: "#ff4fa3" },
-  monad: { bg: "#2a1166", ink: "#b9a8ff" },
-  r3tard: { bg: "#eeebe3", ink: "#16131a" },
-  skrumpeys: { bg: "#ef8a26", ink: "#2a1200" },
-  chog: { bg: "#6e54ff", ink: "#ffffff" },
-  molandak: { bg: "#1d7f74", ink: "#f4fffb" },
+  simp: { bg: "#17141c", ink: "#ff4fa3" },
+  monad: { bg: "#2f1a86", ink: "#b9a8ff" },
+  r3tard: { bg: "#dcd7cb", ink: "#c3202f" },
+  skrumpeys: { bg: "#e97f1c", ink: "#40200c" },
+  chog: { bg: "#7a62ff", ink: "#241250" },
+  molandak: { bg: "#17796d", ink: "#eebc4e" },
 };
 
 export function CharacterCustomizer() {
@@ -76,8 +76,8 @@ export function CharacterCustomizer() {
       </button>
       {open && (
         <div className={s.panel} id={panelId} role="group" aria-label="Dress Keone">
-          <p className={s.title}>Tee</p>
-          <div className={s.options} role="radiogroup" aria-label="Tee">
+          <p className={s.title}>Jersey</p>
+          <div className={s.options} role="radiogroup" aria-label="Jersey">
             {TEES.map((t) => (
               <button
                 key={t.id}
@@ -109,7 +109,7 @@ export function CharacterCustomizer() {
               </button>
             ))}
           </div>
-          <p className={s.note}>Saved in this browser. Masks are playful originals, not likenesses.</p>
+          <p className={s.note}>Saved in this browser. Masks are fan-made caricatures, not affiliated with Monad.</p>
         </div>
       )}
     </div>

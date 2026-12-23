@@ -23,19 +23,19 @@ export function Fairness({ hash, clientSeed, seedValid, onSeedChange, onNewSeed,
   return (
     <div className={styles.fair}>
       <p className={styles.fairIntro}>
-        before you spin, the machine locks in a secret server seed and shows you its fingerprint (a sha-256 hash). your
-        spin mixes that seed with a fresh seed from your browser, picked after the lock. afterwards the secret is
+        Before you spin, the machine locks in a secret server seed and shows you its fingerprint (a SHA-256 hash). Your
+        spin mixes that seed with a fresh seed from your browser, picked after the lock. Afterwards the secret is
         revealed, and your browser re-runs the spin to confirm nothing changed.
       </p>
 
       <div className={styles.kv}>
-        <span className={styles.kvLabel}>next spin is locked to</span>
-        <span className={styles.hash}>{hash ?? "preparing…"}</span>
+        <span className={styles.kvLabel}>Next spin is locked to</span>
+        <span className={styles.hash}>{hash ?? "Preparing…"}</span>
       </div>
 
       <div className={styles.kv}>
         <label className={styles.kvLabel} htmlFor="slot-client-seed">
-          your seed for the next spin (new every spin, or type your own)
+          Your seed for the next spin (new every spin, or type your own)
         </label>
         <div className={styles.seedRow}>
           <input
@@ -49,7 +49,7 @@ export function Fairness({ hash, clientSeed, seedValid, onSeedChange, onNewSeed,
             disabled={disabled}
           />
           <button type="button" className="btn btn-ghost" onClick={onNewSeed} disabled={disabled}>
-            new seed
+            New seed
           </button>
         </div>
       </div>
@@ -57,26 +57,26 @@ export function Fairness({ hash, clientSeed, seedValid, onSeedChange, onNewSeed,
       {lastSpin && (
         <div className={styles.receipt}>
           <div className={styles.receiptHead}>
-            <span>last spin</span>
+            <span>Last spin</span>
             <span className={styles.stamp} data-state={verification}>
-              {verification === "ok" ? "verified" : verification === "fail" ? "mismatch" : "checking"}
+              {verification === "ok" ? "Verified" : verification === "fail" ? "Mismatch" : "Checking"}
             </span>
           </div>
           <p className={styles.receiptNote}>
-            {verification === "ok" && "checked in your browser: the hash matches and so does the result."}
-            {verification === "checking" && "checking in your browser…"}
-            {verification === "fail" && "this spin did not verify. send the spin id below to the team."}
+            {verification === "ok" && "Checked in your browser: the hash matches, and so does the result."}
+            {verification === "checking" && "Checking in your browser…"}
+            {verification === "fail" && "This spin did not verify. Send the spin ID below to the team."}
           </p>
           <dl className={styles.receiptRows}>
-            <dt>server seed</dt>
+            <dt>Server seed</dt>
             <dd>{lastSpin.serverSeed}</dd>
-            <dt>hash</dt>
+            <dt>Hash</dt>
             <dd>{lastSpin.serverSeedHash}</dd>
-            <dt>your seed</dt>
+            <dt>Your seed</dt>
             <dd>{lastSpin.clientSeed}</dd>
-            <dt>reel stops</dt>
+            <dt>Reel stops</dt>
             <dd>{lastSpin.stops.join(" · ")}</dd>
-            <dt>spin</dt>
+            <dt>Spin ID</dt>
             <dd>{lastSpin.spinId}</dd>
           </dl>
         </div>
@@ -84,7 +84,7 @@ export function Fairness({ hash, clientSeed, seedValid, onSeedChange, onNewSeed,
 
       {recent.length > 0 && (
         <div className={styles.kv}>
-          <span className={styles.kvLabel}>recent spins</span>
+          <span className={styles.kvLabel}>Recent spins</span>
           <ul className={styles.recent}>
             {recent.slice(0, 6).map((s) => (
               <li key={s.spinId}>
@@ -99,8 +99,8 @@ export function Fairness({ hash, clientSeed, seedValid, onSeedChange, onNewSeed,
       )}
 
       <p className={styles.fairFoot}>
-        the maths: HMAC-SHA256(server seed, &quot;simp-machine:v1:&quot; + your seed). byte n, mod 64, is the stop on reel n.
-        the reel strips, the paytable and the million-spin check live in the site code under src/games/slot.
+        The maths: HMAC-SHA256(server seed, &quot;simp-machine:v1:&quot; + your seed). Byte n, mod 64, is the stop on reel n.
+        The reel strips, the paytable and the million-spin check live in the site code under src/games/slot.
       </p>
     </div>
   );

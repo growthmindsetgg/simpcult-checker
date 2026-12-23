@@ -7,7 +7,7 @@ import styles from "./blackjack.module.css";
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 
-/** the house rules, as printed on the table card */
+/** the house rules, as printed in the Payouts drawer */
 export function Rules({ bet }: { bet: number }) {
   return (
     <div className={styles.prose}>
@@ -36,7 +36,7 @@ export function Rules({ bet }: { bet: number }) {
         </div>
         <div className={styles.payRow}>
           <span>Push</span>
-          <b>your {fmt(bet)} comes back</b>
+          <b>Your {fmt(bet)} comes back</b>
         </div>
       </div>
       <p>
@@ -68,16 +68,15 @@ export function Fairness({ hash, nonce, live, clientSeed, seedValid, onSeedChang
     <div className={styles.prose}>
       <p>
         Before every hand the table locks in a secret server seed and shows you its fingerprint (a SHA-256 hash) and the hand number it
-        will deal. Your browser adds a fresh
-        seed of its own, picked after the lock, and the two together shuffle six decks. The dealer only ever sends the cards you’re allowed to
+        will deal. Your browser adds a fresh seed of its own, picked after the lock, and the two together shuffle six decks. The dealer only ever sends the cards you’re allowed to
         see. When the hand is over the secret is revealed, and your browser re-shuffles and re-plays the hand to confirm nothing changed.
       </p>
 
       {live ? (
         <div className={styles.kv}>
-          <span className={styles.kvLabel}>this hand is locked to</span>
+          <span className={styles.kvLabel}>This hand is locked to</span>
           <span className={styles.hash}>{live.serverSeedHash}</span>
-          <span className={styles.kvLabel}>with your seed · hand number</span>
+          <span className={styles.kvLabel}>With your seed · hand number</span>
           <span className={styles.hash}>
             {live.clientSeed} · {live.nonce}
           </span>
@@ -85,14 +84,14 @@ export function Fairness({ hash, nonce, live, clientSeed, seedValid, onSeedChang
       ) : (
         <>
           <div className={styles.kv}>
-            <span className={styles.kvLabel}>next hand is locked to</span>
-            <span className={styles.hash}>{hash ?? "preparing…"}</span>
-            <span className={styles.kvLabel}>as hand number</span>
+            <span className={styles.kvLabel}>Next hand is locked to</span>
+            <span className={styles.hash}>{hash ?? "Preparing…"}</span>
+            <span className={styles.kvLabel}>As hand number</span>
             <span className={styles.hash}>{nonce ?? "…"}</span>
           </div>
           <div className={styles.kv}>
             <label className={styles.kvLabel} htmlFor="bj-client-seed">
-              your seed for the next hand (new every hand, or type your own)
+              Your seed for the next hand (new every hand, or type your own)
             </label>
             <div className={styles.seedRow}>
               <input
@@ -110,7 +109,7 @@ export function Fairness({ hash, nonce, live, clientSeed, seedValid, onSeedChang
                 New seed
               </button>
             </div>
-            <span id="bj-seed-help" className={styles.mute} style={{ fontSize: 12 }}>
+            <span id="bj-seed-help" className={styles.mute} style={{ fontSize: 13 }}>
               8 to 64 letters, digits, - or _.
             </span>
           </div>
@@ -122,30 +121,30 @@ export function Fairness({ hash, nonce, live, clientSeed, seedValid, onSeedChang
           <div className={styles.receiptHead}>
             <span>Last hand</span>
             <span className={styles.stamp} data-state={verification}>
-              {verification === "ok" ? "verified" : verification === "fail" ? "mismatch" : "checking"}
+              {verification === "ok" ? "Verified" : verification === "fail" ? "Mismatch" : "Checking"}
             </span>
           </div>
           <p className={styles.receiptNote}>
             {verification === "ok" && "Re-shuffled and re-played in your browser: the hash matches, and so does every card and the payout."}
             {verification === "checking" && "Checking in your browser…"}
-            {verification === "fail" && "This hand did not verify. Send the hand id below to the team."}
+            {verification === "fail" && "This hand did not verify. Send the hand ID below to the team."}
           </p>
           <dl className={styles.receiptRows}>
-            <dt>server seed</dt>
+            <dt>Server seed</dt>
             <dd>{lastHand.serverSeed}</dd>
-            <dt>hash</dt>
+            <dt>Hash</dt>
             <dd>{lastHand.serverSeedHash}</dd>
-            <dt>your seed</dt>
+            <dt>Your seed</dt>
             <dd>{lastHand.clientSeed}</dd>
-            <dt>hand number</dt>
+            <dt>Hand number</dt>
             <dd>{lastHand.nonce}</dd>
-            <dt>your moves</dt>
+            <dt>Your moves</dt>
             <dd>{lastHand.actions && lastHand.actions.length ? lastHand.actions.join(", ") : "none"}</dd>
-            <dt>dealer</dt>
+            <dt>Dealer</dt>
             <dd>{lastHand.table.dealer.cards.join(" ")}</dd>
-            <dt>you</dt>
+            <dt>You</dt>
             <dd>{lastHand.table.hands.map((h) => h.cards.join(" ")).join(" / ")}</dd>
-            <dt>hand</dt>
+            <dt>Hand ID</dt>
             <dd>{lastHand.handId}</dd>
           </dl>
         </div>
@@ -153,7 +152,7 @@ export function Fairness({ hash, nonce, live, clientSeed, seedValid, onSeedChang
 
       {recent.length > 0 && (
         <div className={styles.kv}>
-          <span className={styles.kvLabel}>recent hands</span>
+          <span className={styles.kvLabel}>Recent hands</span>
           <ul className={styles.recent}>
             {recent.slice(0, 6).map((h) => (
               <li key={h.handId}>

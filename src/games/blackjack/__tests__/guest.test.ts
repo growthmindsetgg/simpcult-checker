@@ -85,13 +85,30 @@ describe("guest 21", () => {
     const g = store.get();
     assert.equal(guestPhase(g), "settled");
     assert.equal(g?.round?.returned, done.table.returned);
-    assert.equal(g?.balance, 900, "what it paid is pretend, never added");
+    assert.equal(g?.balance, 900, "the stored points never get what it paid");
+    assert.equal(done.balance, 900 + done.table.returned!, "the readout adds it up");
     assert.ok(store.update((x) => finishGuestRound(x, T0 + 9)).ok);
     const s = await api.state();
     assert.ok(s.ok);
-    const again = await api.deal(100, SEED, s.data.serverSeedHash!, s.data.nonce!);
+    // tries two and three: a new hand on a new seed each time, on the full pretend points; then locked
+    assert.notEqual(s.data.serverSeedHash, done.serverSeedHash);
+    assert.equal(s.data.balance, 1_000);
+    const seeds = new Set([done.serverSeedHash]);
+    for (let k = 2; k <= 3; k++) {
+      const st = await api.state();
+      assert.ok(st.ok);
+      seeds.add(st.data.serverSeedHash!);
+      const d = await api.deal(100, SEED, st.data.serverSeedHash!, st.data.nonce!);
+      assert.ok(d.ok, `try ${k}`);
+      if (d.data.table.phase !== "done") assert.ok((await api.action(d.data.handId, 0, "stand")).ok);
+      assert.ok(store.update((x) => finishGuestRound(x, T0 + 9 + k)).ok);
+    }
+    assert.equal(seeds.size, 3);
+    const s4 = await api.state();
+    assert.ok(s4.ok);
+    const again = await api.deal(100, SEED, s4.data.serverSeedHash!, s4.data.nonce!);
     assert.equal(again.ok, false);
-    if (!again.ok) assert.match(again.err.error, /guest try is used/);
+    if (!again.ok) assert.match(again.err.error, /guest tries here are used/);
   });
 
   it("a natural settles at the deal", async () => {
@@ -104,7 +121,7 @@ describe("guest 21", () => {
     const half = await dealUntil(500, (h) => h.table.phase === "player" && h.table.legal.double);
     const d = await half.api.action(half.hand.handId, half.hand.table.seq, "double");
     assert.ok(d.ok);
-    assert.equal(d.data.balance, 0);
+    assert.equal(half.store.get()?.balance, 0);
     assert.equal(guestStaked(half.store.get()?.round), 1_000);
 
     const all = await dealUntil(1_000, (h) => h.table.phase === "player" && h.table.legal.double);
@@ -121,7 +138,7 @@ describe("guest 21", () => {
     const t = await dealUntil(500, (h) => h.table.phase === "player" && h.table.legal.split, 3_000);
     const sp = await t.api.action(t.hand.handId, t.hand.table.seq, "split");
     assert.ok(sp.ok);
-    assert.equal(sp.data.balance, 0);
+    assert.equal(t.store.get()?.balance, 0);
     assert.equal(t.store.get()?.round?.id, t.hand.handId, "still the one round");
     if (sp.data.table.phase === "player" && sp.data.table.legal.double) {
       const d = await t.api.action(sp.data.handId, sp.data.table.seq, "double");

@@ -140,7 +140,7 @@ describe("rules: who plays for what", () => {
       assert.match(t, /play points, never money/, g);
     }
   });
-  it("the guest trial: one try across all games, its pretend points, nothing stored", () => {
+  it("the guest trial: three tries on each game, its pretend points", () => {
     for (const g of RULES_GAMES) {
       const t = text(g);
       if (!GUEST_TRIAL.enabled) {
@@ -148,8 +148,8 @@ describe("rules: who plays for what", () => {
         continue;
       }
       assert.ok(t.includes(`${fmt(GUEST_TRIAL.startPoints)} pretend points`), g);
-      assert.match(t, /one try across all six games/, g);
-      assert.match(t, /Nothing is stored on our server/, g);
+      assert.match(t, /three free tries on each of the six games/, g);
+      assert.match(t, /pretend and never kept/, g);
     }
     // only a live round's stakes can be cancelled
     assert.match(text("chog-fight"), /Cancel every stake of your round and you get the try back/);

@@ -35,6 +35,7 @@ import {
   type Material,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { onCalloutFont } from "../../../../../lib/brand/marks";
 import { brassText, plainText } from "../fight/overlay";
 import { CORNER } from "../looks";
 import { AISLE, FLOOR_Y, STEPS, type PreFrame } from "./entrance";
@@ -291,6 +292,8 @@ export class Venue {
     this.tex = new CanvasTexture(this.canvas);
     this.tex.colorSpace = SRGBColorSpace;
     this.tex.anisotropy = 4;
+    // drawn again once the lettering's face has loaded
+    onCalloutFont(() => (this.boardKey = ""));
     const screenMat = new MeshBasicMaterial({ map: this.tex, fog: false });
     this.screen = add(new PlaneGeometry(A.screen.w, A.screen.h).translate(0, A.screen.y, A.screen.z), screenMat);
 

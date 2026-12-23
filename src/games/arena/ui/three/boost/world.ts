@@ -29,6 +29,7 @@ import {
 } from "three";
 import { cornerOf, type BoostGame } from "../../../live/boost";
 import type { AnyScript } from "../../../engine";
+import { canvasFonts, font } from "../fight/overlay";
 import { boostStage } from "./store";
 import { hitsBetween, landedHits } from "./hits";
 
@@ -176,7 +177,7 @@ const seeds = (n: number, salt: number): BufferGeometry => {
 const additive = (vertexShader: string, fragmentShader: string, uniforms: Record<string, { value: unknown }>, side = DoubleSide) =>
   new ShaderMaterial({ vertexShader, fragmentShader, uniforms, transparent: true, depthWrite: false, blending: AdditiveBlending, side, toneMapped: false });
 
-/** the "POWER BOOST" plate for one corner, drawn once */
+/** the "POWER BOOST" plate for one corner: drawn at once, and again when the callout face has loaded */
 function plateTexture(corner: "RED" | "BLUE"): CanvasTexture | null {
   if (typeof document === "undefined") return null;
   const c = document.createElement("canvas");
@@ -185,20 +186,27 @@ function plateTexture(corner: "RED" | "BLUE"): CanvasTexture | null {
   const x = c.getContext("2d");
   if (!x) return null;
   const col = BOOST_COLORS[corner];
-  x.clearRect(0, 0, c.width, c.height);
-  x.textAlign = "center";
-  x.textBaseline = "middle";
-  x.shadowColor = col;
-  x.shadowBlur = 26;
-  x.fillStyle = "#fff4cf";
-  x.font = "900 64px system-ui, -apple-system, Segoe UI, Roboto, sans-serif";
-  x.fillText("POWER BOOST", 256, 66);
-  x.shadowBlur = 12;
-  x.fillStyle = col;
-  x.font = "800 34px system-ui, -apple-system, Segoe UI, Roboto, sans-serif";
-  x.fillText(`${corner} CORNER`, 256, 124);
+  const paint = () => {
+    x.clearRect(0, 0, c.width, c.height);
+    x.textAlign = "center";
+    x.textBaseline = "middle";
+    x.shadowColor = col;
+    x.shadowBlur = 26;
+    x.fillStyle = "#fff4cf";
+    x.font = `800 82px ${font()}`;
+    x.fillText("POWER BOOST", 256, 64);
+    x.shadowBlur = 12;
+    x.fillStyle = col;
+    x.font = `800 42px ${font()}`;
+    x.fillText(`${corner} CORNER`, 256, 126);
+  };
+  paint();
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
+  void canvasFonts().then(() => {
+    paint();
+    t.needsUpdate = true;
+  });
   return t;
 }
 

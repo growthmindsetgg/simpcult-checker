@@ -91,6 +91,8 @@ export type Submission = {
   simpDay?: number;
   /** this post switched the wallet's simp day on */
   simpDayStarted?: boolean;
+  /** an admin approved it at 2× */
+  double?: boolean;
   auto?: boolean;
   reviewedBy?: string;
   reviewedAt?: number;
@@ -106,6 +108,8 @@ const LEGACY_BUCKET: Record<SubmissionKind, BucketId> = {
 };
 
 const SEASON_POST_TRIES = 3;
+/** what an admin's 2× approval counts */
+const DOUBLE = 2;
 
 export function dailyCap(kind: SubmissionKind): number {
   const r = POINTS_CONFIG.rewards;
@@ -207,7 +211,7 @@ async function capRoom(kind: SubmissionKind, a: string): Promise<boolean> {
 
 export async function capsLeft(addr: string): Promise<Record<SubmissionKind, number>> {
   const a = normAddr(addr);
-  const used = await Promise.all(SUBMISSION_KINDS.map((k) => store().num(K.cap(k, a, capWindow(k)))));
+  const used = await store().nums(SUBMISSION_KINDS.map((k) => K.cap(k, a, capWindow(k))));
   return Object.fromEntries(SUBMISSION_KINDS.map((k, i) => [k, Math.max(0, dailyCap(k) - used[i])])) as Record<
     SubmissionKind,
     number
@@ -230,7 +234,8 @@ export async function seasonPostStatus(addr: string, season = seasonAt()): Promi
   const now = Date.now();
   const approvedId = await store().get<string>(K.seasonPost(s, a));
   let state: SeasonPostStatus["state"] = approvedId ? "approved" : "none";
-  if (!approvedId) {
+  // no claim post can exist before the window opens, so there's nothing to look for until then
+  if (!approvedId && now >= w.start) {
     const mine = await mySubmissions(a, 30);
     if (mine.some((x) => x.kind === "season_post" && x.season === s && x.status === "pending")) state = "pending";
   }
@@ -247,7 +252,7 @@ export async function getSubmission(id: string): Promise<Submission | null> {
 }
 
 async function load(ids: string[]): Promise<Submission[]> {
-  const rows = await Promise.all(ids.map((id) => store().get<Submission>(K.sub(id))));
+  const rows = await store().mget<Submission>(ids.map((id) => K.sub(id)));
   return rows.filter((r): r is Submission => !!r);
 }
 
@@ -542,7 +547,7 @@ async function withLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
 
 export async function approve(
   id: string,
-  opts: { by: string; amount?: number; note?: string; auto?: boolean },
+  opts: { by: string; amount?: number; note?: string; auto?: boolean; /** pay it at 2× (never on top of a simp day's 2×) */ double?: boolean },
 ): Promise<Submission> {
   return withLock(id, async () => {
     const s = await getSubmission(id);
@@ -574,6 +579,7 @@ export async function approve(
       }
     }
     let paid = 0;
+    let simpDay = 1;
     if (isSeasonPost) {
       // counts for the season it was submitted in, whenever it's approved
       await store().set(K.seasonPost(s.season, s.address), s.id);
@@ -582,14 +588,17 @@ export async function approve(
       // idempotent on the submission id — a retry can never double-pay
       const r = await payActivity(s.bucket ?? LEGACY_BUCKET[s.kind], s.address, amount, s.kind, `sub:${s.id}`, {
         submission: s.id,
-      });
+      }, opts.double ? { x: DOUBLE, why: "admin" } : undefined);
       paid = r.entry.amount;
+      simpDay = r.simpDay;
     }
     const done: Submission = {
       ...s,
       status: "approved",
       reward: paid,
       auto: !!opts.auto,
+      ...(simpDay > 1 ? { simpDay } : {}),
+      ...(opts.double && !isSeasonPost ? { double: true } : {}),
       reviewedBy: opts.by,
       reviewedAt: Date.now(),
       ...(opts.note ? { reviewNote: opts.note.slice(0, 500) } : {}),

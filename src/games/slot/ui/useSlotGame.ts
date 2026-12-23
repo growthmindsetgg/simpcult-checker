@@ -7,12 +7,13 @@ import { randomHex, verifySpin, CLIENT_SEED_RE } from "../fair";
 import type { RecentSpin, SlotError, SlotState, SpinResponse } from "../types";
 import { artCredits, useSymbolArt, type SymbolArtMap } from "./symbols";
 import { applyFaces, setFaceOwner, useFaces } from "./faces";
-import { loadMuted, setMuted as persistMuted, sfx, unlockAudio } from "./sound";
+import { leave as leaveSound, loadMuted, setMuted as persistMuted, sfx, unlockAudio } from "./sound";
+import { celebrate, endCelebration } from "../../shared/bigWinRule";
 import type { Verification } from "./Fairness";
 import { toast } from "@/components/Toast";
 import { casino, type CasinoControls } from "@/casino/contract";
-import { GUEST_TRIAL, guestCanPlay, guestPhase, guestStore } from "../../shared/guest";
-import { lockGuestAfter, useGuestLock, useGuestSession, useSignedInAs } from "../../shared/useGuest";
+import { GUEST_TRIAL, guestCanPlay, guestPhase, guestStoreOf } from "../../shared/guest";
+import { endGuestTryAfter, useGuestLock, useGuestSession, useSignedInAs } from "../../shared/useGuest";
 import { guestSlot } from "./guestSlot";
 
 /**
@@ -43,6 +44,8 @@ export const MIN_SPIN_MS = 650; // reels always spin at least this long
 export const STAGGER_MS = 230; // gap between reel stops
 export const ANTICIPATION_MS = 1150; // extra hunting time on the last reel
 const RETRY_DELAY_MS = 700;
+/** a wait the server asks for, up to this long, is spent with the reels turning instead of an error */
+const PATIENT_MS = 8_000;
 const BREAK_NUDGE_EVERY = 8; // straight losses before the machine suggests a break
 const STOP_TIMEOUT_MS = 9000; // a driver that never resolves (stage torn down mid-spin) can't hold a spin hostage
 const LEVER_TIMEOUT_MS = 1800;
@@ -50,18 +53,20 @@ const LEVER_TIMEOUT_MS = 1800;
 const COUNT_LEAD_MS: Partial<Record<Tier, number>> = { nice: 150, big: 230, mega: 260 };
 export const ATTRACT_GRID = gridFromStops([6, 30, 52]);
 
-type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; err: SlotError };
+/** spins this wallet may still start (the proxy says so with every spin) */
+export type SpinsLeft = { hour: number; day: number };
+type ApiResult<T> = { ok: true; data: T; left?: SpinsLeft } | { ok: false; status: number; err: SlotError };
 
 // the machine's voice (research/lore/COPY-IDEAS.md): "aw dangit", never "keep going"
 const LINES = {
-  idle: "let’s go simping.",
-  spinning: ["devotion in progress…", "the reels are simping…"],
-  loss: ["aw dangit.", "aw dangit. the reels didn’t simp back.", "not this time. devotion is a long game.", "the machine is a tourist. you’re not."],
-  small: ["a little devotion, returned."],
-  nice: ["the reels simped back.", "points for the faithful."],
-  big: ["the machine bows to you."],
-  mega: ["the cult is pleased."],
-  breather: ["aw dangit, again. maybe say gsimp and come back tomorrow?", "the machine will be here tomorrow. so will we."],
+  idle: "Let’s go simping.",
+  spinning: ["Devotion in progress…", "The reels are turning…"],
+  loss: ["No match this time.", "Nothing lined up. Devotion is a long game.", "Not this spin.", "No line on that one."],
+  small: ["A little devotion, returned."],
+  nice: ["The reels line up.", "Points for the faithful."],
+  big: ["The machine bows to you."],
+  mega: ["The cult is pleased."],
+  breather: ["No match again. Taking a break is always a good move.", "The machine will still be here tomorrow."],
 } as const;
 
 export const fmt = (n: number) => n.toLocaleString("en-US");
@@ -108,10 +113,13 @@ async function api<T>(url: string, init?: RequestInit): Promise<ApiResult<T>> {
       headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
     });
     const data = await r.json().catch(() => ({}));
-    if (r.ok) return { ok: true, data: data as T };
-    return { ok: false, status: r.status, err: { code: "server", error: "something went wrong", ...(data as object) } as SlotError };
+    if (r.ok) {
+      const m = /^(\d+),(\d+)$/.exec(r.headers.get("x-spins-left") ?? "");
+      return { ok: true, data: data as T, ...(m ? { left: { hour: Number(m[1]), day: Number(m[2]) } } : {}) };
+    }
+    return { ok: false, status: r.status, err: { code: "server", error: "Something went wrong. Try again in a moment.", ...(data as object) } as SlotError };
   } catch {
-    return { ok: false, status: 0, err: { code: "server", error: "you look offline. check your connection." } };
+    return { ok: false, status: 0, err: { code: "server", error: "You seem to be offline. Check your connection and try again." } };
   }
 }
 
@@ -127,6 +135,11 @@ async function postSpin(bet: number, seed: string, hash: string): Promise<ApiRes
     api<SpinResponse>("/api/games/slot/spin", { method: "POST", body: JSON.stringify({ bet, clientSeed, serverSeedHash }) });
 
   let r = await send(seed, hash);
+  // late in a long session the server spaces rounds out (playrules.ts): nothing was used up, so wait and send it again
+  if (!r.ok && r.err.code === "rate-limited" && r.err.retryAfterMs && r.err.retryAfterMs <= PATIENT_MS) {
+    await sleep(r.err.retryAfterMs + 60);
+    r = await send(seed, hash);
+  }
   if (!r.ok && (r.status === 0 || r.status >= 500 || r.err.code === "busy")) {
     await sleep(RETRY_DELAY_MS);
     r = await send(seed, hash);
@@ -210,19 +223,20 @@ export function useSlotGame({
   const [banner, setBanner] = useState<{ tier: Tier; amount: number; key: number } | null>(null);
   const [lastSpin, setLastSpin] = useState<SpinResponse | null>(null);
   const [verification, setVerification] = useState<Verification>("none");
+  const [spinsLeft, setSpinsLeft] = useState<SpinsLeft | null>(null);
 
   /**
    * Guest mode (games/shared/guest.ts): the server says signed out and a guest try is started, so
-   * the machine runs here (./guestSlot) for pretend points; nothing is sent. One spin: the try
-   * locks once its result has been on screen (`guestShowing` until then).
+   * the machine runs here (./guestSlot) for pretend points; nothing is sent. Each try is one
+   * spin, over once its result has been on screen (`guestShowing` until then).
    */
-  const guest = useGuestSession();
-  const guestApi = useMemo(() => guestSlot(guestStore), []);
+  const guest = useGuestSession("slot");
+  const guestApi = useMemo(() => guestSlot(guestStoreOf("slot")), []);
   const guestRef = useRef(false);
   const [guestMode, setGuestMode] = useState(false);
   const [guestShowing, setGuestShowing] = useState(false);
   const guestUnlock = useRef<(() => void) | null>(null);
-  useGuestLock(guest, guestShowing);
+  useGuestLock("slot", guest, guestShowing);
   useEffect(() => () => guestUnlock.current?.(), []);
 
   /** next line from a set, in rotation (no repeats back to back) */
@@ -244,7 +258,7 @@ export function useSlotGame({
       alive.current = false;
       mq.removeEventListener("change", onMq);
       countCancel.current?.();
-      sfx.stopWhir();
+      leaveSound();
     };
   }, []);
 
@@ -370,26 +384,33 @@ export function useSlotGame({
   const seedValid = CLIENT_SEED_RE.test(clientSeed);
   /** with a stage on screen, spins wait for its intro and its controls */
   const stageReady = !stageExpected || (!!controls && (introDone || introGraceOver));
-  /** a guest's one spin is still to come */
+  /** a guest with a try to play (the last one's result has been seen) */
   const guestReady = !guestMode || guestPhase(guest) === "ready";
   const canSpin = status === "ready" && !!hash && canAfford && seedValid && artReady && stageReady && guestReady;
 
   // ── the spin ──────────────────────────────────────────────────────────────
   const spin = async () => {
     if (busy.current || !canSpin || !hash) return;
-    // a guest: storage as it is now (another tab or page may have used the try)
-    if (guestRef.current && guestPhase(guestStore.get()) !== "ready") return;
+    // a guest: storage as it is now
+    if (guestRef.current && guestPhase(guestStoreOf("slot").get()) !== "ready") return;
     busy.current = true;
     if (guestRef.current) setGuestShowing(true);
-    /** a guest's spin has had its result on screen: lock the try (after the hold) */
+    /** a guest's spin has had its result on screen (after the hold): on to the next try, or the locked card */
     const guestAfter = (ms: number) => {
       if (!guestRef.current) return;
       guestUnlock.current?.();
-      guestUnlock.current = lockGuestAfter(ms + GUEST_TRIAL.resultHoldMs, () => {
-        if (alive.current) setGuestShowing(false);
+      guestUnlock.current = endGuestTryAfter("slot", ms + GUEST_TRIAL.resultHoldMs, (s) => {
+        if (!alive.current) return;
+        setGuestShowing(false);
+        // the next try starts with the full pretend points
+        if (s && guestPhase(s) === "ready") {
+          setBalance(s.balance);
+          setServerBalance(s.balance);
+        }
       });
     };
     unlockAudio();
+    endCelebration();
     countCancel.current?.();
     setSpinning(true);
     setWinCells(new Set());
@@ -422,8 +443,12 @@ export function useSlotGame({
       pulled = settle(stage.pullLever(), LEVER_TIMEOUT_MS).then(() => {
         t0 = performance.now();
         reels.startSpin();
+        if (!stage.cabinet && !reduceMotion) sfx.domReels();
       });
-    } else reels.startSpin();
+    } else {
+      reels.startSpin();
+      if (!reduceMotion) sfx.domReels(); // the 3D drums report their own motion
+    }
 
     // Each spin uses a seed the server has never seen: the one shown (auto or
     // typed) for this spin, then a fresh one for the next. Reusing a seed would
@@ -448,10 +473,16 @@ export function useSlotGame({
       if (r.status === 401) setStatus("signedOut");
       else void loadState();
       if (r.err.code === "insufficient") {
-        setSay("out of points. the machine will wait. so will we.");
+        setSay("Not enough points for this spin. Lower the bet or earn more in the portal.");
       } else {
         setSay(LINES.idle);
-        toast.bad("that spin didn’t go through", r.err.error);
+        // the proxy's answer; with a wait: this wallet's spins are used up. Without: the games rest
+        if ((r.err.code as string) === "resting") {
+          const wait = r.err.retryAfterMs;
+          if (wait) setSpinsLeft({ hour: 0, day: 0 });
+          toast.warn(wait ? "No spins left for now" : "The games are resting", r.err.error);
+        }
+        else toast.bad("That spin didn’t go through", r.err.error);
       }
       busy.current = false;
       setSpinning(false);
@@ -460,6 +491,8 @@ export function useSlotGame({
     }
 
     const res = r.data;
+    const left = (r as { left?: SpinsLeft }).left; // a guest's local spin has none
+    if (left) setSpinsLeft(left);
     if (res.balance !== null) setServerBalance(res.balance);
     const antic = reduceMotion ? null : anticipationReel(res.grid);
     await settle(reels.stop(res.grid, { staggerMs: reduceMotion ? 120 : STAGGER_MS, anticipationReel: antic }), STOP_TIMEOUT_MS);
@@ -499,7 +532,7 @@ export function useSlotGame({
       .catch(() => alive.current && setVerification("fail"));
 
     const won = tierFor(res.totalWin, res.bet);
-    if (res.creditPending) toast.warn("win logged", "your points are queued and will land shortly.");
+    if (res.creditPending) toast.warn("Win recorded", "Your points are queued and will arrive shortly.");
     busy.current = false;
     setSpinning(false);
     casino.controls?.react(won ?? "loss");
@@ -529,6 +562,7 @@ export function useSlotGame({
     const showBanner = won === "big" || won === "mega";
     if (won === "small") sfx.smallWin();
     else sfx.win(won);
+    celebrate(res.bet, res.totalWin);
     if (showBanner) setBanner({ tier: won, amount: res.totalWin, key: Date.now() });
     const ms = reduceMotion ? 0 : won === "mega" ? 2600 : won === "big" ? 1700 : won === "nice" ? 650 : 300;
     const settleBalance = () => {
@@ -590,6 +624,8 @@ export function useSlotGame({
     banner,
     lastSpin,
     verification,
+    /** null until this page's first spin */
+    spinsLeft,
     art,
     artReady,
     credits,

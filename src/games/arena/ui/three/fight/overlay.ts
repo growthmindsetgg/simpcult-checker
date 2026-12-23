@@ -21,12 +21,32 @@ const outBack = (t: number) => {
   return 1 + 2.4 * u * u * u + 1.4 * u * u;
 };
 
-let fontCache: string | null = null;
-function font(): string {
-  if (fontCache) return fontCache;
-  const ff = typeof document !== "undefined" ? getComputedStyle(document.body).fontFamily : "";
-  fontCache = ff || "system-ui, sans-serif";
-  return fontCache;
+/** the callout face for every plate; "ui" (tabular figures) for the clock */
+type Face = "callout" | "ui";
+const FACES: Record<Face, string> = { callout: "", ui: "" };
+/** goes up once the site's faces have loaded: every plate drawn before that is drawn again */
+let fontEpoch = 0;
+let fontsAsked = false;
+export function font(face: Face = "callout"): string {
+  if (!FACES[face]) {
+    const v = typeof document !== "undefined" ? getComputedStyle(document.documentElement).getPropertyValue(`--font-${face}`).trim() : "";
+    FACES[face] = `${v ? `${v}, ` : ""}${face === "callout" ? '"Arial Narrow", ' : ""}system-ui, sans-serif`;
+  }
+  return FACES[face];
+}
+/**
+ * A canvas never waits for a web font: this resolves (never rejects) once ours are in, to paint again.
+ * Each face is asked for alone, without its fallbacks: see onCalloutFont (lib/brand/marks.ts).
+ */
+export async function canvasFonts(): Promise<void> {
+  if (typeof document === "undefined" || !document.fonts) return;
+  const own = (f: Face) => font(f).split(",")[0];
+  await Promise.allSettled([document.fonts.load(`800 40px ${own("callout")}`), document.fonts.load(`700 40px ${own("ui")}`)]);
+}
+function askFonts() {
+  if (fontsAsked) return;
+  fontsAsked = true;
+  void canvasFonts().then(() => fontEpoch++);
 }
 
 /** one canvas-textured plane; `aspect` is its width / height */
@@ -41,6 +61,7 @@ export class Plate {
     readonly h: number,
     order: number,
   ) {
+    askFonts();
     this.canvas = document.createElement("canvas");
     this.canvas.width = w;
     this.canvas.height = h;
@@ -55,6 +76,7 @@ export class Plate {
     this.mesh.visible = false;
   }
   draw(key: string, fn: (c: CanvasRenderingContext2D, w: number, h: number) => void) {
+    key = `${fontEpoch}|${key}`;
     if (key === this.key) return;
     this.key = key;
     this.ctx.clearRect(0, 0, this.w, this.h);
@@ -97,13 +119,13 @@ export function brassText(c: CanvasRenderingContext2D, text: string, x: number, 
 }
 
 /** `maxW`: the widest the text may be, outline included; longer text is drawn smaller to fit */
-export function plainText(c: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, fill: string, weight = 800, stroke = 0.14, maxW = Infinity) {
-  c.font = `${weight} ${size}px ${font()}`;
+export function plainText(c: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, fill: string, weight = 800, stroke = 0.14, maxW = Infinity, face: Face = "callout") {
+  c.font = `${weight} ${size}px ${font(face)}`;
   if (maxW < Infinity) {
     const w = c.measureText(text).width + size * stroke;
     if (w > maxW) {
       size *= maxW / w;
-      c.font = `${weight} ${size}px ${font()}`;
+      c.font = `${weight} ${size}px ${font(face)}`;
     }
   }
   c.textAlign = "center";
@@ -311,8 +333,8 @@ export class FightOverlay {
       this.bellP.show(a, 0, top - 0.2, fit(0.62), H, wob);
     } else this.bellP.mesh.visible = false;
 
-    /* the round/clock bug */
-    if (this.clock && f.phase !== "intro" && !(f.phase === "ko" && f.koPart !== "count")) {
+    /* the round/clock bug (gone once the fight is over: the winner's card takes its place) */
+    if (this.clock && f.phase !== "intro" && f.phase !== "outro" && !(f.phase === "ko" && f.koPart !== "count")) {
       const label = f.phase === "break" ? `END OF R${f.round}` : f.phase === "ko" ? `R${f.round} · KO` : `R${f.round} · ${fmtClock(f.roundLeftMs)}`;
       this.bug.draw(label, (c, w, h) => {
         c.fillStyle = "rgba(24, 7, 28, 0.82)";
@@ -322,7 +344,7 @@ export class FightOverlay {
         c.strokeStyle = "rgba(232, 176, 78, 0.9)";
         c.lineWidth = h * 0.04;
         c.stroke();
-        plainText(c, label, w / 2, h * 0.52, h * 0.42, "#fff1d6", 800, 0);
+        plainText(c, label, w / 2, h * 0.52, h * 0.42, "#fff1d6", 700, 0, Infinity, "ui");
       });
       this.bug.show(1, 0, top, fit(0.42), H);
     } else this.bug.mesh.visible = false;

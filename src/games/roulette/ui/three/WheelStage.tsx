@@ -229,19 +229,25 @@ const PHONE = "(max-width: 639px)";
 
 /**
  * Frames the wheel into the part of the canvas that is actually visible: the whole stage on
- * desktop (a little above the voice line), and on phones the strip above the felt while betting,
- * the full stage while the ball runs. Lens shift (setViewOffset), never a tilt, so the wheel
+ * desktop (a little above the voice line). On phones the picture has two framings, eased between:
+ * while betting, the short band over the felt, with her and the wheel close up at its right end (her
+ * crown at the top, the front of the wheel running on under the last numbers) and the voice line
+ * at its left; while the ball runs, the full stage. Lens shift (setViewOffset), never a tilt, so the wheel
  * keeps its angle as the frame changes.
  */
 /** the layout facts the camera needs, kept current by listeners: never queried inside the frame loop
  * (matchMedia and innerHeight there forced a style recalc every frame: 15 ms a frame at 4x CPU) */
 const view = { phone: false, innerH: 800 };
+/** the phone's betting picture (CSS px): --row and --wheel in roulette.module.css */
+const PHONE_ROW = 46;
+const phoneWheel = () => Math.max(view.innerH * 0.23, 150);
 function useViewFacts() {
   useEffect(() => {
     const mq = window.matchMedia(PHONE);
     const update = () => {
       view.phone = mq.matches;
-      view.innerH = window.innerHeight;
+      // the layout viewport is svh on phones; innerHeight grows as the address bar folds away
+      view.innerH = document.documentElement.clientHeight || window.innerHeight;
     };
     update();
     mq.addEventListener("change", update);
@@ -257,8 +263,7 @@ function useViewFacts() {
  * The croupier's silhouette for the framing (world points): crown, head sides, shoulders, elbows.
  * She is framed with the wheel when that costs the wheel little: it never gets bigger than without
  * her, and if including her would shrink it under HER_MIN of its own size, the frame is the
- * wheel's alone and she stands partly out of shot. On phones while betting (the short strip) it's
- * the wheel alone too. The switch between the two framings eases over a quarter second.
+ * wheel's alone and she stands partly out of shot. The switch between the two framings eases over a quarter second.
  */
 const HER_MIN = 0.6;
 const herPoints: [number, number, number][] = (() => {
@@ -314,6 +319,7 @@ function CameraRig({ focusRef, withCroupier }: { focusRef: RefObject<"bet" | "sp
   const band = useRef<{ top: number; bottom: number } | null>(null);
   const last = useRef(0);
   const herW = useRef<number | null>(null);
+  const betW = useRef<number | null>(null);
   useViewFacts();
   useFrame((state) => {
     const camera = state.camera as PerspectiveCamera;
@@ -323,15 +329,14 @@ function CameraRig({ focusRef, withCroupier }: { focusRef: RefObject<"bet" | "sp
     const dt = last.current ? Math.min(0.1, (t - last.current) / 1000) : 0.016;
     last.current = t;
     // the band of the canvas the wheel must sit in (CSS px from the canvas top), clear of the
-    // drawer keys, the voice line and, on phones while betting, the felt that covers the rest
+    // drawer keys and the voice line (the phone's betting picture is framed on its own, below)
     const phone = view.phone;
     const spin = focusRef.current === "spin";
     let top: number;
     let bottom: number;
     if (phone) {
-      const vis = Math.max(view.innerH * 0.25, 186) - 64; // matches --vis in roulette.module.css
-      top = 50;
-      bottom = spin ? H - 58 : Math.max(top + 60, vis - 30);
+      top = PHONE_ROW + 4;
+      bottom = H - 8;
     } else {
       top = 24;
       bottom = H - 76;
@@ -376,7 +381,7 @@ function CameraRig({ focusRef, withCroupier }: { focusRef: RefObject<"bet" | "sp
           dBoth = hi;
         }
       }
-      const want = ok && !(phone && !spin) ? 1 : 0;
+      const want = ok ? 1 : 0;
       if (herW.current === null) herW.current = want;
       herW.current += (want - herW.current) * (1 - Math.exp(-dt / 0.25));
       const w = herW.current;
@@ -388,6 +393,28 @@ function CameraRig({ focusRef, withCroupier }: { focusRef: RefObject<"bet" | "sp
         ay = c + (ayBoth - c) * w;
         ax = W / 2 + (axBoth - W / 2) * w;
       }
+    }
+    // the phone's betting picture: as big as she (or the bare wheel) fits it, from the top right corner
+    const bet = phone && !spin ? 1 : 0;
+    if (betW.current === null) betW.current = bet;
+    betW.current += (bet - betW.current) * (1 - Math.exp(-dt / 0.16));
+    if (betW.current > 1e-3) {
+      const kpx = H / (2 * tanH);
+      const pts = withCroupier ? allPoints : wheelPoints;
+      const tall = phoneWheel() * (withCroupier ? 1.2 : 1.02);
+      let lo = 1;
+      let hi = 30;
+      for (let i = 0; i < 24; i++) {
+        const m = (lo + hi) / 2;
+        extents(m, pts, ext);
+        if ((ext[1] - ext[0]) * kpx <= tall && (ext[3] - ext[2]) * kpx <= W * 0.62) hi = m;
+        else lo = m;
+      }
+      extents(hi, pts, ext);
+      const w = betW.current;
+      d += (hi - d) * w;
+      ay += (PHONE_ROW + 4 + ext[1] * kpx - ay) * w;
+      ax += (W - 16 - ext[3] * kpx - ax) * w;
     }
     // lens shift: a virtual image (fullW × fullH) whose centre (the camera axis, on the wheel) lands
     // at (ax, ay) in the W × H window we draw; the fov widens to that virtual height and the aspect

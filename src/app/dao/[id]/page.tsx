@@ -6,7 +6,7 @@ import { simpDaoAbi } from "@/lib/abi/simpDao";
 import { publicClient } from "@/lib/server/chain";
 import { ProposalView } from "./ProposalView";
 
-export const metadata: Metadata = { title: "proposal" };
+export const metadata: Metadata = { title: "Proposal" };
 
 const CHAIN_TIMEOUT_MS = 2000;
 

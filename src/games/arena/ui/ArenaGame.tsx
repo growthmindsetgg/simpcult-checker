@@ -12,6 +12,7 @@ import { settle, type Lineup } from "../engine";
 import type { ArenaRound } from "../types";
 import { RoundResult } from "../../shared/RoundResult";
 import { useRouletteTier } from "@/games/roulette/ui/tier";
+import { SimpEyes } from "@/components/brand/SimpEyes";
 import { demoSnapshot } from "./demo";
 import { FlatShow } from "./FlatShow";
 import { LiveBanner } from "./LiveBanner";
@@ -55,9 +56,9 @@ export function useIdleGate(enabled: boolean): boolean {
 }
 
 export const VERBS: Record<ArenaGameId, { pick: string; won: string; lost: string }> = {
-  "chog-fight": { pick: "back a fighter", won: "your chog took it", lost: "your chog hit the mat" },
-  "moncock-fight": { pick: "back a fighter", won: "your bird took it", lost: "your bird hit the dirt" },
-  "molandak-race": { pick: "back a racer", won: "your racer crossed first", lost: "not this race" },
+  "chog-fight": { pick: "Pick a fighter", won: "Your fighter won.", lost: "Your fighter lost." },
+  "moncock-fight": { pick: "Pick a fighter", won: "Your fighter won.", lost: "Your fighter lost." },
+  "molandak-race": { pick: "Pick a runner", won: "Your runner won.", lost: "Your runner didn’t win." },
 };
 
 /** a contestant's fighting/running style: flavour only (it never touches the odds) */
@@ -130,6 +131,7 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
       <LiveBanner />
       <header className={s.head}>
         <div>
+          <SimpEyes className={s.eyes} />
           <p className={s.kicker}>simp arena</p>
           <h1 className={s.title}>{cfg.name}</h1>
         </div>

@@ -10,6 +10,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 .desk {
+  font-variant-numeric: tabular-nums;
   --d-ink: var(--ink, #2c0e6b);
   --d-raised: var(--ink-2, #3b1689);
   --d-raised-2: var(--ink-3, #4c22a8);
@@ -43,7 +44,7 @@
     inset 0 0 0 1px rgba(246, 220, 149, 0.06),
     inset 0 1px 0 rgba(246, 220, 149, 0.16),
     var(--shadow-1);
-  --serif: var(--font-bodoni, "Bodoni Moda", Didot, "Bodoni 72", Georgia, serif);
+  --serif: var(--display);
   --mono: var(--font-mono, ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace);
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
   /* paper fibres: dark speckle for cream stock */
@@ -58,7 +59,7 @@
 
 /* the global eyebrow is 11.5px; nothing in the portal prints under 12px */
 .desk :global(.t-eyebrow) {
-  font-size: 12px;
+  font-size: 13px;
 }
 /* native feel on touch: no double-tap delay, no long-press text selection on controls */
 .desk button,
@@ -105,12 +106,11 @@
 /* the page title: the same token as every h1 (globals .t-h1, --fs-h1) */
 .mastTitle {
   margin: 12px 0 0;
-  font-family: var(--serif);
-  font-optical-sizing: auto;
-  font-weight: 500;
+  font-family: var(--callout);
+  font-weight: 800;
   font-size: var(--fs-h1, clamp(44px, 6vw, 88px));
   line-height: 0.94;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.01em;
   color: var(--d-text);
   text-wrap: balance;
 }
@@ -159,10 +159,10 @@
 .panelTitle {
   margin: 0;
   font-family: var(--serif);
-  font-weight: 500;
+  font-weight: 600;
   font-size: clamp(26px, 2.6vw, 34px);
   line-height: 1.05;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
   text-wrap: balance;
 }
 
@@ -279,7 +279,7 @@
   gap: 6px;
   padding: 4px 8px 5px;
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   line-height: 1;
   color: var(--d-red);
@@ -303,17 +303,17 @@
 }
 .questMeta {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 13px;
   color: var(--d-paper-ink-2);
 }
 .questName {
   margin: 4px 0 0;
   font-family: var(--serif);
-  font-style: italic;
+  font-style: normal;
   font-weight: 600;
-  font-size: clamp(28px, 2.6vw, 34px);
-  line-height: 1;
-  letter-spacing: -0.02em;
+  font-size: 21px;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
   color: var(--d-paper-ink);
 }
 .questReward {
@@ -387,7 +387,7 @@
 }
 .holesKey {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.4;
   color: var(--d-paper-ink-2);
 }
@@ -402,8 +402,8 @@
   padding: 7px 14px 6px;
   font-family: var(--mono);
   font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
+  text-transform: none;
+  letter-spacing: 0;
   line-height: 1.05;
   color: var(--d-red);
   border: 3px double currentColor;
@@ -418,9 +418,9 @@
   pointer-events: none;
 }
 .stamp small {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0;
 }
 .stampBig {
   font-size: 22px;
@@ -576,10 +576,10 @@
   border-radius: var(--key-radius-sm, 6px);
 }
 .whoK {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--d-gold-hi);
 }
 .signinAct {
@@ -607,11 +607,11 @@
   background: none;
   color: var(--d-gold-hi);
   font-family: var(--serif);
-  font-style: italic;
+  font-style: normal;
   font-size: 16px;
-  font-weight: 500;
+  font-weight: 600;
   text-decoration: underline;
-  text-decoration-style: dotted;
+  text-decoration-style: solid;
   text-decoration-thickness: 1px;
   text-underline-offset: 4px;
   cursor: pointer;
@@ -688,7 +688,7 @@
   min-height: 44px;
   padding: 0 16px 2px;
   font-family: var(--serif);
-  font-style: italic;
+  font-style: normal;
   font-size: 16px;
   font-weight: 600;
   line-height: 1.1;
@@ -790,7 +790,7 @@ textarea.field {
   gap: 6px;
   padding: 0 8px 2px;
   font-family: var(--serif);
-  font-style: italic;
+  font-style: normal;
   font-size: 15px;
   font-weight: 700;
   line-height: 1.2;
@@ -810,7 +810,7 @@ textarea.field {
 }
 .slipHint {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
   color: var(--d-paper-ink-2);
 }
@@ -838,7 +838,7 @@ textarea.field {
   margin: 0 18px;
   padding: 16px 18px 26px;
   font-family: var(--mono);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.55;
   -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 12px 100%;
   mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 12px 100%;
@@ -862,27 +862,26 @@ textarea.field {
   padding-bottom: 8px;
   margin-bottom: 8px;
   border-bottom: 1px dashed rgba(43, 19, 32, 0.4);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 13px;
 }
 .printedStatus {
   display: inline-block;
   margin-top: 8px;
   padding: 2px 8px;
   font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--d-red);
   border: 2px solid currentColor;
-  transform: rotate(-4deg);
 }
 .printedStatus[data-tone="ok"] {
   color: var(--d-green);
 }
 .printedNote {
   margin-top: 8px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--d-paper-ink-2);
 }
 
@@ -930,7 +929,7 @@ textarea.field {
   min-width: 0;
   margin: 0;
   font-family: var(--serif);
-  font-weight: 500;
+  font-weight: 600;
   font-size: clamp(22px, 2.2vw, 26px);
   line-height: 1.1;
   letter-spacing: -0.015em;
@@ -987,7 +986,7 @@ textarea.field {
 /* a small serif label heading a fold's content ("Season 1", "Top simps") */
 .foldSub {
   font-family: var(--serif);
-  font-style: italic;
+  font-style: normal;
   font-size: 18px;
   color: var(--d-dim);
 }
@@ -1006,15 +1005,15 @@ textarea.field {
 }
 .rollHead {
   text-align: center;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 13px;
   line-height: 1.6;
 }
 .rollHead strong {
   display: block;
-  font-family: var(--serif);
-  font-style: italic;
+  font-family: var(--font-bodoni), Didot, Georgia, serif;
+  font-style: normal;
   font-size: 22px;
   font-weight: 600;
   letter-spacing: 0;
@@ -1039,12 +1038,8 @@ textarea.field {
 .rollSwitch button[aria-selected="true"] {
   color: var(--d-paper-ink);
   font-weight: 700;
-}
-.rollSwitch button[aria-selected="true"]::before {
-  content: "[";
-}
-.rollSwitch button[aria-selected="true"]::after {
-  content: "]";
+  text-decoration: underline 2px;
+  text-underline-offset: 6px;
 }
 .rule {
   margin: 10px 0;
@@ -1067,7 +1062,7 @@ textarea.field {
 }
 .lineWhen {
   color: var(--d-paper-ink-2);
-  font-size: 12px;
+  font-size: 13px;
 }
 .lineWhat {
   overflow: hidden;
@@ -1085,10 +1080,10 @@ textarea.field {
   color: var(--d-red);
 }
 .lineTag {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0;
+  text-transform: none;
 }
 .lineTag[data-s="pending"] {
   color: #7a4f08;
@@ -1123,7 +1118,7 @@ textarea.field {
 .dialLabel {
   margin-top: -6px;
   font-family: var(--serif);
-  font-style: italic;
+  font-style: normal;
   font-size: 16px;
   color: var(--d-dim);
 }
@@ -1143,7 +1138,7 @@ textarea.field {
   font-weight: 600;
   font-size: clamp(36px, 4.4vw, 50px);
   line-height: 1;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.01em;
   font-variant-numeric: lining-nums tabular-nums;
   color: var(--d-text);
 }
@@ -1186,13 +1181,13 @@ textarea.field {
 }
 .rackName {
   font-family: var(--serif);
-  font-size: 19px;
+  font-size: 17px;
   line-height: 1.15;
 }
 .rackMeta {
   margin-top: 4px;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 13px;
   color: var(--d-mute);
   font-variant-numeric: tabular-nums;
 }
@@ -1207,7 +1202,7 @@ textarea.field {
   display: block;
   margin-top: 2px;
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--d-mute);
 }
@@ -1217,7 +1212,7 @@ textarea.field {
   gap: 12px;
   padding-top: 14px;
   font-family: var(--serif);
-  font-style: italic;
+  font-style: normal;
   font-size: 17px;
   color: var(--d-dim);
 }
@@ -1263,8 +1258,8 @@ textarea.field {
 }
 .boardRank {
   font-family: var(--serif);
-  font-style: italic;
-  font-size: 18px;
+  font-style: normal;
+  font-size: 15px;
   text-align: right;
 }
 .dots {
@@ -1304,7 +1299,7 @@ textarea.field {
   text-align: right;
 }
 .boardGames {
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--d-dim);
 }
 .boardGames[data-sign="up"] {
@@ -1313,7 +1308,7 @@ textarea.field {
 .boardYou {
   margin-left: 8px;
   font-family: var(--serif);
-  font-style: italic;
+  font-style: normal;
   font-size: 14px;
   color: var(--d-monad-text);
 }
@@ -1330,7 +1325,7 @@ textarea.field {
   min-height: 44px;
   padding: 0 6px;
   font-family: var(--serif);
-  font-style: italic;
+  font-style: normal;
   font-size: 16px;
   text-align: left;
   color: var(--d-gold-hi);
@@ -1348,7 +1343,7 @@ textarea.field {
 .boardEmpty {
   margin: 12px 0 0;
   font-family: var(--serif);
-  font-style: italic;
+  font-style: normal;
   font-size: 17px;
   color: var(--d-dim);
 }
@@ -1362,7 +1357,7 @@ textarea.field {
 /* board names: typed (not verified) handles read quieter; proven ones get a ✓ */
 .nameTyped {
   color: var(--d-mute);
-  font-style: italic;
+  font-style: normal;
 }
 .nameMark {
   color: var(--d-gold-hi);
@@ -1418,9 +1413,9 @@ textarea.field {
 .payTitle {
   margin: 0;
   font-family: var(--serif);
-  font-style: italic;
+  font-style: normal;
   font-weight: 600;
-  font-size: clamp(26px, 3vw, 34px);
+  font-size: 21px;
 }
 .payLead {
   max-width: 44rem;
@@ -1486,36 +1481,12 @@ textarea.field {
 }
 .tube {
   font-family: var(--serif);
-  font-style: italic;
+  font-style: normal;
   font-weight: 500;
-  font-size: clamp(40px, 6.4vw, 76px);
-  line-height: 0.95;
+  font-size: clamp(30px, 4.6vw, 48px);
+  line-height: 1.08;
   letter-spacing: -0.02em;
-  color: transparent;
-  -webkit-text-stroke: 1.2px rgba(255, 143, 214, 0.55);
-  text-shadow: 0 0 22px rgba(255, 63, 174, 0.12);
-  animation: flicker 5.5s steps(1, end) infinite;
-}
-@keyframes flicker {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  46% {
-    opacity: 1;
-  }
-  47% {
-    opacity: 0.45;
-  }
-  48% {
-    opacity: 1;
-  }
-  73% {
-    opacity: 0.7;
-  }
-  74% {
-    opacity: 1;
-  }
+  color: var(--d-text);
 }
 .outText {
   max-width: 30rem;
@@ -1527,11 +1498,11 @@ textarea.field {
 .admit {
   margin: 0;
   font-family: var(--serif);
-  font-style: italic;
-  font-weight: 500;
+  font-style: normal;
+  font-weight: 600;
   font-size: clamp(30px, 3.6vw, 40px);
   line-height: 0.95;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
   color: var(--d-paper-ink);
 }
 .printing {
@@ -1561,7 +1532,7 @@ textarea.field {
   gap: 6px 12px;
   padding: 8px 12px;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 13px;
   color: var(--d-mute);
   border: 1px dashed var(--d-line-strong);
   border-radius: var(--key-radius-sm, 6px);
@@ -1589,7 +1560,7 @@ textarea.field {
 }
 .standK {
   font-family: var(--font-sans);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.3;
   color: var(--d-mute);
@@ -1609,7 +1580,7 @@ textarea.field {
 }
 .engravedK {
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   line-height: 1.3;
   color: var(--d-mute);
@@ -1673,7 +1644,7 @@ textarea.field {
 }
 .monogram {
   font-family: var(--serif);
-  font-style: italic;
+  font-style: normal;
   font-weight: 600;
   font-size: 30px;
   line-height: 1;
@@ -1709,7 +1680,7 @@ textarea.field {
 }
 .profileGrid dt {
   font-family: var(--font-sans);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--d-paper-ink-2);
 }
@@ -1749,14 +1720,14 @@ textarea.field {
 }
 .refusalTitle {
   font-family: var(--serif);
-  font-style: italic;
+  font-style: normal;
   font-size: 16px;
   font-weight: 700;
   color: var(--d-red);
 }
 .refusalHint {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 13px;
   color: var(--d-paper-ink-2);
 }
 a.refusalHint {
@@ -1801,7 +1772,7 @@ a.refusalHint {
 }
 .flag {
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   padding: 1px 7px 2px;
   border: 1.5px solid currentColor;
@@ -1832,7 +1803,7 @@ a.refusalHint {
 }
 .under {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 13px;
   color: var(--d-mute);
   font-variant-numeric: tabular-nums;
 }
@@ -1953,7 +1924,7 @@ a.refusalHint {
 }
 .countsAsOf {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 13px;
   color: var(--d-mute);
 }
 .countsRow {
@@ -1961,7 +1932,7 @@ a.refusalHint {
   gap: 2px;
 }
 .countsK {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--d-dim);
 }
@@ -1980,7 +1951,7 @@ a.refusalHint {
   min-height: 32px;
 }
 .countsList small {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--d-mute);
 }
 .countsLink {
@@ -1994,7 +1965,7 @@ a.refusalHint {
 }
 .countsNote {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--d-mute);
   text-wrap: pretty;
 }

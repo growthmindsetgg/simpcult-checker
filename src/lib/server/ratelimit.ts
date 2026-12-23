@@ -1,5 +1,6 @@
 import "server-only";
 import { kv } from "./store";
+import { isLimitError } from "./usage";
 
 declare global {
   /** windows this instance has seen go over their limit: key → when the window ends (ms) */
@@ -39,7 +40,14 @@ export async function rateLimit(scope: string, id: string, max: number, windowSe
     if (until > Date.now()) return false;
     blocked.delete(key);
   }
-  const n = await kv().incr(key, windowSec + 5);
+  let n: number;
+  try {
+    n = await kv().incr(key, windowSec + 5);
+  } catch (e) {
+    if (!isLimitError(e)) throw e;
+    // the database is refusing everything: this instance's own count stands in, so sign-in still works
+    return localLimit(`rl-${scope}`, id, max, windowSec);
+  }
   if (n <= max) return true;
   blocked.set(key, (window + 1) * windowSec * 1000);
   prune(blocked, (v) => v);

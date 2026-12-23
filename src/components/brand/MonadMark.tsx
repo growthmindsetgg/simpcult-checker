@@ -1,13 +1,17 @@
+import { BRAND, MONAD_GLYPH_BOX, MONAD_GLYPH_PATH } from "@/lib/brand/marks";
+
 /**
- * The Monad mark for the page chrome. A PLACEHOLDER (a purple badge with the MONAD wordmark), not
- * Monad's official logo: swap the official SVG in here (and in src/lib/brand/marks.ts for 3D) and
- * every use follows.
+ * The Monad mark for the page chrome: Monad's logomark (the same traced path the 3D prints use,
+ * src/lib/brand/marks.ts), then the word MONAD, no badge behind it. The word takes the text colour
+ * (currentColor), the logomark stays Monad purple unless `glyph` says otherwise.
  */
-export function MonadMark({ className, title = "Monad" }: { className?: string; title?: string }) {
+export function MonadMark({ className, title = "Monad", glyph = BRAND.monadPurple }: { className?: string; title?: string; glyph?: string }) {
+  const [x, y, w, h] = MONAD_GLYPH_BOX;
   return (
-    <svg viewBox="0 0 72 24" className={className} role="img" aria-label={title}>
-      <rect x="0" y="0" width="72" height="24" rx="6" fill="#836EF9" />
-      <text x="36" y="16.6" textAnchor="middle" fontFamily="system-ui, -apple-system, 'Segoe UI', sans-serif" fontWeight="800" fontSize="13" fill="#fff" letterSpacing="0.5">
+    <svg viewBox="0 0 96 24" className={className} role="img" aria-label={title}>
+      <path d={MONAD_GLYPH_PATH} fill={glyph} fillRule="evenodd" transform={`scale(${24 / h}) translate(${-x} ${-y})`} />
+      {/* a fixed length, so the lockup keeps its shape in whatever font the device has */}
+      <text x={(24 * w) / h + 5.3} y="18.2" textLength="66" lengthAdjust="spacingAndGlyphs" fontFamily="system-ui, -apple-system, 'Segoe UI', sans-serif" fontWeight="800" fontSize="17.5" fill="currentColor">
         MONAD
       </text>
     </svg>

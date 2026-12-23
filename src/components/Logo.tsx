@@ -77,7 +77,7 @@ export function Logo({ className = "", variant = "inline" }: { className?: strin
           MACHINE
         </text>
       </svg>
-      <span className="sr-only">simp machine</span>
+      <span className="sr-only">Simp Machine</span>
     </span>
   );
 }

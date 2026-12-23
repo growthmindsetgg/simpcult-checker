@@ -1,15 +1,318 @@
 [
   {
-    "id": "archive-example",
-    "title": "example — replace me with your past votes",
-    "description": "this is the archive of votes held before the on-chain dao. edit data/archive-proposals.json: one object per past vote. fields: id, title, description, date (yyyy-mm-dd), source (where it was held, e.g. discord/telegram/x poll), link (optional), options: [{label, votes}], result (text).",
-    "date": "2026-01-01",
-    "source": "telegram poll",
-    "link": "",
+    "id": "tg-012",
+    "no": null,
+    "title": "Should we hold 1 Skrumpeys in our treasury?",
+    "source": "Telegram poll",
+    "date": "2026-10-31",
+    "time": "13:55",
+    "note": "Posted without a number. The case for it: with the history of Melo, we can anticipate a huge Monad drop, or their own drop, from different projects.",
     "options": [
-      { "label": "yes", "votes": 42 },
-      { "label": "no", "votes": 7 }
+      {
+        "label": "Yes",
+        "votes": 5
+      },
+      {
+        "label": "No",
+        "votes": 0
+      }
     ],
-    "result": "passed"
+    "result": "Yes"
+  },
+  {
+    "id": "tg-010b",
+    "no": "010",
+    "title": "Should Simp buy 5k MON worth of Gmonad?",
+    "source": "Telegram poll",
+    "time": "11:26",
+    "by": "growthmindset",
+    "note": "Posted as a second “010”. The case for it: gmonad and its distribution seem good.",
+    "options": [
+      {
+        "label": "Yes",
+        "votes": 5
+      },
+      {
+        "label": "No",
+        "votes": 1
+      }
+    ],
+    "result": "Yes"
+  },
+  {
+    "id": "tg-010",
+    "no": "010",
+    "title": "Should we buy $BOB?",
+    "source": "Telegram poll",
+    "time": "19:42",
+    "anonymous": true,
+    "note": "The case for it: buying in the dip.",
+    "options": [
+      {
+        "label": "5k MON",
+        "votes": 0
+      },
+      {
+        "label": "10k MON",
+        "votes": 4
+      },
+      {
+        "label": "15k MON",
+        "votes": 0
+      },
+      {
+        "label": "20k MON",
+        "votes": 0
+      },
+      {
+        "label": "25k MON",
+        "votes": 1
+      },
+      {
+        "label": "No BOB",
+        "votes": 10
+      }
+    ],
+    "result": "No BOB"
+  },
+  {
+    "id": "tg-009",
+    "no": "009",
+    "title": "Should Simp buy $MONCAT?",
+    "source": "Telegram poll",
+    "time": "16:28",
+    "by": "SeintaroXyz",
+    "open": true,
+    "note": "Still an open poll when this was recorded, so the count may have moved.",
+    "options": [
+      {
+        "label": "10,000 MON worth",
+        "votes": 0
+      },
+      {
+        "label": "5,000 MON worth",
+        "votes": 2
+      },
+      {
+        "label": "None",
+        "votes": 11
+      },
+      {
+        "label": "15,000 MON worth",
+        "votes": 0
+      },
+      {
+        "label": "50,000 MON worth",
+        "votes": 3
+      },
+      {
+        "label": "25,000 MON worth",
+        "votes": 0
+      }
+    ],
+    "result": "None"
+  },
+  {
+    "id": "tg-008",
+    "no": "008",
+    "title": "Should Simp buy MON*GGA?",
+    "source": "Telegram poll",
+    "time": "11:22",
+    "by": "Massouss",
+    "note": "One letter of the token’s name is masked here.",
+    "options": [
+      {
+        "label": "10,000 MON worth",
+        "votes": 2
+      },
+      {
+        "label": "15,000 MON worth",
+        "votes": 0
+      },
+      {
+        "label": "20,000 MON worth",
+        "votes": 6
+      },
+      {
+        "label": "No MON*GGA gtfo",
+        "votes": 0
+      },
+      {
+        "label": "5,000 MON worth",
+        "votes": 11
+      }
+    ],
+    "result": "5,000 MON worth"
+  },
+  {
+    "id": "tg-007",
+    "no": "007",
+    "title": "Should Simp buy 10,000 MON worth of EGGMON?",
+    "source": "Telegram poll",
+    "date": "2026-06-06",
+    "time": "11:16",
+    "until": "6 June 2026, open for 6 hours",
+    "by": "growthmindset",
+    "options": [
+      {
+        "label": "Yes",
+        "votes": 13
+      },
+      {
+        "label": "No",
+        "votes": 2
+      }
+    ],
+    "result": "Yes"
+  },
+  {
+    "id": "tg-006",
+    "no": "006",
+    "title": "Should Simp buy 10,000 MON worth of EMONAD?",
+    "source": "Telegram poll",
+    "time": "21:08",
+    "until": "6 June 2026",
+    "by": "growthmindset",
+    "options": [
+      {
+        "label": "Yes",
+        "votes": 9
+      },
+      {
+        "label": "No",
+        "votes": 0
+      }
+    ],
+    "result": "Yes"
+  },
+  {
+    "id": "tg-005",
+    "no": "005",
+    "title": "At 0.04+, should we take a DAO vote to decide how much MON to convert into stables, and at what price?",
+    "source": "Telegram poll",
+    "time": "18:02",
+    "until": "15 April 2026",
+    "by": "growthmindset",
+    "options": [
+      {
+        "label": "Yes",
+        "votes": 14
+      },
+      {
+        "label": "No, we should decide now",
+        "votes": 1
+      }
+    ],
+    "result": "Yes"
+  },
+  {
+    "id": "tg-004",
+    "no": "004",
+    "title": "Securing funds for building",
+    "source": "Telegram poll",
+    "time": "14:43",
+    "until": "30 January 2026",
+    "by": "growthmindset",
+    "options": [
+      {
+        "label": "Take MON from the DAO fund and use it directly when needed",
+        "votes": 13
+      },
+      {
+        "label": "Sell 10% of the MON into stables and use it when needed",
+        "votes": 5
+      }
+    ],
+    "result": "Use MON from the DAO fund directly"
+  },
+  {
+    "id": "tg-003",
+    "no": "003",
+    "title": "At what price should 60% of the MON be converted to stables?",
+    "source": "Telegram poll",
+    "time": "09:34",
+    "by": "growthmindset",
+    "options": [
+      {
+        "label": "0.025",
+        "votes": 1
+      },
+      {
+        "label": "0.03",
+        "votes": 0
+      },
+      {
+        "label": "0.035",
+        "votes": 3
+      },
+      {
+        "label": "0.04",
+        "votes": 5
+      },
+      {
+        "label": "0.04+ and we take a new 24hrs DAO vote",
+        "votes": 8
+      }
+    ],
+    "result": "0.04+, with a new 24-hour vote"
+  },
+  {
+    "id": "tg-002",
+    "no": "002",
+    "title": "How much MON should be kept in stables?",
+    "source": "Telegram poll",
+    "dateText": "Early January 2026",
+    "time": "11:10",
+    "until": "the Sunday after 5 January 2026, 00:00 UTC",
+    "by": "growthmindset",
+    "options": [
+      {
+        "label": "60%",
+        "votes": 10
+      },
+      {
+        "label": "75%",
+        "votes": 4
+      },
+      {
+        "label": "80%",
+        "votes": 2
+      },
+      {
+        "label": "90%",
+        "votes": 4
+      }
+    ],
+    "result": "60%"
+  },
+  {
+    "id": "tg-001",
+    "no": "001",
+    "title": "Treasury should be kept in?",
+    "source": "Telegram poll",
+    "date": "2025-12-25",
+    "time": "13:58",
+    "until": "Sunday 28 December 2025, 00:00 UTC",
+    "by": "growthmindset",
+    "anonymous": true,
+    "options": [
+      {
+        "label": "Majorly MON",
+        "votes": 12
+      },
+      {
+        "label": "Majorly Stables",
+        "votes": 10
+      },
+      {
+        "label": "We will decide again by DAO after Year end",
+        "votes": 3
+      },
+      {
+        "label": "We will decide again by DAO after price hits above 0.04",
+        "votes": 4
+      }
+    ],
+    "result": "Majorly MON"
   }
 ]

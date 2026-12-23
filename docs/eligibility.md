@@ -1,6 +1,6 @@
 # Who earns real SIMP Points: the eligibility list, the community holder path, Simp day and the guest trial
 
-Last updated 2026-12-20. This page records the rules and why they are set that way. The code is
+Last updated 2026-12-23. This page records the rules and why they are set that way. The code is
 the source of truth:
 
 | What | Where |
@@ -215,8 +215,9 @@ What it does:
 - **When it ends:** 00:00 UTC. Every wallet can still earn without it, at 1×.
 - **Where it applies:** in `payActivity` (`src/lib/points/activity.ts`), as weight units, in the
   same place as the Telegram factor. The two multiply: 3× Telegram on a simp day is 6×. The
-  instant slice, day shares and season-end shares all follow inside the same pool budgets and
-  the 5% wallet cap.
+  instant slice, day shares and season-end shares all follow inside the same pool budgets. The
+  day share still tops nobody up past 5% of the day's pot; what an action pays on the spot is
+  no longer cut by that cap (2026-12-23, see section 6).
 - **What it never touches:**
   - game stakes and payouts (doubling winnings would make backing both sides a sure profit)
   - the weekly game board
@@ -249,17 +250,24 @@ Config: `GUEST_TRIAL` in `src/games/shared/guest.ts`.
 | `enabled` | `true` | `false` shows signed-out visitors only "Sign in", as before the trial existed. |
 | `startPoints` | 1,000 | Pretend points a guest starts with. |
 | `maxPoints` | 1,000 | The most pretend points a guest can hold or stake in total. |
-| `rounds` | 1 | Rounds a guest plays across all games (live or not) before the session locks. |
-| `name` | 2–20 characters | A guest name is required to start. |
+| `rounds` | 3 | Tries **per game** before that game locks for the session (owner, 2026-12-23; it was one round across all games). |
+| `name` | 2–20 characters | A guest name is required to start. It is asked for once and shared by every game. |
 | `namePattern` | letters, digits, space, `.`, `_`, `-` | The characters a guest name may use. |
-| `storageKey` | `simp:guest:v1` | The one browser `localStorage` key every game page shares. Bump the version if the format changes. |
-| `version` | 1 | The format version stored inside the value. A mismatch reads as no session. |
-| `resultHoldMs` | 2,500 | How long the result stays on screen before the session locks. |
+| `storageKey` | `simp:guest:v2` | The start of the `sessionStorage` keys, one per game (`simp:guest:v2:slot`). Bump the version if the format changes. |
+| `version` | 2 | The format version stored inside the value. A mismatch reads as no session. |
+| `resultHoldMs` | 1,600 | How long a result stays on screen before the next try (or the lock). |
+
+- A guest gets **3 tries in each of the six games**, 1,000 pretend points per try. The badge on the
+  table counts them ("try 2 of 3").
+- After the third try that game shows a locked card: sign in, or try another game that still has
+  tries left (the card links to them).
+- The session lives in the browser tab. A reload keeps the count. A new tab or a restarted browser is
+  a new session with fresh tries.
+- A live-arena round counts as one try, however many stakes are on it. Cancelling every stake of the
+  round before betting closes gives the try back.
 
 Guests can't earn or lose real points: nothing is stored on the server and there is no ledger.
-The session lives only in that browser. To play again, a visitor uses another browser, clears
-the site's storage, or signs in. Real points need a signed-in wallet that is in the season
-(sections 1 and 2).
+Real points need a signed-in wallet that is in the season (sections 1 and 2).
 
 A signed-in wallet that can't cover the smallest stake sees a note in every game in place of
 dead keys (`src/games/shared/NoPoints.tsx`). The note says "No SIMP Points on this wallet yet.",
@@ -284,3 +292,27 @@ then the list sentence, the 50+ transactions path, and a link to the portal.
 6. **Run `npm test`.** `src/lib/points/__tests__/partner.test.ts` checks that the list builds one
    call per contract and that minimums are converted to base units.
 7. Any change reaches wallets within 10 minutes, when the partner cache expires.
+
+## 6. The end of "only 1 point" (2026-12-23)
+
+Some wallets were getting 1 point for everything they did, and read it as a ban. **There is no ban
+list anywhere in the code.** Two pacing rules caused it, and both are changed.
+
+| | Before | Now |
+|---|---|---|
+| The 5% wallet cap (`pace.walletCapShare`) | Applied to instant payouts. A wallet that reached 5% of its pool's day got 1 point an action until 00:00 UTC. | Applies only to the midnight day share. Instant payouts never look at it. |
+| A busy day (instant payouts past 25% of the pool's day) | Every action paid 1 point. | Every action pays a quarter of its usual instant amount (`pace.slowShare`, 0.25). |
+
+With few players, 5% is quickly reached: a check-in and three posts on a 3× Telegram factor and a
+2× simp day already pass it. So the most active holders hit it daily. Live season data on 2026-12-23
+showed two holder wallets and one community wallet sitting exactly on their caps.
+
+What still limits payouts:
+
+- A pool can never pay out more than its day's allowance. Only when that is used up does an action
+  pay 1 point (its receipt), and its full weight still counts at the season's end.
+- The season budgets, the splits between pools and the posting limits are unchanged.
+
+This reverses part of the 2026-11-27 rule that no wallet may take more than 5% of a day. To bring it
+back, make `instantFor` in `src/lib/points/pace.ts` look at the wallet's own total again. Tests:
+`src/lib/points/__tests__/pace.test.ts`.

@@ -78,7 +78,7 @@ export const wagmiConfig = createConfig({
               qrModalOptions: {
                 themeMode: "dark",
                 themeVariables: {
-                  "--wcm-font-family": "var(--font-inter), system-ui, sans-serif",
+                  "--wcm-font-family": "var(--font-body), system-ui, sans-serif",
                   "--wcm-accent-color": "#6E54FF",
                   "--wcm-z-index": "1000",
                   "--wcm-container-border-radius": "8px",

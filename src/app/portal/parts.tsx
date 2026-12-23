@@ -149,10 +149,10 @@ export function Mast({ info }: { info?: SeasonInfo }) {
   return (
     <header className={s.mast}>
       <div>
-        <p className="t-eyebrow">The points desk</p>
+        <p className="t-eyebrow">Season rewards</p>
         <h1 className={s.mastTitle}>SIMP Points</h1>
         <p className={s.mastLead}>
-          Check in, post on X and share alpha. Every move earns points, and each season pays out half of what’s left.
+          Check in, post on X and share alpha. Each one earns points, and each season pays out half of what’s left.
         </p>
       </div>
       <div className={s.clock}>
@@ -188,7 +188,7 @@ export function SignInCard({
           Earn points every day
         </h2>
         <p className={s.signinLead}>
-          Three quick things a day: <b>check in</b>, <b>post on X</b> and <b>share alpha</b>. Each one earns points
+          Three ways to earn: <b>check in</b>, <b>post on X</b> and <b>share alpha</b>. Each one earns points
           right away, plus a share of the day’s pot.
         </p>
         <p className={s.who}>
@@ -196,7 +196,7 @@ export function SignInCard({
           <span>{WHO_CAN_EARN}</span>
         </p>
         <WhatCounts />
-        {closed && <p className={s.signinNote}>Season 1 hasn’t started yet. Sign in now and you’re ready when it opens.</p>}
+        {closed && <p className={s.signinNote}>Season 1 hasn’t started yet. Sign in now to be ready when it opens.</p>}
       </div>
       <div className={s.signinAct}>
         <button
@@ -213,7 +213,7 @@ export function SignInCard({
           <>
             <p className={s.signinNote}>One free signature proves the wallet is yours. No transaction, and it can’t move anything.</p>
             <Link className={s.textBtn} href="/join">
-              Or use the self-transaction check
+              Or verify with a 0 MON transaction to yourself
             </Link>
           </>
         ) : (
@@ -332,12 +332,12 @@ export function TodayBoard({
   const step = useUnlockStep(me);
   const [paidNow, setPaidNow] = useState<number | null>(null);
   const checkin = useMutation({
-    mutationFn: () => post<{ amount: number; streak: number; balance: number; simpDay?: number }>("/api/points/checkin", {}),
+    mutationFn: () => post<{ amount: number; streak: number; balance: number; simpDay?: number; bonus?: number }>("/api/points/checkin", {}),
     onSuccess: (d) => {
       setPaidNow(d.amount);
       toast.ok(
         `+${fmt(d.amount)} points now`,
-        `${d.streak > 1 ? `Day ${d.streak}.` : "Streak started."}${(d.simpDay ?? 1) > 1 ? ` Simp day: it counted ${d.simpDay}×.` : ""} Your share of today’s pot lands at ${potAt(Date.now())}.`,
+        `${d.streak > 1 ? `Day ${d.streak}.` : "Streak started."}${(d.bonus ?? 1) > 1 ? ` Holder bonus: it counted ${d.bonus}×.` : (d.simpDay ?? 1) > 1 ? ` Simp day: it counted ${d.simpDay}×.` : ""} Your share of today’s pot lands at ${potAt(Date.now())}.`,
       );
       qc.invalidateQueries({ queryKey: ["points"] });
     },
@@ -363,6 +363,7 @@ export function TodayBoard({
   // check-in
   const c = me.checkin;
   const streak = c.streak;
+  const holder2x = c.holderBonus ?? 1;
   const checkedIn = c.checkedInToday;
   const holes = Math.min(streak, MAX_STREAK_DAYS);
   const checkState: QuestState = notYet || notIn ? "locked" : checkedIn ? "done" : "todo";
@@ -370,10 +371,10 @@ export function TodayBoard({
   const checkReward =
     checkState === "done"
       ? paidNow !== null
-        ? `+${fmt(paidNow)} pts paid`
+        ? `+${fmt(paidNow)} points paid`
         : "Checked in today"
       : t?.checkinNow != null
-        ? `+${fmt(t.checkinNow)} pts now`
+        ? `+${fmt(t.checkinNow)} points now`
         : `${sharesLabel(checkState === "todo" ? c.nextReward : checkinReward(Math.max(1, season), 1))} in the pot`;
   const yesterday = t?.yesterdayShare ? ` Yesterday you got +${fmt(t.yesterdayShare)}.` : "";
   const checkNote =
@@ -489,6 +490,11 @@ export function TodayBoard({
                 {streak >= MAX_STREAK_DAYS ? " · 2× shares" : ` · +10% shares a day, 2× on day ${MAX_STREAK_DAYS}`}
               </span>
             </div>
+            {holder2x > 1 && !out && (
+              <p className={s.simpHint}>
+                <b>Holder {holder2x}×:</b> {checkState === "done" ? "counted in today’s check-in." : "added when you check in, every day."}
+              </p>
+            )}
             {checkState === "done" && (
               <span className={s.stamp} data-fresh={paidNow !== null} aria-hidden>
                 <small>paid</small>
@@ -515,9 +521,9 @@ export function TodayBoard({
               reason={!ready ? "Verify your X handle first" : undefined}
               note={
                 sp.state === "approved"
-                  ? "You’re in the split. Nothing else to do."
+                  ? "Your share is claimed. Nothing else to do."
                   : sp.state === "pending"
-                    ? "Yours is in review."
+                    ? "Your post is in review."
                     : claimState === "done"
                       ? "No tries left."
                       : `Post on X about next season to claim your share${now !== null ? `: ${countdown(sp.windowEnd - now)} left` : ""}.`
@@ -539,8 +545,8 @@ export function TodayBoard({
           <Quest
             id="post"
             name="Post on X"
-            meta={postKind === "x_post" ? "Post about Simp Cult" : "Say simp on X"}
-            reward={t ? `+${fmt(t.postNow)} pts now` : `${sharesLabel(postWeight)} per post`}
+            meta={postKind === "x_post" ? "Post about Simp Cult" : "Post “simp” on X"}
+            reward={t ? `+${fmt(t.postNow)} points now` : `${sharesLabel(postWeight)} per post`}
             state={postState}
             reason={postReason}
             note={
@@ -549,7 +555,7 @@ export function TodayBoard({
                 : postState === "done"
                   ? `That’s today’s ${postKind === "x_post" ? POINTS_CONFIG.rewards.xPost.dailyCap : POINTS_CONFIG.rewards.simpPost.dailyCap}. ${back}`
                   : !ready && !notYet && !notIn
-                    ? "One-time, 3 steps. Then posts pay on the spot."
+                    ? "One-time setup in 3 steps. After that, posts pay on the spot."
                     : undefined
             }
             action={
@@ -575,13 +581,13 @@ export function TodayBoard({
           <Quest
             id="alpha"
             name="Share alpha"
-            meta="Reviewed by a person"
+            meta="Reviewed by the team"
             reward={`Up to ${sharesLabel(scaledReward(POINTS_CONFIG.rewards.alpha.max, Math.max(1, season)))}`}
             state={alphaState}
             reason={notYet ?? notIn ?? (!alphaAllowed ? HOLDERS_ONLY : undefined)}
             note={
               alphaState === "todo"
-                ? `Found, built or made something the cult should see? Points land once it’s approved.${inReview ? ` ${inReview} in review.` : ""}`
+                ? `Share something useful you found, built or made. Points arrive once it’s approved.${inReview ? ` ${inReview} in review.` : ""}`
                 : alphaState === "done"
                   ? `That’s today’s ${POINTS_CONFIG.rewards.alpha.dailyCap}. ${back}`
                   : undefined
@@ -778,10 +784,10 @@ function UnlockX({ me, step }: { me: Me; step: 1 | 2 | 3 }) {
               autoComplete="off"
             />
             <button className="btn btn-monad" disabled={!url.trim() || verify.isPending} aria-busy={verify.isPending}>
-              {verify.isPending ? <Spin /> : null} {verify.isPending ? "Reading X…" : "Verify"}
+              {verify.isPending ? <Spin /> : null} {verify.isPending ? "Checking your post…" : "Verify"}
             </button>
           </div>
-          <span className={s.slipHint}>The machine reads it on X, then locks @{x.handle} to this wallet.</span>
+          <span className={s.slipHint}>We check the post on X, then locks @{x.handle} to this wallet.</span>
           <Refusal error={verify.error} />
           <button type="button" className={s.inkBtn} onClick={() => setCodePosted(x.handle, false)}>
             Back to the code
@@ -938,7 +944,7 @@ function PostSlip({
   const ready = eligible && me.profile.ready && left > 0;
   const maxAge = kind === "x_post" ? r.xPost.maxAgeDays : r.simpPost.maxAgeDays;
   const pays = me.today
-    ? `+${fmt(me.today.postNow)} pts now, plus your share of today’s pot`
+    ? `+${fmt(me.today.postNow)} points now, plus your share of today’s pot`
     : `${sharesLabel(scaledReward(kind === "x_post" ? r.xPost.reward : r.simpPost.reward, Math.max(1, seasonAt())))} in today’s pot`;
   const back = now !== null ? `Back at ${localTime(nextUtcMidnight(now))}.` : "Back after 00:00 UTC.";
 
@@ -1008,7 +1014,7 @@ function PostSlip({
           disabled={!ready || !url.trim() || m.isPending}
           aria-busy={m.isPending}
         >
-          {m.isPending ? <Spin /> : null} {m.isPending ? "Reading X…" : "Submit link"}
+          {m.isPending ? <Spin /> : null} {m.isPending ? "Checking your post…" : "Submit link"}
         </button>
       </div>
     </form>
@@ -1055,7 +1061,7 @@ function AlphaSlip({ me, onDone }: { me: Me; onDone: (s: Submission) => void }) 
       }}
     >
       <p className={s.slipBlurb}>
-        Found something the cult should know? Built a tool, made art, ran a space? Send it with proof. A person reads every
+        Found something useful, built a tool, made art or hosted a Space? Send it with proof. A person reads every
         one, and good alpha earns up to {sharesLabel(scaledReward(POINTS_CONFIG.rewards.alpha.max, Math.max(1, seasonAt())))} in
         that day’s pot.
       </p>
@@ -1139,7 +1145,7 @@ function PrintedReceipt({ sub }: { sub: Submission }) {
           ? sub.kind === "season_post"
             ? "X confirmed it. You’re in the season-end bonus split."
             : "X confirmed it. That’s the part paid now; your share of today’s pot lands at 00:00 UTC."
-          : "A person reads alpha. Points land once it’s approved."}
+          : "The team reviews alpha. Points arrive once it’s approved."}
         {paid && sub.simpDayStarted
           ? ` Simp day on: everything you earn until 00:00 UTC counts ${sub.simpDay ?? SIMP_X}×, this post included.`
           : paid && (sub.simpDay ?? 1) > 1
@@ -1409,25 +1415,25 @@ export function Standing({ me, info }: { me: Me; info?: SeasonInfo }) {
             {CATEGORY_SHORT[me.category]}
             {me.holder ? ` · ${me.nfts} Simp${me.nfts === 1 ? "" : "s"} held` : ""}
             {me.category === "partner" && me.partnerHoldings?.length ? ` · holds ${me.partnerHoldings.join(", ")}` : ""}
-            {me.categories.holder && me.categories.card ? ". Your card also opens “Say simp on X” in the 9% pool." : ""}
+            {me.categories.holder && me.categories.card ? ". Your card also opens “Post “simp” on X” in the 9% pool." : ""}
           </p>
         </div>
         <div>
           <div className={s.standK}>This season</div>
-          <div className={s.engravedV}>{fmt(me.rank.points)} pts earned</div>
+          <div className={s.engravedV}>{fmt(me.rank.points)} points earned</div>
           <p className={s.standNote}>{me.rank.rank ? `Rank #${me.rank.rank} on the leaderboard.` : "Not ranked yet."}</p>
         </div>
         {me.today && (
           <div>
             <div className={s.standK}>Today’s pot (paid at midnight UTC)</div>
-            <div className={s.engravedV}>{fmt(me.today.allowance)} pts</div>
+            <div className={s.engravedV}>{fmt(me.today.allowance)} points</div>
             <p className={s.standNote}>
               Shared by {fmt(me.today.participants)} simp{me.today.participants === 1 ? "" : "s"} so far.{" "}
               {me.today.mine.units === 0
                 ? "Check in or post to get a share."
                 : me.today.mine.roomLeft === 0
                   ? // at the cap the close adds nothing more, so no "~0" share line
-                    "You’ve hit today’s limit. More activity still counts toward your season-end bonus."
+                    "You’ve already had your full slice of today’s pot. Check-ins and posts still pay on the spot."
                   : `Your share so far: about ${fmt(me.today.mine.provisional)}, paid at ${potAt(now)}.`}
               {me.today.yesterdayShare ? ` Yesterday you got +${fmt(me.today.yesterdayShare)}.` : ""}
             </p>
@@ -1468,7 +1474,7 @@ export function Standing({ me, info }: { me: Me; info?: SeasonInfo }) {
         <div>
           <div className={s.standK}>Welcome bonus</div>
           <div className={s.engravedV}>
-            {wl.status === "granted" ? `+${fmt(wl.amount)} paid` : wl.status === "pending" ? `${fmt(wl.amount)} pts` : "—"}
+            {wl.status === "granted" ? `+${fmt(wl.amount)} paid` : wl.status === "pending" ? `${fmt(wl.amount)} points` : "—"}
           </div>
           <p className={s.standNote}>
             {wl.status === "granted"
@@ -1529,8 +1535,8 @@ export function ReceiptRoll({ me }: { me: Me }) {
   return (
     <section className={cx(s.paper, s.roll)} aria-label="Your history">
       <div className={s.rollHead}>
-        <strong>simp machine</strong>
-        points desk · {short(me.address)}
+        <strong>Simp Machine</strong>
+        SIMP Points · {short(me.address)}
       </div>
       <div className={s.rollSwitch} role="tablist" aria-label="History view">
         {views.map((v) => (
@@ -1553,11 +1559,11 @@ export function ReceiptRoll({ me }: { me: Me }) {
       <div role="tabpanel" id="roll-panel" aria-labelledby={`roll-${view}`} tabIndex={0}>
         {view === "ledger" ? (
           ledger.isLoading ? (
-            <p className={s.empty}>Printing…</p>
+            <p className={s.empty}>Loading…</p>
           ) : ledger.error ? (
-            <p className={s.empty}>Couldn’t load your history. Reload in a moment.</p>
+            <p className={s.empty}>We couldn’t load your history. Reload the page to try again.</p>
           ) : rows.length === 0 ? (
-            <p className={s.empty}>Nothing yet. Checking in is the easiest first line.</p>
+            <p className={s.empty}>Nothing yet. Check in to earn your first points.</p>
           ) : (
             <ul className={s.lines}>
               {rows.slice(0, shown).map((e) => (
@@ -1735,14 +1741,14 @@ export function SeasonMachine({ info, warming }: { info?: SeasonInfo; warming?: 
     <div>
       <div className={s.panelHead}>
         <span className={s.foldSub}>Season {n}</span>
-        <span className="t-label">{info ? `${fmt(info.simps)} simps earning` : warming ? "Warming up" : "—"}</span>
+        <span className="t-label">{info ? `${fmt(info.simps)} simps earning${info.activeWeek ? ` · ${fmt(info.activeWeek)} active this week` : ""}` : warming ? "Warming up" : "—"}</span>
       </div>
       <div className={s.dialWrap}>
         <Dial progress={progress} />
         <div className={s.dialLabel}>{seasonDayLabel(info, now)}</div>
       </div>
       <div className={s.onTable}>
-        <span className="t-eyebrow">On the table this season</span>
+        <span className="t-eyebrow">Points available this season</span>
         <span className={s.onTableNum}>{fmt(total)}</span>
       </div>
       <ul className={s.rack}>
@@ -1785,7 +1791,7 @@ export function SeasonMachine({ info, warming }: { info?: SeasonInfo; warming?: 
         })}
       </ul>
       <div className={s.next}>
-        <span>Next season: half.</span>
+        <span>Next season pays half.</span>
         <b>{fmt(nextTotal)}</b>
       </div>
     </div>
@@ -1827,7 +1833,7 @@ function WeekPanel({ mine, warming }: { mine?: string; warming?: boolean }) {
   const wk = useQuery({
     queryKey: ["points", "leaderboard", "week"],
     queryFn: () => api<WeekBoard>("/api/points/leaderboard?board=week"),
-    refetchInterval: 60_000,
+    refetchInterval: 300_000,
     retry: retryPolicy,
     enabled: !warming,
   });
@@ -1844,7 +1850,7 @@ function WeekPanel({ mine, warming }: { mine?: string; warming?: boolean }) {
     : wk.isLoading
       ? "Loading the week…"
       : wk.error
-        ? "Couldn’t load the week. It’ll be back."
+        ? "We couldn’t load this week’s board. Please try again shortly."
         : !d?.rows.length
           ? "No games played this week yet. Win the most to take #1."
           : null;
@@ -1910,8 +1916,8 @@ export function Board({
   const isWeek = board === "week";
   const lb = useQuery({
     queryKey: ["points", "leaderboard", board],
-    queryFn: () => api<{ season: number; rows: LeaderRow[] }>(`/api/points/leaderboard?board=${board}`),
-    refetchInterval: 60_000,
+    queryFn: () => api<{ season: number; rows: LeaderRow[]; copyAt?: number }>(`/api/points/leaderboard?board=${board}`),
+    refetchInterval: 300_000,
     retry: retryPolicy,
     enabled: !warming && !isWeek,
   });
@@ -1928,11 +1934,11 @@ export function Board({
     : lb.isLoading
       ? "Loading the board…"
       : lb.error
-        ? "Couldn’t load the board. It’ll be back."
+        ? "We couldn’t load the leaderboard. Please try again shortly."
         : rows.length === 0
           ? board === "games"
-            ? "Nobody on this board yet. Earn or win to take #1."
-            : "Nobody on the board yet. The first simp to earn takes #1."
+            ? "No one is ranked yet. Earn or win points to take first place."
+            : "No one is ranked yet. The first to earn points takes first place."
           : null;
   /** small "games +1,200" note beside a row (only when games moved it) */
   const gamesNote = (g: number | undefined) =>
@@ -1949,6 +1955,7 @@ export function Board({
         <span className={s.foldSub}>Top simps</span>
         <span className="t-label">Season {lb.data?.season ?? Math.max(1, seasonAt())}</span>
       </div>
+      <CopyNote at={isWeek ? undefined : lb.data?.copyAt} />
       <div className={s.boardSwitch} role="tablist" aria-label="Which board">
         {boards.map((b) => (
           <button
@@ -2013,14 +2020,14 @@ export function Board({
                 <li className={s.boardInvite}>
                   <button type="button" className={s.boardInviteBtn} onClick={onSignIn}>
                     <span className={s.boardRank}>{rows.length + 1}</span>
-                    <span>Your name here · sign in</span>
+                    <span>Sign in to join the leaderboard</span>
                   </button>
                 </li>
               )}
             </ol>
             <p className={s.boardFoot}>
               {board === "season"
-                ? "Ranked by points earned this season. That’s what your season-end share is worked out from; game wins and losses show beside it."
+                ? "Ranked by points earned this season. Your season-end share is based on this number; game wins and losses are shown beside it."
                 : "Season points plus what you’ve won or lost at the games this season. Game wins are yours to spend, but the season-end share counts earned points only."}
             </p>
           </>
@@ -2054,7 +2061,7 @@ export function Paytable() {
     },
     {
       k: "Share alpha",
-      n: "A person reviews it.",
+      n: "The team reviews it.",
       v: `up to ${sharesLabel(scaledReward(r.alpha.max, n))}`,
     },
     {
@@ -2074,12 +2081,21 @@ export function Paytable() {
     {
       k: "Welcome bonus",
       n: `Once: holders after ${w.holdMinutes} min holding, Monad Card holders and active Monad users right away. Not for list holders.`,
-      v: `${fmt(w.holder)} / ${fmt(w.community)} pts`,
+      v: `${fmt(w.holder)} / ${fmt(w.community)} points`,
     },
+    ...(r.checkin.holderMultiplier > 1
+      ? [
+          {
+            k: "Simp Cult holders",
+            n: "Every daily check-in counts double, added on the check-in itself. A simp day is the same 2×, so the two don’t add up to 4×.",
+            v: `${r.checkin.holderMultiplier}× shares`,
+          },
+        ]
+      : []),
     { k: "Holding", n: "Paid once at season end, split by the days you’ve held each NFT.", v: "21% of the season" },
     {
       k: "Today’s pot (paid at midnight UTC)",
-      n: `Each day’s budget, split by that day’s shares. No wallet gets more than ${CAP_PCT}% of a day’s pot.`,
+      n: `Each day’s budget, split by that day’s shares, up to ${CAP_PCT}% of the pot each. Check-ins and posts pay on the spot either way.`,
       v: `${CAP_PCT}% max each`,
     },
     {
@@ -2087,7 +2103,7 @@ export function Paytable() {
       n: "Claim post (last 48h): posters split it, plus any unspent daily budget.",
       v: "90% of the pool",
     },
-    { k: "The machine", n: "Spend points on the slot.", v: "Play" },
+    { k: "Simp Machine", n: "Spend points on the slot.", v: "Play" },
   ];
   return (
     <section className={cx(s.paper, s.paytable)} aria-label="How points work">
@@ -2099,7 +2115,7 @@ export function Paytable() {
         {rows.map((x) => (
           <li key={x.k} className={s.payRow}>
             <span>
-              {x.k === "The machine" ? (
+              {x.k === "Simp Machine" ? (
                 <Link href="/games/slot" className={s.tapLink}>
                   {x.k}
                 </Link>
@@ -2116,7 +2132,7 @@ export function Paytable() {
       <p className={s.payFine}>
         Each season pays out half of what’s left, and every reward halves with it. In the active and community pools, 10%
         is paid day by day: each day gets an even slice, a little is paid the moment you act, and the rest is split at
-        00:00 UTC among everyone who showed up. No wallet gets more than {CAP_PCT}% of a day’s pot; anything left rolls
+        00:00 UTC among everyone who showed up, up to {CAP_PCT}% of the pot each; anything left rolls
         into the next days, and whatever is still unspent at season end joins the season-end bonus. The other 90% is the
         season-end bonus, split by points earned among wallets that post a claim post in the last 48 hours. Holders split
         the holding pool by the days they’ve held each NFT, if they hold through all 5 surprise checks and have made a
@@ -2128,15 +2144,129 @@ export function Paytable() {
 
 /* ───────────────────────────── states ───────────────────────────── */
 
-export function WarmingUp() {
+type LastSeen = { balance: number; streak: number; at: number };
+const lastKey = (a: string) => `simp:last:${a.toLowerCase()}`;
+/** this browser's own note of the wallet's last balance and streak, to show if the database stops answering */
+export function useLastSeen(address: string | null | undefined, me: Me | undefined): LastSeen | null {
+  useEffect(() => {
+    if (!me) return;
+    try {
+      localStorage.setItem(lastKey(me.address), JSON.stringify({ balance: me.balance, streak: me.checkin.streak, at: Date.now() }));
+    } catch {
+      /* storage blocked: there is just no note to show */
+    }
+  }, [me]);
+  const raw = useSyncExternalStore(
+    () => () => {},
+    () => {
+      try {
+        return address ? localStorage.getItem(lastKey(address)) : null;
+      } catch {
+        return null;
+      }
+    },
+    () => null,
+  );
+  try {
+    return raw ? (JSON.parse(raw) as LastSeen) : null;
+  } catch {
+    return null;
+  }
+}
+
+const asOf = (t: number) => new Date(t).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+function CopyNote({ at }: { at?: number }) {
+  return at ? <p className={s.standNote}>Live numbers are paused. This is the saved copy from {asOf(at)}.</p> : null;
+}
+
+/* ───────────────────────────── your status: bonuses and approvals ───────────────────────────── */
+
+/** What multiplies this wallet's points right now, and where its submissions stand. */
+export function YourStatus({ me }: { me: Me }) {
+  if (me.category === "none") return null;
+  const holder = me.checkin.holderBonus ?? 1;
+  const simp = me.simpDay?.active ? me.simpDay.multiplier : 1;
+  const tg = me.telegram.multiplier;
+  // the next check-in is streak + 1, whether or not today's is done; today's simp day won't reach tomorrow's
+  const c = POINTS_CONFIG.rewards.checkin;
+  const streak = 1 + Math.min(c.maxStreakBonus, me.checkin.streak * c.streakBonusPerDay);
+  const total = Math.max(holder, me.checkin.checkedInToday ? 1 : simp) * tg * streak;
+  const count = (st: Submission["status"]) => me.submissions.filter((x) => x.status === st).length;
+  const last = me.submissions.find((x) => x.status !== "pending");
+  const cell = (k: string, v: string, on: boolean, note: ReactNode) => (
+    <div>
+      <div className={s.standK}>{k}</div>
+      <div className={s.engravedV} data-on={on}>
+        {v}
+      </div>
+      <p className={s.standNote}>{note}</p>
+    </div>
+  );
+  return (
+    <section className={s.velvet} aria-labelledby="status-title">
+      <div className={s.panelHead}>
+        <h2 id="status-title" className={s.panelTitle}>
+          Bonuses and approvals
+        </h2>
+        <span className="t-label">
+          Next check-in counts {mult(Math.round(total * 100) / 100)}
+        </span>
+      </div>
+      <div className={s.standGrid}>
+        {cell(
+          "Holder bonus",
+          holder > 1 ? `${holder}× on` : "Off",
+          holder > 1,
+          holder > 1 ? "Every daily check-in, automatically." : me.holder ? "Back next season: a holding check was missed." : "Hold a Simp Cult NFT and every check-in counts 2×.",
+        )}
+        {cell(
+          "Telegram",
+          tg > 1 ? `${mult(tg)} on` : "Off",
+          tg > 1,
+          tg > 1 ? "Check-ins, posts and alpha." : <>Link it on <Link href="/join">the join page</Link> for up to {mult(me.telegram.bonus)}.</>,
+        )}
+        {me.simpDay?.enabled &&
+          cell(
+            "Simp day",
+            simp > 1 ? `${simp}× on` : "Off",
+            simp > 1,
+            simp > 1 ? "Check-ins, posts and alpha until 00:00 UTC." : `Post “simp” on X today for ${me.simpDay.multiplier}× until 00:00 UTC.`,
+          )}
+        {cell(
+          "Streak",
+          `${me.checkin.streak} day${me.checkin.streak === 1 ? "" : "s"}`,
+          me.checkin.streak > 0,
+          me.checkin.streak >= MAX_STREAK_DAYS ? "Check-ins are at the 2× streak maximum." : `+10% a day on check-ins, up to 2× on day ${MAX_STREAK_DAYS}.`,
+        )}
+        {cell(
+          "Approvals",
+          count("pending") ? `${count("pending")} in review` : "All reviewed",
+          count("pending") > 0,
+          <>
+            {count("approved")} approved, {count("rejected")} declined.
+            {last ? ` Latest: ${KIND_LABEL[last.kind]}, ${last.status === "approved" ? `+${fmt(last.reward ?? 0)}${last.double || (last.simpDay ?? 1) > 1 ? " at 2×" : ""}` : `declined${last.reviewNote ? ` (${last.reviewNote})` : ""}`}.` : ""}
+          </>,
+        )}
+      </div>
+      {holder > 1 && simp > 1 && <p className={s.standNote}>The holder bonus and a simp day are the same 2×, so together they still count 2×.</p>}
+    </section>
+  );
+}
+
+export function WarmingUp({ last }: { last?: LastSeen | null }) {
   return (
     <section className={cx(s.velvet, s.out)} aria-live="polite">
       <p className="t-eyebrow">Notice</p>
-      <p className={s.tube}>The machine is warming up</p>
+      <p className={s.tube}>Points are paused for now</p>
       <p className={s.outText}>
-        The points desk isn’t plugged in yet, so check-ins and posts are closed for a moment. Nothing’s lost and nothing’s
-        late. Come back soon.
+        Our database isn’t answering, so check-ins, posts and games are on hold. Your balance and your
+        streak are saved.
       </p>
+      {last && (
+        <p className={s.outText}>
+          Your last known balance: <b>{fmt(last.balance)} points</b>, {last.streak}-day streak ({asOf(last.at)}).
+        </p>
+      )}
     </section>
   );
 }
@@ -2166,7 +2296,7 @@ export function Printing({ label = "Loading your quests" }: { label?: string }) 
 export function Jammed({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <section className={cx(s.paper, s.slip)} style={{ maxWidth: 560 }} role="alert">
-      <p className={s.admit}>The printer jammed</p>
+      <p className={s.admit}>We couldn’t load your points</p>
       <p className={s.questNote}>{plain(message)}</p>
       <div>
         <button type="button" className="btn btn-ghost btn-on-paper" onClick={onRetry}>

@@ -113,9 +113,9 @@ export function createMoncockWorld(opts: WorldOpts) {
   const sand = sandTextures(opts.constrained ? 256 : 512);
   bag.add(sand.map);
   bag.add(sand.bump);
-  const tx = { feather, body: bag.add(bodyDetail()), eye: bag.add(eyeTexture()), stripes: bag.add(stripeTexture()), band: bag.add(headbandTexture()) };
+  const tx = { feather, body: bag.add(bodyDetail()), eye: bag.add(eyeTexture()), stripes: bag.add(stripeTexture()), band: bag.add(headbandTexture(opts.constrained ? 1 : 2)) };
   tx.stripes.repeat.set(1, 3);
-  const pit = buildPit({ sandMap: sand.map, sandBump: sand.bump, tuft: bag.add(tuftNormal(256)), carpet: bag.add(carpetTexture()), lockup: bag.add(lockupTexture()), pads: bag.add(padTexture()) }, bag, opts);
+  const pit = buildPit({ sandMap: sand.map, sandBump: sand.bump, tuft: bag.add(tuftNormal(256)), carpet: bag.add(carpetTexture()), lockup: bag.add(lockupTexture(opts.constrained ? 1024 : 2048)), pads: bag.add(padTexture(opts.constrained ? 1 : 2)) }, bag, opts);
   group.add(pit.group);
 
   // fighters

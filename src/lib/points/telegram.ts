@@ -67,14 +67,6 @@ export function telegramRuleLive(): boolean {
   return botConfigured();
 }
 
-async function readPref(address: string): Promise<ShowPref | null> {
-  try {
-    return await store().get<ShowPref>(K.tgShow(address));
-  } catch {
-    return null;
-  }
-}
-
 export type Confirmed = { handle: string; at: number; by: string };
 
 async function readConfirmed(address: string): Promise<Confirmed | null> {
@@ -109,13 +101,15 @@ export type TelegramStanding = {
 export async function telegramStanding(address: string): Promise<TelegramStanding> {
   const a = address.toLowerCase();
   const live = telegramRuleLive();
-  const [link, pref, conf, removed] = await Promise.all([
+  const [link, [pref, conf, removed]] = await Promise.all([
     telegramLink(a)
       .then((l) => (l ? { handle: l.handle, method: l.method } : null))
       .catch(() => null),
-    readPref(a),
-    readConfirmed(a),
-    readRemoved(a),
+    // one command for the three; unreadable counts as not set, as in the single reads
+    store()
+      .mget<unknown>([K.tgShow(a), K.tgConfirmed(a), K.tgRemoved(a)])
+      .then((r) => r as [ShowPref | null, Confirmed | null, Removed | null])
+      .catch(() => [null, null, null] as [null, null, null]),
   ]);
   const m = POINTS_CONFIG.telegramMultiplier;
   const confirmed = !!link && !!conf && conf.handle.toLowerCase() === link.handle.toLowerCase();

@@ -6,10 +6,11 @@ import { SPOTS, type Bet } from "../bets";
 import { CLIENT_SEED_RE, randomHex, verifySpin } from "../fair";
 import type { RecentRoulette, RouletteError, RouletteSpinResponse, RouletteState } from "../types";
 import { wheel, type WheelDriver } from "./wheelBridge";
-import { loadMuted, setMuted as persistMuted, sfx, unlock } from "./sound";
+import { leave as leaveSound, loadMuted, setMuted as persistMuted, sfx, unlock } from "./sound";
+import { celebrate, endCelebration, isBigWin } from "../../shared/bigWinRule";
 import { toast } from "@/components/Toast";
-import { GUEST_TRIAL, guestCanPlay, guestPhase, guestStore } from "../../shared/guest";
-import { lockGuestAfter, useGuestLock, useGuestSession, useSignedInAs } from "../../shared/useGuest";
+import { GUEST_TRIAL, guestCanPlay, guestPhase, guestStoreOf } from "../../shared/guest";
+import { endGuestTryAfter, useGuestLock, useGuestSession, useSignedInAs } from "../../shared/useGuest";
 import { guestRoulette } from "./guestRoulette";
 
 /**
@@ -36,16 +37,21 @@ const RETRY_DELAY_MS = 700;
 const LAND_TIMEOUT_MS = 16000; // a driver that never resolves (stage torn down mid-spin) can't hold a spin hostage
 const BREAK_NUDGE_EVERY = 8;
 const CHIP_KEY = "simp-roulette-chip";
+/**
+ * After a spin the chips stay on the felt this long (the winning ones are marked), then the croupier
+ * sweeps them all: every round starts on an empty table. "Rebet" puts the last bets back.
+ */
+export const SWEEP_MS = { lose: 1_900, win: 2_800 } as const;
 
 type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; err: RouletteError };
 
 const LINES = {
-  idle: "place your bets.",
-  empty: "chips on the felt, then spin. the lines between numbers take splits and corners.",
-  emptyTouch: "tap the felt to bet. hold a number for splits and corners.",
-  spinning: "no more bets.",
-  loss: ["aw dangit. the house keeps it.", "not this time. the wheel turns again.", "the ball didn’t simp back."],
-  breather: ["aw dangit, again. maybe say gsimp and come back tomorrow?", "the wheel will be here tomorrow. so will we."],
+  idle: "Place your bets.",
+  empty: "Place your chips, then spin. The lines between numbers take splits and corners.",
+  emptyTouch: "Tap the felt to bet. Hold a number for splits and corners.",
+  spinning: "No more bets.",
+  loss: ["The house takes it.", "Not this time. The wheel turns again.", "No winning chips this spin."],
+  breather: ["Taking a break is always a good move.", "The wheel will still be here tomorrow."],
 } as const;
 
 export const fmt = (n: number) => n.toLocaleString("en-US");
@@ -67,9 +73,9 @@ async function api<T>(url: string, init?: RequestInit): Promise<ApiResult<T>> {
     });
     const data = await r.json().catch(() => ({}));
     if (r.ok) return { ok: true, data: data as T };
-    return { ok: false, status: r.status, err: { code: "server", error: "something went wrong", ...(data as object) } as RouletteError };
+    return { ok: false, status: r.status, err: { code: "server", error: "Something went wrong. Try again in a moment.", ...(data as object) } as RouletteError };
   } catch {
-    return { ok: false, status: 0, err: { code: "server", error: "you look offline. check your connection." } };
+    return { ok: false, status: 0, err: { code: "server", error: "You seem to be offline. Check your connection and try again." } };
   }
 }
 
@@ -145,21 +151,26 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
   const [lastSpin, setLastSpin] = useState<RouletteSpinResponse | null>(null);
   const [verification, setVerification] = useState<Verification>("none");
   const [notice, setNotice] = useState<string | null>(null);
+  /** "take back" mode: a tap on a spot lifts its chips instead of adding one (touch has no right click) */
+  const [removing, setRemoving] = useState(false);
+  /** the last round's chips are still on the felt, waiting for the sweep: they are not a bet */
+  const [spent, setSpent] = useState(false);
+  const sweepTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   /**
    * Guest mode (games/shared/guest.ts): the server says signed out and a guest try is started, so
-   * the table runs here (./guestRoulette) for pretend points; nothing is sent. One spin: the try
-   * locks once its result has been on screen (`guestShowing` until then).
+   * the table runs here (./guestRoulette) for pretend points; nothing is sent. Each try is one
+   * spin, over once its result has been on screen (`guestShowing` until then).
    */
-  const guest = useGuestSession();
-  const guestApi = useMemo(() => guestRoulette(guestStore), []);
+  const guest = useGuestSession("roulette");
+  const guestApi = useMemo(() => guestRoulette(guestStoreOf("roulette")), []);
   const guestRef = useRef(false);
   const [guestMode, setGuestMode] = useState(false);
   const [guestShowing, setGuestShowing] = useState(false);
   const guestUnlock = useRef<(() => void) | null>(null);
-  useGuestLock(guest, guestShowing);
+  useGuestLock("roulette", guest, guestShowing);
   useEffect(() => () => guestUnlock.current?.(), []);
-  /** a guest whose one spin has been played: the felt takes no more chips */
+  /** a guest between tries (the last result is still up) or out of them: the felt takes no chips */
   const guestDone = guestMode && guestPhase(guest) !== "ready";
 
   const pick = (set: readonly string[]) => set[lineTurn.current++ % set.length];
@@ -186,7 +197,7 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
       alive.current = false;
       mq.removeEventListener("change", onMq);
       countCancel.current?.();
-      sfx.roll(0);
+      leaveSound();
     };
   }, []);
 
@@ -254,10 +265,25 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
   }, [stageReady, stageDriver, flatDriver, lastPocket]);
 
   // ── the layout ─────────────────────────────────────────────────────────────
-  const total = useMemo(() => layoutTotal(layout), [layout]);
+  const total = useMemo(() => (spent ? 0 : layoutTotal(layout)), [layout, spent]);
   const locked = phase === "spinning";
 
-  /** leaving the result view: the marks go, the chips stay */
+  /** the last round's chips leave the felt (they were settled by that spin: none of them is a bet now) */
+  const sweep = useCallback(() => {
+    if (sweepTimer.current) clearTimeout(sweepTimer.current);
+    sweepTimer.current = null;
+    setSpent(false);
+    setLayout({});
+    setHistory([]);
+  }, []);
+  useEffect(
+    () => () => {
+      if (sweepTimer.current) clearTimeout(sweepTimer.current);
+    },
+    [],
+  );
+
+  /** leaving the result view: the marks go */
   const clearResult = useCallback(() => {
     if (phase !== "result") return;
     setPhase("betting");
@@ -265,8 +291,11 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     driverNow().highlight(null, false);
   }, [phase, driverNow]);
 
+  /** the bets on the felt now (the last round's chips, still waiting for the sweep, are not) */
+  const felt: Layout = spent ? {} : layout;
   const commit = (next: Layout) => {
-    setHistory((h) => [...h.slice(-49), layout]);
+    if (spent) sweep();
+    setHistory((h) => (spent ? [{}] : [...h.slice(-49), layout]));
     setLayout(next);
     setNotice(null);
     clearResult();
@@ -275,35 +304,42 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
   const place = (spot: string) => {
     if (locked || !SPOTS.has(spot)) return;
     if (guestDone) {
-      setNotice("your guest try is used. sign in to keep playing.");
+      setNotice(guestPhase(guest) === "locked" ? "You’ve used your free tries here. Sign in to keep playing." : "One moment: your last result is still up.");
       return;
     }
     unlock();
     const room = MAX_TOTAL - total;
     if (room <= 0) {
-      setNotice(`the table maximum is ${fmt(MAX_TOTAL)} points a spin.`);
+      setNotice(`The table maximum is ${fmt(MAX_TOTAL)} points a spin.`);
       sfx.error();
       return;
     }
     const add = Math.min(chip, room);
     if (add < chip && add < 10) {
-      setNotice(`the table maximum is ${fmt(MAX_TOTAL)} points a spin.`);
+      setNotice(`The table maximum is ${fmt(MAX_TOTAL)} points a spin.`);
       sfx.error();
       return;
     }
     if (status === "ready" && total + add > serverBalance) {
-      setNotice("not enough points for another chip.");
+      setNotice("Not enough points for another chip.");
       sfx.error();
       return;
     }
     sfx.chip();
-    commit({ ...layout, [spot]: (layout[spot] ?? 0) + add });
-    if (add < chip) setNotice(`only ${fmt(add)} fit under the ${fmt(MAX_TOTAL)} table maximum.`);
+    commit({ ...felt, [spot]: (felt[spot] ?? 0) + add });
+    if (add < chip) setNotice(`Only ${fmt(add)} fit under the ${fmt(MAX_TOTAL)} table maximum.`);
   };
 
-  /** take one chip's worth back off a spot (right click, Delete) */
+  /** take one chip's worth back off a spot (right click, Delete, or a tap in "take back" mode) */
   const remove = (spot: string) => {
-    if (locked || !layout[spot]) return;
+    if (locked) return;
+    if (spent) {
+      // the last round's chips: gone at a touch, no waiting for the sweep
+      sweep();
+      sfx.remove();
+      return;
+    }
+    if (!layout[spot]) return;
     const left = layout[spot] - chip;
     const next = { ...layout };
     if (left >= 10) next[spot] = left;
@@ -312,8 +348,11 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     commit(next);
   };
 
+  /** a tap or click on a spot: a chip down, or its chips back in "take back" mode */
+  const tap = (spot: string) => (removing ? remove(spot) : place(spot));
+
   const undo = () => {
-    if (locked || history.length === 0) return;
+    if (locked || spent || history.length === 0) return;
     setLayout(history[history.length - 1]);
     setHistory((h) => h.slice(0, -1));
     setNotice(null);
@@ -322,7 +361,14 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
   };
 
   const clear = () => {
-    if (locked || total === 0) return;
+    if (locked) return;
+    setRemoving(false);
+    if (spent) {
+      sweep();
+      sfx.remove();
+      return;
+    }
+    if (total === 0) return;
     commit({});
     sfx.remove();
   };
@@ -331,17 +377,18 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     if (locked || !lastLayout || guestDone) return;
     const t = layoutTotal(lastLayout);
     if (status === "ready" && t > serverBalance) {
-      setNotice("not enough points to repeat the last spin.");
+      setNotice("Not enough points to repeat the last spin.");
       return;
     }
+    setRemoving(false);
     sfx.chip();
     commit({ ...lastLayout });
   };
 
   const double = () => {
     if (locked || total === 0 || guestDone) return;
-    if (total * 2 > MAX_TOTAL) return setNotice(`doubled, that’s over the ${fmt(MAX_TOTAL)} table maximum.`);
-    if (status === "ready" && total * 2 > serverBalance) return setNotice("not enough points to double.");
+    if (total * 2 > MAX_TOTAL) return setNotice(`Doubled, that’s over the ${fmt(MAX_TOTAL)} table maximum.`);
+    if (status === "ready" && total * 2 > serverBalance) return setNotice("Not enough points to double.");
     sfx.chip();
     commit(Object.fromEntries(Object.entries(layout).map(([k, v]) => [k, v * 2])));
   };
@@ -391,29 +438,48 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
 
   const seedValid = CLIENT_SEED_RE.test(clientSeed);
   const canAfford = total <= serverBalance;
-  const canSpin = status === "ready" && !!hash && total >= MIN_TOTAL && total <= MAX_TOTAL && canAfford && seedValid && phase !== "spinning" && !guestDone;
+  const canSpinWith = (t: number) => status === "ready" && !!hash && t >= MIN_TOTAL && t <= MAX_TOTAL && t <= serverBalance && seedValid && phase !== "spinning" && !guestDone;
+  const canSpin = canSpinWith(total);
+  /** "spin again": the last round's bets, put back and spun in one press */
+  const lastTotal = lastLayout ? layoutTotal(lastLayout) : 0;
+  const canSpinAgain = canSpinWith(lastTotal);
 
   // ── the spin ──────────────────────────────────────────────────────────────
-  const spin = async () => {
-    if (busy.current || !canSpin || !hash) return;
-    // a guest: storage as it is now (another tab or page may have used the try)
-    if (guestRef.current && guestPhase(guestStore.get()) !== "ready") return;
+  /** `again`: these bets (the last round's) instead of the ones on the felt */
+  const spin = async (again?: Layout) => {
+    const spunLayout = { ...(again ?? felt) };
+    const stake = layoutTotal(spunLayout);
+    if (busy.current || !canSpinWith(stake) || !hash) return;
+    // a guest: storage as it is now
+    if (guestRef.current && guestPhase(guestStoreOf("roulette").get()) !== "ready") return;
     busy.current = true;
     if (guestRef.current) setGuestShowing(true);
-    /** a guest's spin has had its result on screen: lock the try (after the hold) */
+    /** a guest's spin has had its result on screen (after the hold): on to the next try, or the locked card */
     const guestAfter = (ms: number) => {
       if (!guestRef.current) return;
       guestUnlock.current?.();
-      guestUnlock.current = lockGuestAfter(ms + GUEST_TRIAL.resultHoldMs, () => {
-        if (alive.current) setGuestShowing(false);
+      guestUnlock.current = endGuestTryAfter("roulette", ms + GUEST_TRIAL.resultHoldMs, (s) => {
+        if (!alive.current) return;
+        setGuestShowing(false);
+        // the next try starts with the full pretend points
+        if (s && guestPhase(s) === "ready") {
+          setBalance(s.balance);
+          setServerBalance(s.balance);
+        }
       });
     };
     unlock();
+    endCelebration();
     countCancel.current?.();
-    const spunLayout = { ...layout };
     const bets = toBets(spunLayout);
-    const stake = total;
+    if (sweepTimer.current) clearTimeout(sweepTimer.current);
+    sweepTimer.current = null;
+    setSpent(false);
+    setLayout(spunLayout);
     setPhase("spinning");
+    setRemoving(false);
+    // an undo after the spin must never bring back chips from before it
+    setHistory([]);
     setResult(null);
     setBanner(null);
     setNotice(null);
@@ -443,6 +509,7 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
 
     if (!r.ok) {
       d.focus("bet");
+      sfx.stop();
       sfx.error();
       setBalance(before);
       setPhase("betting");
@@ -450,10 +517,10 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
       setGuestShowing(false);
       if (r.status === 401) setStatus("signedOut");
       else void loadState();
-      if (r.err.code === "insufficient") setSay("out of points. the table will wait. so will we.");
+      if (r.err.code === "insufficient") setSay("Not enough points for this spin. Remove some chips or earn more in the portal.");
       else {
         setSay(LINES.idle);
-        toast.bad("that spin didn’t go through", r.err.error);
+        toast.bad("That spin didn’t go through", r.err.error);
       }
       return;
     }
@@ -467,6 +534,7 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
 
     // a driver that throws or never settles (a stage torn down mid-spin) must not hold the table:
     // the result shows anyway, on time
+    sfx.flight(d === flatDriver.current ? "flat" : "3d", reduceMotion);
     await settleWithin(
       (async () => d.land(res.pocket, { short: reduceMotion }))().catch((e) => console.error("[roulette] land failed", e)),
       LAND_TIMEOUT_MS,
@@ -512,6 +580,10 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     for (const b of res.results) if (b.win > 0) won[b.spot] = b.win;
     setResult({ spinId: res.spinId, pocket: res.pocket, totalWin: res.totalWin, total: res.total, won });
     setPhase("result");
+    // this round is settled: its chips show the result for a moment, then the felt is cleared
+    setSpent(true);
+    if (sweepTimer.current) clearTimeout(sweepTimer.current);
+    sweepTimer.current = setTimeout(sweep, res.totalWin > 0 ? SWEEP_MS.win : SWEEP_MS.lose);
     busy.current = false;
     if (process.env.NODE_ENV !== "production") {
       // dev: where a spin's time goes (request, flight, result), for the perf runs
@@ -519,10 +591,10 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
       ((w.__roulette ??= {}).spinLog ??= []).push({ request: Math.round(tResponse - t0), flight: Math.round(tLanded - tResponse), total: Math.round(performance.now() - t0) });
     }
     d.highlight(res.pocket, res.totalWin > 0);
-    if (res.creditPending) toast.warn("win logged", "your points are queued and will land shortly.");
+    if (res.creditPending) toast.warn("Win recorded", "Your points are queued and will arrive shortly.");
 
     const color = colorOf(res.pocket);
-    const call = res.pocket === 0 ? "zero, green." : `${res.pocket}, ${color}.`;
+    const call = res.pocket === 0 ? "Zero, green." : `${res.pocket}, ${color}.`;
     const settleBalance = () => {
       if (alive.current && res.balance !== null) setBalance(res.balance);
     };
@@ -540,14 +612,19 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
       return;
     }
     lossStreak.current = 0;
-    const big = res.totalWin >= res.total * 8;
-    setSay(`${call} the table pays ${fmt(res.totalWin)}.`);
+    const big = isBigWin(res.total, res.totalWin);
+    setSay(`${call} The table pays ${fmt(res.totalWin)}.`);
     sfx.win(big);
+    celebrate(res.total, res.totalWin);
     if (big) setBanner({ amount: res.totalWin, key: Date.now() });
     const ms = reduceMotion ? 0 : big ? 1800 : 700;
     countUp(res.totalWin, ms, settleBalance);
     if (big) setTimeout(() => alive.current && setBanner((b) => (b && b.amount === res.totalWin ? null : b)), ms + 1600);
     guestAfter(ms + (big ? 1600 : 0));
+  };
+
+  const spinAgain = async () => {
+    if (lastLayout) await spin(lastLayout);
   };
 
   const spinRef = useRef(spin);
@@ -581,14 +658,22 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     lastSpin,
     verification,
     canSpin,
+    canSpinAgain,
+    lastTotal,
     canAfford,
     winId,
     stageReady,
     // actions
     spin,
+    spinAgain,
     spinRef,
     place,
     remove,
+    tap,
+    removing,
+    setRemoving,
+    /** the last round's chips are on the felt until the sweep */
+    spent,
     undo,
     clear,
     rebet,

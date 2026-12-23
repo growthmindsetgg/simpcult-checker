@@ -95,10 +95,23 @@ export const POINTS_CONFIG = {
     minReward: 1,
     checkin: {
       base: 1_000,
+      /**
+       * Simp Cult holders: every daily check-in counts this many times, applied on the check-in
+       * itself, no post needed (owner, 2026-12-22). A simp day is the same 2×, not another one: the
+       * larger of the two applies. Streak and Telegram bonuses multiply with it as before. Weight
+       * only, so it stays inside the holders' pool, its daily pot and the per-wallet cap.
+       */
+      holderMultiplier: 2,
       /** +10% per consecutive day … */
       streakBonusPerDay: 0.1,
       /** … capped at +100% (a 2× check-in from day 11) */
       maxStreakBonus: 1.0,
+      /**
+       * UTC days the site itself was down (its database refused every request, so nobody could
+       * check in): a streak passes over them unbroken. They add no day and pay nothing.
+       *   2026-12-22: the database's monthly command limit, from about 00:12 UTC.
+       */
+      closedDays: ["2026-12-22"] as readonly string[],
     },
     /** X post about Simp Cult (holders → active pool) */
     xPost: { reward: 5_000, dailyCap: 3, maxAgeDays: 7 },
@@ -228,12 +241,18 @@ export const POINTS_CONFIG = {
    *          the reward table). Expected units = yesterday's units in this
    *          season (day 1: `priorUnits`), never below `minUnits`, both
    *          quoted at season-1 value and halved each season.
-   *   Once instant payouts reach instantFraction of the allowance, actions
-   *   pay 1 point instantly; their weight still counts for the close.
+   *   Once instant payouts reach instantFraction of the allowance, actions pay
+   *   `slowShare` of that for the rest of the day; their full weight still
+   *   counts for the close.
    */
   pace: {
     instantFraction: 0.25,
-    /** no wallet's day total (instant + day share) may exceed this share of the day's allowance; the excess rolls forward */
+    /** past instantFraction of the day's allowance, an action pays this share of its usual instant amount (it was a flat 1 point until 2026-12-23) */
+    slowShare: 0.25,
+    /**
+     * the day share tops no wallet up past this share of the day's allowance (instant payouts included); the excess
+     * rolls forward. Instant payouts themselves are never cut by it (2026-12-23: they were, down to 1 point an action)
+     */
     walletCapShare: 0.05,
     priorUnits: { active: 5_000_000, card: 700_000, amu: 700_000 } as Record<string, number>,
     minUnits: { active: 60_000, card: 35_000, amu: 35_000 } as Record<string, number>,
@@ -376,6 +395,18 @@ export function utcDay(ts: number = Date.now()): string {
 
 export function previousUtcDay(day: string): string {
   return utcDay(Date.parse(`${day}T00:00:00Z`) - DAY_MS);
+}
+
+/** the last day a check-in was possible before `day`: yesterday, or earlier past days the site was down */
+export function previousCheckinDay(day: string, closed: readonly string[] = POINTS_CONFIG.rewards.checkin.closedDays): string {
+  let d = previousUtcDay(day);
+  while (closed.includes(d)) d = previousUtcDay(d);
+  return d;
+}
+
+/** does a streak last kept on `last` still stand on `day`? (a day the site was down never breaks it) */
+export function streakStands(last: string, day: string, closed?: readonly string[]): boolean {
+  return last < day && last >= previousCheckinDay(day, closed);
 }
 
 /** next UTC midnight after `ts` */

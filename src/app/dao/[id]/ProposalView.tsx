@@ -8,7 +8,7 @@ import { DAO_ADDRESS, explorerAddress, explorerTx, short } from "@/lib/config";
 import { dao, useDaoConfig, useProposal, useMyTokens, useReceipt, useUnusedTokens, deriveState, fmtDate, timeLeft } from "@/lib/dao";
 import { useSession } from "@/lib/useSession";
 import { useMounted } from "@/lib/useMounted";
-import { VoteBars, statePill } from "@/components/dao/ProposalCard";
+import { VoteBars, STATE_LABEL, statePill } from "@/components/dao/ProposalCard";
 import { WalletButton } from "@/components/wallet/WalletButton";
 import { Icon } from "@/components/Icon";
 import { Reveal } from "@/components/motion";
@@ -17,9 +17,9 @@ import { toast } from "@/components/Toast";
 /* each choice is an unlit deck key with a coloured legend. the one you picked
    latches: it stays down, backlit in its own colour, even once voting locks. */
 const CHOICES = [
-  { v: 1, label: "for", tone: "var(--ok)", rgb: "127 224 176" },
-  { v: 0, label: "against", tone: "var(--bad)", rgb: "255 122 92" },
-  { v: 2, label: "abstain", tone: "var(--gold-hi)", rgb: "217 168 69" },
+  { v: 1, label: "For", tone: "var(--ok)", rgb: "127 224 176" },
+  { v: 0, label: "Against", tone: "var(--bad)", rgb: "255 122 92" },
+  { v: 2, label: "Abstain", tone: "var(--gold-hi)", rgb: "217 168 69" },
 ] as const;
 
 function latched(rgb: string, tone: string): React.CSSProperties {
@@ -54,7 +54,7 @@ export function ProposalView({ id }: { id: number }) {
   if (error || !p)
     return (
       <Wrap>
-        <Link href="/dao" className="link text-[13px]">All proposals</Link>
+        <Link href="/dao" className="link text-[14px]">All proposals</Link>
         <h1 className="t-h1 mt-3 text-[clamp(28px,4vw,40px)]">Proposal #{id}</h1>
         <p className="mt-3 text-sm text-bad" role="alert">Couldn’t load this proposal from Monad. Try again in a moment.</p>
       </Wrap>
@@ -63,7 +63,7 @@ export function ProposalView({ id }: { id: number }) {
   const s = deriveState(p, quorum);
   return (
     <Wrap>
-      <Link href="/dao" className="link text-[13px]">All proposals</Link>
+      <Link href="/dao" className="link text-[14px]">All proposals</Link>
       <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="text-xs text-mute">
@@ -71,7 +71,7 @@ export function ProposalView({ id }: { id: number }) {
           </div>
           <h1 className="t-h1 mt-2 text-[clamp(28px,4vw,40px)]">{p.title}</h1>
         </div>
-        <span className={`pill ${statePill[s]}`}>{s}</span>
+        <span className={`pill ${statePill[s]}`}>{STATE_LABEL[s]}</span>
       </div>
 
       <div className="mt-2 text-xs text-mute">
@@ -80,15 +80,15 @@ export function ProposalView({ id }: { id: number }) {
       </div>
 
       <div className="mt-10 grid gap-6 md:grid-cols-[1fr_340px]">
-        <div className="glass whitespace-pre-wrap p-7 text-[15px] leading-[1.75] text-text/90">
-          {p.description || <span className="text-mute">no description.</span>}
+        <div className="glass whitespace-pre-wrap p-7 text-[16px] leading-[1.75] text-text/90">
+          {p.description || <span className="text-mute">No description.</span>}
         </div>
         <div className="space-y-4">
           <div className="glass p-6">
             <div className="mb-4 flex items-center justify-between">
-              <h3 className="t-h3 text-[15px]">results</h3>
+              <h3 className="t-h3 text-[17px]">Results</h3>
               {pendingHash && (
-                <span className="pill pill-warn">pending</span>
+                <span className="pill pill-warn">Pending</span>
               )}
             </div>
             <VoteBars p={p} quorum={quorum} pendingChoice={pendingChoice} />
@@ -152,14 +152,14 @@ function VotePanel({
         args: [BigInt(id), v, free.map(BigInt)],
       });
       setPendingHash(hash);
-      toast.info("vote sent", `casting ${label} · waiting for confirmation`);
+      toast.info("Vote sent", `Your vote: ${label}. Waiting for confirmation.`);
       await client!.waitForTransactionReceipt({ hash });
       qc.invalidateQueries();
-      toast.ok("vote mined", `you voted ${label} on #${id}`);
+      toast.ok("Vote counted", `You voted ${label} on proposal #${id}.`);
     } catch (e) {
       const msg = (e as Error).message.split("\n")[0];
       setErr(msg);
-      toast.bad("vote failed", msg);
+      toast.bad("Vote not counted", msg);
       setPendingChoice(null);
     } finally {
       setBusy(null);
@@ -172,14 +172,14 @@ function VotePanel({
     setBusy("cancel");
     try {
       const hash = await writeContractAsync({ ...dao, functionName: "cancel", args: [BigInt(id)] });
-      toast.info("cancel sent", "waiting for confirmation");
+      toast.info("Cancellation sent", "Waiting for confirmation.");
       await client!.waitForTransactionReceipt({ hash });
       qc.invalidateQueries();
-      toast.ok("proposal canceled", `#${id} is now closed`);
+      toast.ok("Proposal canceled", `Proposal #${id} is now closed.`);
     } catch (e) {
       const msg = (e as Error).message.split("\n")[0];
       setErr(msg);
-      toast.bad("cancel failed", msg);
+      toast.bad("Proposal not canceled", msg);
     } finally {
       setBusy(null);
     }
@@ -187,7 +187,7 @@ function VotePanel({
 
   return (
     <div className="glass p-6">
-      <h3 className="t-h3 mb-4 text-[15px]">Your vote</h3>
+      <h3 className="t-h3 mb-4 text-[17px]">Your vote</h3>
 
       {!isConnected || !session ? (
         <>
@@ -200,7 +200,7 @@ function VotePanel({
         <p className="text-xs text-dim">
           Voting is {state === "pending" ? "not open yet" : "closed"}.
           {myChoice !== null && (
-            <> you voted <b className="text-text">{["against", "for", "abstain"][myChoice]}</b>.</>
+            <> You voted <b className="text-text">{["against", "for", "abstain"][myChoice]}</b>.</>
           )}
         </p>
       ) : (
@@ -227,7 +227,7 @@ function VotePanel({
                   onClick={() => vote(c.v as 0 | 1 | 2)}
                   className="btn btn-ghost w-full"
                   style={picked ? latched(c.rgb, c.tone) : disabled ? undefined : ({ "--legend": c.tone } as React.CSSProperties)}
-                  aria-label={`vote ${c.label}`}
+                  aria-label={`Vote ${c.label.toLowerCase()}`}
                   aria-pressed={picked}
                   aria-busy={isBusy}
                 >
@@ -246,7 +246,7 @@ function VotePanel({
           {free.length === 0 && tokens.data && tokens.data.length > 0 && (
             <p className="mt-3 text-xs text-ok">All your NFTs have voted on this proposal.</p>
           )}
-          <p className="mt-3 text-[12px] text-mute">
+          <p className="mt-3 text-[13px] text-mute">
             One transaction to <span className="mono">{short(DAO_ADDRESS)}</span>: castVote({id}, choice, your NFT ids). No approvals.
           </p>
         </>
