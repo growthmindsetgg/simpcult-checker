@@ -316,13 +316,17 @@ export function Nfts({ launch, main, held, ask }: { launch: Launch; main: Addres
   );
 }
 
+/** a picture can take ten seconds to come off IPFS, so the space says so until it is there */
 function Picture({ id }: { id: number }) {
-  const [bad, setBad] = useState(false);
-  return bad ? (
-    <span className="grid aspect-square place-items-center bg-bg-2 text-[11px] text-mute">no picture</span>
-  ) : (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={`/api/face?id=${id}`} alt="" loading="lazy" className="aspect-square w-full object-cover" onError={() => setBad(true)} />
+  const [is, setIs] = useState<"loading" | "here" | "none">("loading");
+  return (
+    <span className="relative grid aspect-square place-items-center bg-bg-2 text-[11px] text-mute">
+      {is === "loading" ? "loading…" : is === "none" ? "no picture" : null}
+      {is !== "none" && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={`/api/face?id=${id}`} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" onLoad={() => setIs("here")} onError={() => setIs("none")} />
+      )}
+    </span>
   );
 }
 

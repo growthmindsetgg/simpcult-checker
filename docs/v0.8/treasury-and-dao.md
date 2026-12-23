@@ -9,7 +9,7 @@ attacked and what was found.
 1. The **treasury** is the new wallet. It is an official Safe v1.4.1, not code we invented.
 2. It opens with **two signatures**. One of them must **always** be the main wallet.
 3. The other is a **second key** the owner makes in their own wallet app, or a **backup key** kept somewhere else.
-4. The **agent contract** (`SimpTreasuryGuard`) sits on the treasury and checks every transaction. Nobody owns it and nobody can switch it off with one or two keys out of three.
+4. The **agent contract** (`SimpTreasuryGuard`) sits on the treasury and checks every transaction. Nobody owns it. It only comes off when **every** current signer signs for that, the main wallet included, and the site has no button for it.
 5. The **DAO** records what holders decide. It never holds money and never moves any.
 
 ## Who can do what
@@ -29,16 +29,17 @@ attacked and what was found.
 | --- | --- |
 | Own the NFT contract, change metadata and images (`setBaseURI`) | the treasury (two signatures) |
 | Send MON, tokens or NFTs from the treasury | the treasury (two signatures) |
-| Replace a lost second or backup key | main wallet + the other key |
-| Replace the main wallet as a signer | the old main wallet + one other key, in one batch |
-| Take the agent off the treasury | **every** key, after raising the threshold to all of them |
+| Add, swap or remove a second or backup key | main wallet + one other key; both of them stay signers |
+| Make another wallet the main one | the old main wallet + the new one, see "Changing who signs" |
+| Take the agent off the treasury | **every** current signer, in a transaction that does nothing else. It is final, and the site doesn't offer it |
 | Create a proposal or vote | any wallet holding a Simp Cult NFT, except the treasury |
 | Mark a passed vote as carried out | the treasury (two signatures) |
 | Change the DAO's rules | nobody; a new DAO contract would have to be deployed |
 
 If the **main wallet's key is lost**, the treasury is locked for good. That is
 the direct result of "the main wallet must always sign", and it is the same
-risk the project carries today. Back that key up first.
+risk the project carries today. Back that key up first. Without a backup key,
+losing the second key locks the treasury too, so make one.
 
 ## The contracts
 
@@ -54,17 +55,40 @@ risk the project carries today. Back that key up first.
 
 ### What the agent checks before every treasury transaction
 
-- The main wallet is one of the signatures the Safe really counted. Extra signatures glued on the end are ignored, as the Safe ignores them.
-- No `delegatecall`, except to Safe's own `MultiSendCallOnly` (needed for batches; it can only make plain calls).
-- No gas refunds (`gasPrice` 0) and no "failed but nonce used" transactions (`safeTxGas` 0). A treasury transaction works completely or changes nothing.
+- The first two signatures (the ones the Safe counts) come from two different signers, and one of them is the main wallet. Extra signatures glued on the end are ignored, as the Safe ignores them.
+- Each one is a **real key signature over this exact transaction**, the readable kind a wallet can show. The Safe would also accept "sent by this signer", "approved on-chain earlier", a contract's word, and a signature over a bare hash. None of those count here, because with EIP-7702 a wallet's code can give the first three without its key. So signers have to be plain wallets, not contracts.
+- No `delegatecall`, except to Safe's own `MultiSendCallOnly` (needed for batches; it can only make plain calls). A batch has to be laid out in the one normal way, and every call in it is checked like a single one.
+- Calls to the treasury itself: only add, swap or remove a signer, or an empty call (used to test a key). Changing the number of signatures, adding a module, another fallback handler, another agent and on-chain approvals are always refused.
+- Calls to the agent: only `setMainWallet`, and only to the wallet that signed that same transaction next to the current main wallet.
+- All gas and refund fields are zero. So the treasury can't be drained through "refunds", and a transaction works completely or changes nothing.
 - No treasury transaction inside another one.
 
 ### What it checks after every treasury transaction
 
-- At least two signatures are still needed, and the main wallet is still a signer.
+- Exactly two signatures are still needed.
+- **Both keys that signed it are still signers**, and the main wallet is one of them. So a change of signers can never leave the treasury with a key nobody has tried.
 - No modules (a module could move funds with no signature at all).
 - The fallback handler is still ours.
-- The agent is still installed. The one exception: if every key signed, the agent may be replaced or removed. That is the way out if it ever has a fault.
+- The agent is still installed. The one exception is its removal: `setGuard(0)` on its own, signed by every current signer. That is the way out if it ever has a fault. It can't be put back afterwards, so nobody can be made to trust a protection that was off for a while.
+
+### Changing who signs
+
+The treasury page (`/treasury`, "Change who signs") builds each of these. They
+take more than one step because both signers of a change stay signers.
+
+| Change | Steps |
+| --- | --- |
+| A lost second or backup key, with three signers | one: main + the other remaining key swap it |
+| A second key, without a backup key | two: main + second add the new key, then main + new key remove the old one |
+| A new main wallet | three: add it as a signer; the old main wallet + the new one make it the main wallet; the new main wallet + another signer remove the old one |
+
+### What the NFT mover checks
+
+`SimpNftMover` can only be called by the main wallet, and only sends to the
+treasury. It refuses until **every** current signer has signed one treasury
+transaction, so no NFT goes to a treasury with a key that doesn't work. It
+refuses if the agent was taken off, and unless exactly the expected number (at
+least 50) stays behind.
 
 ### Why the treasury cannot approve signatures (ERC-1271)
 
@@ -80,7 +104,8 @@ wallet. So the handler leaves that function out.
 - The NFT used to vote must have been in the wallet **before the proposal opened**. Passing one NFT around does not create extra votes.
 - For or Against. A vote is final.
 - Voting lasts 3 days. A wallet, and an NFT, can open one proposal a day.
-- **Passed** means at least **11 votes** and **more than half** of them For. 11 votes split 5.5/5.5 cannot happen; 12 votes split 6–6 fails.
+- **Passed** means at least **11 votes** and **more than half** of them For. A tie fails: 6 For and 6 Against does not pass.
+- A passed vote has to be carried out within **30 days** after voting ends. After that it no longer counts.
 - The proposer can cancel only while nobody has voted.
 - The treasury itself cannot propose or vote.
 
@@ -88,13 +113,60 @@ A proposal is either a plain decision, or one of four treasury actions written
 in a form people can read: send MON, send a token, send an NFT, or change the
 artwork address. There is no "run any code" option. When a vote passes, the
 treasury page offers that exact action to the signers, who carry it out in one
-batch together with `markExecuted`.
+batch together with `markExecuted`. If a batch marks a vote and does something
+else than the vote decided, the page says so in red to everyone who signs.
 
 ### Known limits
 
-- One person can spread NFTs over several wallets before a proposal opens and vote with each. One-wallet-one-vote cannot prevent that without identity checks. Quorum, the before-it-opened rule and the two signatures limit the damage.
+- **Someone with 11 NFTs in 11 wallets can pass a vote alone.** One-wallet-one-vote cannot prevent that without identity checks, and it is true for the 50 kept NFTs as well. The two signatures are what protects the treasury, not the vote.
 - The two signers can act without a vote, and can decline to carry out a passed one. The DAO is a public record and a mandate, not a lock on the treasury.
-- "Carried out" is the treasury's own statement, made in the same batch as the action.
+- "Carried out" is the treasury's own statement, made in the same batch as the action. The contract doesn't compare the two; the treasury page does, before anyone signs.
+- The main wallet and the second key together can remove the backup key, and are then "every signer". The guarantee is always "the main wallet and one other key", never three.
+- Anyone can create a second Safe with the same signers and a similar agent. It is not ours and nothing sent to it is safe. The real treasury is the one that owns the NFT contract; the site reads it from there.
+- Some old contracts pay with a very small gas allowance (2,300) and can't send MON to a Safe.
+- NFTs that are staked can't vote.
+- The owner of the NFT contract can still raise its maximum supply. After the move that is the treasury, with two signatures.
+
+## Setting it up: the portal
+
+Everything happens on `/treasury/setup`, with the main wallet connected. The page
+isn't linked from the site. Before a wallet opens, each step is tried on the live
+chain and shown in plain words. Keys never leave the wallets they are in: the
+site only ever sees addresses and signatures.
+
+1. **Connect the main wallet.** The page knows which one it is: the current owner of the NFT contract.
+2. **Add the second key and a backup key.** Make each in a wallet app on another device, with its **own secret phrase** (not a second account of the same phrase). Open the link the page shows on that device and sign there. This costs nothing and proves that the key works.
+3. **Create the treasury.** One transaction, about 0.6 MON.
+4. **Try every key.** The treasury sends itself nothing, once with each key. Nothing else unlocks until all of them worked.
+5. **Move the NFT contract.** Its one owner holds the metadata and image rights too, so this moves all of it. This contract changes owner in a single step, there is no "accept" on the other side. That is why every key is tried first.
+6. **Move the funds.** MON and tokens. Leave at least 11 MON: Monad refuses transactions that take a wallet under 10.
+7. **Move the NFTs, keep 50.** Pick the 50 that stay, allow the mover, move the rest in one transaction (about 0.4 MON), take the permission back.
+8. **Final check.** Everything is read from the chain again.
+
+Afterwards:
+
+- On OpenSea, only the owner can edit creator earnings. Add the main wallet as a collaborator before step 5 to keep editing the banner, text and links with it.
+- The 6.9% royalty still goes to the main wallet, until the treasury changes it with `setDefaultRoyalty`.
+- NFTs of other collections in the main wallet stay there.
+
+## Addresses (Monad, chain 143)
+
+| What | Address |
+| --- | --- |
+| NFT contract | `0xd8830709f8527033e03f44217ad093624997e60f` |
+| Main wallet (its owner today) | `0xbb4d7477A43E26328cF4Cb811dCD6d03e6965786` |
+| Safe v1.4.1 L2 (official) | `0x29fcB43b46531BcA003ddC8FCB67FFE91900C762` |
+| Safe proxy factory (official) | `0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67` |
+| MultiSendCallOnly (official) | `0x9641d764fc13c8B624c04430C7356C1C7C8102e2` |
+| CREATE2 deployer | `0x4e59b44847b379578588920cA78FbF26c0B4956C` |
+| Treasury, agent, DAO, mover, launcher | **not created yet** |
+
+The last five exist once the main wallet has signed step 3. Their addresses
+follow from the settings chosen there, so they can't be written down before.
+Afterwards the final check and `/treasury` ("The contracts") show them. The site
+needs no setting for it: it reads the NFT contract's owner, and from there the
+agent, the launcher and the DAO. The DAO page opens when the treasury owns the
+NFT contract.
 
 ## Later, not in this version
 

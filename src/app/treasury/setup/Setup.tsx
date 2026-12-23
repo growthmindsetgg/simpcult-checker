@@ -63,6 +63,9 @@ function Steps({ live }: { live: Launch | null }) {
     <div className="mt-10">
       {problem && <div className="mb-6"><Note tone="bad">Monad didn&apos;t answer just now. Trying again by itself.</Note></div>}
       {waiting && !problem && <p className="mb-6 text-mute" aria-live="polite">Reading the chain…</p>}
+      {launch && state && changed(launch, state) && (
+        <div className="mb-6"><Note>The signers have changed since the setup. The steps below show the keys it started with, and the treasury&apos;s own page shows who signs now.</Note></div>
+      )}
       <ol className="space-y-4" aria-label="Setup steps">
         <Step n={1} step={step} title="Connect the main wallet" summary={main && <span className="mono break-all">{main}</span>}>
           {main && <Connect main={main} />}
@@ -101,7 +104,7 @@ function Steps({ live }: { live: Launch | null }) {
           {launch && state && main && <Finish launch={launch} state={state} main={main} held={nfts.data} rights={rights.data} back={() => save({ fundsDone: false })} />}
         </Step>
       </ol>
-      {launch && state && !state.ownsNft && (
+      {!live && launch && state && !state.ownsNft && (
         <p className="mt-6 text-[14px] text-mute">
           Nothing has moved yet, so you can still leave this treasury unused and{" "}
           <button type="button" className="link" onClick={reset}>set up another one</button>.
@@ -115,6 +118,12 @@ function Steps({ live }: { live: Launch | null }) {
       <Confirm ask={ask} onClose={() => setAsk(null)} />
     </div>
   );
+}
+
+/** someone else signs now, or another wallet is the main one, than when the treasury was made */
+function changed({ settings: s }: Launch, state: TreasuryState): boolean {
+  const first = [s.mainWallet, s.secondKey, s.backupKey].filter((a) => !isAddressEqual(a, zeroAddress));
+  return !isAddressEqual(s.mainWallet, state.mainWallet) || first.length !== state.owners.length || first.some((a) => !state.owners.some((o) => isAddressEqual(o, a)));
 }
 
 function currentStep(x: {
