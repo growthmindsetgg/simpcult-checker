@@ -20,7 +20,7 @@ export default async function TreasuryPage({ searchParams }: { searchParams: Pro
   const failed = (asked ? other : live).status === "rejected";
   return (
     <section className="page max-w-4xl">
-      <PageHeader title="Treasury" lead="Simp Cult’s funds, NFTs and the NFT contract sit in one wallet. Nothing leaves it unless the main wallet and a second key both sign." />
+      <PageHeader title="Treasury" lead={launch ? "Simp Cult’s funds, NFTs and the NFT contract sit in one wallet. Nothing leaves it unless the main wallet and a second key both sign." : "One wallet for Simp Cult’s funds, NFTs and the NFT contract, where the main wallet and a second key both have to sign."} />
       {launch ? (
         <TreasuryView launch={launch} official={!!official && isAddressEqual(official.launcher, launch.launcher)} />
       ) : (
