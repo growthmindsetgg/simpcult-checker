@@ -443,7 +443,7 @@ function BetGlyph({ plus = false }: { plus?: boolean }) {
 function MusicKey() {
   const on = useSyncExternalStore(music.subscribe, music.on, () => true);
   return (
-    <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={music.toggle} aria-pressed={!on} aria-label={on ? "turn music off" : "turn music on"}>
+    <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={music.toggle} aria-pressed={!on} aria-label={on ? "Turn music off" : "Turn music on"}>
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <path d="M9 17.5V6l10-2v11.5" />
         <circle cx="6.5" cy="17.5" r="2.5" />

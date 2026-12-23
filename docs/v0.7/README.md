@@ -150,3 +150,17 @@ found, fixed in this release:
 stay up after an early knockout. When Simp radio starts, the slot's music takes about a second to fade out.
 The radio button can cover a control at some scroll positions. Safari, real phones and a real signed-in wallet
 were not part of this audit.
+
+## 13. Combined with the 22 December changes
+
+Main moved on after v0.7.2 (the outage fixes, the points database, fair play limits, the wording pass).
+v0.7.5 contains all of it. Where both sides had changed the same thing:
+
+| Subject | What applies now |
+|---|---|
+| Guest play | Three tries per game (main still had one try in one game) |
+| Fonts | Saira Condensed, Saira and Hanken Grotesk replace Inter and Bodoni in text; Bodoni stays on the brand's signs. Main's sizes, 13px floor and sentence case are kept |
+| Slot limits | Main's: 10 spins an hour and 50 a day for a signed-in wallet. Guests' tries never reach the server, so they don't count |
+| Points | Main's 2x on a holder's check-in, and this release's end of the drop to 1 point (section 5) |
+| House names | Main's House tag and separate counts, also in the list of payouts |
+| Text cut in this release | "Coming up" and the long hints in the live rooms stay out |
