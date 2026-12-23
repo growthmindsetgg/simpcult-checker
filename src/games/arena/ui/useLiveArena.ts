@@ -17,7 +17,7 @@ import { ENTRANCE } from "./three/chog/entrance";
 import { demoOn, demoSnapshot } from "./demo";
 import { loadMuted, setMuted as persistMuted, sfx, unlock } from "./sound";
 // v0.6: the fight power boost
-import { BOOST, boostName, boostView as boostViewOf, boostWindow, cornerOf, isBoostGame, mergeBoosts } from "../live/boost";
+import { BOOST, boostBackOn, boostChance, boostName, boostView as boostViewOf, boostWindow, cornerOf, isBoostGame, mergeBoosts } from "../live/boost";
 import type { LiveBoost, LiveBoostResponse } from "../live/types";
 import { boostStage } from "./three/boost/store";
 
@@ -67,7 +67,17 @@ const COUNTS = new Set(["placing", "placed", "settled", "refunded"]);
 const sameStake = (a: LiveBetRecord, b: LiveBetRecord) => a.game === b.game && a.slot === b.slot && (a.req && b.req ? a.req === b.req : a.n === b.n);
 
 /** what you have on one contestant this round */
-export type MyPick = { pick: number; stake: number; win: number; done: boolean; refunded: boolean };
+export type MyPick = {
+  pick: number;
+  stake: number;
+  win: number;
+  done: boolean;
+  refunded: boolean;
+  /** it lost, and your boost's second chance paid it as a win */
+  saved: boolean;
+  /** your boosts on it, once settled (rounds whose boosts pay back): points spent, points returned */
+  boost: { spent: number; back: number };
+};
 
 async function get<T>(url: string, init?: RequestInit): Promise<Res<T>> {
   try {
@@ -81,7 +91,7 @@ async function get<T>(url: string, init?: RequestInit): Promise<Res<T>> {
 }
 
 /** demo mode's pretend wallet, shared by the three games' rooms (switching games keeps it) */
-const demoStore: { current: { balance: number; bets: LiveBetRecord[] } | null } = { current: null };
+const demoStore: { current: { balance: number; bets: LiveBetRecord[]; boosts?: { game: LiveGame; slot: number; pick: number; cost: number }[] } | null } = { current: null };
 
 /**
  * The server clock, as the rooms have measured it (shared: switching games keeps the estimate, and
@@ -371,11 +381,13 @@ export function useLiveArena(game: LiveGame) {
     const by = new Map<number, MyPick>();
     for (const b of myBets) {
       if (!COUNTS.has(b.status)) continue;
-      const p = by.get(b.pick) ?? { pick: b.pick, stake: 0, win: 0, done: true, refunded: false };
+      const p = by.get(b.pick) ?? { pick: b.pick, stake: 0, win: 0, done: true, refunded: false, saved: false, boost: { spent: 0, back: 0 } };
       p.stake += b.stake;
       p.win += b.win ?? 0;
       p.done &&= b.status === "settled" || b.status === "refunded";
       p.refunded ||= b.status === "refunded";
+      p.saved ||= !!b.saved;
+      if (b.boost) p.boost = { spent: p.boost.spent + b.boost.spent, back: p.boost.back + b.boost.back };
       by.set(b.pick, p);
     }
     return [...by.values()].sort((a, b) => b.stake - a.stake || a.pick - b.pick);
@@ -765,6 +777,7 @@ export function useLiveArena(game: LiveGame) {
             return false;
           }
           d.balance -= cost;
+          (d.boosts ??= []).push({ ...tag, pick: p, cost });
           add([{ name: "you", pick: p, at: serverNow() }]);
           await loadMine();
           say(true, `boost on: ${fighter} is powered up (−${cost.toLocaleString()} pretend points).`);
@@ -823,13 +836,28 @@ export function useLiveArena(game: LiveGame) {
     const ours = (b: LiveBetRecord) => b.slot === si.slot && b.game === si.game && b.status === "placed";
     if (!d.bets.some(ours)) return;
     let gain = 0;
+    // your pretend boosts pay back as real ones do (live/boost.ts BOOST_BACK); the roll is this page's own
+    const boosted = new Map<number, { n: number; spent: number; saved: boolean; told: boolean }>();
+    if (boostBackOn(si.game, si.lockAt))
+      for (const x of d.boosts ?? []) {
+        if (x.game !== si.game || x.slot !== si.slot) continue;
+        const e = boosted.get(x.pick) ?? { n: 0, spent: 0, saved: false, told: false };
+        boosted.set(x.pick, { ...e, n: e.n + 1, spent: e.spent + x.cost });
+      }
+    for (const [p, e] of boosted) {
+      e.saved = p !== rv.winner && Math.random() < boostChance(e.n);
+      if (p === rv.winner || e.saved) gain += e.spent;
+    }
     const bets = d.bets.map((b): LiveBetRecord => {
       if (!ours(b)) return b;
-      const w = settle(lineup, b.pick, b.stake, rv.winner, si.lockAt).win;
+      const e = boosted.get(b.pick);
+      const w = settle(lineup, b.pick, b.stake, e?.saved ? b.pick : rv.winner, si.lockAt).win;
       gain += w;
-      return { ...b, status: "settled", win: w };
+      const first = !!e && !e.told;
+      if (e) e.told = true;
+      return { ...b, status: "settled", win: w, ...(e?.saved ? { saved: true as const } : {}), ...(e && first ? { boost: { spent: e.spent, back: b.pick === rv.winner || e.saved ? e.spent : 0 } } : {}) };
     });
-    demoStore.current = { balance: d.balance + gain, bets };
+    demoStore.current = { balance: d.balance + gain, bets, boosts: (d.boosts ?? []).filter((x) => x.game !== si.game || x.slot !== si.slot) };
     void Promise.resolve().then(loadMine);
   }, [pub, phase, loadMine]);
 

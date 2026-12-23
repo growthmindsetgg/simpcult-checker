@@ -23,8 +23,10 @@ const MAX_BODY = 1_024;
  * is the price you were shown: if it has gone up you're told the new one, never charged it).
  * At most 3 a wallet a fight; a retry with the same requestId never charges twice.
  *
- * Visual only: a boost powers up the show for everyone watching; it never changes the result
- * (fixed by the fairness seed before the fight), the odds or any payout. Signed in; JSON; same-origin.
+ * A boost powers up the show for everyone watching; it never changes the result (fixed by the
+ * fairness seed before the fight) or anyone else's payout. For its buyer it comes back in full on a
+ * win, or on a loss with a random second chance of up to 5% (live/boost.ts BOOST_BACK). Signed in;
+ * JSON; same-origin.
  */
 export async function POST(req: NextRequest) {
   if (process.env.VERCEL_ENV === "preview") {
