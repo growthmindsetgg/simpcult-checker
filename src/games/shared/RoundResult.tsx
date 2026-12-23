@@ -7,6 +7,7 @@
  * win effects stay visible. Before the first round it holds its place with the way back only, so
  * nothing jumps when the first result lands.
  */
+import { sentence } from "@/lib/sentence";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import s from "./RoundResult.module.css";
@@ -65,21 +66,21 @@ export function RoundResult({ net, balance, unit, roundKey, againLabel, onAgain,
   }, [done, focusOnResult, roundKey]);
 
   return (
-    <section ref={slipRef} className={s.slip} data-tone={tone} data-phone-off={offOnPhone || undefined} data-bare={(!done && idle === "") || undefined} aria-label={`last ${unit}`}>
+    <section ref={slipRef} className={s.slip} data-tone={tone} data-phone-off={offOnPhone || undefined} data-bare={(!done && idle === "") || undefined} aria-label={`Last ${unit}`}>
       <div className={s.readout} key={roundKey ?? "idle"} role="status" aria-live="polite" aria-atomic>
         {done ? (
           <>
-            <span className={s.label}>last {unit}</span>
+            <span className={s.label}>Last {unit}</span>
             <strong className={s.net}>
               {net > 0 ? "+" : net < 0 ? "−" : "±"}
               {fmt(net)}
               <small> {demo ? "pretend points" : "points"}</small>
             </strong>
-            <span className={s.balance}>{balance === null ? "balance updating…" : `balance ${fmt(balance)}`}</span>
-            {note ? <span className={s.note}>{note}</span> : null}
+            <span className={s.balance}>{balance === null ? "Balance updating…" : `Balance: ${fmt(balance)}`}</span>
+            {note ? <span className={s.note}>{sentence(note)}</span> : null}
           </>
         ) : (
-          <span className={s.label}>{idle ?? `your result shows here after each ${unit}`}</span>
+          <span className={s.label}>{idle ?? `Your result appears here after each ${unit}.`}</span>
         )}
       </div>
       <div className={s.keys}>
@@ -93,7 +94,7 @@ export function RoundResult({ net, balance, unit, roundKey, againLabel, onAgain,
           </button>
         ) : null}
         <Link href="/games" className={`btn btn-ghost ${s.key}`}>
-          <span aria-hidden>←</span> All games
+          All games
         </Link>
       </div>
     </section>

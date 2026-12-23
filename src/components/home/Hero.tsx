@@ -73,8 +73,8 @@ export function Hero() {
       <div className={`shell ${s.heroCopy}`}>
         <p className={`t-eyebrow ${s.heroEyebrow}`}>The official Simp Cult site</p>
         <h1 id="hero-title" className={s.heroTitle}>
-          <span className="sr-only">simp machine. </span>
-          let&rsquo;s go simping.
+          <span className="sr-only">Simp Machine. </span>
+          Let&rsquo;s go simping.
         </h1>
         <p className={s.heroLead}>
           Check in, post on X and share alpha to earn SIMP&nbsp;Points, then play them in the games. Free with a Monad
@@ -84,7 +84,7 @@ export function Hero() {
           <HeroStart />
           {/* v0.6: the machine is the whole floor (/games, every table), not the slot alone */}
           <Link href="/games" className={s.quietCta}>
-            Play the machine
+            See the games
           </Link>
           {/* phones open on the poster; this brings the live room up (and a laggy desktop can turn it off) */}
           <ThreeDToggle className={s.toggle3d} />

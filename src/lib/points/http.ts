@@ -2,8 +2,9 @@ import "server-only";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse, after } from "next/server";
 import { getSession, type Session } from "@/lib/server/session";
+import { hasPass } from "@/lib/server/adminpass";
 import { PointsError } from "./ledger";
-import { isStorageUnconfigured } from "./store";
+import { isStorageLimit, isStorageUnconfigured } from "./store";
 
 /** route-handler helpers shared by /api/points/* and /api/admin/* */
 
@@ -24,19 +25,38 @@ export function ok(data: unknown, status = 200) {
 }
 
 /**
+ * Data that's the same for everyone (season meters, boards): the CDN keeps it five minutes, so
+ * any number of open tabs costs at most one build per five minutes, not one each. Your own balance,
+ * streak and rank come from /me and are never cached. Errors never go through here.
+ */
+export function okShared(data: unknown, seconds = 300) {
+  return NextResponse.json(data, {
+    headers: {
+      "cache-control": "public, max-age=0, must-revalidate",
+      "vercel-cdn-cache-control": `max-age=${seconds}, stale-while-revalidate=${seconds}`,
+    },
+  });
+}
+
+/**
  * Production without Upstash (or without SESSION_SECRET, e.g. a Vercel preview
  * with no env vars): refuse cleanly with a 503 the portal and games can show
  * as "the machine is warming up", never a crash.
  */
-export function warmingUp(code: "storage-unconfigured" | "session-unconfigured") {
+export function warmingUp(code: "storage-unconfigured" | "session-unconfigured" | "storage-limit") {
   return NextResponse.json(
-    { error: "the machine is warming up — back soon", code },
+    { error: "Points are paused for now. Your balance and streak are saved.", code },
     { status: 503, headers: { ...NO_STORE, "retry-after": "300" } },
   );
 }
 
 export function fail(e: unknown) {
   if (isStorageUnconfigured(e)) return warmingUp("storage-unconfigured");
+  if (isStorageLimit(e)) {
+    // every request will be refused until the plan is raised or its month resets: name the cause in the log
+    console.error("[points] DATABASE COMMAND LIMIT REACHED: raise the Upstash plan (Vercel → Storage)", (e as Error).message.slice(0, 200));
+    return warmingUp("storage-limit");
+  }
   if (e instanceof HttpError && e.code === "session-unconfigured") return warmingUp("session-unconfigured");
   if (e instanceof HttpError) {
     return NextResponse.json({ error: e.message, code: e.code }, { status: e.status, headers: NO_STORE });
@@ -131,13 +151,17 @@ export function isAdminSession(s: Session | null): boolean {
   return !!s && s.method === "siwe" && isAdmin(s.address);
 }
 
-export async function requireAdmin(): Promise<Session> {
+/** who did it, for the records: a wallet address, or "password" (the shared one names nobody) */
+export type Admin = { address: string; via: "wallet" | "password" };
+
+export async function requireAdmin(): Promise<Admin> {
+  if (await hasPass()) return { address: "password", via: "password" };
   const s = await requireSession();
   if (!isAdmin(s.address)) throw new HttpError(403, "admins only", "not_admin");
   if (s.method !== "siwe") {
     throw new HttpError(403, "admin needs a signature sign-in — sign out and verify by signing", "siwe_required");
   }
-  return s;
+  return { address: s.address, via: "wallet" };
 }
 
 /**

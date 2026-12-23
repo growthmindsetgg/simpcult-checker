@@ -63,3 +63,8 @@ contracts/lib/
 
 # local build folders
 /.next-*/
+
+# the points database: exports hold players' data, the rest is local state
+*.rdb
+.wrangler/
+.dev.vars

@@ -73,10 +73,13 @@ Server-only (secrets):
 
 - `SESSION_SECRET` — `openssl rand -hex 32` (≥32 chars; required in prod)
 - `MONAD_RPC` — private RPC for server reads (optional)
-- `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` — **required in prod**;
+- `POINTS_DB_URL` + `POINTS_DB_TOKEN`: our own database on Cloudflare (`cloudflare/points-db`), used first when set;
+- `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` — **required in prod** without it;
   storage for the self-tx challenges and telegram link codes
 - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_GROUP_ID`, `TELEGRAM_WEBHOOK_SECRET`
 - `CRON_SECRET` — matches `vercel.json`'s daily cron auth
+- `POINTS_ADMINS`: admin wallets, comma separated. `ADMIN_PASSWORD` (optional): opens `/portal/admin` without a
+  wallet for 12 hours; use a long one. Changing it signs everyone out, deleting it turns it off
 
 ## 3. deploy the DAO contract (Monad mainnet, chain 143)
 

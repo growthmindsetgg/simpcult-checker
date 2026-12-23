@@ -6,22 +6,20 @@ import { LiveBanner } from "@/games/arena/ui/LiveBanner";
 import styles from "./hub.module.css";
 
 export const metadata: Metadata = {
-  title: "games",
-  description: "solo games (the simp machine, roulette, 21) any time, and live games (chog fight, the molandak derby, moncock fight) with everyone watching, each with a round every 5 minutes. SIMP Points only.",
+  title: "Games",
+  description: "Play the Simp Machine, roulette and 21 at any time, or bet on Chog Fight, Moncock Fight and the Molandak Derby live, with a round every 5 minutes. SIMP Points only.",
 };
 
 const fmt = (n: number) => n.toLocaleString("en-US");
-/** registry copy is written lowercase; the hub sets it in sentence case */
-const sentence = (t: string) => t.replace(/(^|[.!?]\s+)([a-z])/g, (_m, p: string, c: string) => p + c.toUpperCase());
 
 /** each table's neon and the room it stands in */
 const LOOK: Record<string, { room: "floor" | "arena"; neon: string; kind: string }> = {
-  slot: { room: "floor", neon: "#ff3fae", kind: "slot" },
-  roulette: { room: "floor", neon: "#ffb547", kind: "wheel" },
-  blackjack: { room: "floor", neon: "#85e6ff", kind: "cards" },
-  "chog-fight": { room: "arena", neon: "#b892ff", kind: "live" },
-  "moncock-fight": { room: "arena", neon: "#ff8a4c", kind: "live" },
-  "molandak-race": { room: "arena", neon: "#7ff0b8", kind: "live" },
+  slot: { room: "floor", neon: "#ff3fae", kind: "Slot" },
+  roulette: { room: "floor", neon: "#ffb547", kind: "Wheel" },
+  blackjack: { room: "floor", neon: "#85e6ff", kind: "Cards" },
+  "chog-fight": { room: "arena", neon: "#b892ff", kind: "Live" },
+  "moncock-fight": { room: "arena", neon: "#ff8a4c", kind: "Live" },
+  "molandak-race": { room: "arena", neon: "#7ff0b8", kind: "Live" },
 };
 
 const ROOMS = [
@@ -30,8 +28,7 @@ const ROOMS = [
 ] as const;
 
 function Cabinet({ g }: { g: GameEntry }) {
-  const look = LOOK[g.id] ?? { room: "floor", neon: "#ff3fae", kind: "game" };
-  const no = String(GAMES.indexOf(g) + 1).padStart(2, "0");
+  const look = LOOK[g.id] ?? { room: "floor", neon: "#ff3fae", kind: "Game" };
   return (
     <TiltCard href={g.route} className={styles.cabinet} style={{ "--neon": look.neon } as CSSProperties} label={look.room === "arena" ? `Watch and bet on ${g.name}, live` : `Play ${g.name}`}>
       <span className={styles.bulbs} aria-hidden />
@@ -42,16 +39,15 @@ function Cabinet({ g }: { g: GameEntry }) {
       <span className={styles.gloss} aria-hidden />
       <span className={styles.plate}>
         <span className={styles.meta}>
-          <span className={styles.no}>Table {no}</span>
-          <span className={styles.chip}>3D</span>
           <span className={styles.chip}>{look.kind}</span>
+          <span className={styles.chip}>3D</span>
         </span>
         <span className={styles.name}>{g.name}</span>
-        <span className={styles.tagline}>{sentence(g.tagline)}</span>
+        <span className={styles.tagline}>{g.tagline}</span>
         <span className={styles.foot}>
-          <span className={styles.stakes}>{`${fmt(g.minBet)}–${fmt(g.maxBet)} pts a ${g.playUnit ?? "play"}`}</span>
+          <span className={styles.stakes}>{`${fmt(g.minBet)}–${fmt(g.maxBet)} points a ${g.playUnit ?? "play"}`}</span>
           <span className={styles.play}>
-            {look.room === "arena" ? "Watch & bet" : "Play"} <span aria-hidden>→</span>
+            {look.room === "arena" ? "Watch and bet" : "Play"}
           </span>
         </span>
       </span>
@@ -65,7 +61,7 @@ export default function GamesHub() {
   return (
     <section className={styles.hub}>
       <header className={styles.head}>
-        <p className={styles.kicker}>the back room · {live.length} tables lit</p>
+        <p className={styles.kicker}>{live.length} tables open</p>
         <h1 className={`t-h1 ${styles.title}`}>
           Pick your <span className={styles.neonWord}>table</span>
         </h1>
@@ -100,7 +96,7 @@ export default function GamesHub() {
             <div key={g.id} className={styles.slip}>
               <span className={styles.stamp}>Reserved</span>
               <h2 className={styles.slipName}>{g.name}</h2>
-              <p className={styles.slipText}>{sentence(g.tagline)}</p>
+              <p className={styles.slipText}>{g.tagline}</p>
             </div>
           ))}
         </div>

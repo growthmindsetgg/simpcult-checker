@@ -21,6 +21,8 @@ export const POST = handle(async (req: Request) => {
     units: r.units,
     /** the simp-day factor this check-in counted at (2 on the wallet's simp day, else 1) */
     simpDay: r.simpDay,
+    /** the holders' 2× (1 for everyone else); with a simp day it is still 2×, not 4× */
+    bonus: r.bonus,
     streak: r.streak,
     duplicate: r.duplicate,
   });

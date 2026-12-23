@@ -27,6 +27,7 @@ import { BOOST, isBoostGame } from "@/games/arena/live/boost";
 import { GUEST_GAMES, GUEST_TRIAL } from "@/games/shared/guest";
 import { eligibleShort } from "@/lib/eligible";
 import { MONAD_CARD_ENABLED, POINTS_CONFIG } from "@/lib/points/config";
+import { PLAY } from "@/lib/server/playrules";
 import { FIGHT_CORNERS } from "./corners";
 
 export { FIGHT_CORNERS, cornerName, cornerOf, type FightCorner } from "./corners";
@@ -58,10 +59,15 @@ const num = (n: number) => words[n] ?? String(n);
 /* ── shared steps ───────────────────────────────────────────────────────────────────────────── */
 
 /** who plays for real points, and the guest trial (when it's on) */
-function pointsStep(live: boolean): RuleStep {
+function pointsStep(live: boolean, slot = false): RuleStep {
   const lines = [
     "Bets use SIMP Points: play points, never money.",
     `${eligibleShort()} ${MONAD_CARD_ENABLED ? "A Monad Card or " : ""}${POINTS_CONFIG.tx.activeUser}+ Monad transactions count too. Earn points on the portal.`,
+    live
+      ? "No limit on live rounds: bet on as many as you like."
+      : slot
+        ? `Each wallet gets ${PLAY.spins.hour} spins an hour and ${PLAY.spins.day} a day (UTC). Live fights and races have no limit.`
+        : `Each wallet can normally start ${fmt(PLAY.daily)} rounds a day at roulette and blackjack together. New ones come at 00:00 UTC.`,
   ];
   if (GUEST_TRIAL.enabled) {
     const games = Object.keys(GUEST_GAMES).length;
@@ -93,7 +99,7 @@ function slotRules(): GameRules {
   const top = LINE_RULES.slice(0, 2).map((r) => `${r.label} pays ${r.pays}×`);
   return {
     game: "slot",
-    name: "The machine",
+    name: "Simp Machine",
     steps: [
       {
         title: "How it plays",
@@ -109,13 +115,13 @@ function slotRules(): GameRules {
         title: "Stakes and payouts",
         lines: [
           `${fmt(SLOT_STEPS[0])} to ${fmt(SLOT_STEPS[SLOT_STEPS.length - 1])} points a spin: ${listOf(SLOT_STEPS.map(fmt))}.`,
-          `Line wins are paid in multiples of the line bet (your spin ÷ ${LINES}): ${listOf(top)}. Pay card has the full table.`,
+          `Line wins are paid in multiples of the line bet (your spin ÷ ${LINES}): ${listOf(top)}. The Payouts card has the full table.`,
           "Every payout is in whole points. Nothing is rounded.",
           `Over many spins the machine pays back ${pct(SLOT_RTP)} of the points played and keeps ${pct(SLOT_EDGE)}.`,
         ],
       },
       soloFairStep("spin"),
-      pointsStep(false),
+      pointsStep(false, true),
     ],
   };
 }
@@ -214,7 +220,7 @@ function liveGameStep(game: LiveGame, now: number): RuleStep {
     return {
       title: "Chog Fight: how it works",
       lines: [
-        `Two chogs, one ring: ${corners}`,
+        `Two Chogs, one ring: ${corners}`,
         `${num(FIGHT_FORMAT.rounds).replace(/^./, (c) => c.toUpperCase())} rounds. It ends by ${listOf(endings).replace(/ and ([^,]*)$/, " or $1")}. Never a draw.`,
         ...(v6 ? [`Every fighter has a specialty (${kinds.replace(/ and ([^,]*)$/, " or $1")}). It shapes the show, never its chance or its price.`] : []),
         "Records and recent fights are in the form guide.",
@@ -234,7 +240,7 @@ function liveGameStep(game: LiveGame, now: number): RuleStep {
   return {
     title: "Molandak Derby: how it works",
     lines: [
-      `Up to ${DERBY_V4.maxField} molandaks race ${num(RACE_FORMAT.laps)} laps of the oval. Back a runner to win: only first place pays.`,
+      `Up to ${DERBY_V4.maxField} Molandaks race ${num(RACE_FORMAT.laps)} laps of the oval. Back a runner to win: only first place pays.`,
       "The lane number on each card is the number on that runner's saddle cloth.",
       "Style, rating, condition and recent form are in the form guide.",
     ],
@@ -283,7 +289,7 @@ function liveRules(game: LiveGame, now: number): GameRules {
           "The odds are fixed when the round opens and never move.",
           `×${example.toFixed(2)} means a 100-point stake returns ${Math.floor(100 * example)} if it wins, your stake included. Each stake is rounded down to a whole point.`,
           `The % on each card is its real chance. Every pick pays back at most ${pct(ARENA_RTP)} over time, and a winner at least ×${MIN_MULTIPLIER.toFixed(2)}.`,
-          "Some names in the room are the house's regulars, betting house points.",
+          "Names tagged House in the room are run by the site and bet house points. Your points only move with your own bets.",
         ],
       },
       ...(isBoostGame(game) ? [boostStep(game)] : []),

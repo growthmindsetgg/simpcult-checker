@@ -31,9 +31,7 @@
   background: rgb(18 5 47 / 0.78);
   box-shadow: 0 8px 24px -10px rgb(0 0 0 / 0.6);
   color: var(--gold-hi, #f6dc95);
-  font: 500 12px/1 var(--font-mono, ui-monospace, monospace);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font: 600 14px/1 var(--font-sans);
   cursor: pointer;
   transition:
     color 0.2s ease,
@@ -86,10 +84,8 @@
 }
 .title {
   margin: 0 0 8px;
-  font: 500 11px/1 var(--font-mono, ui-monospace, monospace);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: rgb(246 220 149 / 0.72);
+  font: 600 13px/1.3 var(--font-sans);
+  color: var(--gold-hi, #f6dc95);
 }
 .title:not(:first-child) {
   margin-top: 14px;
@@ -109,7 +105,7 @@
   border-radius: 999px;
   background: rgb(255 255 255 / 0.04);
   color: var(--text, #f1e4cc);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.1;
   cursor: pointer;
   transition:
@@ -131,8 +127,8 @@
 }
 .note {
   margin: 12px 0 0;
-  font-size: 11.5px;
-  line-height: 1.4;
+  font-size: 13px;
+  line-height: 1.45;
   color: var(--text-2, rgb(241 228 204 / 0.7));
 }
 

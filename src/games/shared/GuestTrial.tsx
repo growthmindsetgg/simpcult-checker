@@ -8,6 +8,7 @@
  * The name never leaves the browser: the form has no action and its field no `name`, so nothing is
  * ever submitted or put in a URL.
  */
+import { sentence } from "@/lib/sentence";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { eligibleMemeLabels, eligibleNftNames, eligibleShort } from "@/lib/eligible";
@@ -43,7 +44,7 @@ export function WhatCounts() {
 
 /** the short line a guest sees where they bet: how the last try went, else what the points are */
 export function guestBetNote(session?: GuestSession | null): string {
-  return guestResultLine(session?.last) || "Pretend points: nothing real is won or lost.";
+  return sentence(guestResultLine(session?.last)) || "Pretend points: nothing real is won or lost.";
 }
 
 function keyCls(tone: GuestTone, primary: boolean) {
@@ -130,7 +131,7 @@ export function GuestOffer({ game, tone, title }: { game: GuestGame; tone: Guest
             {GUEST_TRIAL.name.min}–{GUEST_TRIAL.name.max} letters or numbers. It stays in this browser.
           </p>
           <p id={errId} className={s.error} role="alert" aria-live="assertive">
-            {error ?? ""}
+            {error ? sentence(error) : ""}
           </p>
           <div className={s.keys}>
             <button type="submit" className={keyCls(tone, true)}>
@@ -158,7 +159,7 @@ export function GuestOffer({ game, tone, title }: { game: GuestGame; tone: Guest
 export function GuestBadge({ session }: { session: GuestSession }) {
   return (
     <span className={s.badge} data-guest="badge" title="Pretend points: nothing you win or lose as a guest is kept">
-      <span className={s.badgeWord}>guest ·</span>
+      <span className={s.badgeWord}>Guest ·</span>
       <span className={s.badgeName}>{session.name}</span>
       <span className={s.badgeTry}>
         <span aria-hidden>· </span>try {guestTryNumber(session)} of {GUEST_TRIAL.rounds}

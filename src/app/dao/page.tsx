@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { DaoHome } from "./DaoHome";
 import archive from "../../../data/archive-proposals.json";
 
-export const metadata: Metadata = { title: "dao" };
+export const metadata: Metadata = { title: "Simp DAO", description: "One NFT, one vote. Simp Cult holders open proposals and decide them with votes on Monad." };
 
 export type ArchivedProposal = {
   id: string;

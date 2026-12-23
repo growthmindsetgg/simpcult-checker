@@ -357,14 +357,15 @@
   margin: 0;
   max-width: 560px;
   font-family: var(--f-display);
-  font-style: italic;
-  font-size: clamp(17px, 2vw, 21px);
+  font-size: 17px;
   line-height: 1.3;
   color: var(--text);
   text-align: center;
   text-wrap: balance;
   text-shadow: 0 1px 12px rgb(30 10 76 / 0.9);
   transition: opacity 0.2s var(--ease);
+  font-weight: 550;
+  letter-spacing: -0.005em;
 }
 .voice[data-quiet] {
   opacity: 0;
@@ -396,21 +397,18 @@
 }
 .bannerTitle {
   font-family: var(--f-display);
-  font-style: italic;
-  font-size: 18px;
+  font-size: 17px;
   color: var(--text);
+  font-weight: 600;
 }
 .bannerAmount {
   font-family: var(--f-display);
   font-weight: 600;
-  font-size: 46px;
+  font-size: 42px;
   line-height: 1;
   letter-spacing: -0.01em;
   font-variant-numeric: lining-nums tabular-nums;
-  background: linear-gradient(180deg, var(--gold-hi) 15%, var(--gold) 55%, var(--gold-lo) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--gold-hi);
 }
 .hudRow {
   display: grid;
@@ -452,10 +450,7 @@
   letter-spacing: -0.01em;
   font-variant-numeric: lining-nums tabular-nums;
   white-space: nowrap;
-  background: linear-gradient(180deg, var(--gold-hi) 12%, var(--gold) 55%, #9a6c22 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--gold-hi);
 }
 .thisHand {
   font-family: var(--f-mono);
@@ -555,12 +550,12 @@
   display: block;
   font-family: var(--f-mono);
   font-size: 24px;
-  font-weight: 600;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
   color: var(--text);
 }
 .betValue span {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-3);
   white-space: nowrap;
 }
@@ -579,8 +574,8 @@
 .hint {
   margin: 10px auto 0;
   max-width: 600px;
-  min-height: calc(12.5px * 1.45);
-  font-size: 12.5px;
+  min-height: calc(13px * 1.45);
+  font-size: 13px;
   line-height: 1.45;
   text-align: center;
   color: var(--text-3);
@@ -707,34 +702,30 @@
   position: absolute;
   top: -9px;
   right: 22px;
-  padding: 0 8px 2px;
-  border: 1.5px solid var(--stamp);
-  border-radius: 2px;
+  padding: 3px 9px;
+  border-radius: 4px;
   font-family: var(--f-display);
-  font-style: italic;
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.15;
-  color: var(--stamp);
-  background: var(--paper);
-  opacity: 0.92;
-  transform: rotate(-4deg);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.3;
+  color: #fff;
+  background: var(--stamp);
 }
 .slipText {
   min-width: 0;
 }
 .slipTitle {
   font-family: var(--f-display);
-  font-style: italic;
-  font-weight: 600;
-  font-size: 21px;
-  line-height: 1.15;
+  font-weight: 700;
+  font-size: 20px;
+  line-height: 1.25;
   text-wrap: balance;
+  letter-spacing: -0.015em;
 }
 .slipBody {
   margin-top: 4px;
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: 15px;
+  line-height: 1.5;
   color: var(--paper-ink-2);
   text-wrap: pretty;
 }
@@ -803,11 +794,11 @@
 }
 .sheetTitle {
   font-family: var(--f-display);
-  font-style: italic;
   font-weight: 600;
   font-size: 28px;
-  line-height: 1;
+  line-height: 1.1;
   color: var(--text);
+  letter-spacing: -0.012em;
 }
 .sheetBody {
   flex: 1;
@@ -820,7 +811,7 @@
 .prose {
   display: grid;
   gap: 10px;
-  font-size: 13.5px;
+  font-size: 15px;
   line-height: 1.55;
   color: var(--text-2);
 }
@@ -836,7 +827,7 @@
   display: grid;
   grid-template-columns: 14px minmax(0, 1fr);
   gap: 6px;
-  font-size: 13.5px;
+  font-size: 15px;
   line-height: 1.45;
 }
 .rulesList li::before {
@@ -852,12 +843,12 @@
   padding: 8px 0;
   border-top: 1px solid rgb(122 84 24 / 0.5);
   font-family: var(--f-display);
-  font-size: 17px;
+  font-size: 15px;
   color: var(--text);
 }
 .payRow b {
   font-family: var(--f-mono);
-  font-size: 14px;
+  font-size: 15px;
   color: var(--gold-hi);
 }
 .kv {
@@ -868,14 +859,14 @@
 }
 .kvLabel {
   font-family: var(--font-sans);
-  font-size: 12.5px;
-  font-weight: 500;
+  font-size: 14px;
+  font-weight: 600;
   line-height: 1.35;
-  color: var(--gold);
+  color: var(--gold-hi);
 }
 .hash {
   font-family: var(--code);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
   color: var(--text-2);
   word-break: break-all;
@@ -918,21 +909,19 @@
   align-items: center;
   justify-content: space-between;
   font-family: var(--f-display);
-  font-style: italic;
   font-weight: 650;
-  font-size: 18px;
+  font-size: 17px;
+  letter-spacing: -0.01em;
 }
 .stamp {
-  padding: 0 8px 2px;
+  padding: 2px 8px;
   border: 1.5px solid currentColor;
-  border-radius: 2px;
+  border-radius: 4px;
   font-family: var(--f-display);
-  font-style: italic;
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.15;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.35;
   color: var(--paper-ink-2);
-  transform: rotate(-4deg);
 }
 .stamp[data-state="ok"] {
   color: var(--paper-ok);
@@ -942,8 +931,8 @@
 }
 .receiptNote {
   margin: 6px 0 10px;
-  font-size: 12.5px;
-  line-height: 1.45;
+  font-size: 14px;
+  line-height: 1.5;
   color: var(--paper-ink-2);
 }
 .receiptRows {
@@ -951,7 +940,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   gap: 3px 12px;
   font-family: var(--code);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.45;
 }
 .receiptRows dt {
@@ -965,7 +954,7 @@
   display: grid;
   gap: 3px;
   font-family: var(--f-mono);
-  font-size: 12.5px;
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
 .recent li {
@@ -982,13 +971,13 @@
 }
 .fairFoot {
   margin-top: 10px;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.55;
   color: var(--text-3);
 }
 .fairFoot code {
   font-family: var(--code);
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--text-2);
   word-break: break-word;
 }
@@ -997,7 +986,7 @@
   position: relative;
   z-index: 3;
   padding: 6px 16px 14px;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
   text-align: center;
   color: var(--text-3);
@@ -1190,6 +1179,15 @@
   .side {
     justify-self: center;
     justify-content: center;
+    gap: 6px;
+  }
+  /* five keys on one row at 360px and up */
+  .side :global(.btn) {
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+  .side :global(.btn-icon) {
+    padding: 0;
   }
   .voiceSlot {
     gap: 5px;
@@ -1209,11 +1207,11 @@
     padding: 13px 14px 12px 16px;
   }
   .slipTitle {
-    font-size: 19px;
+    font-size: 18px;
   }
   .slipBody {
-    font-size: 12.5px;
-    line-height: 1.4;
+    font-size: 14px;
+    line-height: 1.45;
   }
   .banner {
     gap: 10px;
@@ -1223,7 +1221,7 @@
     font-size: 15px;
   }
   .bannerAmount {
-    font-size: 36px;
+    font-size: 32px;
   }
   .credits {
     padding: 4px 16px 10px;

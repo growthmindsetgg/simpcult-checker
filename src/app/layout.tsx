@@ -46,14 +46,14 @@ const bodoni = localFont({
   fallback: ["Didot", "Georgia", "serif"],
 });
 
-const NAME = "simp machine";
-const DESCRIPTION = "check in, post, bring alpha. stack SIMP Points and feed them to the machine. the simp cult on monad.";
+const NAME = "Simp Machine";
+const DESCRIPTION = "The official Simp Cult site on Monad. Check in, post about Simp Cult and share alpha to earn SIMP Points, then play them in the casino.";
 /* the link preview (Telegram, X, Discord, WhatsApp): a 1200x630 card whose middle square also reads
    alone, for apps that crop it. Bump the file name when the art changes, so caches fetch it again. */
 const SHARE = {
   title: "Simp Cult: the cult on Monad",
-  description: "Live arena + casino, played for SIMP Points. Check in, post, bring alpha, and feed the machine. Simp Cult on Monad.",
-  image: { url: "/media/og/simpcult-og-v1.jpg", width: 1200, height: 630, alt: "simp cult: his face behind her mask. The heart is his, the mask is hers." },
+  description: "A live arena and casino, played for SIMP Points. Check in, post and share alpha to earn them. Simp Cult on Monad.",
+  image: { url: "/media/og/simpcult-og-v1.jpg", width: 1200, height: 630, alt: "Simp Cult: his face behind her mask. The heart is his, the mask is hers." },
 };
 
 export const metadata: Metadata = {
@@ -84,7 +84,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${callout.variable} ${ui.variable} ${body.variable} ${bodoni.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col">
-        <a href="#main" className="skip-link">skip to content</a>
+        <a href="#main" className="skip-link">Skip to content</a>
         <Providers cookie={cookie}>
           <Nav />
           <main id="main" className="flex flex-1 flex-col">{children}</main>

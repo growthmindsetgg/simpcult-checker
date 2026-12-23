@@ -3,9 +3,9 @@ import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 import { BET_STEPS } from "../../config";
 import {
-  BOT_FIRST,
-  BOT_LAST,
   BOT_MAX,
+  BOT_MIN,
+  BOT_NAMES,
   LIVE,
   LIVE_GAMES,
   betMsOf,
@@ -219,24 +219,26 @@ describe("live schedule: the Derby's v4 handover and the v4 cycle", () => {
 });
 
 describe("live bots (the house crowd)", () => {
-  it("1,000 distinct everyday names", () => {
-    const all = new Set<string>();
-    for (let i = 0; i < BOT_FIRST.length * BOT_LAST.length; i++) all.add(botName(i));
-    assert.equal(all.size, 1000);
-    for (const n of all) assert.match(n, /^[A-Z][a-z]+ [A-Z][a-z]+$/);
+  it("distinct one-word names, never a wallet's", () => {
+    const all = new Set(BOT_NAMES.map((_, i) => botName(i)));
+    assert.equal(all.size, BOT_NAMES.length);
+    assert.ok(all.size >= 3 * BOT_MAX);
+    for (const n of all) assert.match(n, /^[A-Z][a-z]+$/);
   });
   for (const g of LIVE_GAMES)
     for (const era of ["v3", "v4"] as const)
-      it(`${g} (${era}): the crowd's bets are a pure function of the round hash, 2–10 of them, legal and inside the betting window`, () => {
+      it(`${g} (${era}): the crowd's bets are a pure function of the round hash, 22–48 of them, mostly 30–40, legal and inside the betting window`, () => {
         const sizes = new Set<number>();
+        let usual = 0;
         for (let i = 0; i < 300; i++) {
           const hash = createHash("sha256").update(`bots-${g}-${i}`).digest("hex");
           const slot = era === "v3" ? 100 : derbyV4Slot + 100;
           const L = liveLineup(g, slot, hash);
           const bets = botBets(hash, L, slot);
           assert.deepEqual(botBets(hash, L, slot), bets);
-          assert.ok(bets.length >= 2 && bets.length <= BOT_MAX);
+          assert.ok(bets.length >= BOT_MIN && bets.length <= BOT_MAX);
           sizes.add(bets.length);
+          if (bets.length >= 30 && bets.length <= 40) usual++;
           assert.equal(new Set(bets.map((b) => b.bot)).size, bets.length, "one bet each");
           assert.equal(new Set(bets.map((b) => b.name)).size, bets.length, "distinct names");
           for (const b of bets) {
@@ -247,6 +249,7 @@ describe("live bots (the house crowd)", () => {
           }
           bets.forEach((b, k) => k && assert.ok(b.at >= bets[k - 1].at, "in arrival order"));
         }
-        assert.ok(sizes.has(2) && sizes.has(10) && sizes.size >= 8, `room sizes seen: ${[...sizes].sort((a, b) => a - b)}`);
+        assert.ok(usual > 180 && usual < 255, `${usual} of 300 rooms with 30–40`);
+        assert.ok(Math.min(...sizes) < 30 && Math.max(...sizes) > 40 && sizes.size >= 15, `room sizes seen: ${[...sizes].sort((a, b) => a - b)}`);
       });
 });

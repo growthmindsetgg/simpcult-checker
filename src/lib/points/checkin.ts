@@ -1,5 +1,5 @@
 import "server-only";
-import { checkinReward, previousUtcDay, seasonAt, utcDay } from "./config";
+import { POINTS_CONFIG, checkinReward, seasonAt, streakStands, utcDay } from "./config";
 import { normAddr, PointsError, type Receipt } from "./ledger";
 import { store } from "./store";
 import { K } from "./keys";
@@ -12,22 +12,25 @@ import { payActivity } from "./activity";
  * season (holders → active pool, card holders → community 9%, active Monad
  * users and partner wallets → community 1%). For holders each tokenId can
  * only power one check-in per day, so one NFT hopping between wallets can't
- * farm it. Telegram-bound wallets get the activity multiplier, and a check-in
+ * farm it. A holder's check-in always counts 2× (rewards.checkin.holderMultiplier),
+ * right here, no post needed. Telegram-bound wallets get the activity multiplier, and a check-in
  * after the day's verified "simp" post counts 2× (simp day, activity.ts).
  */
 
 type Streak = { last: string; count: number };
+
+/** the holders' 2× on a check-in paid from the holders' pool (a holder who missed a snapshot earns as community) */
+const holderBonus = (bucket: string) =>
+  bucket === "active" && POINTS_CONFIG.rewards.checkin.holderMultiplier > 1 ? { x: POINTS_CONFIG.rewards.checkin.holderMultiplier, why: "holder" as const } : undefined;
 
 const refFor = (day: string) => `checkin:${day}`;
 
 export async function checkinStatus(addr: string) {
   const a = normAddr(addr);
   const day = utcDay();
-  const [done, streak] = await Promise.all([
-    store().get<unknown>(K.ref("e", a, refFor(day))),
-    store().get<Streak>(K.streak(a)),
-  ]);
-  const alive = !!streak && (streak.last === day || streak.last === previousUtcDay(day));
+  const [done, saved] = await store().mget<unknown>([K.ref("e", a, refFor(day)), K.streak(a)]);
+  const streak = saved as Streak | null;
+  const alive = !!streak && (streak.last === day || streakStands(streak.last, day));
   const current = alive ? streak!.count : 0;
   return {
     checkedInToday: !!done,
@@ -39,7 +42,7 @@ export async function checkinStatus(addr: string) {
 
 export async function checkin(
   addr: string,
-): Promise<Receipt & { streak: number; multiplier: number; units: number; simpDay: number }> {
+): Promise<Receipt & { streak: number; multiplier: number; units: number; simpDay: number; bonus: number }> {
   const a = normAddr(addr);
   const day = utcDay();
   const season = seasonAt();
@@ -69,12 +72,12 @@ export async function checkin(
   }
 
   const prev = await store().get<Streak>(K.streak(a));
-  const streak = prev && prev.last === previousUtcDay(day) ? prev.count + 1 : 1;
+  const streak = prev && streakStands(prev.last, day) ? prev.count + 1 : 1;
   const amount = checkinReward(season, streak);
 
-  let receipt: Receipt & { multiplier: number; units: number; simpDay: number };
+  let receipt: Receipt & { multiplier: number; units: number; simpDay: number; bonus: number };
   try {
-    receipt = await payActivity(bucket, a, amount, "checkin", refFor(day), { streak, day });
+    receipt = await payActivity(bucket, a, amount, "checkin", refFor(day), { streak, day }, holderBonus(bucket));
   } catch (e) {
     // a PointsError means the store refused it and nothing was paid: hand the
     // tokens back so a retry today isn't told "already checked in from another

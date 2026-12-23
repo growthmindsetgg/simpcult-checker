@@ -165,7 +165,7 @@ function RulesDialog({ rules, step, onStep, onClose, again }: { rules: ReturnTyp
       >
         <div className={s.head}>
           <p className={s.kicker}>
-            <span>{rules.name}</span> · rules &amp; guidelines
+            <span>{rules.name}</span> · Rules
           </p>
           <button type="button" className={`btn btn-ghost btn-sm btn-icon ${s.close}`} onClick={onClose} aria-label="Close the rules">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>

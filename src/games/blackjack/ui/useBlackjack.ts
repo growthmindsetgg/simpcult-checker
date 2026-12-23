@@ -35,17 +35,17 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const newSeed = () => randomHex(8);
 
 const LINES = {
-  idle: "place your points. the dealer’s waiting.",
-  dealing: "cards coming…",
-  blackjack: ["blackjack. the table bows.", "blackjack. three for two, simp."],
-  win: ["points for the faithful.", "the dealer pays. devotion rewarded."],
-  dealerBust: ["dealer busts. you’re paid."],
-  push: ["push. your points come home."],
-  square: ["one hand up, one hand down. square."],
-  lose: ["aw dangit. the house takes this one.", "not this time. devotion is a long game."],
-  bust: ["bust. aw dangit."],
-  dealerBJ: ["dealer blackjack. aw dangit."],
-  breather: ["aw dangit, again. maybe say gsimp and come back tomorrow?"],
+  idle: "Place your bet. The dealer is ready.",
+  dealing: "Dealing…",
+  blackjack: ["Blackjack. The table bows.", "Blackjack. It pays 3 to 2."],
+  win: ["You win. Points for the faithful.", "You win. The dealer pays."],
+  dealerBust: ["The dealer busts. You win."],
+  push: ["Push. Your points come back."],
+  square: ["One hand won, one lost. You break even."],
+  lose: ["The dealer wins this hand.", "Not this time. Devotion is a long game."],
+  bust: ["Bust. The dealer wins."],
+  dealerBJ: ["The dealer has blackjack."],
+  breather: ["Not this time. Taking a break is always a good move."],
 } as const;
 
 /** a request that hangs this long is treated as lost (and, for a move, sent once more: the server dedupes it) */
@@ -63,9 +63,9 @@ async function api<T>(url: string, body?: unknown): Promise<ApiResult<T>> {
     });
     const data = await r.json().catch(() => ({}));
     if (r.ok) return { ok: true, data: data as T };
-    return { ok: false, status: r.status, err: { code: "server", error: "something went wrong", ...(data as object) } as BlackjackError };
+    return { ok: false, status: r.status, err: { code: "server", error: "Something went wrong. Try again in a moment.", ...(data as object) } as BlackjackError };
   } catch {
-    return { ok: false, status: 0, err: { code: "server", error: "you look offline. check your connection." } };
+    return { ok: false, status: 0, err: { code: "server", error: "You seem to be offline. Check your connection and try again." } };
   } finally {
     clearTimeout(timer);
   }
@@ -305,7 +305,7 @@ export function useBlackjack() {
     setHash(h.nextServerSeedHash ?? null);
     setNonce(h.nextNonce ?? null);
     if (h.nextServerSeedHash === null || h.balance === null) void loadState();
-    if (h.creditPending) toast.warn("win logged", "your points are queued and will land shortly.");
+    if (h.creditPending) toast.warn("Win recorded", "Your points are queued and will arrive shortly.");
     losses.current = v.net < 0 ? losses.current + 1 : 0;
     setSay(pick(losses.current > 0 && losses.current % 8 === 0 ? LINES.breather : v.line));
     // the room reacts to the round (hand -1: the camera); each hand's felt to its own result
@@ -324,7 +324,7 @@ export function useBlackjack() {
     const bannered = v.net > 0 && (v.fx === "blackjack" || v.net >= t.bet * 2);
     if (bannered) {
       const key = Date.now();
-      setBanner({ title: v.fx === "blackjack" ? "blackjack" : "the table pays", amount: v.net, key });
+      setBanner({ title: v.fx === "blackjack" ? "Blackjack" : "The table pays", amount: v.net, key });
       // only clear this banner: a quick next hand may already show its own
       setTimeout(() => alive.current && setBanner((b) => (b?.key === key ? null : b)), 3200);
     }
@@ -423,10 +423,10 @@ export function useBlackjack() {
         if (r.status === 401) setStatus("signedOut");
         else if (r.err.code === "hand-live" && r.err.hand) await adopt(r.err.hand);
         else void loadState();
-        if (r.err.code === "insufficient") setSay("not enough points for that bet. lower it, or earn more.");
+        if (r.err.code === "insufficient") setSay("Not enough points for that bet. Lower it, or earn more in the portal.");
         else if (r.err.code !== "hand-live") {
           setSay(LINES.idle);
-          toast.bad("that hand didn’t deal", r.err.error);
+          toast.bad("The hand wasn’t dealt", r.err.error);
         }
         if (r.err.code !== "hand-live") setGuestShowing(false);
         busyRef.current = false;
@@ -466,7 +466,7 @@ export function useBlackjack() {
     if (busyRef.current || !hand || hand.table.phase !== "player" || !hand.table.legal[action]) return;
     const cost = action === "double" ? hand.table.hands[hand.table.active].bet : action === "split" ? hand.bet : 0;
     if (cost > serverBalance) {
-      setSay(`not enough points to ${action}.`);
+      setSay(`Not enough points to ${action}.`);
       return;
     }
     busyRef.current = true;
@@ -487,8 +487,8 @@ export function useBlackjack() {
         if (r.status === 401) setStatus("signedOut");
         else if (r.err.hand !== undefined) await adopt(r.err.hand);
         else void loadState();
-        if (r.err.code === "insufficient") setSay(`not enough points to ${action}.`);
-        else if (r.err.code !== "stale-seq") toast.bad("that move didn’t go through", r.err.error);
+        if (r.err.code === "insufficient") setSay(`Not enough points to ${action}.`);
+        else if (r.err.code !== "stale-seq") toast.bad("That move didn’t go through", r.err.error);
         busyRef.current = false;
         setBusy(false);
         return;
@@ -558,10 +558,10 @@ export function useBlackjack() {
   };
 }
 
-/** "you have soft 17 against the dealer’s 6." */
+/** "You have soft 17 against the dealer’s 6." */
 export function turnLine(t: TableView): string {
   const h = t.hands[t.active] ?? t.hands[0];
   const yours = sayTotal(h.total, h.soft, h.cards.length);
-  const which = t.hands.length > 1 ? (t.active === 0 ? "first hand: " : "second hand: ") : "";
-  return `${which}you have ${yours}. dealer shows ${t.dealer.cards[0]?.[0] === "A" ? "an ace" : t.dealer.total}.`;
+  const which = t.hands.length > 1 ? (t.active === 0 ? "First hand: " : "Second hand: ") : "";
+  return `${which}${which ? "you" : "You"} have ${yours}. The dealer shows ${t.dealer.cards[0]?.[0] === "A" ? "an ace" : t.dealer.total}.`;
 }

@@ -1,5 +1,7 @@
 import "server-only";
-import { Redis } from "@upstash/redis";
+import type { Redis } from "@upstash/redis";
+import { redis } from "./redis";
+import { scriptCost } from "./usage";
 
 /**
  * Key/value store.
@@ -32,6 +34,8 @@ export interface KV {
   setnx(key: string, value: unknown, ttlSec?: number): Promise<boolean>;
   /** atomic INCR; the TTL is set when the key is created (fixed window) */
   incr(key: string, ttlSec: number): Promise<number>;
+  /** atomic HINCRBY by one; the hash gets its TTL when a field is first counted */
+  hincr(key: string, field: string, ttlSec: number): Promise<number>;
   keys(prefix: string): Promise<string[]>;
   /** hash field set only if absent (atomic on Redis). True when this call wrote it. */
   hsetnx(key: string, field: string, value: unknown): Promise<boolean>;
@@ -100,6 +104,13 @@ export class MemoryKV implements KV {
     this.m.set(k, { v: n, exp: e ? e.exp : this.clock() + ttl * 1000 });
     return n;
   }
+  async hincr(k: string, f: string, ttl: number) {
+    const h = this.hash(k, true)!;
+    const n = Number(h.get(f) ?? 0) + 1;
+    h.set(f, n);
+    if (n === 1) await this.expire(k, ttl);
+    return n;
+  }
   async keys(prefix: string) {
     return [...this.m.keys()].filter((k) => k.startsWith(prefix));
   }
@@ -154,14 +165,8 @@ export class MemoryKV implements KV {
   }
 }
 
-const INCR_LUA = `
-local n = redis.call('INCR', KEYS[1])
-if n == 1 then redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1])) end
-return n
-`;
-
 /** KEYS: 1 key   ARGV: 1 the value it must still hold */
-const DEL_IF_LUA = `
+const DEL_IF_LUA = `-- simp:del-if
 if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
 return 0
 `;
@@ -170,7 +175,7 @@ return 0
  * KEYS: 1 lock, 2 hash   ARGV: 1 token, 2 mode ('set' | 'nx' | 'del'), 3 field, 4 value
  * → 1 written / deleted, 0 nx and the field exists, -1 the lock isn't held by the token
  */
-const HWRITE_IF_LUA = `
+const HWRITE_IF_LUA = `-- simp:hwrite-if
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return -1 end
 if ARGV[2] == 'del' then
   redis.call('HDEL', KEYS[2], ARGV[3])
@@ -181,18 +186,36 @@ redis.call('HSET', KEYS[2], ARGV[3], ARGV[4])
 return 1
 `;
 
+scriptCost(DEL_IF_LUA, (_a, r) => (Number(r) === 1 ? 3 : 2));
+scriptCost(HWRITE_IF_LUA, (_a, r) => (Number(r) < 0 ? 2 : 3));
+
+/**
+ * Pacing marks (the slot's gap between spins and its per-minute count): they live seconds and
+ * guard nothing but tempo (the single-use seed and the idempotent ledger refs guard the points), so
+ * each instance keeps its own copy in memory instead of spending four commands a spin on them.
+ */
+const LOCAL_KEY = /^slot:(last|rl):/;
+
 /** how @upstash/redis stores a value (its default serializer), so a value written by Lua reads back like one written by HSET */
 const asStored = (v: unknown): string | number | boolean => (typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? v : JSON.stringify(v));
 
 export class UpstashKV implements KV {
   private r: Redis;
+  private local = new MemoryKV();
+  private localWrites = 0;
   constructor(r: Redis) {
     this.r = r;
   }
   async get<T>(k: string) {
+    if (LOCAL_KEY.test(k)) return this.local.get<T>(k);
     return (await this.r.get<T>(k)) ?? null;
   }
   async set(k: string, v: unknown, ttl?: number) {
+    if (LOCAL_KEY.test(k)) {
+      // expired marks go only when read again: start afresh now and then so they can't pile up
+      if (++this.localWrites % 5_000 === 0) this.local = new MemoryKV();
+      return this.local.set(k, v, ttl);
+    }
     if (ttl) await this.r.set(k, v, { ex: ttl });
     else await this.r.set(k, v);
   }
@@ -207,7 +230,16 @@ export class UpstashKV implements KV {
     return r === "OK";
   }
   async incr(k: string, ttl: number) {
-    return Number(await this.r.eval<string[], number>(INCR_LUA, [k], [String(ttl)]));
+    // INCR is atomic on its own; the TTL is set by whoever created the key. If that second step is
+    // lost the key outlives its window, which changes nothing: window keys carry the window's number
+    const n = await this.r.incr(k);
+    if (n === 1) await this.r.expire(k, ttl);
+    return n;
+  }
+  async hincr(k: string, f: string, ttl: number) {
+    const n = await this.r.hincrby(k, f, 1);
+    if (n === 1) await this.r.expire(k, ttl);
+    return n;
   }
   async keys(prefix: string) {
     const out: string[] = [];
@@ -254,7 +286,7 @@ declare global {
 export function kv(): KV {
   const cached = globalThis.__simpKV;
   // the newest method: a store built by an older version of this module lacks it
-  if (cached && typeof cached.hwriteIf === "function") return cached;
+  if (cached && typeof cached.hincr === "function") return cached;
   if (cached instanceof Object && "m" in cached) {
     // dev hot reload only: an in-memory store built by an older version of this
     // module keeps its data but gains the current methods
@@ -263,11 +295,9 @@ export function kv(): KV {
     globalThis.__simpKV = next;
     return next;
   }
-  // the Vercel-managed store (SIMPDB_*, Production only) wins; UPSTASH_* is the old manual one
-  const url = process.env.SIMPDB_KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.SIMPDB_KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (url && token) {
-    globalThis.__simpKV = new UpstashKV(new Redis({ url, token }));
+  const r = redis();
+  if (r) {
+    globalThis.__simpKV = new UpstashKV(r);
   } else {
     // called per request, never at import time, so `next build` is unaffected
     if (process.env.NODE_ENV === "production") throw new StorageUnconfiguredError();

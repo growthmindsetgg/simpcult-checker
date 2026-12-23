@@ -8,6 +8,7 @@
  * result: liveRules.followGame); picking a game stays on it. The clocks run on the server's time
  * (useLiveArena.liveNow); "bets close in" counts to when the page stops taking bets.
  */
+import { sentence } from "@/lib/sentence";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { ARENA_GAMES, BET_STEPS, DERBY_V4_ROSTER } from "../config";
@@ -257,7 +258,7 @@ export function LiveArena() {
 function ScreenKey({ screen }: { screen: StageScreen }) {
   const on = screen.mode !== "off";
   return (
-    <button type="button" className={`btn btn-ghost btn-sm ${s.screenKey}`} onClick={screen.toggle} aria-pressed={on} aria-label={on ? "leave full screen (Esc)" : "watch full screen"} title={on ? "Leave full screen (Esc)" : "Full screen"}>
+    <button type="button" className={`btn btn-ghost btn-sm ${s.screenKey}`} onClick={screen.toggle} aria-pressed={on} aria-label={on ? "Leave full screen (Esc)" : "Watch full screen"} title={on ? "Leave full screen (Esc)" : "Full screen"}>
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         {on ? <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /> : <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />}
       </svg>
@@ -271,7 +272,7 @@ function LiveTabs({ now, game, over, follow, onPick, onFollow }: { now: number; 
   return (
     <nav className={s.liveTabs} aria-label="Live games">
       <button type="button" className={s.followBtn} aria-pressed={follow} onClick={onFollow} title="Put each show on stage as it starts">
-        <span className={s.liveDot} aria-hidden /> {follow ? "following the action" : "follow the action"}
+        <span className={s.liveDot} aria-hidden /> {follow ? "Following the action" : "Follow the action"}
       </button>
       <div className={s.tabRow} role="tablist">
         {LIVE_GAMES.map((g) => {
@@ -283,12 +284,12 @@ function LiveTabs({ now, game, over, follow, onPick, onFollow }: { now: number; 
           const label = !r
             ? "…"
             : ph === "showing"
-              ? "live now"
+              ? "Live now"
               : ph === "betting"
                 ? close > 0
-                  ? `bets close ${mmss(close)}`
-                  : "starting…"
-                : `opens in ${mmss(r.closeAt - now)}`;
+                  ? `Bets close ${mmss(close)}`
+                  : "Starting…"
+                : `Opens in ${mmss(r.closeAt - now)}`;
           return (
             <button key={g} type="button" role="tab" aria-selected={game === g} className={s.tab} data-phase={ph} onClick={() => onPick(g)}>
               <span className={s.tabName}>{ARENA_GAMES[g].name}</span>
@@ -380,23 +381,23 @@ function LiveRoom({
   // just why and the way to the portal (games/shared/NoPoints.tsx)
   const broke = canBet && g.signedIn === true && !g.guest.on && g.myPicks.length === 0 && cantCoverMin(balance, BET_STEPS[0]);
   // the stake is more than you have: the button can't go, so say why
-  const short = canBet && !broke && g.pick >= 0 && balance !== null && balance < g.stake ? `you have ${fmt(balance)} ${gs ? "pretend " : ""}points, not enough for a ${fmt(g.stake)} stake. pick a smaller one.` : null;
+  const short = canBet && !broke && g.pick >= 0 && balance !== null && balance < g.stake ? `You have ${fmt(balance)} ${gs ? "pretend " : ""}points, not enough for a ${fmt(g.stake)} stake. Pick a smaller one.` : null;
   // a guest: chips over the pretend points left are off, and say why
   const chipOff = (b: number) => (gs ? guestChipRefusal(gs, b) : null);
   const offChips = gs ? BET_STEPS.filter((b) => chipOff(b) !== null) : [];
   const fits = BET_STEPS.filter((b) => chipOff(b) === null);
   const chipNote = offChips.length
-    ? `${chipOff(offChips[0])}: ${fits.length ? `chips over ${fmt(fits[fits.length - 1])} are off.` : "no chip fits."} `
+    ? `${sentence(chipOff(offChips[0]) ?? "")}: ${fits.length ? `chips over ${fmt(fits[fits.length - 1])} are off.` : "no chip fits."} `
     : "";
   const chipNoteId = `guest-chips-${game}`;
   // a stake placed now: can it still get a cancel button? (none in the last few seconds of betting)
   const cancelFor = g.slot ? cancelWindowAt(g.slot.lockAt, g.now) : 0;
   const cancelNote =
     cancelFor >= LIVE_BETS.cancelMs
-      ? `cancel within ${LIVE_BETS.cancelMs / 1000} s (not in the last ${CANCEL_STOPS_BEFORE_CLOSE_MS / 1000} s)`
+      ? `Cancel within ${LIVE_BETS.cancelMs / 1000} s (not in the last ${CANCEL_STOPS_BEFORE_CLOSE_MS / 1000} s)`
       : cancelFor > 0
-        ? `cancel within ${Math.ceil(cancelFor / 1000)} s`
-        : `too late to cancel: cancels end ${CANCEL_STOPS_BEFORE_CLOSE_MS / 1000} s before bets close`;
+        ? `Cancel within ${Math.ceil(cancelFor / 1000)} s`
+        : `Too late to cancel: cancellations end ${CANCEL_STOPS_BEFORE_CLOSE_MS / 1000} s before bets close`;
 
   // another game still taking bets (with time to pick), closing soonest: one tap away while this one runs
   const elsewhere = g.now
@@ -407,16 +408,16 @@ function LiveRoom({
   // the next show on stage (any game), for the line under a finished round
   const next = g.now ? upcomingLocks(g.now, 1)[0] : null;
   const status = !g.slot
-    ? "tuning in…"
+    ? "Loading the round…"
     : g.phase === "betting"
       ? closesIn > 0
-        ? `bets close in ${mmss(closesIn)}`
-        : "bets closed · starting…"
+        ? `Bets close in ${mmss(closesIn)}`
+        : "Bets closed · starting…"
       : g.phase === "showing"
-        ? "live now · bets are closed"
+        ? "Live now · bets closed"
         : next
-          ? `over · next on stage: ${ARENA_GAMES[next.game].name} in ${mmss(next.lockAt - g.now)}`
-          : "over";
+          ? `Finished · next: ${ARENA_GAMES[next.game].name} in ${mmss(next.lockAt - g.now)}`
+          : "Finished";
 
   return (
     <>
@@ -424,7 +425,7 @@ function LiveRoom({
         <div>
           <SimpEyes className={s.eyes} />
           <p className={s.kicker}>
-            <span className={s.liveDot} aria-hidden /> simp arena · live
+            <span className={s.liveDot} aria-hidden /> Simp Arena · live
           </p>
           <h1 className={s.title}>{g.slot ? cfg.name : "Live arena"}</h1>
         </div>
@@ -434,7 +435,7 @@ function LiveRoom({
           {/* signed out and not playing as a guest: there is no balance to show */}
           {g.signedIn === false && !gs && !demo ? null : (
           <div className={s.balance}>
-            {gs ? <GuestBadge session={gs} /> : <span>{demo ? "demo · pretend points" : "points"}</span>}
+            {gs ? <GuestBadge session={gs} /> : <span>{demo ? "Demo · pretend points" : "Your points"}</span>}
             <strong>{g.mine ? fmt(g.mine.balance) : g.signedIn === false ? "—" : "…"}</strong>
           </div>
           )}
@@ -445,7 +446,7 @@ function LiveRoom({
       <div className={s.screen}>
       <div className={s.liveBar} role="status" aria-live="polite">
         <strong>{status}</strong>
-        <span>{g.bettors.count} betting</span>
+        <span>{g.bettors.players ? `${g.bettors.players} betting` : `${g.bettors.count} in the room`}</span>
       </div>
 
       <div className={s.stage} data-kind={cfg.kind} ref={stageEl}>
@@ -454,7 +455,7 @@ function LiveRoom({
           <img className={s.still} src={`/games/${game}/stage.webp`} alt="" width={1600} height={800} fetchPriority="high" decoding="async" data-dim={lineup ? "1" : undefined} />
           <FlatShow />
         </div>
-        <button type="button" className={`btn btn-ghost btn-sm ${s.mute}`} onClick={g.toggleMute} aria-pressed={g.muted} aria-label={g.muted ? "turn sound on" : "mute sound"}>
+        <button type="button" className={`btn btn-ghost btn-sm ${s.mute}`} onClick={g.toggleMute} aria-pressed={g.muted} aria-label={g.muted ? "Turn sound on" : "Mute sound"}>
           <SpeakerIcon muted={g.muted} />
         </button>
         <ScreenKey screen={screen} />
@@ -479,20 +480,20 @@ function LiveRoom({
       {g.phase === "result" && g.reveal && lineup ? (
         <div className={s.liveResult} data-won={myResult && myResult.win > 0 && !myResult.refunded ? "1" : undefined}>
           <p>
-            <strong>{who(g.reveal.winner)}</strong> {cfg.kind === "race" ? "crossed first" : "took it"}.
+            <strong>{who(g.reveal.winner)}</strong> {cfg.kind === "race" ? "wins the race" : "wins the fight"}.
           </p>
           {myResult ? (
             <p>
               {gs?.round
-                ? guestResultLine(gs.round)
+                ? sentence(guestResultLine(gs.round))
                 : myResult.refunded
-                ? `your ${fmt(myResult.stake)} came back (round re-check).`
+                ? `Your ${fmt(myResult.stake)} points came back (round re-check).`
                 : myResult.win > 0
-                  ? `${verbs.won}: ${fmt(myResult.win)} back on ${fmt(myResult.stake)} staked (${myResult.win - myResult.stake >= 0 ? "+" : "−"}${fmt(Math.abs(myResult.win - myResult.stake))}).`
-                  : `${verbs.lost}: −${fmt(myResult.stake)}.`}
+                  ? `${verbs.won} ${fmt(myResult.win)} back on ${fmt(myResult.stake)} staked (${myResult.win - myResult.stake >= 0 ? "+" : "−"}${fmt(Math.abs(myResult.win - myResult.stake))}).`
+                  : `${verbs.lost} −${fmt(myResult.stake)} points.`}
             </p>
           ) : g.myPicks.length ? (
-            <p>settling your bets…</p>
+            <p>Settling your bets…</p>
           ) : null}
           {g.pub?.results && g.pub.results.some((p) => p.win > 0) ? (
             <ul className={s.payouts}>
@@ -501,7 +502,10 @@ function LiveRoom({
                 .slice(0, 5)
                 .map((p, i) => (
                   <li key={`${p.name}-${i}`}>
-                    <span>{p.name}</span>
+                    <span>
+                      {p.name}
+                      {p.bot ? <em className={s.houseTag}>House</em> : null}
+                    </span>
                     <span>{fmt(p.win)} back</span>
                   </li>
                 ))}
@@ -513,17 +517,19 @@ function LiveRoom({
       <div className={s.livePanels}>
         <div className={s.panel} ref={betEl} style={{ scrollMarginTop: 84 }}>
           <div className={s.lineupHead}>
-            <h2>{betting ? (fight ? "back a corner" : verbs.pick) : g.phase === "showing" ? "live now · the numbers" : "the numbers"}</h2>
+            <h2>{betting ? (fight ? "Back a corner" : verbs.pick) : g.phase === "showing" ? "Live now: the numbers" : "The numbers"}</h2>
             <button type="button" className={fg.toggle} aria-expanded={showForm} aria-controls="form-guide" onClick={() => setShowForm((v) => !v)}>
-              {showForm ? "hide form guide" : "form guide"}
+              {showForm ? "Hide form guide" : "Form guide"}
             </button>
           </div>
           <div className={s.lineup} data-kind={cfg.kind} data-compact={!details_ ? "1" : undefined} role="radiogroup" aria-label={fight ? "Corners: red or blue" : "Runners"}>
             {(lineup?.entrants ?? []).map((e, i) => {
               const chance = lineup ? Math.round((e.weight / lineup.total) * 1000) / 10 : 0;
               const d = info?.[i];
-              const backs = g.bettors.list.filter((b) => b.pick === i);
+              // players and the house crowd apart: only a player's points are real
+              const backs = g.bettors.list.filter((b) => b.pick === i && !b.house);
               const backed = backs.reduce((a, b) => a + b.stake, 0);
+              const houseBacks = g.bettors.list.filter((b) => b.pick === i && b.house).length;
               const mineOn = g.myPicks.find((p) => p.pick === i);
               // the card being chosen: only while you can still bet (after the lock, your bets show as backed)
               const chosen = canBet && g.pick === i;
@@ -539,7 +545,7 @@ function LiveRoom({
               // has no profiles, so nothing is claimed for it
               const prof = fight ? fighterProfile(e.id) : null;
               const runner = fight ? null : runnerProfile(e.id);
-              const special = fl?.spec ? { k: "specialty", v: fl.spec, title: fl.specLine } : prof ? { k: "best at", v: prof.strengths[0], title: undefined } : null;
+              const special = fl?.spec ? { k: "Specialty", v: fl.spec, title: fl.specLine } : prof ? { k: "Best at", v: prof.strengths[0], title: undefined } : null;
               const last = entry?.last.slice(0, 5) ?? [];
               return (
                 <button
@@ -576,7 +582,7 @@ function LiveRoom({
                   {details_ && d ? (
                     <span className={s.more}>
                       <span className={s.meta}>
-                        <span>rating {rating}</span>
+                        <span>Rating {rating}</span>
                         <span className={s.form} data-form={cond >= 1.05 ? "hot" : cond <= 0.95 ? "cold" : "steady"}>
                           {conditionText(cond)}
                         </span>
@@ -586,12 +592,12 @@ function LiveRoom({
                             {fl.rest}
                           </span>
                         ) : null}
-                        <span>{styleLabel(e.id, e.style) ?? d.style}</span>
+                        <span>{sentence(styleLabel(e.id, e.style) ?? d.style)}</span>
                       </span>
                       {prof ? (
                         <span className={s.special}>
                           <span>
-                            &ldquo;{prof.nickname}&rdquo; · {prof.type} · {prof.stance}
+                            &ldquo;{prof.nickname}&rdquo; · {sentence(prof.type)} · {prof.stance}
                           </span>
                           {special ? (
                             <span title={special.title}>
@@ -604,9 +610,9 @@ function LiveRoom({
                           <span>{runner.races}</span>
                         </span>
                       ) : null}
-                      {backs.length ? (
+                      {backs.length || houseBacks ? (
                         <span className={s.backers}>
-                          {backs.length} backing · {fmt(backed)} pts
+                          {[backs.length ? `${backs.length} backing · ${fmt(backed)} points` : "", houseBacks ? `${houseBacks} house` : ""].filter(Boolean).join(" · ")}
                         </span>
                       ) : null}
                     </span>
@@ -628,7 +634,7 @@ function LiveRoom({
                     <i aria-hidden />
                     {chance}%
                   </span>
-                  {mineOn ? <span className={s.yourStake}>you: {fmt(mineOn.stake)}</span> : null}
+                  {mineOn ? <span className={s.yourStake}>You: {fmt(mineOn.stake)}</span> : null}
                   {chosen ? (
                     <span className={s.pickBadge} aria-hidden>
                       ✓
@@ -640,7 +646,7 @@ function LiveRoom({
           </div>
           {lineup ? (
             <button type="button" className={s.detailsKey} aria-expanded={details_} onClick={() => setDetails((v) => !v)}>
-              {details_ ? "hide details" : fight ? "fighter details" : "runner details"}
+              {details_ ? "Hide details" : fight ? "Fighter details" : "Runner details"}
             </button>
           ) : null}
           {showForm && lineup ? (
@@ -691,24 +697,24 @@ function LiveRoom({
                 onClick={() => void g.bet()}
               >
                 {g.placing
-                  ? "placing…"
+                  ? "Placing…"
                   : g.pick < 0
                     ? g.myPicks.length
-                      ? "tap a card to add or back another"
+                      ? "Pick a card to add another bet"
                       : fight
-                        ? "pick red or blue"
+                        ? "Pick red or blue"
                         : verbs.pick
                     : `${have ? "Add" : "Bet"} ${fmt(g.stake)} ${have ? "to" : "on"} ${who(g.pick)}`}
               </button>
             </div>
           ) : g.phase === "betting" ? (
-            <p className={s.line}>{closesIn > 0 ? "getting your points…" : `bets are closed · the ${cfg.playUnit} starts in ${g.slot ? mmss(g.slot.lockAt - g.now) : "…"}`}</p>
+            <p className={s.line}>{closesIn > 0 ? "Loading your points…" : `Bets are closed. The ${cfg.playUnit} starts in ${g.slot ? mmss(g.slot.lockAt - g.now) : "…"}`}</p>
           ) : (
             <p className={s.line}>
-              no more bets on this one. the next {cfg.name} opens in {g.slot ? mmss(g.slot.closeAt - g.now) : "…"}.{" "}
+              Bets are closed on this one. The next {cfg.name} opens in {g.slot ? mmss(g.slot.closeAt - g.now) : "…"}.{" "}
               {elsewhere ? (
                 <button type="button" className={s.jump} onClick={() => onPick(elsewhere.game)}>
-                  bet on {ARENA_GAMES[elsewhere.game].name} now · closes in {mmss(betsCloseAt(elsewhere) - g.now)} →
+                  Bet on {ARENA_GAMES[elsewhere.game].name}: closes in {mmss(betsCloseAt(elsewhere) - g.now)}
                 </button>
               ) : null}
             </p>
@@ -718,17 +724,17 @@ function LiveRoom({
           {/* why the button can't go comes first (a tap clears an old message), then the last message, then what a win pays */}
           {canBet && !broke && (why || short) ? (
             <p className={s.line} role="status">
-              {why ?? short}
+              {sentence(why ?? short ?? "")}
             </p>
           ) : g.message ? (
             <p className={s.line} role="status">
-              {g.message}
+              {sentence(g.message)}
             </p>
           ) : canBet && g.pick >= 0 && lineup ? (
             <p className={s.line}>
-              {gs ? "a win would pay" : "a win pays"} {fmt(winFor(lineup, g.pick, [...onChosen, g.stake], g.slot?.lockAt))}
+              {gs ? "A win would pay" : "A win pays"} {fmt(winFor(lineup, g.pick, [...onChosen, g.stake], g.slot?.lockAt))}
               {have ? ` on your ${fmt(have + g.stake)}` : ""}
-              {gs ? " pretend points" : ""} · {cancelNote}.
+              {gs ? " pretend points" : " points"}. {cancelNote}.
             </p>
           ) : null}
           {/* a guest, where they bet: what pretend points mean, and why some chips are off */}
@@ -740,18 +746,18 @@ function LiveRoom({
           ) : null}
 
           <details className={s.fold}>
-            <summary>Fairness {g.verification === "ok" ? "· this round verified ✓" : g.verification === "fail" ? "· check failed" : ""}</summary>
+            <summary>Fairness {g.verification === "ok" ? "· This round is verified" : g.verification === "fail" ? "· Check failed" : ""}</summary>
             <dl className={s.fair}>
-              <dt>server seed hash (fixed when the round opened)</dt>
+              <dt>Server seed hash (fixed when the round opened)</dt>
               <dd className={s.mono}>{g.pub?.serverSeedHash ?? "…"}</dd>
-              <dt>client seed · nonce</dt>
+              <dt>Client seed · nonce</dt>
               <dd className={s.mono}>{g.reveal ? `${g.reveal.clientSeed} · ${g.reveal.nonce}` : g.slot ? `live-${g.slot.game}-${g.slot.slot} · ${g.slot.slot}` : "…"}</dd>
-              <dt>server seed</dt>
-              <dd className={s.mono}>{g.reveal?.serverSeed ?? "revealed when betting closes"}</dd>
+              <dt>Server seed</dt>
+              <dd className={s.mono}>{g.reveal?.serverSeed ?? "Revealed when betting closes"}</dd>
             </dl>
             <p className={s.small}>
               Everyone watches the same round. Its lineup and odds come from the hash above, published before the first bet; the seed is revealed when betting closes and this page re-checks
-              the lineup, the winner and the show in your browser. Some names in the room are the house&apos;s regulars, betting house points: your points only ever move with your own bets.
+              the lineup, the winner and the show in your browser. Names tagged House are run by the site and bet house points: your points only ever move with your own bets.
             </p>
           </details>
         </div>
@@ -759,9 +765,14 @@ function LiveRoom({
         <aside className={s.panel} aria-label="Who's betting">
           <div className={s.lineupHead}>
             <h2>{g.bettors.count} in the room</h2>
+            <span className={s.hint}>
+              {g.bettors.players === 0
+                ? "House crowd so far"
+                : `${g.bettors.players} player${g.bettors.players === 1 ? "" : "s"}, ${g.bettors.count - g.bettors.players} house`}
+            </span>
           </div>
           {g.bettors.list.length === 0 ? (
-            <p className={s.small}>nobody yet. be first.</p>
+            <p className={s.small}>No bets yet. Yours can be the first.</p>
           ) : (
             <ul className={s.bettors}>
               {g.bettors.list.slice(0, 10).map((b, i) => (
@@ -769,7 +780,10 @@ function LiveRoom({
                   <span className={s.avatar} style={{ ["--h" as string]: hueOf(b.name) }} aria-hidden>
                     {initials(b.name)}
                   </span>
-                  <span className={s.bettorName}>{b.name}</span>
+                  <span className={s.bettorName}>
+                    <span>{b.name}</span>
+                    {b.house ? <em className={s.houseTag}>House</em> : null}
+                  </span>
                   <span data-corner={fight && b.pick < 2 ? b.pick : undefined} className={s.bettorPick}>
                     {fmt(b.stake)} on {who(b.pick)}
                   </span>
@@ -780,7 +794,7 @@ function LiveRoom({
           {/* the round before: not while this round's own result is up */}
           {g.pub?.previous && winner < 0 ? (
             <p className={s.small}>
-              last {cfg.name}: {cornerName(g.pub.previous.winner, g.pub.previous.lineup.entrants[g.pub.previous.winner]?.name ?? "", fight)} won.
+              Last {cfg.name}: {cornerName(g.pub.previous.winner, g.pub.previous.lineup.entrants[g.pub.previous.winner]?.name ?? "", fight)} won.
             </p>
           ) : null}
         </aside>
@@ -790,13 +804,13 @@ function LiveRoom({
 }
 
 const STATUS: Record<LiveBetRecord["status"], string> = {
-  placing: "confirming…",
-  placed: "placed ✓",
-  void: "not taken",
-  cancelling: "cancelling…",
-  cancelled: "cancelled · refunded",
-  settled: "settled",
-  refunded: "refunded",
+  placing: "Confirming…",
+  placed: "Placed",
+  void: "Not taken",
+  cancelling: "Cancelling…",
+  cancelled: "Cancelled, refunded",
+  settled: "Settled",
+  refunded: "Refunded",
 };
 
 /** your bets on this round: each stake, its state, and its cancel button for the first 5 s */
@@ -809,7 +823,7 @@ function MyBets({ g, lineup, fight }: { g: ReturnType<typeof useLiveArena>; line
   return (
     <div className={s.myBets} aria-label="Your bets">
       <div className={s.myBetsHead}>
-        <h3 className={s.subhead}>your bets</h3>
+        <h3 className={s.subhead}>Your bets</h3>
         <span className={s.hint}>
           {picks}
           {live.length && lineup ? ` · a win pays ${live.map((p) => `${fmt(winFor(lineup, p.pick, g.stakesOn(p.pick), g.slot?.lockAt))} (${who(p.pick)})`).join(" or ")}` : ""}
@@ -819,7 +833,7 @@ function MyBets({ g, lineup, fight }: { g: ReturnType<typeof useLiveArena>; line
         {g.myBets.map((b) => {
           const left = g.cancelLeft(b);
           const name = who(b.pick);
-          const result = b.status === "settled" ? ((b.win ?? 0) > 0 ? `won +${fmt(b.win!)}` : "lost") : STATUS[b.status];
+          const result = b.status === "settled" ? ((b.win ?? 0) > 0 ? `Won +${fmt(b.win!)}` : "Lost") : STATUS[b.status];
           return (
             <li key={b.req ?? `${b.n}`} className={s.myBet} data-status={b.status} data-won={b.status === "settled" && (b.win ?? 0) > 0 ? "1" : undefined}>
               <span className={s.myBetWhat} data-corner={fight && b.pick < 2 ? b.pick : undefined}>
@@ -833,9 +847,9 @@ function MyBets({ g, lineup, fight }: { g: ReturnType<typeof useLiveArena>; line
                   disabled={g.cancelling !== null}
                   onClick={() => void g.cancel(b)}
                   style={{ ["--left" as string]: `${(left / LIVE_BETS.cancelMs) * 100}%` }}
-                  aria-label={`cancel your ${fmt(b.stake)} on ${name}, ${Math.ceil(left / 1000)} seconds left`}
+                  aria-label={`Cancel your ${fmt(b.stake)} on ${name}, ${Math.ceil(left / 1000)} seconds left`}
                 >
-                  {g.cancelling === b.n ? "cancelling…" : `cancel bet · ${Math.ceil(left / 1000)}s`}
+                  {g.cancelling === b.n ? "Cancelling…" : `Cancel bet · ${Math.ceil(left / 1000)}s`}
                 </button>
               ) : null}
             </li>

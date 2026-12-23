@@ -13,7 +13,8 @@ const ALIAS: Record<string, BucketId> = { monad: "card", community: "card" };
 /**
  * Manual grant / revoke from a bucket's instant budget (corrections, events,
  * contest prizes). Never gets the Telegram multiplier.
- * { address, amount, bucket (or legacy `pool`), note, mode: "grant" | "revoke", refId, season? }
+ * { address, amount, bucket (or legacy `pool`), note, mode: "grant" | "revoke", refId, double?, season? }
+ * double: a special contribution counts 2×: twice the amount, marked in the ledger.
  * refId is required (the UI sends one per form) so a double-click or a retry
  * can't double-pay. A revoke debits `season`'s bucket and leaderboards
  * (default: the current season) — name the season the points were earned in.
@@ -29,6 +30,7 @@ export const POST = handle(async (req: Request) => {
     note?: string;
     mode?: string;
     refId?: string;
+    double?: boolean;
     season?: number;
   }>(req);
   const raw = String(b.bucket ?? b.pool ?? "");
@@ -52,6 +54,7 @@ export const POST = handle(async (req: Request) => {
     const r = await revokeEmission(bucket, String(b.address), amount, "admin:revoke", refId, { ...meta, season }, season);
     return ok({ balance: r.balance, entry: r.entry, duplicate: r.duplicate });
   }
-  const r = await emit(bucket, String(b.address), amount, "admin:grant", refId, meta);
+  const x = b.double === true ? 2 : 1;
+  const r = await emit(bucket, String(b.address), amount * x, "admin:grant", refId, x > 1 ? { ...meta, bonus: x, bonusWhy: "admin" } : meta);
   return ok({ balance: r.balance, entry: r.entry, duplicate: r.duplicate });
 });

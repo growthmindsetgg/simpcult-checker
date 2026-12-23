@@ -125,6 +125,10 @@ export const K = {
   /** welcome bonuses paid from a bucket this season */
   welcomePaid: (season: number, bucket: BucketId) => `${P}:welcome:paid:${season}:${bucket}`,
 
+  /** who was active / signed in, per UTC day: a set per month (users.ts), and the day marks began */
+  userDays: (month: string) => `${P}:userdays:${month}`,
+  userDaysSince: () => `${P}:userdays:since`,
+
   owners: () => `${P}:nft:owners`,
   settle: (season: number) => `${P}:settle:${season}`,
   /** index of the next season-end share to credit after a freeze */

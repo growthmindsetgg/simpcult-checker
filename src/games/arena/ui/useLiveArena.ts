@@ -74,9 +74,9 @@ async function get<T>(url: string, init?: RequestInit): Promise<Res<T>> {
     const r = await fetch(url, { ...init, signal: AbortSignal.timeout(15_000), headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
     const data = await r.json().catch(() => ({}));
     if (r.ok) return { ok: true, data: data as T, age: Number(r.headers.get("age") ?? 0) || 0 };
-    return { ok: false, status: r.status, err: { code: "server", error: "something went wrong", ...(data as object) } as LiveError };
+    return { ok: false, status: r.status, err: { code: "server", error: "Something went wrong. Try again in a moment.", ...(data as object) } as LiveError };
   } catch {
-    return { ok: false, status: 0, err: { code: "server", error: "you look offline. check your connection." } };
+    return { ok: false, status: 0, err: { code: "server", error: "You seem to be offline. Check your connection and try again." } };
   }
 }
 
@@ -396,10 +396,10 @@ export function useLiveArena(game: LiveGame) {
   const limitFor = useCallback(
     (p: number, amount: number) => {
       if (p < 0) return null;
-      if (!backing.has(p) && backing.size >= LIVE_BETS.maxPicks) return `you back ${LIVE_BETS.maxPicks} already. add to one of them.`;
+      if (!backing.has(p) && backing.size >= LIVE_BETS.maxPicks) return `You already back ${LIVE_BETS.maxPicks}. Add to one of them instead.`;
       const on = myBets.filter((b) => b.pick === p && HOLDING.has(b.status)).reduce((a, b) => a + b.stake, 0);
-      if (on + amount > LIVE_BETS.maxPerPick) return `that's over ${LIVE_BETS.maxPerPick.toLocaleString()} on one pick (you have ${on.toLocaleString()} on it).`;
-      if (myBets.length >= LIVE_BETS.maxStakes) return "that's the most bets you can place on one round.";
+      if (on + amount > LIVE_BETS.maxPerPick) return `That's over the limit of ${LIVE_BETS.maxPerPick.toLocaleString()} on one pick (you have ${on.toLocaleString()} on it).`;
+      if (myBets.length >= LIVE_BETS.maxStakes) return "That's the most bets you can place on one round.";
       // a guest: a try to play, and never more than the pretend points left
       if (guestOn && slot) return stakeRefusal(guest.session, slot.game, liveGuestId(slot.slot), amount);
       return null;
@@ -505,7 +505,7 @@ export function useLiveArena(game: LiveGame) {
     if (!pub || placing || pick < 0 || pub.reveal) return;
     const t = serverNow();
     if (t >= pub.slot.lockAt - LIVE.clientGraceMs) {
-      setMessage("bets are closed for this round.");
+      setMessage("Bets are closed for this round.");
       return;
     }
     const why = limitFor(pick, stake);
@@ -515,7 +515,7 @@ export function useLiveArena(game: LiveGame) {
     }
     // a guest try is stored and whether you're signed in isn't known yet: no bet of either kind
     if (!demoOn() && guestStore.get() !== null && sessionRef.current === undefined) {
-      setMessage("one moment: checking whether you're signed in.");
+      setMessage("One moment: checking whether you're signed in.");
       return;
     }
     const sent = pick;
@@ -542,7 +542,7 @@ export function useLiveArena(game: LiveGame) {
     setMine((m) => (m ? { ...m, bets: [optimistic, ...m.bets] } : m));
     if (demoOn()) {
       const d = (demoStore.current ??= { balance: 10_000, bets: [] });
-      if (d.balance < stake) setMessage("not enough pretend points for that stake");
+      if (d.balance < stake) setMessage("Not enough pretend points for that stake.");
       else {
         d.balance -= stake;
         const n = d.bets.filter((b) => b.game === optimistic.game && b.slot === optimistic.slot).length;
@@ -605,7 +605,7 @@ export function useLiveArena(game: LiveGame) {
         // a guest's pretend stake comes back here (the last one back: the try isn't used after all)
         const r = guestStore.update((s) => guestLiveCancel(s, b));
         if (r.ok) {
-          setMessage(`cancelled. ${b.stake.toLocaleString()} back.`);
+          setMessage(`Bet cancelled. ${b.stake.toLocaleString()} points back.`);
           done();
         } else setMessage(r.error);
         setCancelling(null);
@@ -617,7 +617,7 @@ export function useLiveArena(game: LiveGame) {
         if (d && x) {
           x.status = "cancelled";
           d.balance += x.stake;
-          setMessage(`cancelled. ${x.stake.toLocaleString()} back.`);
+          setMessage(`Bet cancelled. ${x.stake.toLocaleString()} points back.`);
           done();
         }
         await loadMine();
@@ -644,7 +644,7 @@ export function useLiveArena(game: LiveGame) {
           const back = (got.bet.status === "cancelled" || got.bet.status === "cancelling") && !!prev && HOLDING.has(prev.status);
           return { ...m, balance: got.balance ?? (back ? m.balance + got.bet.stake : m.balance), bets: m.bets.map((y) => (same(y) ? got.bet : y)) };
         });
-        setMessage(`cancelled. ${got.bet.stake.toLocaleString()} back.`);
+        setMessage(`Bet cancelled. ${got.bet.stake.toLocaleString()} points back.`);
         done();
         void loadPublic(`mybet-${Date.now()}`);
         return;
@@ -770,17 +770,17 @@ export function useLiveArena(game: LiveGame) {
           // pretend points: the boost plays on this screen only
           const d = (demoStore.current ??= { balance: 10_000, bets: [] });
           if (d.balance < cost) {
-            say(false, "not enough pretend points for that boost.");
+            say(false, "Not enough pretend points for that boost.");
             return false;
           }
           d.balance -= cost;
           add([{ name: "you", pick: p, at: serverNow() }]);
           await loadMine();
-          say(true, `boost on: ${fighter} is powered up (−${cost.toLocaleString()} pretend points).`);
+          say(true, `Boost on: ${fighter} is powered up (−${cost.toLocaleString()} pretend points).`);
           return true;
         }
         if (guestNow()) {
-          say(false, "boosts use real SIMP Points: sign in with your wallet to boost.");
+          say(false, "Boosts use real SIMP Points: sign in with your wallet to boost.");
           return false;
         }
         const body = { game: tag.game, slot: tag.slot, pick: p, requestId: newReq(), cost };
@@ -798,7 +798,7 @@ export function useLiveArena(game: LiveGame) {
           // no balance in the answer (a retry of one that went through): take the cost off here
           setMine((m) => (m ? { ...m, balance: got.balance ?? Math.max(0, m.balance - got.boost.cost) } : m));
           add(got.boosts.length ? got.boosts : [got.boost]);
-          say(true, `boost on: ${fighter} is powered up for everyone watching (−${got.boost.cost.toLocaleString()} points).`);
+          say(true, `Boost on: ${fighter} is powered up for everyone watching (−${got.boost.cost.toLocaleString()} points).`);
           return true;
         }
         if (res && !res.ok) {
@@ -867,19 +867,21 @@ export function useLiveArena(game: LiveGame) {
 
   /* who's in the room: everyone's bets as they arrive, one row per bettor and pick */
   const bettors = useMemo(() => {
-    if (!pub) return { list: [] as { name: string; pick: number; stake: number; at: number }[], count: 0 };
+    if (!pub) return { list: [] as { name: string; pick: number; stake: number; at: number; house: boolean }[], count: 0, players: 0 };
     const since = (now || pub.now) - pub.slot.openAt;
-    const rows = pub.bettors.map((b) => ({ name: b.name, pick: b.pick, stake: b.stake, at: b.at }));
+    const rows = pub.bettors.map((b) => ({ name: b.name, pick: b.pick, stake: b.stake, at: b.at, house: false }));
     // demo and guest: your pretend bets never reach the server, so count them here (a guest's under
     // their guest name, on their own screen only)
     if (demoOn() || guestOn)
       for (const p of myPicks) {
         const first = myBets.filter((b) => b.pick === p.pick && COUNTS.has(b.status)).reduce((a, b) => Math.min(a, b.at), Infinity);
-        rows.push({ name: guestOn && guestName ? guestName : "you", pick: p.pick, stake: p.stake, at: first - pub.slot.openAt });
+        rows.push({ name: guestOn && guestName ? guestName : "you", pick: p.pick, stake: p.stake, at: first - pub.slot.openAt, house: false });
       }
-    const regulars = pub.bots.filter((b) => b.at <= since).map((b) => ({ name: b.name, pick: b.pick, stake: b.stake, at: b.at }));
-    const list = [...rows, ...regulars].sort((a, b) => b.at - a.at);
-    return { list, count: new Set(list.map((b) => b.name)).size };
+    const house = pub.bots.filter((b) => b.at <= since).map((b) => ({ name: b.name, pick: b.pick, stake: b.stake, at: b.at, house: true }));
+    // players first, so a real bet stays in sight; then the newest
+    const list = [...rows, ...house].sort((a, b) => Number(a.house) - Number(b.house) || b.at - a.at);
+    const players = new Set(rows.map((b) => b.name)).size;
+    return { list, count: players + house.length, players };
   }, [pub, now, myPicks, myBets, guestOn, guestName]);
 
   /** the guest try as this room sees it */

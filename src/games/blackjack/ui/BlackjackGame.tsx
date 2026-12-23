@@ -1,5 +1,6 @@
 "use client";
 
+import { sentence } from "@/lib/sentence";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { createPortal } from "react-dom";
@@ -117,7 +118,7 @@ export function BlackjackGame() {
 
       <Hud game={game} onOpen={setDrawer} />
 
-      <Sheet open={drawer === "rules"} title="House rules" onClose={() => setDrawer(null)}>
+      <Sheet open={drawer === "rules"} title="House rules and payouts" onClose={() => setDrawer(null)}>
         <Rules bet={game.bet} />
       </Sheet>
       <Sheet open={drawer === "fairness"} title="Check every hand" onClose={() => setDrawer(null)}>
@@ -172,7 +173,7 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
     split: game.canSplit,
   };
   const net = game.lastNet;
-  const thisHand = live && t ? `${fmt(t.staked)} in` : net === null ? "0" : net > 0 ? `+${fmt(net)}` : net === 0 ? "push" : `−${fmt(-net)}`;
+  const thisHand = live && t ? `${fmt(t.staked)} in` : net === null ? "0" : net > 0 ? `+${fmt(net)}` : net === 0 ? "Push" : `−${fmt(-net)}`;
   const tone = live ? "up" : net === null || net === 0 ? "flat" : net > 0 ? "up" : "down";
 
   return (
@@ -180,7 +181,7 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
       <div className={styles.voiceSlot}>
         {!signedOut && status !== "error" && (
           <p className={styles.voice} role="status" aria-live="polite" data-quiet={!!game.banner || undefined} data-testid="bj-voice">
-            {game.say}
+            {sentence(game.say)}
           </p>
         )}
         {!signedOut && status !== "error" && <Totals table={t ?? null} quiet={!!game.banner} />}
@@ -197,18 +198,18 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
         {guestCard ? (
           guestCard
         ) : signedOut ? (
-          <GuestOffer game="blackjack" tone="paper" title="Pull up a chair, simp." />
+          <GuestOffer game="blackjack" tone="paper" title="Take a seat" />
         ) : status === "error" ? (
           <Slip
             stamp="Back soon"
-            title="The dealer is shuffling up."
+            title="21 isn’t available right now"
             action={
               <button type="button" className="btn btn-ghost btn-on-paper btn-sm" onClick={game.retry}>
                 Try again
               </button>
             }
           >
-            The table is set, the ledger isn’t answering yet. Give it a minute.
+            We couldn’t load your points. Please try again in a minute.
           </Slip>
         ) : (
           <div className={styles.plaque}>
@@ -229,7 +230,7 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
 
         <div className={styles.console}>
           {signedOut || status === "error" || broke ? null : live ? (
-            <div className={styles.moves} role="group" aria-label="your move">
+            <div className={styles.moves} role="group" aria-label="Your move">
               {MOVES.map((m) => (
                 <button
                   key={m.action}
@@ -247,13 +248,13 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
             </div>
           ) : (
             <>
-              <div className={styles.bet} role="group" aria-label="points per hand">
+              <div className={styles.bet} role="group" aria-label="Points per hand">
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm btn-icon"
                   onClick={() => game.changeBet(-1)}
                   disabled={busy || bet === BET_STEPS[0]}
-                  aria-label="fewer points per hand"
+                  aria-label="Fewer points per hand"
                 >
                   <BetGlyph />
                 </button>
@@ -266,7 +267,7 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
                   className="btn btn-ghost btn-sm btn-icon"
                   onClick={() => game.changeBet(1)}
                   disabled={busy || bet === BET_STEPS[BET_STEPS.length - 1]}
-                  aria-label="more points per hand"
+                  aria-label="More points per hand"
                 >
                   <BetGlyph plus />
                 </button>
@@ -292,7 +293,7 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
               table card (house rules and what each bet pays at this stake) keeps its drawer */}
           <RulesGate game="blackjack" />
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpen("rules")}>
-            Table card
+            Payouts
           </button>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpen("fairness")}>
             Fairness
@@ -303,7 +304,7 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
             className="btn btn-ghost btn-sm btn-icon"
             onClick={game.toggleMute}
             aria-pressed={game.muted}
-            aria-label={game.muted ? "turn sound on" : "mute sound"}
+            aria-label={game.muted ? "Turn sound on" : "Mute sound"}
           >
             <SpeakerIcon muted={game.muted} />
           </button>
@@ -345,7 +346,7 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
             .
           </>
         ) : ready && live ? (
-          <span data-howto>Hit H, stand S, double D, split P.</span>
+          <span data-howto>Keys: H to hit, S to stand, D to double, P to split.</span>
         ) : ready ? (
           <span data-howto>Deal with Space or Enter. Arrow keys change the bet.</span>
         ) : signedOut || status === "error" ? null : (
@@ -398,7 +399,7 @@ function Sheet({ open, title, onClose, children }: { open: boolean; title: strin
       <div ref={ref} className={styles.sheet} data-open={open} role="dialog" aria-modal="true" aria-label={title} inert={!open}>
         <div className={styles.sheetHead}>
           <h2 className={styles.sheetTitle}>{title}</h2>
-          <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={onClose} aria-label="close">
+          <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={onClose} aria-label="Close">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
               <path d="M6 6l12 12M18 6L6 18" />
             </svg>
