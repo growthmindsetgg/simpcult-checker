@@ -32,7 +32,8 @@ contract SimpDAO {
         Passed,
         Defeated,
         Canceled,
-        Executed
+        Executed,
+        Expired // passed, but not carried out in time
     }
 
     struct Action {
@@ -58,6 +59,8 @@ contract SimpDAO {
 
     uint256 public constant QUORUM = 11;
     uint256 public constant VOTING_PERIOD = 3 days;
+    /// @notice How long after the vote the treasury can still carry it out.
+    uint256 public constant EXECUTION_PERIOD = 30 days;
     uint256 public constant PROPOSAL_COOLDOWN = 1 days;
     uint256 public constant MAX_TITLE = 120;
     uint256 public constant MAX_DESCRIPTION = 4000;
@@ -170,7 +173,8 @@ contract SimpDAO {
         if (p.executedAt != 0) return State.Executed;
         if (block.timestamp < p.end) return State.Active;
         uint256 total = uint256(p.forVotes) + p.againstVotes;
-        return total >= QUORUM && uint256(p.forVotes) * 2 > total ? State.Passed : State.Defeated;
+        if (total < QUORUM || uint256(p.forVotes) * 2 <= total) return State.Defeated;
+        return block.timestamp < p.end + EXECUTION_PERIOD ? State.Passed : State.Expired;
     }
 
     function getProposal(uint256 id) external view returns (Proposal memory, State) {

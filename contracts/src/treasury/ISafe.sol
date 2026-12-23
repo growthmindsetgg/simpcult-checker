@@ -51,6 +51,14 @@ interface ISafe {
     function getStorageAt(uint256 offset, uint256 length) external view returns (bytes memory);
 }
 
+/// @dev The Safe's own settings a treasury transaction may change. The agent
+///      refuses every other call to the Safe.
+interface ISafeSettings {
+    function swapOwner(address prevOwner, address oldOwner, address newOwner) external;
+    function addOwnerWithThreshold(address owner, uint256 threshold) external;
+    function removeOwner(address prevOwner, address owner, uint256 threshold) external;
+}
+
 interface ISafeProxyFactory {
     function createProxyWithNonce(address singleton, bytes memory initializer, uint256 saltNonce)
         external

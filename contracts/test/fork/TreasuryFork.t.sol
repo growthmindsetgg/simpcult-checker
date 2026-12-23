@@ -55,7 +55,8 @@ contract TreasuryForkTest is TreasuryBase {
         assertEq(nft.explicitOwnershipOf(ids[0]).startTimestamp, uint64(block.timestamp));
 
         launch(backup, 50);
-        exec(MAIN, SECOND, address(safe), 0, ""); // the test transaction
+        exec(MAIN, SECOND, address(safe), 0, ""); // the two test transactions
+        exec(MAIN, BACKUP, address(safe), 0, "");
 
         // Ownership, and with it the right to change metadata and images.
         vm.prank(main);

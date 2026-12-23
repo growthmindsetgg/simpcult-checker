@@ -100,6 +100,19 @@ contract SimpDAOTest is TreasuryBase {
         }
     }
 
+    function test_APassedVoteRunsOut() public {
+        uint256 id = open(1, words());
+        votes(id, 11, 0);
+        endVoting();
+        vm.warp(block.timestamp + 30 days - 1);
+        is_(id, SimpDAO.State.Passed);
+        vm.warp(block.timestamp + 1);
+        is_(id, SimpDAO.State.Expired);
+        vm.prank(address(safe));
+        vm.expectRevert(SimpDAO.NotPassed.selector);
+        dao.markExecuted(id);
+    }
+
     // --------------------------------------------------------- who can take part
 
     function test_OnlyHoldersPropose() public {

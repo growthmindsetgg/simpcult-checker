@@ -52,6 +52,10 @@ contract SimpTreasurySetup {
     }
 }
 
+interface IAgent {
+    function hasSigned(address signer) external view returns (bool);
+}
+
 interface INftTransfers {
     function transferFrom(address from, address to, uint256 tokenId) external;
     function balanceOf(address owner) external view returns (uint256);
@@ -66,6 +70,7 @@ interface INftTransfers {
 contract SimpNftMover {
     INftTransfers public immutable nft;
     address public immutable treasury;
+    address public immutable guard;
     address public immutable mainWallet;
     uint256 public immutable keep;
 
@@ -77,9 +82,10 @@ contract SimpNftMover {
     error MustKeepMore();
     error WrongNumberLeft(uint256 left);
 
-    constructor(address nft_, address treasury_, address mainWallet_, uint256 keep_) {
+    constructor(address nft_, address treasury_, address guard_, address mainWallet_, uint256 keep_) {
         nft = INftTransfers(nft_);
         treasury = treasury_;
+        guard = guard_;
         mainWallet = mainWallet_;
         keep = keep_;
     }
@@ -88,8 +94,11 @@ contract SimpNftMover {
     /// @param expectedLeft how many the main wallet must hold afterwards, or nothing moves
     function moveToTreasury(uint256[] calldata ids, uint256 expectedLeft) external {
         if (msg.sender != mainWallet) revert OnlyMainWallet();
-        // A treasury that has never sent anything has not proved that its keys work.
-        if (ISafe(treasury).nonce() == 0) revert TreasuryNotTestedYet();
+        // Nothing goes in before every key has shown that it can sign it out again.
+        address[] memory signers = ISafe(treasury).getOwners();
+        for (uint256 i; i < signers.length; ++i) {
+            if (!IAgent(guard).hasSigned(signers[i])) revert TreasuryNotTestedYet();
+        }
         if (ids.length == 0) revert NothingToMove();
         if (expectedLeft < keep) revert MustKeepMore();
         for (uint256 i; i < ids.length; ++i) {

@@ -19,7 +19,7 @@ contract SimpTreasuryLauncher {
         address secondKey;
         address backupKey; // zero for none
         address nft;
-        uint256 keep;
+        uint256 keep; // how many NFTs the mover leaves in the main wallet
         bytes32 salt; // makes each attempt's address different
     }
 
@@ -38,6 +38,7 @@ contract SimpTreasuryLauncher {
 
     error SafeContractsNotOfficial();
     error BadSigner();
+    error BadKeep();
     error CheckFailed();
 
     constructor(Settings memory s) {
@@ -48,6 +49,7 @@ contract SimpTreasuryLauncher {
         ) revert SafeContractsNotOfficial();
         // The Safe itself refuses zero addresses and repeated signers.
         if (s.mainWallet == address(0) || s.secondKey == address(0) || s.nft.code.length == 0) revert BadSigner();
+        if (s.keep == 0) revert BadKeep();
 
         mainWallet = s.mainWallet;
         secondKey = s.secondKey;
@@ -70,7 +72,7 @@ contract SimpTreasuryLauncher {
         guard = guard_;
         handler = handler_;
         dao = address(new SimpDAO(s.nft, safe));
-        mover = address(new SimpNftMover(s.nft, safe, s.mainWallet, s.keep));
+        mover = address(new SimpNftMover(s.nft, safe, guard_, s.mainWallet, s.keep));
 
         _check(ISafe(safe), s, guard_, handler_);
     }

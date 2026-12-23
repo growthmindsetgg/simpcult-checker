@@ -115,6 +115,8 @@ contract SimpTreasuryTest is TreasuryBase {
         _launchFails(main, second, second, address(nft));
         _launchFails(main, second, address(1), address(nft)); // the Safe's own list marker
         _launchFails(main, second, backup, address(0xdead)); // no NFT contract there
+        vm.expectRevert(SimpTreasuryLauncher.BadKeep.selector);
+        new SimpTreasuryLauncher(SimpTreasuryLauncher.Settings(main, second, backup, address(nft), 0, 0));
     }
 
     function test_LaunchRefusesFakeSafeContracts() public {
@@ -207,35 +209,41 @@ contract SimpTreasuryTest is TreasuryBase {
         bytes32 h = txHash(friend, 1 ether, "", 0);
         bytes memory claim = abi.encodePacked(uint256(uint160(main)), uint256(130), uint8(0));
         bytes memory s = main < second ? bytes.concat(claim, sig(SECOND, h)) : bytes.concat(sig(SECOND, h), claim);
-        vm.expectRevert(SimpTreasuryGuard.MainWalletMustSign.selector);
+        vm.expectRevert(SimpTreasuryGuard.BadSignature.selector);
         submit(friend, 1 ether, "", 0, bytes.concat(s, abi.encode(uint256(0))));
     }
 
-    function test_OneSignsTheOtherSends() public {
-        bytes32 h = txHash(friend, 1 ether, "", 0);
-        bytes memory own = abi.encodePacked(uint256(uint160(main)), uint256(0), uint8(1));
-        bytes memory s = main < second ? bytes.concat(own, sig(SECOND, h)) : bytes.concat(sig(SECOND, h), own);
-        vm.prank(main);
-        submit(friend, 1 ether, "", 0, s);
+    /// @dev Being the sender does not count as a signature, for either of the two:
+    ///      a wallet's code can send things its key never signed (EIP-7702).
+    function test_SendingIsNotSigning() public {
+        uint256[2] memory keys = [MAIN, SECOND];
+        for (uint256 i; i < 2; ++i) {
+            address sender = vm.addr(keys[i]);
+            uint256 other = keys[1 - i];
+            bytes32 h = txHash(friend, 1 ether, "", 0);
+            bytes memory own = abi.encodePacked(uint256(uint160(sender)), uint256(0), uint8(1));
+            bytes memory s =
+                sender < vm.addr(other) ? bytes.concat(own, sig(other, h)) : bytes.concat(sig(other, h), own);
+            vm.prank(sender);
+            vm.expectRevert(SimpTreasuryGuard.BadSignature.selector);
+            submit(friend, 1 ether, "", 0, s);
+        }
+        // With both signatures there, anyone may send it.
+        bytes memory both = sigs(MAIN, SECOND, txHash(friend, 1 ether, "", 0));
+        vm.prank(address(0xCAFE));
+        submit(friend, 1 ether, "", 0, both);
         assertEq(friend.balance, 1 ether);
-
-        h = txHash(friend, 1 ether, "", 0);
-        own = abi.encodePacked(uint256(uint160(second)), uint256(0), uint8(1));
-        s = main < second ? bytes.concat(sig(MAIN, h), own) : bytes.concat(own, sig(MAIN, h));
-        vm.prank(second);
-        submit(friend, 1 ether, "", 0, s);
-        assertEq(friend.balance, 2 ether);
     }
 
-    function test_PersonalMessageSignatureWorks() public {
+    /// @dev Wallets show those as an unreadable code, so nobody can check what they sign.
+    function test_PersonalMessageSignatureRefused() public {
         bytes32 h = txHash(friend, 1 ether, "", 0);
         (uint8 v, bytes32 r, bytes32 s) =
             vm.sign(MAIN, keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", h)));
         bytes memory m = abi.encodePacked(r, s, v + 4);
-        submit(
-            friend, 1 ether, "", 0, main < second ? bytes.concat(m, sig(SECOND, h)) : bytes.concat(sig(SECOND, h), m)
-        );
-        assertEq(friend.balance, 1 ether);
+        bytes memory all = main < second ? bytes.concat(m, sig(SECOND, h)) : bytes.concat(sig(SECOND, h), m);
+        vm.expectRevert(SimpTreasuryGuard.BadSignature.selector);
+        submit(friend, 1 ether, "", 0, all);
     }
 
     function test_SignaturesWorkOnceAndOnlyForWhatWasSigned() public {
@@ -288,7 +296,7 @@ contract SimpTreasuryTest is TreasuryBase {
             "multiSend(bytes)", abi.encodePacked(uint8(1), thief, uint256(0), data.length, data)
         );
         s = sigs(MAIN, SECOND, txHash(SafeV141.MULTISEND_CALL_ONLY, 0, batch, 1));
-        vm.expectRevert("GS013");
+        vm.expectRevert(SimpTreasuryGuard.BadBatch.selector);
         submit(SafeV141.MULTISEND_CALL_ONLY, 0, batch, 1, s);
     }
 
@@ -312,7 +320,7 @@ contract SimpTreasuryTest is TreasuryBase {
             SECOND,
             address(safe),
             abi.encodeWithSignature("enableModule(address)", friend),
-            abi.encodeWithSelector(SimpTreasuryGuard.ModulesNotAllowed.selector)
+            abi.encodeWithSelector(SimpTreasuryGuard.CallNotAllowed.selector)
         );
     }
 
@@ -322,7 +330,7 @@ contract SimpTreasuryTest is TreasuryBase {
             SECOND,
             address(safe),
             abi.encodeWithSignature("setFallbackHandler(address)", friend),
-            abi.encodeWithSelector(SimpTreasuryGuard.HandlerMustNotChange.selector)
+            abi.encodeWithSelector(SimpTreasuryGuard.CallNotAllowed.selector)
         );
     }
 
@@ -432,21 +440,27 @@ contract SimpTreasuryTest is TreasuryBase {
 
     // -------------------------------------------------------- changing signers
 
-    function test_ThresholdNeverBelowTwo() public {
+    function test_AlwaysExactlyTwoSignatures() public {
         execFails(
             MAIN,
             SECOND,
             address(safe),
             abi.encodeCall(ISafeAdmin.changeThreshold, (1)),
-            abi.encodeWithSelector(SimpTreasuryGuard.NeedsTwoSignatures.selector)
+            abi.encodeWithSelector(SimpTreasuryGuard.CallNotAllowed.selector)
         );
-        execFails(
-            MAIN,
-            SECOND,
-            address(safe),
-            abi.encodeCall(ISafeAdmin.addOwnerWithThreshold, (friend, 1)),
-            abi.encodeWithSelector(SimpTreasuryGuard.NeedsTwoSignatures.selector)
-        );
+        // Three would lock the treasury for good if the third key were lost.
+        uint256[2] memory bad = [uint256(1), 3];
+        for (uint256 i; i < 2; ++i) {
+            execFails(
+                MAIN,
+                SECOND,
+                address(safe),
+                abi.encodeCall(ISafeAdmin.addOwnerWithThreshold, (friend, bad[i])),
+                abi.encodeWithSelector(SimpTreasuryGuard.NeedsTwoSignatures.selector)
+            );
+        }
+        exec(MAIN, SECOND, address(safe), 0, abi.encodeCall(ISafeAdmin.addOwnerWithThreshold, (friend, 2)));
+        assertEq(safe.getOwners().length, 4);
     }
 
     /// @dev The signer before `owner` in the Safe's linked list.
@@ -462,13 +476,12 @@ contract SimpTreasuryTest is TreasuryBase {
         bytes memory err = abi.encodeWithSelector(SimpTreasuryGuard.MainWalletMustStaySigner.selector);
         execFails(MAIN, SECOND, address(safe), abi.encodeCall(ISafeAdmin.removeOwner, (_before(main), main, 2)), err);
         execFails(MAIN, SECOND, address(safe), abi.encodeCall(ISafeAdmin.swapOwner, (_before(main), main, friend)), err);
-        // Naming a main wallet that is not a signer would lock the treasury.
-        execFails(MAIN, SECOND, address(guard), abi.encodeCall(guard.setMainWallet, (friend)), err);
     }
 
-    function test_BadMainWalletsRefused() public {
-        address[3] memory bad = [address(0), address(safe), address(guard)];
-        for (uint256 i; i < 3; ++i) {
+    /// @dev Naming one that cannot sign would lock the treasury for good.
+    function test_OnlyTheOtherSignerCanBecomeMain() public {
+        address[7] memory bad = [address(0), address(safe), address(guard), address(dao), friend, backup, main];
+        for (uint256 i; i < 7; ++i) {
             execFails(MAIN, SECOND, address(guard), abi.encodeCall(guard.setMainWallet, (bad[i])), bytes("GS013"));
         }
     }
@@ -488,20 +501,28 @@ contract SimpTreasuryTest is TreasuryBase {
     }
 
     function test_ReplaceTheMainWallet() public {
+        // First make the new wallet a signer, then let it sign for its new place
+        // while the old one leaves.
         uint256 fresh = 0xF4E54;
+        exec(MAIN, SECOND, address(safe), 0, abi.encodeCall(ISafeAdmin.addOwnerWithThreshold, (vm.addr(fresh), 2)));
         bytes memory batch = pair(
-            address(safe),
-            abi.encodeCall(ISafeAdmin.swapOwner, (_before(main), main, vm.addr(fresh))),
             address(guard),
+            abi.encodeCall(guard.setMainWallet, (vm.addr(fresh))),
+            address(safe),
             0,
-            abi.encodeCall(guard.setMainWallet, (vm.addr(fresh)))
+            abi.encodeCall(ISafeAdmin.removeOwner, (_before(main), main, 2))
         );
         // Not without the old main wallet.
         bytes memory s = sigs(SECOND, BACKUP, txHash(SafeV141.MULTISEND_CALL_ONLY, 0, batch, 1));
         vm.expectRevert(SimpTreasuryGuard.MainWalletMustSign.selector);
         submit(SafeV141.MULTISEND_CALL_ONLY, 0, batch, 1, s);
 
-        execBatch(MAIN, SECOND, batch);
+        // Nor without the new one.
+        s = sigs(MAIN, SECOND, txHash(SafeV141.MULTISEND_CALL_ONLY, 0, batch, 1));
+        vm.expectRevert("GS013");
+        submit(SafeV141.MULTISEND_CALL_ONLY, 0, batch, 1, s);
+
+        execBatch(MAIN, fresh, batch);
         assertEq(guard.mainWallet(), vm.addr(fresh));
         exec(fresh, SECOND, friend, 1 ether, "");
         execFails(MAIN, SECOND, friend, "", bytes("GS026"));
@@ -512,21 +533,30 @@ contract SimpTreasuryTest is TreasuryBase {
 
     function test_AgentStaysUnlessEverySignerAgrees() public {
         bytes memory off = abi.encodeCall(ISafeAdmin.setGuard, (address(0)));
-        bytes memory err = abi.encodeWithSelector(SimpTreasuryGuard.AgentRemovalNeedsEverySigner.selector);
+        bytes memory err = abi.encodeWithSelector(SimpTreasuryGuard.BadSignature.selector);
         execFails(MAIN, SECOND, address(safe), off, err);
-
-        // Raising the bar and stepping over it in the same batch does not count.
-        bytes memory batch = pair(address(safe), abi.encodeCall(ISafeAdmin.changeThreshold, (3)), address(safe), 0, off);
-        bytes memory s = sigs(MAIN, SECOND, txHash(SafeV141.MULTISEND_CALL_ONLY, 0, batch, 1));
+        bytes32 h = txHash(address(safe), 0, off, 0);
+        bytes memory s = bytes.concat(sigs(MAIN, SECOND, h), sig(0xBAD, h));
         vm.expectRevert(err);
-        submit(SafeV141.MULTISEND_CALL_ONLY, 0, batch, 1, s);
+        submit(address(safe), 0, off, 0, s);
+        // Not inside a batch, and not for another agent, whoever signs.
+        execBatchFails(pair(address(safe), off, friend, 0, ""), SimpTreasuryGuard.CallNotAllowed.selector);
+        bytes memory other = abi.encodeCall(ISafeAdmin.setGuard, (address(dao)));
+        s = sigs3(txHash(address(safe), 0, other, 0));
+        vm.expectRevert(SimpTreasuryGuard.CallNotAllowed.selector);
+        submit(address(safe), 0, other, 0, s);
 
-        // Every signer: first ask for all three signatures, then use them.
-        exec(MAIN, SECOND, address(safe), 0, abi.encodeCall(ISafeAdmin.changeThreshold, (3)));
-        s = sigs3(txHash(address(safe), 0, off, 0));
+        s = sigs3(h);
         submit(address(safe), 0, off, 0, s);
         assertEq(abi.decode(safe.getStorageAt(SafeV141.GUARD_SLOT, 1), (address)), address(0));
-        assertEq(safe.getThreshold(), 3);
+        assertTrue(guard.removed());
+        assertEq(safe.getThreshold(), 2);
+
+        // From here on it is a plain 2 of 3 Safe. Putting the agent back does not
+        // bring its protection back, and it says so.
+        exec(SECOND, BACKUP, address(safe), 0, abi.encodeCall(ISafeAdmin.setGuard, (address(guard))));
+        exec(SECOND, BACKUP, friend, 1 ether, "");
+        assertTrue(guard.removed());
     }
 
     // ------------------------------------------------------------- NFT mover
@@ -544,6 +574,7 @@ contract SimpTreasuryTest is TreasuryBase {
         }
         nft.mint(friend, 50);
         exec(MAIN, SECOND, address(safe), 0, "");
+        exec(MAIN, BACKUP, address(safe), 0, "");
         vm.prank(main);
         nft.setApprovalForAll(address(mover), true);
     }
@@ -578,11 +609,24 @@ contract SimpTreasuryTest is TreasuryBase {
         mover.moveToTreasury(_ids(50, 1), 12);
     }
 
-    function test_MoverWaitsForAWorkingTreasury() public {
-        nft.mint(main, 1);
+    function test_MoverWaitsUntilEveryKeyHasSigned() public {
+        for (uint256 i = 1; i <= 6; ++i) {
+            nft.mint(main, i);
+        }
+        vm.prank(main);
+        nft.setApprovalForAll(address(mover), true);
         vm.prank(main);
         vm.expectRevert(SimpNftMover.TreasuryNotTestedYet.selector);
         mover.moveToTreasury(_ids(1, 1), 5);
+        exec(MAIN, SECOND, address(safe), 0, "");
+        assertTrue(guard.hasSigned(main) && guard.hasSigned(second) && !guard.hasSigned(backup));
+        vm.prank(main);
+        vm.expectRevert(SimpNftMover.TreasuryNotTestedYet.selector); // the backup key may be a dead one
+        mover.moveToTreasury(_ids(1, 1), 5);
+        exec(MAIN, BACKUP, address(safe), 0, "");
+        vm.prank(main);
+        mover.moveToTreasury(_ids(1, 1), 5);
+        assertEq(nft.ownerOf(1), address(safe));
     }
 }
 
