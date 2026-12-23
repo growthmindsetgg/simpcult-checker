@@ -6,7 +6,7 @@
  */
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { CHIP, DISCARD_POS, FELT, RAIL, SHOE_POS, SHOE_YAW, TRAY } from "./layout";
 import { DENOMS, type Kit } from "./kit";
 
@@ -27,6 +27,7 @@ function showLamp(g: THREE.Group, on: boolean) {
 
 export function Table({ kit, shadows, idleFlicker }: { kit: Kit; shadows: boolean; idleFlicker: boolean }) {
   const { mat, geo } = kit;
+  const portrait = useThree((s) => s.size.width < s.size.height);
   const railEnds = useMemo(() => {
     const t0 = -0.035;
     const t1 = Math.PI + 0.035;
@@ -100,7 +101,7 @@ export function Table({ kit, shadows, idleFlicker }: { kit: Kit; shadows: boolea
       <group position={SHOE_POS} rotation-y={SHOE_YAW}>
         <mesh geometry={geo.shoe} material={mat.lacquer} castShadow={shadows} />
         {/* the cards waiting under the shoe's glass top, and its brass face plate at the mouth */}
-        <mesh geometry={shoeCards} material={mat.card} position={[0, 0.0755, -0.012]} rotation-x={-Math.PI / 2 - 0.33} scale={0.86} />
+        <mesh geometry={shoeCards} material={mat.card} position={[0, 0.0755, -0.012]} rotation-x={-Math.PI / 2 - 0.33} scale={0.7} />
         <mesh position={[0, 0.018, -0.1135]} material={mat.brassSoft}>
           <boxGeometry args={[0.12, 0.034, 0.004]} />
         </mesh>
@@ -113,12 +114,13 @@ export function Table({ kit, shadows, idleFlicker }: { kit: Kit; shadows: boolea
         <mesh position={[0, 0.058, 0.076]} material={mat.brass}>
           <boxGeometry args={[0.124, 0.006, 0.004]} />
         </mesh>
-        <mesh geometry={shoeCards} material={mat.card} position={[0, 0.0605, 0]} rotation-x={-Math.PI / 2} scale={0.86} />
+        <mesh geometry={shoeCards} material={mat.card} position={[0, 0.0605, 0]} rotation-x={-Math.PI / 2} scale={0.7} />
       </group>
 
       {/* the dealer's sign: a "21" neon tube in a lacquered box on a brass foot, at the back left
-          corner (v0.6: the dealer stands where it was, behind the tray), turned to the room */}
-      <group position={[SIGN_X, 0, FELT.z0 - 0.1]} rotation={[-0.12, 0.32, 0, "YXZ"]}>
+          corner (v0.6: the dealer stands where it was, behind the tray), turned to the room. Not
+          in portrait: the page's own name plate and the radio button fill those corners */}
+      <group visible={!portrait} position={[SIGN_X, 0, FELT.z0 - 0.1]} rotation={[-0.12, 0.32, 0, "YXZ"]}>
         <mesh position={[0, 0.135, -0.012]} material={mat.lacquer}>
           <boxGeometry args={[0.36, 0.23, 0.02]} />
         </mesh>

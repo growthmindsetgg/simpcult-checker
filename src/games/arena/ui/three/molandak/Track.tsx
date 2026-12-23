@@ -4,17 +4,19 @@
  * starting gate on the finish line (its doors spring, then it sinks into the track before the
  * field comes round), the finish post with its mirror disc, striped furlong poles, the grandstand
  * full of cheering little Molandaks under a neon fascia, the infield (turf, a lake, flower beds,
- * the live tote board), floodlight towers, a ring of trees and the night sky.
+ * the live tote board), floodlight towers, a ring of trees and the night sky. The crowd is all
+ * Molandaks (stands.ts says where they sit, ../crowd draws them): the stand and its lawn, an
+ * enclosure along the infield side of the home straight, the insides of the bends, and the Quill End
+ * terrace outside the last one. Tap them and the ones near your finger cheer.
  *
  * Draw calls are kept low by merging (the rails, the gate frame, the stand, the towers) and
  * instancing (posts, poles, crowd, flowers, trees, doors).
  *
  * The venue is laid out from layout.ts's oval (the v4 track, 1.5 × the v3 lap). The gate has one
  * stall per runner in the lineup on stage (2–10, against the inside rail), rebuilt only when the
- * field size changes; the rest of the venue is built once per quality tier. The crowd's size per
- * tier stays about what the v3 stand had: the extra length of stand fills thinly.
+ * field size changes; the rest of the venue is built once per quality tier.
  */
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type RefObject } from "react";
 import {
   AdditiveBlending,
@@ -30,24 +32,38 @@ import {
   DoubleSide,
   Euler,
   Float32BufferAttribute,
+  Frustum,
+  LatheGeometry,
   Matrix4,
   MeshBasicMaterial,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   PointsMaterial,
   Quaternion,
+  Shape,
+  ShapeGeometry,
   SphereGeometry,
   TubeGeometry,
+  Vector2,
   Vector3,
   type InstancedMesh,
   type Group,
+  type PerspectiveCamera,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { arenaShow } from "../../showStore";
+import { sfx } from "../../sound";
+import { bannerGeometry, bannerMap } from "./banners";
+import { newCheer, showBursts, updateCheer } from "./cheer";
 import type { ShowFrame } from "./frame";
 import { BEND_R, FINISH_X, LANES, LAP, LAPS, MAX_FIELD, STRAIGHT, TRACK_W, clamp01, easeOutBack, lapOf, makePoint, pathAt, rng, stallEdge } from "./layout";
 import { boardOrder } from "./photo";
-import { Crowd, type Seat } from "../crowd/crowd";
+import { shotAt } from "./story";
+import { DUCK, ENCLOSURE, INNER, QUILL_END, STAND, standSeats, standTier } from "./stands";
+import { Crowd } from "../crowd/crowd";
+import { calloutFont, onFaces, repaintOnFaces } from "../crowd/faces";
+import { Puffs } from "../crowd/puff";
+import { Taps, fanAt, tapReach } from "../crowd/taps";
 import { checkerTexture, dirtTextures, neonText, skyTexture, toteBoard, turfTexture, whenFont } from "./textures";
 
 type Tier = { quality: "high" | "mid"; constrained: boolean };
@@ -57,10 +73,7 @@ const pt = makePoint();
 /** the tote's running order this frame (photo.boardOrder) */
 const toteOrder: number[] = [];
 
-/** the grandstand: along the home straight (and past both ends of it), outside the outer rail */
-export const STAND = { z0: BEND_R + TRACK_W + 5, step: 0.85, rise: 0.42, rows: 9, halfLen: 21 } as const;
-/** the v3 stand's half-length: this much stand either side of the post is seated as it was; the rest fills thinly */
-const FULL_HALF = 15;
+export { STAND };
 const GATE_FRONT = FINISH_X - 0.02;
 const GATE_BACK = FINISH_X - 1.18;
 /** the tote board, in the infield facing the stand; the lake beside it */
@@ -188,7 +201,7 @@ function stallNumbers(n: number) {
       ctx.lineWidth = 4;
       ctx.strokeRect(k * C + 6, 8, C - 12, C - 16);
       ctx.fillStyle = "#ffd36e";
-      ctx.font = `900 84px "Arial Black", Arial, sans-serif`;
+      ctx.font = calloutFont(96);
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(String(lane + 1), k * C + C / 2, C / 2 + 4);
@@ -198,6 +211,7 @@ function stallNumbers(n: number) {
   const t = new CanvasTexture(c);
   t.colorSpace = "srgb";
   t.anisotropy = 8;
+  repaintOnFaces(t, draw);
   return t;
 }
 
@@ -244,6 +258,7 @@ function gateParts(n: number) {
 
 export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; tier: Tier; reduced: boolean }) {
   const high = tier.quality === "high";
+  const constrained = tier.constrained;
   const field = useField();
 
   const res = useMemo(() => {
@@ -301,7 +316,7 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
         new TubeGeometry(new OvalCurve(TRACK_W + 0.14, 0.42), 640, 0.016, 6, true),
       ]),
     );
-    const railMat = keep(new MeshPhysicalMaterial({ color: "#f4f1f7", roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.08 }));
+    const railMat = keep(new MeshPhysicalMaterial({ color: "#c8c3d4", roughness: 0.5, clearcoat: 0.25, clearcoatRoughness: 0.3 }));
     const postGeo = keep(new CylinderGeometry(0.03, 0.035, 0.66, 8).translate(0, 0.33, 0));
     const posts: Matrix4[] = [];
     for (const d of [-0.14, TRACK_W + 0.14]) {
@@ -367,6 +382,38 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     const COLS = Math.round(L / 3.75);
     for (let k = 0; k <= COLS; k++) st.push(bake(new CylinderGeometry(0.07, 0.08, 7.2, 10), v3(-STAND.halfLen + (k * L) / COLS, 3.6, STAND.z0 - 1.1)));
     st.push(bake(new BoxGeometry(L, 0.75, 0.18), v3(0, 0.37, STAND.z0 - 0.1)));
+    // the enclosure's steps, the steps inside each bend, and the Quill End (its front wall, five tiers, a back rail)
+    for (let k = 1; k < ENCLOSURE.rows; k++) {
+      const h = ENCLOSURE.rise * k;
+      st.push(bake(new BoxGeometry(ENCLOSURE.halfLen * 2, h, ENCLOSURE.step), v3(0, h / 2, ENCLOSURE.z0 - k * ENCLOSURE.step)));
+    }
+    // (a lathe's angle runs from +z toward +x; the second bend's from +z toward −x)
+    const arc = (cx: number, prof: Vector2[], from: number, to: number) => new LatheGeometry(prof, 28, from, to - from).translate(cx, 0, 0);
+    for (const side of [1, -1]) {
+      const r1 = INNER.r0 - INNER.step / 2;
+      const r0 = r1 - INNER.step * (INNER.rows - 1);
+      const prof = [new Vector2(r1, 0), new Vector2(r1, INNER.rise), new Vector2(r0, INNER.rise), new Vector2(r0, 0)];
+      st.push(arc((side * STRAIGHT) / 2, prof, side > 0 ? INNER.from : -INNER.to, side > 0 ? INNER.to : -INNER.from));
+    }
+    {
+      const Q = QUILL_END;
+      const prof: Vector2[] = [new Vector2(Q.r0 - 0.44, 0), new Vector2(Q.r0 - 0.44, 0.62), new Vector2(Q.r0 - 0.4, 0.62), new Vector2(Q.r0 - 0.4, Q.rise)];
+      for (let k = 0; k < Q.rows; k++) {
+        const r1 = Q.r0 + (k + 0.5) * Q.step;
+        prof.push(new Vector2(r1, Q.rise * (k + 1)));
+        if (k + 1 < Q.rows) prof.push(new Vector2(r1, Q.rise * (k + 2)));
+      }
+      const rOut = Q.r0 + (Q.rows - 0.5) * Q.step;
+      const top = Q.rise * Q.rows;
+      prof.push(new Vector2(rOut, top + 0.9), new Vector2(rOut + 0.1, top + 0.9), new Vector2(rOut + 0.1, 0));
+      st.push(arc(Q.cx, prof, -Q.to, -Q.from));
+      // its end walls: the same outline, closed (mirrored at the near end, so each faces out)
+      for (const [a, m] of [
+        [Q.from, -1],
+        [Q.to, 1],
+      ] as const)
+        st.push(new ShapeGeometry(new Shape(prof.map((p) => new Vector2(p.x * m, p.y)))).rotateY((m < 0 ? Math.PI : 0) - Math.PI / 2 - a).translate(Q.cx, 0, 0));
+    }
     const standGeo = keep(merge(st));
     // weathered dark steel and concrete, not lacquer
     const standMat = keep(new MeshPhysicalMaterial({ color: "#1d1c23", roughness: 0.78, metalness: 0.25, clearcoat: 0.12, clearcoatRoughness: 0.6 }));
@@ -381,57 +428,21 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     );
     const neonMat = keep(new MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false }));
 
-    /* the crowd: seated in the stand, a rail crowd standing on the lawn in front (one instanced draw) */
-    const seats: Seat[] = [];
-    {
-      const r = rng(31);
-      const keepP = high ? 1 : tier.constrained ? 0.34 : 0.7;
-      // past FULL_HALF from the post the stand thins out (more on the smaller tiers), so the crowd
-      // is about the v3 stand's count per tier however long the stand is
-      const thin = high ? 0.5 : 0.95;
-      const farMax = Math.max(1, STAND.halfLen + Math.abs(FINISH_X) - FULL_HALF);
-      for (let k = 0; k < STAND.rows; k++)
-        for (let x = -STAND.halfLen + 0.35; x < STAND.halfLen - 0.35; x += 0.5) {
-          // the best seats (low, near the post) fill first
-          const off = Math.abs(x - FINISH_X);
-          const far = Math.max(0, off - FULL_HALF) / farMax;
-          const want = keepP * (1.25 - (0.45 * k) / (STAND.rows - 1) - 0.25 * Math.min(1, off / FULL_HALF) - thin * far);
-          const jx = (r() - 0.5) * 0.12;
-          const sc = 0.92 + r() * 0.16;
-          const turn = (r() - 0.5) * 0.4;
-          if (r() > want) continue;
-          seats.push({ x: x + jx, y: STAND.rise * (k + 1), z: STAND.z0 + (k + 0.6) * STAND.step, yaw: Math.PI + turn, scale: sc });
-        }
-      // the rail crowd: people on their feet along the front of the stand, thickest at the post
-      const railN = high ? 110 : tier.constrained ? 36 : 70;
-      for (let i = 0; i < railN; i++) {
-        const u = r();
-        const x = FINISH_X + (u - 0.5) * 2 * STAND.halfLen * (0.35 + 0.65 * r());
-        const z = STAND.z0 - 1.25 + r() * 0.9;
-        if (Math.abs(x) > STAND.halfLen - 0.5) continue;
-        seats.push({ x, y: 0, z, yaw: Math.PI + (r() - 0.5) * 0.5 + (FINISH_X - x) * 0.02, scale: 0.92 + r() * 0.16, standing: true });
-      }
-      // the infield pocket: a knot of people at the inside rail by the post, in the photo-finish and
-      // head-on shots (between the lake and the flower bed, facing the track)
-      const pocketN = high ? 42 : tier.constrained ? 14 : 26;
-      for (let i = 0; i < pocketN; i++) {
-        const x = FINISH_X - 6.5 + r() * 9.5;
-        const z = BEND_R - 2.3 + r() * 0.7;
-        seats.push({ x, y: 0, z, yaw: (r() - 0.5) * 0.5 + (FINISH_X - x) * 0.04, scale: 0.92 + r() * 0.16, standing: true });
-      }
-    }
-    const crowd = keep(
-      new Crowd({
-        seats,
-        seed: 5521,
-        mix: [0.2, 0.15, 0.65],
-        spill: { pos: [FINISH_X, 9, STAND.z0 - 7], color: "#fff1dc", intensity: 1.9, reach: 14 },
-        ambient: ["#2c3a5c", 0.55],
-        rim: ["#5fd2ff", 0.3],
-        flags: 0.07,
-        phones: 0.12,
-      }),
-    );
+    /* the crowd (stands.ts): three instanced draws, so a shot that looks away from a part skips it */
+    const seats = standSeats(standTier({ quality: high ? "high" : "mid", constrained }));
+    // (kept a stop under the runners, who carry the light: a purple crowd must not swallow them)
+    const lit = { ambient: ["#6a58a6", 0.7] as [string, number], rim: ["#8f7bff", 0.3] as [string, number], mix: [0, 0, 1] as [number, number, number] };
+    const crowds = [
+      new Crowd({ ...lit, seats: seats.near, seed: 5521, fans: constrained ? "mid" : "full", spill: { pos: [FINISH_X, 4, BEND_R], color: "#fff1dc", intensity: 1.3, reach: 26, wrap: 0.5 } }),
+      new Crowd({ ...lit, seats: seats.stand, seed: 7717, fans: "lite", spill: { pos: [FINISH_X * 0.6, 4, STAND.z0 - 2], color: "#fff1dc", intensity: 1.5, reach: 22, wrap: 0.3 } }),
+      new Crowd({ ...lit, seats: seats.bends, seed: 9203, fans: "lite", spill: { pos: [-20, 4, 6], color: "#fff1dc", intensity: 1.3, reach: 30, wrap: 0.3 } }),
+    ];
+    crowds.forEach(keep);
+    const taps = new Taps();
+    const puffs = keep(new Puffs(high ? 26 : constrained ? 16 : 22));
+    const bannerTex = keep(bannerMap());
+    const bannerGeo = keep(bannerGeometry());
+    const bannerMat = keep(new MeshBasicMaterial({ map: bannerTex, vertexColors: true, side: DoubleSide }));
 
     /* infield: the lake, flower beds, the tote board */
     const lakeGeo = keep(new SphereGeometry(1, 48, 8, 0, Math.PI * 2, 0, 0.12).scale(LAKE.rx / Math.sin(0.12), 0.02, LAKE.rz / Math.sin(0.12)));
@@ -540,7 +551,12 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
       standMat,
       neonGeo,
       neonMat,
-      crowd,
+      seats,
+      crowds,
+      taps,
+      puffs,
+      bannerGeo,
+      bannerMat,
       lakeGeo,
       lakeMat,
       flowers,
@@ -556,11 +572,15 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
       treeGeo,
       treeMat,
     };
-  }, [high, tier.constrained]);
+  }, [high, constrained]);
 
   useEffect(() => {
-    // dev only: the crowd's size on this tier, for checking the phone budget
-    if (process.env.NODE_ENV !== "production") (window as unknown as { __molandakSeats?: number }).__molandakSeats = res.crowd.mesh.count;
+    // dev only: the crowd's size on this tier, for checking the phone budget, and where everyone is
+    if (process.env.NODE_ENV !== "production") {
+      const w = window as unknown as { __molandakSeats?: number; __molandakCrowd?: unknown };
+      w.__molandakSeats = res.crowds.reduce((n, c) => n + c.mesh.count, 0);
+      w.__molandakCrowd = { seats: res.seats, taps: res.taps, tris: res.crowds.map((c) => (c.mesh.geometry.index?.count ?? 0) / 3) };
+    }
     return () => {
       res.plaque.stop();
       res.bag.forEach((d) => d.dispose());
@@ -605,13 +625,60 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     const stop = whenFont(() => {
       toteKey.current = "";
     });
-    return stop;
+    const stopFaces = onFaces(() => {
+      toteKey.current = "";
+    });
+    return () => {
+      stop();
+      stopFaces();
+    };
   }, []);
 
+  /*
+   * Tapping the crowd: the fans round the one under the finger jump, wave and look at you, with a
+   * small burst over them. A `click` on the canvas, listened to passively: the browser has already
+   * told a tap from a scroll or a pinch, the buttons over the stage keep their own clicks, and the
+   * camera and the page never hear of it. Nothing is focusable and nothing is announced: it is a
+   * flourish, and a keyboard loses no control by its absence.
+   */
+  const gl = useThree((s) => s.gl);
+  const camera = useThree((s) => s.camera);
+  useEffect(() => {
+    const el = gl.domElement;
+    const parts = [res.seats.near, res.seats.stand, res.seats.bends];
+    const m = new Matrix4();
+    const onTap = (e: MouseEvent) => {
+      const b = el.getBoundingClientRect();
+      if (b.width < 1 || b.height < 1) return;
+      const nx = ((e.clientX - b.left) / b.width) * 2 - 1;
+      const ny = 1 - ((e.clientY - b.top) / b.height) * 2;
+      camera.updateMatrixWorld();
+      m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      let hit: { x: number; y: number; z: number; depth: number } | null = null;
+      for (const list of parts) {
+        const h = fanAt(list, m.elements, nx, ny, b.width, b.height, 22);
+        if (h && (!hit || h.depth < hit.depth)) hit = { ...list[h.index], depth: h.depth };
+      }
+      // the same clock the cheers are aged on below
+      const t = frame.current.t;
+      if (!hit || !res.taps.add(hit.x, hit.y, hit.z, tapReach(hit.depth), t)) return;
+      if (res.taps.sound(t)) sfx.rise();
+    };
+    el.addEventListener("click", onTap, { passive: true });
+    return () => el.removeEventListener("click", onTap);
+  }, [gl, camera, frame, res]);
+
   const crowdFocus = useMemo(() => new Vector3(), []);
+  const cheer = useMemo(() => newCheer(), []);
+  const view = useMemo(() => ({ frustum: new Frustum(), m: new Matrix4() }), []);
+  const lanesKey = useRef("");
+  // a rebuilt venue's crowds start uncoloured
+  useEffect(() => {
+    lanesKey.current = "";
+  }, [res]);
   const tmp = useMemo(() => ({ m: new Matrix4(), q: new Quaternion(), p: new Vector3(), s: new Vector3(1, 1, 1), y: new Vector3(0, 1, 0) }), []);
 
-  useFrame(() => {
+  useFrame((state) => {
     const f = frame.current;
     // the gate: doors spring open, then it sinks away into the track
     const g = gate.current;
@@ -636,11 +703,29 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
       dm.instanceMatrix.needsUpdate = true;
     }
     // the crowd: its mood is a pure function of the race and the pictures' clock (frozen with the
-    // photo finish); everyone watches the leader
+    // photo finish); everyone watches the leader. On top of it, the fans' own reactions (cheer.ts)
     const lead = f.order[0];
     const leadS = f.s[lead] ?? 0;
     crowdFocus.set(f.px[lead] ?? FINISH_X, 0.4, f.pz[lead] ?? BEND_R);
-    res.crowd.race(f.round ? f.script : null, f.round ? f.vms : -1, f.t, crowdFocus, reduced);
+    updateCheer(cheer, f, reduced);
+    // the camera is already where this frame's shot puts it (the Director runs first)
+    const cam = state.camera as PerspectiveCamera;
+    cam.updateMatrixWorld();
+    view.frustum.setFromProjectionMatrix(view.m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    const lanes = f.colors.map((c) => c.accent).join("|");
+    const recolor = lanes !== lanesKey.current;
+    const headOn = f.round && !!f.story && shotAt(f.story, f.ms).kind === "headon";
+    for (const c of res.crowds) {
+      c.race(f.round ? f.script : null, f.round ? f.vms : -1, f.t, crowdFocus, reduced);
+      c.cheer(cheer);
+      c.listen(res.taps, f.t);
+      c.duck(DUCK.x0, DUCK.x1, headOn ? DUCK.by : 0);
+      c.cull(view.frustum);
+      if (recolor) c.lanes(f.colors.map((x) => x.accent));
+    }
+    lanesKey.current = lanes;
+    const px = state.size.height * state.viewport.dpr * 0.5 * cam.projectionMatrix.elements[5];
+    res.puffs.update(res.taps, f.t, showBursts(f), px, 13 * state.viewport.dpr, reduced);
 
     // tote board (PHOTO, lit, until the judge's call)
     const names = f.names;
@@ -712,7 +797,11 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
       {/* the grandstand and its crowd */}
       <mesh geometry={res.standGeo} material={res.standMat} receiveShadow={high} />
       <mesh geometry={res.neonGeo} material={res.neonMat} />
-      <primitive object={res.crowd.mesh} />
+      <mesh geometry={res.bannerGeo} material={res.bannerMat} />
+      {res.crowds.map((c, i) => (
+        <primitive key={i} object={c.mesh} />
+      ))}
+      <primitive object={res.puffs.points} />
       <mesh position={[0, 6.85, STAND.z0 - 1.44]} rotation={[0, Math.PI, 0]} material={res.plaqueHalo} renderOrder={4}>
         <planeGeometry args={[signW * 1.08, (signW * 1.08) / res.plaque.aspect]} />
       </mesh>

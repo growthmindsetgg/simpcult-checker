@@ -26,7 +26,7 @@ export function TableBots({ game }: { game: SoloGame }) {
       <h2 className={styles.head}>
         At the other tables <em className={styles.tag}>Bots</em>
       </h2>
-      <p className={styles.note}>These are house bots playing pretend points. They never use your points or change your odds.</p>
+      <p className={styles.note}>House bots on pretend points. They never touch your points or your odds.</p>
       <ul className={styles.list} aria-live="polite">
         {plays.map((p) => (
           <li key={`${p.at}-${p.bot.id}`} className={styles.row}>

@@ -172,9 +172,9 @@ NAMES = {
 LONG = {
     "gap": "a length and three-quarters", "gapz": "two and three-quarter lengths", "place": "second",
     "n": "seven", "trip": "three laps", "lap": "three", "laps": "three", "done": "two", "togo": "two",
-    "pp": "seventh", "kind": "hammer fist", "count": "nine", "round": "three", "la": "99", "lb": "99",
+    "pp": "seventh", "kind": "hammer fist", "count": "nine", "round": "three", "la": "twenty-seven", "lb": "twenty-seven",
     "pl": "99", "ol": "99", "score": "two rounds to none", "downs": "second", "nj": "seven", "pa": "sixty percent",
-    "cards": "on all three cards", "from": "seventh", "streak": "four straight wins", "price": "twenty to one",
+    "cards": "on all three cards", "when": "back in round two", "from": "seventh", "streak": "four straight wins", "price": "twenty to one",
     # the two-person booth: the longest of the booth's short names (COMMENTARY.booth.crew), a long specialty
     "pbp": "Graham", "col": "Fiona", "spec": "counter-puncher",
 }
@@ -210,7 +210,7 @@ def speak_ms(text):
     stops = len(re.findall(r"[.!?](?=\s|$)", text))
     commas = len(re.findall(r"[,;:—]", text))
     dots = text.count("…")
-    return round(260 + words * 300 + max(0, stops - 1) * 220 + commas * 110 + dots * 300)
+    return round(440 + words * 245 + max(0, stops - 1) * 310 + commas * 240 + dots * 250)
 
 
 # ---------------------------------------------------------------- roster words (all games, as the test)

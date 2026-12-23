@@ -23,8 +23,8 @@ const LOOK: Record<string, { room: "floor" | "arena"; neon: string; kind: string
 };
 
 const ROOMS = [
-  { id: "floor", sign: "Solo games", line: "You against the house, whenever you like." },
-  { id: "arena", sign: "Live games", line: "Each game runs a round every 5 minutes. While one is on, the other two take bets, and everyone watches the same show." },
+  { id: "floor", sign: "Solo games", line: "Just you and the house, any time." },
+  { id: "arena", sign: "Live games", line: "A round every 5 minutes. Bet before the bell, watch together." },
 ] as const;
 
 function Cabinet({ g }: { g: GameEntry }) {
@@ -65,7 +65,7 @@ export default function GamesHub() {
         <h1 className={`t-h1 ${styles.title}`}>
           Pick your <span className={styles.neonWord}>table</span>
         </h1>
-        <p className={styles.lead}>Play your SIMP&nbsp;Points on solo tables or live games. Every round is settled on the server, and every result can be checked.</p>
+        <p className={styles.lead}>Put your SIMP Points to work. Every result can be checked.</p>
       </header>
 
       <LiveBanner />
@@ -101,7 +101,7 @@ export default function GamesHub() {
           ))}
         </div>
       )}
-      <p className={styles.house}>SIMP Points only. The house keeps a small edge, and each game’s rules show exactly how small.</p>
+      <p className={styles.house}>Points only, never money.</p>
     </section>
   );
 }

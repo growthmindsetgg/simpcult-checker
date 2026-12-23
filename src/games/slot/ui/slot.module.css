@@ -88,7 +88,7 @@
   padding: 30px 0 16px;
 }
 .sign {
-  font-family: var(--f-display);
+  font-family: var(--font-bodoni), Didot, Georgia, serif;
   font-style: italic;
   font-weight: 600;
   font-size: clamp(28px, 8vw, 38px);
@@ -306,7 +306,7 @@
   display: grid;
   place-items: center;
   padding: 12px 8px 6px;
-  font-family: var(--font-sans);
+  font-family: var(--f-display);
   font-size: 17px;
   line-height: 1.3;
   color: var(--text);
@@ -383,17 +383,17 @@
   }
 }
 .bannerTitle {
-  font-family: var(--font-sans);
+  font-family: var(--f-display);
   font-size: 17px;
   color: var(--text);
   font-weight: 600;
 }
 .bannerAmount {
-  font-family: var(--font-sans);
+  font-family: var(--f-display);
   font-weight: 750;
   font-size: 42px;
   line-height: 1;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.01em;
   font-variant-numeric: lining-nums tabular-nums;
   color: var(--gold-hi);
 }
@@ -407,7 +407,8 @@
 .hudVoice {
   margin: 0;
   max-width: 560px;
-  font-family: var(--font-sans);
+  font-family: var(--f-display);
+  font-weight: 600;
   font-size: 17px;
   line-height: 1.3;
   color: var(--text);
@@ -455,7 +456,7 @@
   justify-self: start;
 }
 .balance {
-  font-family: var(--font-sans);
+  font-family: var(--f-display);
   font-weight: 700;
   font-size: clamp(30px, 3.4vw, 44px);
   line-height: 1;
@@ -465,7 +466,7 @@
   color: var(--gold-hi);
 }
 .thisSpin {
-  font-family: var(--font-sans);
+  font-family: var(--f-mono);
   font-weight: 600;
   font-size: clamp(18px, 2vw, 22px);
   line-height: 1.5;
@@ -525,7 +526,7 @@
 }
 .betValue strong {
   display: block;
-  font-family: var(--font-sans);
+  font-family: var(--f-mono);
   font-size: 19px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
@@ -629,7 +630,7 @@
   right: 22px;
   padding: 3px 9px;
   border-radius: 4px;
-  font-family: var(--font-sans);
+  font-family: var(--f-display);
   font-size: 13px;
   font-weight: 650;
   line-height: 1.3;
@@ -640,7 +641,7 @@
   min-width: 0;
 }
 .slipTitle {
-  font-family: var(--font-sans);
+  font-family: var(--f-display);
   font-weight: 700;
   font-size: 20px;
   line-height: 1.25;
@@ -752,13 +753,13 @@
   border-bottom: 1.5px solid var(--paper-ink);
 }
 .payKicker {
-  font-family: var(--font-sans);
+  font-family: var(--f-display);
   font-weight: 650;
   font-size: 18px;
   letter-spacing: -0.012em;
 }
 .payBet {
-  font-family: var(--font-sans);
+  font-family: var(--f-mono);
   font-size: 14px;
   color: var(--paper-ink-2);
 }
@@ -812,7 +813,7 @@
 }
 .payAmt {
   text-align: right;
-  font-family: var(--font-sans);
+  font-family: var(--f-mono);
   font-weight: 700;
   font-size: 15px;
   font-variant-numeric: tabular-nums;
@@ -905,7 +906,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-family: var(--font-sans);
+  font-family: var(--f-display);
   font-weight: 650;
   font-size: 17px;
   letter-spacing: -0.01em;
@@ -914,7 +915,7 @@
   padding: 2px 8px;
   border: 1.5px solid currentColor;
   border-radius: 4px;
-  font-family: var(--font-sans);
+  font-family: var(--f-display);
   font-size: 13px;
   font-weight: 650;
   line-height: 1.35;
@@ -950,7 +951,7 @@
 .recent {
   display: grid;
   gap: 3px;
-  font-family: var(--font-sans);
+  font-family: var(--f-mono);
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
@@ -1049,6 +1050,12 @@
   .voiceSlot {
     min-height: 24px;
     margin-bottom: 8px;
+  }
+  /* a short phone: the guest card reaches up under the bar, so the machine keeps quiet over it */
+  @media (max-height: 800px) {
+    .hud:has([data-guest="used"], [data-guest="offer"] form) .voiceSlot {
+      visibility: hidden;
+    }
   }
   .hudVoice {
     font-size: 16px;

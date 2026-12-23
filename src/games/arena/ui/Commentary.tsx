@@ -36,6 +36,8 @@ import { LENGTH_M, S_END, S_START } from "./three/molandak/layout";
 import { boothFor, intensityOfCall, type BoothId } from "./delivery";
 import { MAX_LATE_MS, canSpeak, crewVoiceNames, hasVoice, isVoiceOn, liveFor, onVoiceChange, say, setVoiceOn, speechSupported, stop } from "./speech";
 import { crewOf } from "../commentary/booth";
+import { slotAt, slotInfo } from "../live/schedule";
+import { HdVoiceSwitch } from "./voice/HdVoiceSwitch";
 import s from "./commentary.module.css";
 
 /** the Derby oval in lengths, so the call's gaps match the HUD board and the winner card */
@@ -65,6 +67,19 @@ const EMPTY: Shown = { round: "", lines: [] };
 /** the last three lines up to `idx`, for the screen */
 const windowAt = (calls: readonly Call[], idx: number): ShownLine[] =>
   calls.slice(Math.max(0, idx - 2), idx + 1).map((c, i, a) => ({ id: idx - (a.length - 1 - i), text: c.text, kind: c.kind, intensity: intensityOfCall(c), voice: c.voice, speaker: c.speaker }));
+/**
+ * The live round a show that started (or a walk-out whose bell rings) at performance time `lockPerf`
+ * belongs to: its number picks which hand of every line pool is dealt, so consecutive rounds are
+ * called in different words (commentary/core.ts's dealer). The clock says which round it is, for
+ * every viewer the same; undefined for a show that isn't on a live round's lock (a solo show, a
+ * replay, a wrong clock), which is then dealt from its own seed alone.
+ */
+const ROUND_SLACK_MS = 20_000;
+function roundAt(game: ArenaGameId, lockPerf: number): number | undefined {
+  const lock = Date.now() - (performance.now() - lockPerf);
+  const slot = slotAt(game, lock);
+  return Math.abs(slotInfo(game, slot).lockAt - lock) <= ROUND_SLACK_MS ? slot : undefined;
+}
 /** what the ticker calls a commentator: the first name ("Kat"), the full one in the tooltip */
 const firstName = (speaker: string) => speaker.split(" ")[0];
 /** the voice button's tooltip: who is in the booth and the device voice each of them got */
@@ -201,7 +216,7 @@ function Ticker({ game }: { game: ArenaGameId }) {
           } else if (lastNow > 0 && now - lastNow > GAP_MS) stop();
           lastNow = now;
           if (!walk || walk.lineup !== st.lineup) {
-            walk = { lineup: st.lineup, calls: walkoutCalls(st.lineup) };
+            walk = { lineup: st.lineup, calls: walkoutCalls(st.lineup, { slot: roundAt(game, st.closesAt) }) };
             lastIdx = -1;
           }
           const idx = callIndexAt(walk.calls, wms);
@@ -217,7 +232,7 @@ function Ticker({ game }: { game: ArenaGameId }) {
           const late = wms - c.at;
           if (c.at > saidAt && late <= MAX_LATE_MS) {
             saidAt = c.at;
-            say(c, late, game);
+            say(c, late, game, idx + 1 < calls.length ? calls[idx + 1].at - wms : 0);
           }
           return;
         }
@@ -259,7 +274,7 @@ function Ticker({ game }: { game: ArenaGameId }) {
           script: r.script,
           lineup: st.lineup,
           speed: r.speed,
-          calls: callsFor(game, r.script, st.lineup, { pace: r.speed, lengthsPerRace: LENGTHS_PER_RACE }),
+          calls: callsFor(game, r.script, st.lineup, { pace: r.speed, lengthsPerRace: LENGTHS_PER_RACE, slot: r.speed === 1 && !skipped ? roundAt(game, r.startedAt) : undefined }),
           end: showDuration(r.script),
         };
         lastIdx = -1;
@@ -280,7 +295,7 @@ function Ticker({ game }: { game: ArenaGameId }) {
       const late = (ms - c.at) / r.speed;
       if (c.at > saidAt && !quiet && r.speed === 1 && late <= MAX_LATE_MS) {
         saidAt = c.at;
-        say(c, late, game);
+        say(c, late, game, idx + 1 < calls.length ? calls[idx + 1].at - ms : 0);
       }
     };
     raf = requestAnimationFrame(frame);
@@ -332,19 +347,21 @@ function Ticker({ game }: { game: ArenaGameId }) {
           )}
         </p>
       </div>
-      {voice !== "none" && (
-        <button
-          type="button"
-          className={s.voice}
-          onClick={() => setVoiceOn(voice !== "on")}
-          aria-pressed={voice === "on"}
-          aria-label={voice === "on" ? "Turn the commentator's voice off" : "Turn the commentator's voice on"}
-          title={voiceTitle(booth.id)}
-        >
-          <MicIcon off={voice !== "on"} />
-          <span>{voice === "on" ? "Voice on" : "Voice off"}</span>
-        </button>
-      )}
+      <HdVoiceSwitch>
+        {voice !== "none" && (
+          <button
+            type="button"
+            className={s.voice}
+            onClick={() => setVoiceOn(voice !== "on")}
+            aria-pressed={voice === "on"}
+            aria-label={voice === "on" ? "Turn the commentator's voice off" : "Turn the commentator's voice on"}
+            title={voiceTitle(booth.id)}
+          >
+            <MicIcon off={voice !== "on"} />
+            <span>{voice === "on" ? "Voice on" : "Voice off"}</span>
+          </button>
+        )}
+      </HdVoiceSwitch>
     </section>
   );
 }

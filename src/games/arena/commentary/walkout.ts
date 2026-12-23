@@ -78,7 +78,7 @@ export function walkoutCalls(lineup: Lineup, opts: WalkoutOpts = {}): Call[] {
     if (opts.picks?.includes(s)) add([w0, w1][s] + WALK.climb[0], 3, 1500, "pick", vars(s), "pick", s);
   }
   // every line is done by the bell, where the fight's own intro line starts
-  const out = schedule(slots, WALKOUT_LINES, seed, ENTRANCE.windowMs - COMMENTARY.tailMs - 200, 1, WALKOUT_TIERS, crewVars("walkout"));
+  const out = schedule(slots, WALKOUT_LINES, seed, ENTRANCE.windowMs - COMMENTARY.tailMs - 200, 1, WALKOUT_TIERS, crewVars("walkout"), opts.slot);
   return stamp(
     out.map((c) => (c.kind === "pick" ? { ...c, pick: true as const } : c)),
     "walkout",

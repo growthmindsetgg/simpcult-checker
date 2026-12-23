@@ -52,8 +52,8 @@
   align-items: center;
   gap: 10px;
   margin-bottom: 6px;
-  font-family: var(--font-sans);
-  font-weight: 650;
+  font-family: var(--display);
+  font-weight: 600;
   letter-spacing: -0.012em;
   font-size: 1.15rem;
 }
@@ -319,8 +319,8 @@
 }
 .fighterName {
   color: color-mix(in oklab, var(--c, #fff) 70%, white);
-  font-family: var(--font-sans);
-  font-weight: 650;
+  font-family: var(--display);
+  font-weight: 600;
   letter-spacing: -0.012em;
   font-size: 1.55rem;
   line-height: 1.05;
@@ -335,8 +335,8 @@
 }
 .vsBig {
   color: var(--gold, #d9a845);
-  font-family: var(--font-sans);
-  font-weight: 650;
+  font-family: var(--display);
+  font-weight: 600;
   letter-spacing: -0.012em;
   font-size: 1.3rem;
 }
@@ -401,8 +401,8 @@
 .bioHead strong,
 .logHead {
   color: color-mix(in oklab, var(--c, #fff) 70%, white);
-  font-family: var(--font-sans);
-  font-weight: 650;
+  font-family: var(--display);
+  font-weight: 600;
   letter-spacing: -0.012em;
   font-size: 1.05rem;
 }
@@ -764,8 +764,8 @@
 }
 .specName {
   color: color-mix(in oklab, var(--c, #fff) 70%, white);
-  font-family: var(--font-sans);
-  font-weight: 650;
+  font-family: var(--display);
+  font-weight: 600;
   letter-spacing: -0.012em;
   font-size: 1rem;
 }

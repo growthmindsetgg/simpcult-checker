@@ -1,15 +1,12 @@
 /**
- * The croupiers' canvas art, drawn in code from the brand marks (lib/brand/marks.ts): the roulette
- * croupier's MONAD + SIMP CULT tee print, and the blackjack dealer's tattoos. One place to restyle
- * them; when the official Monad artwork lands in marks.ts, both follow.
+ * The croupiers' canvas art, drawn in code from the brand marks (lib/brand/marks.ts): the Simp Cult
+ * tee both of them wear (front, small back print, one mark on each sleeve) and the blackjack
+ * dealer's forearm tattoos. One place to restyle them.
  *
- * Every function draws into a canvas whose aspect matches the patch it is laid on (see build.ts):
- *   teeFront   0.24 × 0.17 m of chest   (TEE_PRINT)
- *   tattoos    one sheet, four cells: right forearm (heart + SIMP CULT scroll), left forearm (MONAD
- *              badge), right shoulder cap (heart + SIMP banner), left upper arm (MONAD wordmark)
+ * Every function draws into a canvas whose cells match the patches they are laid on (see build.ts).
  * Tattoo ink sits at ~0.9 opacity with a soft edge, so it reads as ink in skin, not a sticker.
  */
-import { BRAND, HEART_PATH, drawMonadMark, drawSimpMark, drawTextPrint } from "@/lib/brand/marks";
+import { BRAND, HEART_PATH, drawMonadGlyph, drawMonadMark, drawSimpEyes, drawSimpMark, drawTextPrint } from "@/lib/brand/marks";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -28,25 +25,58 @@ function heart(g: Ctx, cx: number, cy: number, w: number, fill: string, stroke?:
   g.restore();
 }
 
-/** the tee front: the SIMP CULT mark over the MONAD badge, on an off-white tee (transparent ground) */
-export function drawTeeFront(g: Ctx, w: number, h: number) {
+/**
+ * The tee's print sheet: one canvas, three patches (fractions of it: x, y, w, h). Each cell has the
+ * proportions of the cloth it lands on (build.ts), so nothing stretches:
+ *   front   0.26 x 0.18 m of chest: the eyes over SIMP CULT, with a small Monad mark
+ *   back    0.15 x 0.075 m between the shoulders: heart and SIMP CULT
+ *   sleeveL the house heart, sleeveR Monad's logomark (one each, on the outer front of the arm)
+ */
+export const TEE_CELLS = {
+  front: [0, 0, 1, 0.7],
+  back: [0, 0.71, 0.56, 0.28],
+  sleeveL: [0.58, 0.72, 0.2, 0.26],
+  sleeveR: [0.79, 0.72, 0.2, 0.26],
+} as const;
+export type TeeCell = keyof typeof TEE_CELLS;
+
+/** the whole sheet in one tee's inks (transparent ground); `dark` is the cloth, not the ink */
+export function drawTeePrints(g: Ctx, w: number, h: number, dark: boolean) {
   g.clearRect(0, 0, w, h);
-  drawSimpMark(g, w * 0.12, h * 0.1, w * 0.76, h * 0.38, { color: BRAND.simpInk });
-  drawMonadMark(g, w * 0.3, h * 0.58, w * 0.4, h * 0.28);
+  const ink = dark ? "#f6ecff" : BRAND.simpInk;
+  const cell = (c: TeeCell, draw: (x: number, y: number, cw: number, ch: number) => void) => {
+    const [fx, fy, fw, fh] = TEE_CELLS[c];
+    draw(fx * w, fy * h, fw * w, fh * h);
+  };
+  cell("front", (x, y, cw, ch) => {
+    drawSimpEyes(g, x + cw * 0.14, y + ch * 0.02, cw * 0.72, ch * 0.55, { outline: dark ? undefined : null });
+    drawSimpMark(g, x + cw * 0.05, y + ch * 0.57, cw * 0.9, ch * 0.24, { color: ink });
+    drawMonadMark(g, x + cw * 0.35, y + ch * 0.83, cw * 0.3, ch * 0.085, { color: ink, glyph: dark ? BRAND.monadLift : undefined });
+  });
+  cell("back", (x, y, cw, ch) => {
+    heart(g, x + cw / 2, y + ch * 0.3, cw * 0.22, BRAND.simpPink);
+    g.save();
+    g.font = `italic 800 ${ch * 0.3}px Georgia, "Times New Roman", serif`;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillStyle = ink;
+    g.fillText("SIMP CULT", x + cw / 2, y + ch * 0.78, cw * 0.92);
+    g.restore();
+  });
+  cell("sleeveL", (x, y, cw, ch) => heart(g, x + cw / 2, y + ch / 2, cw * 0.72, BRAND.simpPink));
+  cell("sleeveR", (x, y, cw, ch) => drawMonadGlyph(g, x + cw * 0.12, y + ch * 0.16, cw * 0.76, ch * 0.68, dark ? BRAND.monadLift : BRAND.monadPurple));
 }
 
 /** the tattoo sheet's cells, as fractions of the canvas (x, y, w, h) */
 export const TATTOO_CELLS = {
-  foreR: [0, 0, 0.5, 0.5],
-  foreL: [0.5, 0, 0.5, 0.5],
-  shoulderR: [0, 0.5, 0.5, 0.5],
-  upperL: [0.5, 0.5, 0.5, 0.5],
+  foreR: [0, 0, 0.5, 1],
+  foreL: [0.5, 0, 0.5, 1],
 } as const;
 export type TattooCell = keyof typeof TATTOO_CELLS;
 
 const INK = "#24102e";
 
-/** all four tattoos, each centred in its cell (transparent ground) */
+/** both forearm tattoos, each centred in its cell (transparent ground) */
 export function drawTattoos(g: Ctx, w: number, h: number) {
   g.clearRect(0, 0, w, h);
   g.save();
@@ -72,37 +102,10 @@ export function drawTattoos(g: Ctx, w: number, h: number) {
     g.closePath();
     g.fill();
     g.stroke();
-    drawTextPrint(g, "SIMP CULT", x + cw * 0.18, by - ch * 0.075, cw * 0.64, ch * 0.13, INK, 900);
+    drawTextPrint(g, "SIMP CULT", x + cw * 0.16, by - ch * 0.12, cw * 0.68, ch * 0.2, INK);
   });
-  // left forearm: the MONAD badge, outlined like flash
-  cell("foreL", (x, y, cw, ch) => {
-    g.lineWidth = cw * 0.018;
-    g.strokeStyle = INK;
-    g.beginPath();
-    g.roundRect(x + cw * 0.12, y + ch * 0.3, cw * 0.76, ch * 0.4, cw * 0.08);
-    g.stroke();
-    drawMonadMark(g, x + cw * 0.15, y + ch * 0.33, cw * 0.7, ch * 0.34);
-  });
-  // right shoulder cap: a heart on a banner reading SIMP, with little sparkles
-  cell("shoulderR", (x, y, cw, ch) => {
-    heart(g, x + cw / 2, y + ch * 0.42, cw * 0.46, BRAND.simpPink, INK, cw * 0.016);
-    drawSimpMark(g, x + cw * 0.08, y + ch * 0.66, cw * 0.84, ch * 0.2, { color: INK, heartColor: BRAND.simpPink });
-    g.fillStyle = INK;
-    for (const [sx, sy] of [
-      [0.18, 0.2],
-      [0.82, 0.24],
-      [0.86, 0.54],
-    ]) {
-      g.beginPath();
-      g.arc(x + cw * sx, y + ch * sy, cw * 0.02, 0, Math.PI * 2);
-      g.fill();
-    }
-  });
-  // left upper arm: the MONAD wordmark in purple ink, stacked over a small heart
-  cell("upperL", (x, y, cw, ch) => {
-    drawMonadMark(g, x + cw * 0.05, y + ch * 0.3, cw * 0.9, ch * 0.3, { badge: false });
-    heart(g, x + cw / 2, y + ch * 0.72, cw * 0.16, BRAND.monadPurple);
-  });
+  // left forearm: Monad's logomark over the word
+  cell("foreL", (x, y, cw, ch) => drawMonadMark(g, x + cw * 0.14, y + ch * 0.2, cw * 0.72, ch * 0.6, { layout: "stack", color: INK }));
   g.restore();
 }
 

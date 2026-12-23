@@ -25,10 +25,12 @@ import { K } from "./keys";
  *
  * During the day an activity pays `instant` right away and records its
  * weight units (base reward × Telegram multiplier) for the wallet:
- *   instant = min(units, max(1, ⌊units × rate⌋)) — never above the table —
+ *   instant = min(units, ⌊units × rate⌋) — never above the table —
  *   rate    = instantFraction × allowance ÷ expected units (≤ 1),
- *   and once instant payouts hit instantFraction × allowance, 1 point.
- * So a surge can never spend more than ~a quarter of the day instantly.
+ *   and once instant payouts hit instantFraction × allowance, `slowShare` of
+ *   that: a busy day pays less per action, never a token 1 point.
+ * Instant payouts can never pass the day's whole allowance (then 1 point, the
+ * receipt; the action's weight still counts for the season-end share).
  *
  * At UTC day close (the daily cron, or lazily after the first request of
  * the next day; locked, resumable, idempotent per day and sub-pool) the rest
@@ -37,15 +39,19 @@ import { K } from "./keys";
  * `dayshare:<day>:<bucket>:<addr>`). They are instant emissions of that
  * day's season: atomic instant cap, season board, and the 90% basis.
  *
- * Per-wallet daily cap (owner, 2026-11-27): a wallet's day total (instant +
- * day share) is at most `walletCapShare` (5%) of the day's allowance. The
- * close water-fills: shares are pro-rata by units, a wallet that would go
- * over its room gets exactly its room, and the excess is re-split among the
- * rest, repeated until stable or everyone is capped. What's still left is
- * never paid that day, so it rolls into later allowances like an empty day.
- * Instant slices respect the remaining room too, except that every action
- * pays at least 1 point (its receipt), so a wallet acting past its cap can
- * exceed it by 1 point per such action.
+ * Per-wallet cap on the day share (owner, 2026-11-27; changed 2026-12-23):
+ * the close tops a wallet up to at most `walletCapShare` (5%) of the day's
+ * allowance, its instant payouts included. The close water-fills: shares are
+ * pro-rata by units, a wallet that would go over its room gets exactly its
+ * room, and the excess is re-split among the rest, repeated until stable or
+ * everyone is capped. What's still left is never paid that day, so it rolls
+ * into later allowances like an empty day.
+ * Instant payouts no longer look at the cap. Until 2026-12-23 they did, and a
+ * wallet that reached it got 1 point for everything it did for the rest of the
+ * day: with few players that was the most active holders every day (a check-in
+ * and three posts on 3× Telegram and 2× simp day already pass 5%), and any
+ * community wallet after one post. The owner read it as a ban and had it
+ * released. The day's allowance is still the hard limit for everyone.
  */
 
 const DAY = 86_400_000;
@@ -105,7 +111,7 @@ function memo() {
 
 const dayStart = (day: string) => Date.parse(`${day}T00:00:00Z`);
 
-/** the most one wallet can get in a day (instant + share) */
+/** the most the day share tops one wallet up to (its instant payouts included) */
 export const walletCap = (allowance: number) => Math.floor(allowance * POINTS_CONFIG.pace.walletCapShare);
 
 /**
@@ -189,25 +195,19 @@ export async function paceDay(bucket: BucketId, now = Date.now()): Promise<PaceD
   return (await store().get<PaceDay>(key)) ?? rec;
 }
 
-/**
- * The instant amount `units` pays right now in `bucket` (for `address`, also
- * within its remaining daily room; never below 1, the action's receipt).
- */
-export async function quote(
-  bucket: BucketId,
-  units: number,
-  address?: string,
-  now = Date.now(),
-): Promise<{ instant: number; day: PaceDay; throttled: boolean }> {
+/** what `units` pay on the spot, given what the day has paid out already (pure) */
+export function instantFor(units: number, day: Pick<PaceDay, "allowance" | "rate">, spent: number): { instant: number; throttled: boolean } {
+  const p = POINTS_CONFIG.pace;
+  const throttled = spent >= day.allowance * p.instantFraction;
+  const pays = Math.floor(units * day.rate * (throttled ? p.slowShare : 1));
+  return { instant: Math.max(1, Math.min(units, pays, Math.floor(day.allowance - spent))), throttled };
+}
+
+/** The instant amount `units` pays right now in `bucket` (never below 1, the action's receipt). */
+export async function quote(bucket: BucketId, units: number, now = Date.now()): Promise<{ instant: number; day: PaceDay; throttled: boolean }> {
   const day = await paceDay(bucket, now);
-  const [spent, mine] = await Promise.all([
-    store().num(K.paceSpent(day.season, bucket, day.day)),
-    address ? store().zscore(K.paceInstant(day.season, bucket, day.day), normAddr(address)) : Promise.resolve(null),
-  ]);
-  const throttled = spent >= day.allowance * POINTS_CONFIG.pace.instantFraction;
-  const room = Math.max(0, walletCap(day.allowance) - (mine ?? 0));
-  const instant = throttled ? 1 : Math.max(1, Math.min(units, Math.floor(units * day.rate), room));
-  return { instant, day, throttled };
+  const spent = await store().num(K.paceSpent(day.season, bucket, day.day));
+  return { ...instantFor(units, day, spent), day };
 }
 
 /** after an instant activity payout landed: count its weight and its points */
@@ -231,7 +231,7 @@ export type TodayPool = {
   participants: number;
   totalUnits: number;
   closesAt: number;
-  /** the most one wallet can get today (instant + share) */
+  /** the most the day share tops one wallet up to (instant payouts included) */
   walletCap: number;
   mine?: { units: number; instant: number; provisional: number; roomLeft: number };
 };

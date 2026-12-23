@@ -60,7 +60,7 @@
 .who {
   display: grid;
   min-width: 0;
-  font-family: var(--font-sans);
+  font-family: var(--font-ui);
   font-size: 14px;
 }
 .what {
@@ -84,7 +84,7 @@
 .down,
 .even {
   font-variant-numeric: tabular-nums;
-  font-family: var(--font-sans);
+  font-family: var(--font-ui);
 }
 .up {
   color: #7ff0b8;

@@ -13,6 +13,7 @@ import { redact } from "../view";
 import {
   finishGuestRound,
   guestPhase,
+  guestShown,
   placeGuestStake,
   playGuestRound,
   settleGuestRound,
@@ -80,7 +81,7 @@ export function guestBlackjack(store: GuestStore, now: () => number = Date.now) 
         }
       }
       const c = commit ?? (await fresh());
-      return { ok: true, data: { address: "guest", balance: store.get()?.balance ?? 0, serverSeedHash: c.hash, nonce: c.nonce, hand: null, recent: [] } };
+      return { ok: true, data: { address: "guest", balance: guestShown(store.get()), serverSeedHash: c.hash, nonce: c.nonce, hand: null, recent: [] } };
     },
 
     /** the one hand: refused unless the try is unused; recorded with its seeds (and result, on a natural) */
@@ -103,7 +104,7 @@ export function guestBlackjack(store: GuestStore, now: () => number = Date.now) 
       if (!r.ok) return refuse(r.error);
       commit = null;
       if (round.phase === "done") await fresh();
-      return { ok: true, data: respond(id, h, round, r.session.balance) };
+      return { ok: true, data: respond(id, h, round, guestShown(r.session)) };
     },
 
     /** a move on the guest's hand; a double or split takes its stake (never past the pretend points left) */
@@ -131,7 +132,7 @@ export function guestBlackjack(store: GuestStore, now: () => number = Date.now) 
         commit = null;
         await fresh();
       }
-      return { ok: true, data: respond(handId, { ...l.hand, actions: next.actions }, next, r.session.balance) };
+      return { ok: true, data: respond(handId, { ...l.hand, actions: next.actions }, next, guestShown(r.session)) };
     },
   };
 }

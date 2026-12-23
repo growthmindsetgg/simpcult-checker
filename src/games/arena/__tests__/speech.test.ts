@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it, mock } from "node:test";
 import type { Call, Intensity } from "../commentary/core";
-import { DELIVERY, planLine } from "../ui/delivery";
+import { DELIVERY, planLine, voicingFor } from "../ui/delivery";
 
 /* ── a fake browser: clock, storage, document, and a speech engine the test drives ───────── */
 
@@ -42,6 +42,8 @@ const VOICES = [
   { name: "Microsoft Guy Online (Natural) - English (United States)", lang: "en-US", default: false },
   { name: "Microsoft William Online (Natural) - English (Australia)", lang: "en-AU", default: false },
 ];
+/** what the device lists right now (a browser fills this in late, and in parts) */
+let listed: readonly { name: string; lang: string; default: boolean }[] = VOICES;
 const engine = {
   current: null as Fake | null,
   queue: [] as Fake[],
@@ -67,7 +69,7 @@ const engine = {
     for (const u of all) u.onerror?.({ error: "interrupted" });
   },
   resume() {},
-  getVoices: () => VOICES,
+  getVoices: () => listed,
   addEventListener() {},
   /** the engine starts saying the utterance in front, then finishes it */
   start() {
@@ -131,13 +133,27 @@ after(() => {
 });
 
 describe("the commentator's voice", () => {
+  it("starts with what the device lists, gives a robotic voice only the short big calls, and picks again when the good voices arrive (no event needed)", () => {
+    listed = [VOICES[0]];
+    assert.equal(sp.canSpeak(), true);
+    assert.equal(sp.voiceName("race"), VOICES[0].name);
+    sp.say(call("Comet leads by two lengths.", 0), 0, "molandak-race");
+    assert.equal(engine.said.length, 0, "the captions have it");
+    sp.say(call("Down goes Comet! A right hand from Nova, and what a right hand it was!", 3, 9), 0, "chog-fight");
+    advance(400);
+    assert.equal(engine.said[0]?.text, "Down goes Comet!");
+    listed = VOICES;
+    advance(1000);
+    assert.equal(sp.voiceName("race"), VOICES[2].name, "the natural American voice, seen on a later look");
+  });
+
   it("speaks a steady line in one breath, in the lead voice and the booth's own voicing", () => {
     fresh();
     assert.equal(sp.canSpeak(), true);
     sp.say(call("Comet leads by two lengths.", 0), 0, "molandak-race");
     assert.equal(engine.said.length, 1);
     const u = engine.said[0];
-    const t = DELIVERY.booths.race.tiers[0];
+    const t = voicingFor({ ...DELIVERY.booths.race.tiers[0], text: "Comet leads by two lengths." }, "natural");
     assert.match(u.voice!.name, /Guy/, "the American lead voice");
     assert.deepEqual([u.rate, u.pitch, u.volume], [t.rate, t.pitch, t.volume]);
     engine.start();
@@ -303,6 +319,52 @@ describe("the commentator's voice", () => {
     sound.setMuted(true);
     assert.equal(engine.cancels, 1);
     sound.setMuted(false);
+  });
+
+  it("gives the engine words, never symbols or digits, while the ticker keeps the written line", () => {
+    fresh();
+    sp.say(call("Ohh! 27 landed & 3 to go.", 0), 0, "chog-fight");
+    assert.equal(engine.said[0].text, "Oh! twenty-seven landed and three to go.");
+    engine.start();
+    assert.equal(sp.sayingNow(), "Ohh! 27 landed & 3 to go.");
+    engine.end();
+  });
+
+  it("lets the action land on a thought written to be cut off, even a call that would normally wait", () => {
+    fresh();
+    sp.say({ ...call("The thing about Comet is…", 0, 1), pool: "colour.cut", voice: "colour" }, 0, "molandak-race");
+    engine.start();
+    advance(700);
+    sp.say(call("Nova slips past Orbit into third.", 1, 5), 0, "molandak-race");
+    advance(60);
+    assert.equal(engine.cancels, 1);
+    assert.equal(engine.said.at(-1)!.text, "Nova slips past Orbit into third.");
+    engine.start();
+    engine.end();
+  });
+
+  it("learns how long a voice takes to start, and takes it out of the held breath before a peak", () => {
+    fresh();
+    for (let i = 0; i < 6; i++) {
+      sp.say(call("Comet leads.", 0), 0, "chog-fight");
+      advance(400);
+      engine.start();
+      engine.end();
+      advance(100);
+    }
+    engine.reset();
+    sp.say(call("And here comes… Comet!", 3, 9), 0, "chog-fight");
+    assert.equal(engine.said.length, 1, "the network's own delay is the breath: asked for at once");
+    engine.start();
+    engine.end();
+    fresh();
+    // and back to a quick voice for the tests after this one
+    for (let i = 0; i < 20; i++) {
+      sp.say(call("Comet leads.", 0), 0, "chog-fight");
+      engine.start();
+      engine.end();
+      advance(100);
+    }
   });
 
   it("hides the voice once an engine has ended two lines without saying a word", () => {

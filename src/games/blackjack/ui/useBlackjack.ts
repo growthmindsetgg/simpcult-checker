@@ -7,10 +7,11 @@ import { CLIENT_SEED_RE, randomHex, verifyHand } from "../fair";
 import type { BlackjackError, BlackjackState, HandResponse, RecentHand } from "../types";
 import { sayTotal, type TableView } from "../view";
 import { chipsFor, emitFx, getScene, presentDeal, presentStep, sceneFromView, setScene, T, type TableFx } from "./scene";
-import { loadMuted, setMuted as persistMuted, sfx, unlockAudio } from "./sound";
+import { leave as leaveSound, loadMuted, setMuted as persistMuted, sfx, unlockAudio } from "./sound";
+import { celebrate, endCelebration } from "../../shared/bigWinRule";
 import { toast } from "@/components/Toast";
-import { GUEST_TRIAL, guestCanPlay, guestPhase, guestStore } from "../../shared/guest";
-import { lockGuestAfter, useGuestLock, useGuestSession, useSignedInAs } from "../../shared/useGuest";
+import { GUEST_TRIAL, guestCanPlay, guestPhase, guestStoreOf } from "../../shared/guest";
+import { endGuestTryAfter, useGuestLock, useGuestSession, useSignedInAs } from "../../shared/useGuest";
 import { guestBlackjack } from "./guestBlackjack";
 
 /**
@@ -60,7 +61,8 @@ async function api<T>(url: string, body?: unknown): Promise<ApiResult<T>> {
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl.signal,
     });
-    const data = await r.json().catch(() => ({}));
+    // an answer cut off half way is a lost answer (the catch below), never an empty "ok"
+    const data = r.ok ? await r.json() : await r.json().catch(() => ({}));
     if (r.ok) return { ok: true, data: data as T };
     return { ok: false, status: r.status, err: { code: "server", error: "Something went wrong. Try again in a moment.", ...(data as object) } as BlackjackError };
   } catch {
@@ -140,23 +142,29 @@ export function useBlackjack() {
   /**
    * Guest mode (games/shared/guest.ts): the server says signed out and a guest try is started (or
    * its hand is under way here), so the table runs here (./guestBlackjack) for pretend points;
-   * nothing is sent. One hand, doubles and splits included: the try locks once its result has been
-   * on screen (`guestShowing` until then).
+   * nothing is sent. Each try is one hand, doubles and splits included, over once its result has
+   * been on screen (`guestShowing` until then).
    */
-  const guest = useGuestSession();
-  const guestApi = useMemo(() => guestBlackjack(guestStore), []);
+  const guest = useGuestSession("blackjack");
+  const guestApi = useMemo(() => guestBlackjack(guestStoreOf("blackjack")), []);
   const guestRef = useRef(false);
   const [guestMode, setGuestMode] = useState(false);
   const [guestShowing, setGuestShowing] = useState(false);
   const guestUnlock = useRef<(() => void) | null>(null);
-  useGuestLock(guest, guestShowing);
+  useGuestLock("blackjack", guest, guestShowing);
   useEffect(() => () => guestUnlock.current?.(), []);
-  /** a guest's hand is over and its result has been on screen for `ms`: lock the try (after the hold) */
+  /** a guest's hand is over and its result has been on screen for `ms` (and the hold): on to the next try, or the locked card */
   const guestAfter = (ms: number) => {
     if (!guestRef.current) return;
     guestUnlock.current?.();
-    guestUnlock.current = lockGuestAfter(ms + GUEST_TRIAL.resultHoldMs, () => {
-      if (alive.current) setGuestShowing(false);
+    guestUnlock.current = endGuestTryAfter("blackjack", ms + GUEST_TRIAL.resultHoldMs, (s) => {
+      if (!alive.current) return;
+      setGuestShowing(false);
+      // the next try starts with the full pretend points
+      if (s && guestPhase(s) === "ready") {
+        setBalance(s.balance);
+        setServerBalance(s.balance);
+      }
     });
   };
 
@@ -183,6 +191,7 @@ export function useBlackjack() {
     mq.addEventListener("change", onMq);
     return () => {
       alive.current = false;
+      leaveSound();
       mq.removeEventListener("change", onMq);
     };
   }, []);
@@ -312,6 +321,7 @@ export function useBlackjack() {
     else if (v.fx === "push") sfx.push();
     else if (t.hands.every((h) => h.total > 21)) sfx.bust();
     else sfx.lose();
+    celebrate(t.staked, t.returned ?? 0);
     const bannered = v.net > 0 && (v.fx === "blackjack" || v.net >= t.bet * 2);
     if (bannered) {
       const key = Date.now();
@@ -319,7 +329,7 @@ export function useBlackjack() {
       // only clear this banner: a quick next hand may already show its own
       setTimeout(() => alive.current && setBanner((b) => (b?.key === key ? null : b)), 3200);
     }
-    // a guest's hand: its result is on the table now; the try locks once it has been seen
+    // a guest's hand: its result is on the table now; the try is over once it has been seen
     guestAfter(bannered ? 3200 : 0);
     if (h.serverSeed && h.actions) {
       setRecent((prev) =>
@@ -374,15 +384,15 @@ export function useBlackjack() {
 
   const canAfford = serverBalance >= bet;
   const seedValid = CLIENT_SEED_RE.test(clientSeed);
-  /** a guest's one hand is still to come */
+  /** a guest with a try to play (the last one's result has been seen) */
   const guestReady = !guestMode || guestPhase(guest) === "ready";
   const canDeal = status === "ready" && !busy && !live && !!hash && nonce !== null && canAfford && seedValid && guestReady;
 
   // ── deal ──────────────────────────────────────────────────────────────────
   const deal = async () => {
     if (busyRef.current || !canDeal || !hash || nonce === null) return;
-    // a guest: storage as it is now (another tab or page may have used the try)
-    if (guestRef.current && guestPhase(guestStore.get()) !== "ready") return;
+    // a guest: storage as it is now
+    if (guestRef.current && guestPhase(guestStoreOf("blackjack").get()) !== "ready") return;
     busyRef.current = true;
     setBusy(true);
     if (guestRef.current) setGuestShowing(true);
@@ -390,6 +400,7 @@ export function useBlackjack() {
     let failed = false;
     try {
       unlockAudio();
+      endCelebration();
       setBanner(null);
       setLastNet(null);
       setSay(LINES.dealing);
@@ -461,7 +472,7 @@ export function useBlackjack() {
     }
     busyRef.current = true;
     setBusy(true);
-    // a guest's hand on this page: its result is shown here, so the try locks after it (not before)
+    // a guest's hand on this page: its result is shown here, so the try ends after it (not before)
     if (guestRef.current) setGuestShowing(true);
     let failed = false;
     try {

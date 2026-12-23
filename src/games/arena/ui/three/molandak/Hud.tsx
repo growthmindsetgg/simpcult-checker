@@ -23,8 +23,11 @@ import { boardOrder, printBands } from "./photo";
 import { eventAt, eventText, lengthsText } from "./story";
 import { drawPhotoPrint } from "./textures";
 
-const FONT = `var(--f-sans, "Helvetica Neue", Arial, sans-serif)`;
+const FONT = "var(--display)";
 const MONO = `var(--f-mono, ui-monospace, Menlo, monospace)`;
+
+/** the stage's full-screen key (arena.module.css .screenKey) has the top right corner: 8 px in, 44 px wide */
+const KEY_ROOM = 60;
 
 type Els = {
   root: HTMLDivElement;
@@ -179,7 +182,6 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
         css(r.gap, { width: `${d.gap}px`, display: d.gap ? "inline" : "none" });
         css(r.star, { fontSize: `${d.font}px`, marginLeft: compact ? "-2px" : "-3px", marginRight: compact ? "-2px" : "-2px" });
       }
-      css(e.sign, { fontSize: compact ? "11px" : "15px", top: compact ? "8px" : "10px" });
       // clear of the ticker below and the stage's mute button at bottom left (10–54 px in)
       css(e.print, compact ? { left: "calc(50% + 26px)", width: "calc(100% - 68px)", maxWidth: "", height: "66px", bottom: "46px" } : { left: "50%", width: "min(58%, 480px)", maxWidth: "", height: "104px", bottom: "60px" });
       L.print = "";
@@ -189,16 +191,20 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
       // keeps the middle with the same margin both sides
       css(e.ticker, compact ? { bottom: "8px", padding: "4px 10px", left: "calc(50% + 28px)", maxWidth: "calc(100% - 76px)" } : { bottom: "12px", padding: "6px 14px", left: "50%", maxWidth: "calc(100% - 132px)" });
       css(e.lap, { left: compact ? "8px" : "10px", top: compact ? "8px" : "10px" });
-      css(e.board, { right: compact ? "8px" : "10px", top: compact ? "8px" : "10px" });
+      css(e.board, { right: `${KEY_ROOM}px`, top: compact ? "8px" : "10px" });
       // on a phone the card sits above the ticker, clear of the lap and the board; on a wider stage
       // it sits between them at the top, never wider than the room the board leaves (a long name
       // shrinks to fit, then ellipsises)
       const boardW = 8 + d.place + d.chip + d.name + d.gap + 6 * (d.gap ? 3 : 2);
+      // the middle of the top row, or left of it when a narrower stage brings the board that far in
+      const mid = `min(50%, calc(100% - ${KEY_ROOM + boardW + 122}px))`;
+      // the PHOTO lamp: on a phone under the lap box (the board has the rest of the top row)
+      css(e.sign, compact ? { fontSize: "11px", top: "50px", left: "46px" } : { fontSize: "15px", top: "10px", left: mid });
       css(
         e.card,
         compact
           ? { fontSize: "11.5px", top: "auto", bottom: "40px", left: "50%", padding: "6px 14px 8px", maxWidth: "calc(100% - 24px)", boxSizing: "border-box" }
-          : { fontSize: "15px", top: "10px", bottom: "auto", left: "50%", padding: "10px 18px 12px", maxWidth: `calc(100% - ${2 * (boardW + 22)}px)`, boxSizing: "border-box" },
+          : { fontSize: "15px", top: "10px", bottom: "auto", left: mid, padding: "10px 18px 12px", maxWidth: `max(190px, calc(100% - ${2 * (KEY_ROOM + boardW + 12)}px))`, boxSizing: "border-box" },
       );
     }
 

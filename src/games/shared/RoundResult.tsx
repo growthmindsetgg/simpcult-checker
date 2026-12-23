@@ -34,7 +34,7 @@ export type RoundResultProps = {
   note?: string | null;
   /** pretend points (dev/preview demo) */
   demo?: boolean;
-  /** what the slip says before the first result ("" for nothing, e.g. signed out) */
+  /** what the slip says before the first result ("" for nothing, e.g. signed out: then only the way back shows, with no slip around it) */
   idle?: string;
   /** phones: leave it out (the game's pinned HUD already shows the result and the play key) */
   offOnPhone?: boolean;
@@ -66,7 +66,7 @@ export function RoundResult({ net, balance, unit, roundKey, againLabel, onAgain,
   }, [done, focusOnResult, roundKey]);
 
   return (
-    <section ref={slipRef} className={s.slip} data-tone={tone} data-phone-off={offOnPhone || undefined} aria-label={`Last ${unit}`}>
+    <section ref={slipRef} className={s.slip} data-tone={tone} data-phone-off={offOnPhone || undefined} data-bare={(!done && idle === "") || undefined} aria-label={`Last ${unit}`}>
       <div className={s.readout} key={roundKey ?? "idle"} role="status" aria-live="polite" aria-atomic>
         {done ? (
           <>

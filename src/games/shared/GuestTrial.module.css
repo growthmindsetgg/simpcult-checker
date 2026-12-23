@@ -142,16 +142,53 @@
 .card[data-tone="night"] .qualifies {
   background: rgb(18 5 47 / 0.55);
 }
-.qualifies strong {
-  font-weight: 700;
+.qualifies summary {
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+  cursor: pointer;
+}
+.qualifies p {
+  margin: 6px 0 2px;
 }
 
-/* "guest · name · pretend points": next to the balance, wherever a game shows it */
+/* the other games that still have free tries (the site's gold links vanish on the cream card) */
+.card[data-tone="paper"] .more a {
+  color: var(--stamp);
+  text-decoration-color: currentColor;
+  font-weight: 600;
+}
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+}
+
+/* on touch each link is its own 40px row: no overlapping tap areas, so a tap opens the game it's on */
+@media (pointer: coarse) {
+  .more {
+    gap: 0 18px;
+  }
+  .more a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+  }
+}
+
+/* "guest · name · try 2 of 3": next to the balance, wherever a game shows it. Short of room, the name
+   gives way, never the try */
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   max-width: 100%;
+  min-width: 0;
   padding: 2px 9px;
   border-radius: 999px;
   font-size: 13px;
@@ -160,11 +197,22 @@
   color: var(--lav-ink);
   background: var(--lav-2);
   white-space: nowrap;
+}
+.badgeName {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.badgeTry {
+  flex: none;
+}
 
+/* no room for the name beside a two-line title: "Guest · try 2 of 3" */
 @media (max-width: 480px) {
+  .badgeName,
+  .badgeTry > [aria-hidden] {
+    display: none;
+  }
   .card {
     width: 100%;
     padding: 14px 14px 15px;

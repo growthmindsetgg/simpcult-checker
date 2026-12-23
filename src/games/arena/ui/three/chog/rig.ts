@@ -340,10 +340,10 @@ function accessoryGeometry(kind: ChogAccessory): AccessoryGeo {
       return { on: "head", main: mergeParts([patch, strap]) };
     }
     case "scarf": {
-      // a thick knit scarf under the chin, one end hanging over the chest
+      // a thick knit scarf under the chin, one end hanging beside the chest print (never over it)
       const ring = new TorusGeometry(0.205, 0.045, 12, 40).rotateX(Math.PI / 2).scale(1, 1, 0.92).translate(0, 0.775, 0.005);
-      const end = at(new RoundedBoxGeometry(0.08, 0.2, 0.03, 2, 0.012), 0.075, 0.62, 0.222, -0.12, 0, 0.16);
-      const fringe = at(new CylinderGeometry(0.044, 0.04, 0.025, 12), 0.059, 0.515, 0.234, -0.12, 0, 0.16);
+      const end = at(new RoundedBoxGeometry(0.075, 0.2, 0.03, 2, 0.012), 0, 0.62, 0.22, -0.12, 0, 0.1).rotateY(0.98);
+      const fringe = at(new CylinderGeometry(0.041, 0.037, 0.025, 12), -0.01, 0.515, 0.232, -0.12, 0, 0.1).rotateY(0.98);
       return { on: "torso", main: mergeParts([ring, end, fringe]) };
     }
     case "crown": {
@@ -378,16 +378,16 @@ function accessoryGeometry(kind: ChogAccessory): AccessoryGeo {
       return { on: "torso", main: mergeParts([ribbon, ...legs]), metal: mergeParts([disc, rim]) };
     }
     case "beads": {
-      // a string of wooden prayer beads round the neck, a bigger bead hanging at the breastbone
+      // a string of wooden prayer beads round the neck, a bigger brass-banded bead at the breastbone, above the chest print
       const beads: BufferGeometry[] = [];
       for (let i = 0; i < 22; i++) {
         const a = (i / 22) * Math.PI * 2;
         const dip = 0.05 * ((Math.cos(a) + 1) / 2) ** 2;
         beads.push(new SphereGeometry(0.019, 10, 8).translate(Math.sin(a) * 0.212, 0.785 - dip, Math.cos(a) * 0.2));
       }
-      beads.push(new SphereGeometry(0.03, 14, 10).translate(0, 0.69, 0.218));
-      const tassel = at(new CylinderGeometry(0.008, 0.022, 0.07, 10), 0, 0.64, 0.22);
-      return { on: "torso", main: mergeParts(beads), metal: tassel };
+      beads.push(new SphereGeometry(0.026, 14, 10).translate(0, 0.716, 0.214));
+      const band = new TorusGeometry(0.026, 0.005, 6, 20).rotateX(Math.PI / 2).translate(0, 0.716, 0.214);
+      return { on: "torso", main: mergeParts(beads), metal: band };
     }
     case "wraps": {
       // heavy hand wraps taped up the forearm above the glove cuff, a criss-cross over the top band

@@ -291,7 +291,8 @@ export function raceMood(s: RaceScript, ms: number, o: CrowdMood = newMood()): C
     const back = sm(SEGMENTS.b1, SEGMENTS.c, inLap);
     const home = clamp01((inLap - SEGMENTS.c) / (LAP - SEGMENTS.c));
     o.energy += 0.15 * back + 0.85 * home ** 1.3;
-    o.stand += 0.15 * back + 0.75 * home;
+    // on its feet as the field swings into the straight, everyone up by the post
+    o.stand += 0.15 * back + 0.85 * sm(SEGMENTS.c, SEGMENTS.b2 + (LAP - SEGMENTS.b2) * 0.35, inLap);
     o.arms += 0.75 * home ** 2;
     o.lean += 0.45 * home;
     o.wave += 0.35 * home ** 2;

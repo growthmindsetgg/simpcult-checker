@@ -8,7 +8,9 @@
  *     THAT MOMENT and returns the facts for the line (or null when the moment has passed);
  *  2. schedule: the most important slots are placed first, each at its moment or a little later
  *     (re-written at the later time, so a deferred "X leads" is still true on air), never over
- *     another line, so important moments pre-empt chatter and nothing piles up;
+ *     another line, so important moments pre-empt chatter and nothing piles up; and each with the
+ *     silence its moment wants around it (COMMENTARY.rhythm: a big call goes straight in and the
+ *     crowd has the beat after it, chatter only goes into a real lull);
  *  3. write: in time order, each placed line deals a template from its pool (a per-show shuffled
  *     deck, so lines don't repeat within a show and vary between shows), preferring the lines
  *     written for the moment's intensity (see `dealer`), fills in the names and numbers, and gets
@@ -187,6 +189,12 @@ export type CommentaryOpts = {
   pace?: number;
   /** races: the whole distance in lengths (the scene's track; COMMENTARY.race.lengthsPerRace by default) */
   lengthsPerRace?: number;
+  /**
+   * the live round's number: consecutive rounds are dealt different lines (see `dealer`), so a room
+   * that watches show after show rarely hears one twice. Public, and the same for everyone in the
+   * round; absent (a solo show, a replay): the show's own seed alone.
+   */
+  slot?: number;
 };
 
 export type Vars = Record<string, string | undefined>;
@@ -205,6 +213,8 @@ export type Slot = {
   keyGap?: number;
   /** only lines this short (ms, real time) */
   maxMs?: number;
+  /** the silence it needs around it (real ms, [least, most]; default: by its priority, COMMENTARY.rhythm.air) */
+  air?: readonly [number, number];
   /** the facts at show ms `at`, or null when there's nothing true to say then */
   write: (at: number) => Draft | null;
   /**
@@ -292,9 +302,35 @@ export function fill(t: string, v: Vars): string {
  * when it hasn't, and a thin tier is never dealt the same line show after show. It's an order of
  * preference, never a filter: if any line of the pool fits, one is dealt. A template with no
  * tier (a line swapped in at runtime) counts as any tier.
+ *
+ * Per-round dealing: with a live round's number (`slot`), each pool is cut into ROTATION hands (the
+ * same cut for every show) and round n deals from hand n first, then from the hand heard longest
+ * ago: a line said in one show is the last choice of the next two. Again an order, never a filter.
  */
-export function dealer(pools: Pools, seed: number, tiers?: Tiers) {
+export function dealer(pools: Pools, seed: number, tiers?: Tiers, slot?: number) {
   const minTier = COMMENTARY.intensity.minTierLines;
+  const hands = new Map<string, Map<string, number>>();
+  /** how long ago (0 = longest, or never) the hand of `t` was dealt, for this round */
+  const heardAgo = (pool: string, t: string): number => {
+    if (slot === undefined) return 0;
+    let h = hands.get(pool);
+    if (!h) {
+      // cut per tier, so every hand has its share of each heat
+      h = new Map();
+      const r = rng(fnv(pool, 0x5eed));
+      for (const tier of [0, 1, 2, 3, undefined]) {
+        const ls = (pools[pool] ?? []).filter((x) => tiers?.[pool]?.[x] === tier);
+        for (let i = ls.length - 1; i > 0; i--) {
+          const j = Math.floor(r() * (i + 1));
+          [ls[i], ls[j]] = [ls[j], ls[i]];
+        }
+        ls.forEach((x, i) => h!.set(x, i % ROTATION));
+      }
+      hands.set(pool, h);
+    }
+    // 0: this round's own hand; then the ones before it, the most recent last
+    return ((((h.get(t) ?? 0) - slot) % ROTATION) + ROTATION) % ROTATION;
+  };
   const used = new Set<string>();
   const decks = new Map<string, { order: number[]; next: number }>();
   const deck = (pool: string) => {
@@ -333,12 +369,17 @@ export function dealer(pools: Pools, seed: number, tiers?: Tiers) {
     const need = Math.min(minTier, ok.length);
     let r = 0;
     while (ok.filter((x) => x[3] <= r).length < need) r++;
-    const [k, t, text] = ok.find((x) => x[3] <= r)!;
+    const near = ok.filter((x) => x[3] <= r);
+    const hand = Math.min(...near.map((x) => heardAgo(pool, x[1])));
+    const [k, t, text] = near.find((x) => heardAgo(pool, x[1]) === hand)!;
     d.next = (d.next + k + 1) % d.order.length;
     used.add(t);
     return text;
   };
 }
+
+/** hands each pool is cut into for the live rounds (see `dealer`) */
+const ROTATION = 4;
 
 /** how long each of a pool's usable lines takes to say with these facts (ms, longest first) */
 export function lengthsOf(pools: Pools, pool: string, vars: Vars): number[] {
@@ -365,15 +406,28 @@ export function speakMs(text: string): number {
 /* ── numbers in words ─────────────────────────────────────────────────────────────────── */
 
 const NUM = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
-export const numWord = (n: number) => NUM[n] ?? String(n);
+const TEENS = ["thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+const TENTHS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+/** a number as it is said: 4 → "four", 27 → "twenty-seven" (0 to 99; anything else as digits) */
+export const numWord = (n: number): string =>
+  !Number.isInteger(n) || n < 0 || n > 99 ? String(n) : (NUM[n] ?? TEENS[n - 13] ?? `${TENTHS[Math.floor(n / 10)]}${n % 10 ? `-${NUM[n % 10]}` : ""}`);
 const ORD = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth"];
 /** 0 → "first" */
 export const ordWord = (k: number) => ORD[k] ?? `${k + 1}th`;
 
 /* ── the scheduler ────────────────────────────────────────────────────────────────────── */
 
-/** `book`: the show ms reserved for it (its longest line that fits there) */
-type Placed = { at: number; slot: Slot; draft: Draft; book: number };
+/** `book`: the show ms reserved for it (its longest line that fits there); `air`: the silence it needs around it (real ms) */
+type Placed = { at: number; slot: Slot; draft: Draft; book: number; air: number };
+
+const RH = COMMENTARY.rhythm;
+/** a value in a [least, most] range, for a draw 0..1 */
+export const within = (range: readonly [number, number] | readonly number[], x: number) => range[0] + (range[1] - range[0]) * x;
+/** which of COMMENTARY.rhythm.air a slot gets */
+export const airClass = (s: Pick<Slot, "priority" | "kind">): "ritual" | "big" | "play" | "chat" =>
+  RH.ritualKinds.includes(s.kind) ? "ritual" : s.priority >= RH.bigAt ? "big" : s.priority <= RH.chatAt && !RH.playKinds.includes(s.kind) ? "chat" : "play";
+/** kinds whose moment is a blow or a move: their call lags it by a hair (COMMENTARY.rhythm.lagMs) */
+const LAGS: ReadonlySet<CallKind> = new Set(["big", "combo", "land", "slip", "whiff", "block", "takedown", "stuffed", "flying", "taunt", "clinch", "lead", "pass", "move", "surge"]);
 
 /**
  * Place the slots (most important first) and write the lines (in time order). `end` is the show's
@@ -381,8 +435,15 @@ type Placed = { at: number; slot: Slot; draft: Draft; book: number };
  * tier, so a moment is dealt a line written for its heat (dealer). `common`: facts every line may
  * use (the booth's own names, {pbp} and {col}: booth.ts crewVars), under each draft's own.
  */
-export function schedule(slots: Slot[], pools: Pools, seed: number, end: number, pace = 1, tiers?: Tiers, common: Vars = {}): Call[] {
+export function schedule(slots: Slot[], pools: Pools, seed: number, end: number, pace = 1, tiers?: Tiers, common: Vars = {}, round?: number): Call[] {
   const gap = COMMENTARY.gapMs * pace;
+  // each slot's own silence, lag and the crowd's beat after it: drawn once per slot, whatever gets placed
+  const airRand = rng(fnv("air", seed));
+  const drawn = new Map<Slot, { air: number; lag: number; crowd: number }>();
+  for (const s of slots) {
+    const [x, y, z] = [airRand(), airRand(), airRand()];
+    drawn.set(s, { air: within(s.air ?? RH.air[airClass(s)], x), lag: LAGS.has(s.kind) ? Math.min(within(RH.lagMs, y), 0.4 * (s.defer ?? 0)) : 0, crowd: z });
+  }
   const kindGap = COMMENTARY.kindGapMs;
   const limit = end + COMMENTARY.tailMs * pace;
   const placed: Placed[] = [];
@@ -392,13 +453,27 @@ export function schedule(slots: Slot[], pools: Pools, seed: number, end: number,
     .map((x) => x.s);
   const groupOf = (k: CallKind) => COMMENTARY.kindGroup[k] ?? k;
   const resultLimit = end + Math.max(COMMENTARY.tailMs, COMMENTARY.resultTailMs) * pace;
-  const free = (t: number, book: number, s: Slot) => {
+  /** the silence (show ms) between two neighbours, `a` first: the pickier of the two decides, and a hot line leaves the crowd its beat */
+  const between = (a: { slot: Slot; air: number; heat: Intensity }, b: { slot: Slot; air: number; heat: Intensity }): number => {
+    const cls = b.slot.air ? "own" : airClass(b.slot);
+    if (cls === "ritual") return Math.max(gap, b.air * pace);
+    // a big call goes in at its moment: only its own short breath (and the hush before the finish)
+    if (cls === "big") return Math.max(gap, (b.slot.priority >= 10 && a.slot.priority < 9 ? RH.hushMs : Math.min(b.air, a.air)) * pace);
+    const crowd = b.heat >= 2 ? 0 : within(RH.crowd[a.heat], drawn.get(a.slot)?.crowd ?? 0.5);
+    // (chatter wants its quiet before it; the action after it only needs a breath)
+    const own = cls === "chat" || cls === "own" ? b.air : airClass(a.slot) === "chat" ? Math.min(a.air, b.air) : b.air;
+    return Math.max(gap, own * pace, crowd * pace);
+  };
+  const heatAt = (s: Slot, d: Draft): Intensity => d.intensity ?? s.intensity ?? intensityOf(s.priority);
+  const free = (t: number, book: number, s: Slot, d: Draft) => {
+    const me = { slot: s, air: drawn.get(s)!.air, heat: heatAt(s, d) };
     if (t < 0 || t + book > (s.priority >= 10 ? resultLimit : limit)) return false;
     const group = groupOf(s.kind);
     const kg = (kindGap[group] ?? 0) * Math.max(1, pace);
     const keyGap = (s.keyGap ?? 0) * Math.max(1, pace);
     for (const p of placed) {
-      if (t < p.at + p.book + gap && p.at < t + book + gap) return false;
+      const it = { slot: p.slot, air: p.air, heat: heatAt(p.slot, p.draft) };
+      if (p.at <= t ? t < p.at + p.book + between(it, me) : p.at < t + book + between(me, it)) return false;
       if (kg && groupOf(p.slot.kind) === group && Math.abs(p.at - t) < kg) return false;
       if (s.key && p.slot.key === s.key && Math.abs(p.at - t) < keyGap) return false;
     }
@@ -407,7 +482,7 @@ export function schedule(slots: Slot[], pools: Pools, seed: number, end: number,
   for (const s of order) {
     const step = 125 * pace;
     const last = s.at + (s.defer ?? 0) * pace;
-    search: for (let t = s.at; t <= last + 1e-6; t += step) {
+    search: for (let t = s.at + drawn.get(s)!.lag * pace; t <= last + 1e-6; t += step) {
       const w = s.write(t);
       if (!w) continue;
       const d = { ...w, vars: { ...common, ...w.vars } };
@@ -415,8 +490,8 @@ export function schedule(slots: Slot[], pools: Pools, seed: number, end: number,
       for (const len of lengthsOf(pools, d.pool, d.vars)) {
         if (len > (s.maxMs ?? Infinity)) continue;
         const book = len * pace;
-        if (free(t, book, s)) {
-          placed.push({ at: Math.round(t), slot: s, draft: d, book });
+        if (free(t, book, s, d)) {
+          placed.push({ at: Math.round(t), slot: s, draft: d, book, air: drawn.get(s)!.air });
           s.onPlace?.(Math.round(t), d);
           break search;
         }
@@ -424,7 +499,7 @@ export function schedule(slots: Slot[], pools: Pools, seed: number, end: number,
     }
   }
   placed.sort((a, b) => a.at - b.at || b.slot.priority - a.slot.priority);
-  const deal = dealer(pools, seed, tiers);
+  const deal = dealer(pools, seed, tiers, round);
   const calls: Call[] = [];
   for (const p of placed) {
     const intensity = p.draft.intensity ?? p.slot.intensity ?? intensityOf(p.slot.priority);
@@ -465,7 +540,8 @@ export function weavePick(
   closing?: { from: number; write: (at: number) => Draft | null },
   tiers?: Tiers,
 ): Call[] {
-  const gap = COMMENTARY.gapMs * pace;
+  // (a normal breath either side: a pick line is chatter in somebody else's silence)
+  const gap = 280 * pace;
   const limit = end + COMMENTARY.tailMs * pace;
   const deal = dealer(pools, fnv("pick", seed), tiers);
   const out: Call[] = [];

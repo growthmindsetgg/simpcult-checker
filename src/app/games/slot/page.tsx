@@ -16,7 +16,7 @@ export default function SlotPage() {
           a backdrop blur over the live canvas re-renders every frame on the phone's GPU).
           short screens (phone landscape, 200% zoom; ≤420px tall): no room above the cabinet, so the
           title stays for screen readers only and the breadcrumb goes (the nav links the games) */}
-      <header className="pointer-events-none [@media(max-height:420px)]:sr-only absolute left-[max(var(--gutter),env(safe-area-inset-left))] top-[76px] z-20 grid justify-items-start gap-1 rounded-[10px] border border-[rgba(217,168,69,0.3)] bg-[rgba(33,15,48,0.9)] px-3.5 py-2.5 sm:top-[96px] sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 [&_a]:pointer-events-auto">
+      <header data-slot-title className="pointer-events-none [@media(max-height:420px)]:sr-only absolute left-[max(var(--gutter),env(safe-area-inset-left))] top-[76px] z-20 grid justify-items-start gap-1 rounded-[10px] border border-[rgba(217,168,69,0.3)] bg-[rgba(33,15,48,0.9)] px-3.5 py-2.5 sm:top-[96px] sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 [&_a]:pointer-events-auto">
         <nav aria-label="breadcrumb" className="text-[14px] [@media(max-height:420px)]:hidden">
           <Link href="/games" className="link tap">
             All games

@@ -128,6 +128,14 @@ export function Fairness({ hash, nonce, clientSeed, seedValid, onSeedChange, onN
         </ol>
       </div>
 
+      <div className={styles.kv}>
+        <span className={styles.kvLabel}>The same number twice in a row?</span>
+        <p className={styles.fairIntro}>
+          it happens, and it should: every spin starts fresh, so the last number has the same 1 in 37 chance as any other.
+          over 20 spins you’ll see a back-to-back repeat about 4 times in 10.
+        </p>
+      </div>
+
       <p className={styles.fairFoot}>
         Each server seed is used for exactly one spin. Skipping the high values (rejection sampling) keeps every number
         exactly equally likely. The bet table, the payouts and the million-spin check live in the site code under

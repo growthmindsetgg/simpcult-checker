@@ -7,7 +7,7 @@
  *   high  one shadowed spot (the pool lamp), bloom + PBR Neutral + vignette + grain, 4x MSAA below
  *         DPR 2 (SMAA at 2), DPR ≤ 2
  *   mid   no shadows (contact-shadow blobs instead), bloom + Neutral + SMAA, CSS vignette, DPR ≤ 1.5
- *   mid, constrained (phones): DPR ≤ 1.25, bloom + Neutral only, 30 fps cap
+ *   mid, constrained (phones): DPR ≤ 1.6 on a canvas trimmed to the table, bloom + Neutral only, 30 fps cap
  * A runtime high that can't hold 40 fps steps to mid (frame size and post only); a mid that can't
  * hold 20 fps hands the table back to the DOM.
  *
@@ -320,8 +320,8 @@ function Lights({ shadows }: { shadows: boolean }) {
         position={[0, LAMP_Y - 0.03, 0.02]}
         target={targets.k}
         color="#ffe0c2"
-        intensity={6.2}
-        angle={0.6}
+        intensity={5.8}
+        angle={0.7}
         penumbra={1}
         decay={2}
         distance={6}
@@ -395,7 +395,7 @@ export default function TableStage({ quality, constrained, reducedMotion, classN
     <div className={className} data-ready={ready || undefined} data-testid="bj-stage">
       <Canvas
         shadows={shadows ? "percentage" : false}
-        dpr={high ? [1, 2] : constrained ? [1, 1.25] : [1, 1.5]}
+        dpr={high ? [1, 2] : constrained ? [1, 1.6] : [1, 1.5]}
         frameloop={!running ? "never" : capped ? "demand" : "always"}
         gl={{ antialias: false, alpha: false, stencil: false, powerPreference: "high-performance" }}
         onCreated={({ gl }) => {

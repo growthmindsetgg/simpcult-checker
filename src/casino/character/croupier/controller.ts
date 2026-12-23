@@ -10,7 +10,10 @@
  *     so the arms stay inside their length (a little stretch is allowed, as for Keone);
  *   - the head looks at `goal.look` and turns to the camera on `goal.glance`;
  *   - blinks, breathing, a slow weight shift and the ponytail's swing keep her alive between moves
- *     (all but blinks are off with reduced motion).
+ *     (all but blinks are off with reduced motion);
+ *   - when a table celebrates a win (games/shared/bigWinRule.ts) she reacts on top of whatever the table's
+ *     choreography asks: a smile and a nod for a small one, and for a big one she claps, her palms
+ *     meeting at the very times the clap sounds are booked for. Not with reduced motion.
  *
  * Coordinates: world space for every goal; the root's position and yaw are set by the stage.
  * No allocations in update().
@@ -18,6 +21,7 @@
 import { Euler, Quaternion, Vector3 } from "three";
 import { ARM_REACH, FD, SHOULDER_Y, TAIL_SEGS, type CArm, type CroupierRig } from "./build";
 import { solveTwoBone } from "../ik";
+import { cheerPose, croupierSeen, getCheer, makeCheerPose } from "@/games/shared/bigWinRule";
 
 export type Mouth = "smile" | "o" | "grin";
 
@@ -46,6 +50,13 @@ export type CroupierGoal = {
   /** 0..1 happy (smiling) eyes */
   happy: number;
 };
+
+/**
+ * Where she claps, in her own space (metres, built size): in front of her chest, a little up toward
+ * her chin so her hands clear the table's edge. `touch` is palm centre to palm centre when they meet
+ * (the palms are 7 cm thick), `open` how much further apart they swing.
+ */
+const CLAPS = { y: 1.03, z: 0.235, touch: 0.062, open: 0.26 } as const;
 
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -88,6 +99,9 @@ export class CroupierController {
   private readonly tailPrev = new Vector3();
   private readonly tailVel = new Vector3();
   private tailInit = false;
+  /** her reaction to a win, this frame */
+  readonly cheer = makeCheerPose();
+  private readonly armPos = { l: new Vector3(), r: new Vector3() };
 
   // scratch
   private readonly v1 = new Vector3();
@@ -136,6 +150,11 @@ export class CroupierController {
     const t = this.t;
     const g = this.goal;
     const still = this.reducedMotion;
+    // a win on this table: wall clock, so her hands keep time with the claps you hear
+    const now = performance.now();
+    const won = still ? null : getCheer();
+    const ch = cheerPose(won ? won.level : null, won ? now - won.at : 0, this.cheer);
+    if (!still) croupierSeen(now);
 
     // ── hand targets: rest → goal, smoothed so a cue never snaps ──
     const want = this.v1;
@@ -153,15 +172,28 @@ export class CroupierController {
     const root = rig.root;
     root.updateMatrixWorld(true);
     // a stage may scale her (the roulette croupier stands at 0.8 against the wheel): reach in world units
-    const reach = ARM_REACH * root.getWorldScale(this.v3).x;
+    const size = root.getWorldScale(this.v3).x;
+    const reach = ARM_REACH * size;
+    // clapping: the hands leave the table's targets for a spot in front of her chest. Laid over the
+    // smoothed positions, not fed through them: the smoothing would make every clap late
+    for (const side of ["l", "r"] as const) {
+      const p = this.armPos[side].copy(this.handPos[side]);
+      if (ch.clap <= 0) continue;
+      const s = side === "l" ? 1 : -1;
+      const half = CLAPS.touch / 2 + (CLAPS.open / 2) * ch.gap;
+      // her right hand does a little more of the work, and the hands part slightly up and down
+      const x = s * half * (side === "l" ? 0.8 : 1.2);
+      this.v3.set(x, CLAPS.y + 0.012 * ch.bounce - s * 0.014 * ch.gap, CLAPS.z - 0.02 * ch.gap);
+      p.lerp(root.localToWorld(this.v3), ch.clap);
+    }
     let demand = 0;
     let ax = 0;
     let wsum = 0;
     for (const side of ["l", "r"] as const) {
       this.shoulderRest(side, this.v2);
-      const d = this.v2.distanceTo(this.handPos[side]);
+      const d = this.v2.distanceTo(this.armPos[side]);
       demand = Math.max(demand, (d - reach * 0.8) / (reach * 0.4));
-      const w = clamp(g.hands[side].w, 0, 1);
+      const w = clamp(g.hands[side].w, 0, 1) * (1 - ch.clap);
       // root-local x of the target (her left is +X): the torso turns toward the work
       this.v3.copy(this.handPos[side]);
       root.worldToLocal(this.v3);
@@ -175,7 +207,7 @@ export class CroupierController {
 
     const breath = still ? 0 : Math.sin(t * 1.6);
     const sway = still ? 0 : Math.sin(t * 0.45);
-    rig.hips.position.set(0.008 * sway, FD.hipsY + 0.002 * breath, -0.025 * this.lean);
+    rig.hips.position.set(0.008 * sway, FD.hipsY + 0.002 * breath + 0.006 * ch.bounce, -0.025 * this.lean);
     rig.hips.rotation.set(-0.03 * this.lean, 0.2 * this.turn, -0.02 * sway);
     rig.spine.rotation.set(0.2 * this.lean, 0.35 * this.turn, 0.012 * sway);
     rig.chest.rotation.set(0.12 * this.lean + 0.015 * breath, 0.3 * this.turn, 0);
@@ -186,7 +218,7 @@ export class CroupierController {
     rig.neck.updateMatrixWorld(true);
     const lookTarget = this.v2.copy(g.look);
     let lw = clamp(g.lookW, 0, 1);
-    const gl = still ? 0 : clamp(g.glance, 0, 1);
+    const gl = still ? 0 : clamp(Math.max(g.glance, 0.9 * ch.face), 0, 1);
     if (gl > 0) {
       lookTarget.lerp(this.camPos, gl);
       lw = lerp(lw, 1, gl);
@@ -200,14 +232,14 @@ export class CroupierController {
     this.headYaw = damp(this.headYaw, yawT, 9, dt);
     this.headPitch = damp(this.headPitch, pitchT, 9, dt);
     const tilt = still ? 0 : 0.05 * Math.sin(t * 0.37);
-    rig.neck.rotation.set(this.headPitch * 0.45, this.headYaw * 0.4, tilt * 0.5);
-    rig.head.rotation.set(this.headPitch * 0.55, this.headYaw * 0.6, tilt - 0.06 * this.headYaw);
+    rig.neck.rotation.set(this.headPitch * 0.45 + 0.4 * ch.nod, this.headYaw * 0.4, tilt * 0.5);
+    rig.head.rotation.set(this.headPitch * 0.55 + 0.6 * ch.nod, this.headYaw * 0.6, tilt - 0.06 * this.headYaw);
 
     root.updateMatrixWorld(true);
 
     // ── arms ──
-    this.armIK(rig.arms.l, 1, this.handPos.l, "l");
-    this.armIK(rig.arms.r, -1, this.handPos.r, "r");
+    this.armIK(rig.arms.l, 1, this.armPos.l, "l");
+    this.armIK(rig.arms.r, -1, this.armPos.r, "r");
 
     // ── legs: planted, straight-ish, following the hips' sway ──
     for (const [leg, s] of [
@@ -245,9 +277,9 @@ export class CroupierController {
     arm.foreMesh.position.y = (-FD.forearm / 2) * s;
     arm.hand.position.y = -FD.forearm * s;
     // wrist: palm down (a twist about the forearm) or a relaxed handshake
-    const p = this.palm[key];
+    const p = lerp(this.palm[key], 0, this.cheer.clap);
     arm.hand.rotation.set(0.25 + 0.15 * p, -side * 1.35 * p, 0);
-    const gr = this.grip[key];
+    const gr = lerp(this.grip[key], 0, this.cheer.clap);
     arm.palm.scale.set(0.036 + 0.005 * gr, 0.052 - 0.012 * gr, 0.045 + 0.003 * gr);
     arm.thumb.rotation.set(0.5 + 0.55 * gr, 0, side * (0.55 - 0.35 * gr));
     if (key === "l") this.debug.stretchL = s;
@@ -310,16 +342,18 @@ export class CroupierController {
       lid = 1 - Math.sin(Math.min(1, this.blink) * Math.PI) * 0.9;
       if (this.blink >= 1) this.blink = -1;
     }
-    this.browUp = damp(this.browUp, g.browUp, 10, dt);
-    this.happy = damp(this.happy, g.happy, 8, dt);
+    const face = this.cheer.face;
+    this.browUp = damp(this.browUp, Math.max(g.browUp, 0.4 * face), 10, dt);
+    this.happy = damp(this.happy, Math.max(g.happy, face), 8, dt);
     const happy = 1 - 0.45 * this.happy;
     for (let i = 0; i < 2; i++) {
       f.eyes[i].scale.set(1, lid * happy, 1);
       f.brows[i].position.y = 0.002 + 0.012 * this.browUp;
     }
-    f.smile.visible = g.mouth === "smile";
-    f.o.visible = g.mouth === "o";
-    f.grin.visible = g.mouth === "grin";
+    const mouth: Mouth = face > 0.4 ? "grin" : g.mouth;
+    f.smile.visible = mouth === "smile";
+    f.o.visible = mouth === "o";
+    f.grin.visible = mouth === "grin";
     this.eu.set(0, 0, 0);
   }
 }

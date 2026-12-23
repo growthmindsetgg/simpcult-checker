@@ -97,6 +97,12 @@ const FILLER: Readonly<Record<string, string>> = {
   whiff: "colour.defence",
   tenSecs: "colour.clock",
 };
+/** the calls the analyst gasps at before thinking ("Ohh!"): something just landed, or just missed by a mile */
+const GASP: ReadonlySet<string> = new Set(["big", "combo", "hurt", "takedown", "flying", "flying.top", "flying.miss", "flying.top.miss", "nearFall"]);
+/** the calm calls after which the analyst may go back to an earlier moment (a callback): the bell, a breather, a clinch, the count of landed shots */
+const REMEMBER = /^(roundEnd|feel|clinch|stats|card)/;
+/** the action that may cut the analyst off mid-thought */
+const CUTS_OFF: ReadonlySet<string> = new Set(["big", "combo", "takedown", "flying", "land", "stuffed", "flying.miss"]);
 /** the analyst's lull line is about a fighter's specialty (when it has one) this share of the time */
 const SPEC_SHARE = 0.55;
 /** the referee's count over a knockout: "one" 300 ms into the outro, a number every 330 ms (conductor.ts) */
@@ -247,7 +253,7 @@ export function fightCalls(src: AnyFight | FightScriptV1, lineup: Lineup, opts: 
     // placed before a knockdown's rising late in the round (8), kept short so both fit before the next bell
     add(end, "roundEnd", 8.5, 1500, (t) => {
       const c = roundCall(r);
-      return { pool: c.pool, vars: two(c.top, { round: numWord(r + 1), la: String(c.land[c.top]), lb: String(c.land[1 - c.top]) }), lane: c.top, place: r, intensity: heat(c.pool, t) };
+      return { pool: c.pool, vars: two(c.top, { round: numWord(r + 1), la: numWord(c.land[c.top]), lb: numWord(c.land[1 - c.top]) }), lane: c.top, place: r, intensity: heat(c.pool, t) };
     }, { maxMs: 3200 });
   }
   // the boxing booth's own card, early in each round after the first: the rounds as its bells called them
@@ -478,7 +484,8 @@ export function fightCalls(src: AnyFight | FightScriptV1, lineup: Lineup, opts: 
         afterBlow(e, i, a, b);
       } else {
         const pool = e.top ? "flying.top.miss" : "flying.miss";
-        add(e.hit, "flying", 4, 500, (t) => ({ pool, vars: two(a), lane: a, other: b, intensity: heat(pool, t) }));
+        // (a climb always gets its landing, hit or miss: the call it was building to)
+        add(e.hit, "flying", e.top ? 7 : 4, 500, (t) => ({ pool, vars: two(a), lane: a, other: b, intensity: heat(pool, t) }));
       }
     } else if (e.k === "takedown") {
       // v3: a takedown or a throw, called at the slam; a stuffed one is the defender's moment
@@ -538,7 +545,7 @@ export function fightCalls(src: AnyFight | FightScriptV1, lineup: Lineup, opts: 
           }
         }
         const a = s[0].landed >= s[1].landed ? 0 : 1;
-        return { pool: "stats", vars: two(a, { la: String(s[a].landed), lb: String(s[1 - a].landed) }), lane: a, intensity: heat("stats", at) };
+        return { pool: "stats", vars: two(a, { la: numWord(s[a].landed), lb: numWord(s[1 - a].landed) }), lane: a, intensity: heat("stats", at) };
       });
     }
   }
@@ -550,7 +557,7 @@ export function fightCalls(src: AnyFight | FightScriptV1, lineup: Lineup, opts: 
     const s = p.statsAfter[ev.length - 1];
     const downs = [s[0].knockdowns, s[1].knockdowns];
     const pool = downs[l] > 0 && downs[w] > 1 ? "verdict.war" : downs[l] > 0 ? "verdict.comeback" : s[w].landed >= 1.6 * Math.max(1, s[l].landed) ? "verdict.dominant" : "verdict";
-    return { pool, vars: two(w, { la: String(s[w].landed), lb: String(s[l].landed) }), lane: w, other: l, intensity: heat(pool, t) };
+    return { pool, vars: two(w, { la: numWord(s[w].landed), lb: numWord(s[l].landed) }), lane: w, other: l, intensity: heat(pool, t) };
   };
   /** the time (real ms) the pool's shortest line takes to say, with these facts */
   const shortestOf = (pool: string, vars: Vars) => Math.min(...lengthsOf(B.lines, pool, vars));
@@ -561,8 +568,8 @@ export function fightCalls(src: AnyFight | FightScriptV1, lineup: Lineup, opts: 
     const tenAt = p.koStart + KO_COUNT.firstMs + 9 * KO_COUNT.stepMs;
     add(tenAt, "winner", 10, 1500, (t) => ({ pool: "winner", vars: two(w, { round: numWord(koEv.round + 1) }), lane: w, other: l, place: 0, intensity: heat("winner", t) }));
     const shot = shotOf(koEv);
-    add(p.koStart + 3600, "replay", 5, 2500, (t) => ({ pool: "replay", vars: two(w, { shot }), lane: w, intensity: heat("replay", t) }));
-    add(p.koStart + VERDICT_MS, "verdict", 7, 2000, verdictOf(w), { maxMs: 3400 });
+    add(p.koStart + 3600, "replay", 5, 2500, (t) => ({ pool: "replay", vars: two(w, { shot }), lane: w, intensity: heat("replay", t) }), { air: COMMENTARY.rhythm.afterResult });
+    add(p.koStart + VERDICT_MS, "verdict", 7, 2600, verdictOf(w), { maxMs: 3400, air: COMMENTARY.rhythm.afterResult });
   }
 
   /*
@@ -578,7 +585,7 @@ export function fightCalls(src: AnyFight | FightScriptV1, lineup: Lineup, opts: 
     // (in reduced motion the room is under any line: then the shortest, and the winner's line waits)
     add(pinEv.hit, "pin", 10, 0, (t) => ({ pool: "pin", vars: two(w), lane: w, other: l, intensity: heat("pin", t) }), { maxMs: Math.max((pinWinAt - pinEv.hit - gapMs) / pace, shortestOf("pin", two(w))) });
     add(pinWinAt, "winner", 10, 1500, (t) => ({ pool: "winner.pin", vars: two(w, { round: numWord(pinEv.round + 1) }), lane: w, other: l, place: 0, intensity: heat("winner.pin", t) }));
-    add(p.koStart + VERDICT_MS, "verdict", 7, 2000, verdictOf(w), { maxMs: 3400 });
+    add(p.koStart + VERDICT_MS, "verdict", 7, 2600, verdictOf(w), { maxMs: 3400, air: COMMENTARY.rhythm.afterResult });
   }
 
   /*
@@ -627,7 +634,52 @@ export function fightCalls(src: AnyFight | FightScriptV1, lineup: Lineup, opts: 
   if (p.v3 && p.end.how === "decision") quiet.push([p.koStart - clear, Infinity]);
   const specs = specialtiesFor(lineup, src);
   const lullRand = rng(fnv("lull", seed));
-  const react = (c: Call, at: number): Woven | null => {
+  const RY = COMMENTARY.rhythm;
+  /** who's doing the better work by show ms `at`: three more landed, or well up on HP (-1: level; null: nothing to read yet) */
+  const aheadAt = (at: number): 0 | 1 | -1 | null => {
+    const s = statsAt(at);
+    const hp = hpAt(at);
+    if (s[0].landed + s[1].landed + s[0].takedowns + s[1].takedowns < 2) return null;
+    return s[0].landed >= s[1].landed + 3 || hp[0] > hp[1] + 15 ? 0 : s[1].landed >= s[0].landed + 3 || hp[1] > hp[0] + 15 ? 1 : -1;
+  };
+  /** the play-by-play asks how it's going and the analyst reads the fight so far (once there's a fight to read) */
+  const readPair = (at: number): readonly [Draft, Draft] | undefined => {
+    const ahead = aheadAt(at);
+    if (ahead === null) return undefined;
+    const read: Draft = ahead >= 0 ? { pool: "colour.read", vars: two(ahead), lane: ahead, intensity: heat("colour.read", at) } : { pool: "colour.read.level", vars: two(0), intensity: heat("colour.read.level", at) };
+    return [{ pool: "throw", vars: {}, intensity: heat("throw", at) }, read];
+  };
+  /*
+   * Callbacks: something this booth really said earlier in the show, old enough to be worth coming
+   * back to, once each. Only the past, and only what the room heard: a knockdown, a fighter hurt, a
+   * big shot, a kick-out, a wipeout, and the analyst's own read (right, or wrong and big enough to say so).
+   */
+  const callback = (at: number, said: readonly Call[]): Draft | null => {
+    const old = said.filter((c) => c.at + RY.callbackAfterMs * pace <= at && c.lane !== undefined);
+    const when = (t: number) => (roundAt(t) === roundAt(at) ? "earlier on" : `back in round ${numWord(roundAt(t) + 1)}`);
+    const from = (pool: string, c: Call | undefined, a = c?.lane): Draft | null =>
+      c && a !== undefined && B.lines[pool] && !said.some((x) => x.pool === pool) ? { pool, vars: two(a, { when: when(c.at) }), lane: a, other: 1 - a, intensity: heat(pool, at) } : null;
+    const latest = (test: (c: Call) => boolean) => old.filter(test).pop();
+    const read = latest((c) => c.pool === "colour.read");
+    const now = aheadAt(at);
+    return (
+      (read && now !== null && now >= 0 ? from(now === read.lane ? "colour.back.right" : "colour.back.wrong", read) : null) ??
+      from("colour.back.down", latest((c) => c.kind === "down")) ??
+      from("colour.back.near", latest((c) => c.pool === "nearFall")) ??
+      from("colour.back.miss", latest((c) => c.pool === "flying.miss" || c.pool === "flying.top.miss")) ??
+      from("colour.back.hurt", latest((c) => c.kind === "hurt")) ??
+      from("colour.back.big", latest((c) => c.pool === "big"))
+    );
+  };
+  const backRand = rng(fnv("back", seed));
+  const react = (c: Call, at: number, said: readonly Call[]): Woven | null => {
+    // (the same draw for every call, so one choice never shifts the next)
+    const remember = backRand() < RY.callbackShare;
+    // a break or a breather is when people remember things: now and then the analyst goes back to one
+    if (remember && at < cut && REMEMBER.test(c.pool ?? "")) {
+      const back = callback(at, said);
+      if (back) return { line: back, always: c.kind === "roundEnd" };
+    }
     const filler = FILLER[c.pool ?? ""];
     if (filler && B.lines[filler] && at < cut) {
       const a = c.lane ?? 0;
@@ -639,24 +691,17 @@ export function fightCalls(src: AnyFight | FightScriptV1, lineup: Lineup, opts: 
     // a takeover's reaction only while it's still true
     if (pool === "colour.control" && (a === 0 ? momentumAt(at) : -momentumAt(at)) < F.controlAt - 0.1) return null;
     const line: Draft = { pool, vars: two(a), lane: a, other: 1 - a, intensity: heat(pool, at) };
-    if (!pool.startsWith("colour.round.")) return { line };
+    const gasp: Draft | undefined = GASP.has(c.pool ?? "") && c.intensity >= 1 ? { pool: "colour.gasp", vars: {}, intensity: heat("colour.gasp", at) } : undefined;
+    if (!pool.startsWith("colour.round.")) return { line, gasp };
     // a round's bell: the break is the analyst's (the round, or the play-by-play asks how the fight's going)
     return { line, pair: readPair(at), always: true };
   };
-  /** the play-by-play asks how it's going and the analyst reads the fight so far (once there's a fight to read) */
-  const readPair = (at: number): readonly [Draft, Draft] | undefined => {
-    const s = statsAt(at);
-    const hp = hpAt(at);
-    if (s[0].landed + s[1].landed + s[0].takedowns + s[1].takedowns < 2) return undefined;
-    // who's doing the better work: three more landed, or well up on HP; else level
-    const ahead = s[0].landed >= s[1].landed + 3 || hp[0] > hp[1] + 15 ? 0 : s[1].landed >= s[0].landed + 3 || hp[1] > hp[0] + 15 ? 1 : -1;
-    const read: Draft = ahead >= 0 ? { pool: "colour.read", vars: two(ahead), lane: ahead, intensity: heat("colour.read", at) } : { pool: "colour.read.level", vars: two(0), intensity: heat("colour.read.level", at) };
-    return [{ pool: "throw", vars: {}, intensity: heat("throw", at) }, read];
-  };
-  const lull = (at: number): Woven | null => {
-    // (two draws whatever happens, so one choice never shifts the next)
-    const [r2, r3] = [lullRand(), lullRand()];
+  const lull = (at: number, _prev: Call, said: readonly Call[]): Woven | null => {
+    // (the same draws whatever happens, so one choice never shifts the next)
+    const [r2, r3, r4] = [lullRand(), lullRand(), lullRand()];
     if (at < p.roundStart[0] + 4000 || at >= cut - 2500) return null;
+    const back = r4 < RY.callbackShare ? callback(at, said) : null;
+    if (back) return { line: back };
     const pair = readPair(at);
     // one line: now and then a fighter's specialty (when it has one), else the lull
     const who = r2 < 0.5 ? 0 : 1;
@@ -669,9 +714,18 @@ export function fightCalls(src: AnyFight | FightScriptV1, lineup: Lineup, opts: 
         : { pool: "colour.lull", vars: two(who), intensity: heat("colour.lull", at) };
     return { pair, line };
   };
+  // a thought the action lands on, and what the analyst says about that
+  const cutRand = rng(fnv("cut", seed));
+  const cutOff = (next: Call, at: number): Draft | null => {
+    const who = cutRand() < 0.5 ? 0 : 1;
+    if (!CUTS_OFF.has(next.pool ?? "") || at < p.roundStart[0] + 3000 || at >= cut - 2500) return null;
+    return { pool: "colour.cut", vars: two(who), intensity: heat("colour.cut", at) };
+  };
+  const resume = (c: Call, at: number): Draft | null =>
+    at < cut && c.lane !== undefined ? { pool: "colour.resume", vars: two(c.lane), intensity: heat("colour.resume", at) } : null;
   // the analyst's own lines that answer "how's it going?": the play-by-play may hand over to them
   const handOver = (next: Call, at: number): Draft | null => (HAND_OVER.has(next.pool ?? "") && at < cut ? { pool: "throw", vars: {}, intensity: heat("throw", at) } : null);
-  const calls = twoHanded(schedule(slots, B.lines, seed, p.total, pace, B.tiers, common), { booth: boothKey, pools: B.lines, tiers: B.tiers, seed, end: p.total, pace, quiet, react, lull, handOver });
+  const calls = twoHanded(schedule(slots, B.lines, seed, p.total, pace, B.tiers, common, opts.slot), { booth: boothKey, pools: B.lines, tiers: B.tiers, seed, end: p.total, pace, round: opts.slot, quiet, react, lull, cut: cutOff, resume, handOver });
 
   /* ── the viewer's pick: how it's going, in the quiet moments, and how it ended ── */
   const pick = opts.pick ?? -1;

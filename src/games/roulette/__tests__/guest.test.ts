@@ -48,14 +48,26 @@ describe("guest roulette", () => {
     const v = await verifySpin({ serverSeed: r.data.serverSeed, serverSeedHash: r.data.serverSeedHash, clientSeed: SEED, nonce: r.data.nonce, bets: r.data.bets, pocket: r.data.pocket, totalWin: r.data.totalWin });
     assert.ok(v.hashOk && v.outcomeOk);
     assert.equal(r.data.total, 125);
-    assert.equal(r.data.balance, 875);
+    assert.equal(r.data.balance, 875 + r.data.totalWin, "the readout adds the win up");
+    assert.equal(store.get()?.balance, 875, "the stored points never get it");
     const g = store.get();
     assert.equal(guestPhase(g), "settled");
     assert.equal(g?.round?.returned, r.data.totalWin);
     assert.ok(store.update((x) => finishGuestRound(x, T0 + 5)).ok);
-    const again = await api.spin([{ spot: "black", amount: 10 }], SEED, r.data.nextServerSeedHash!);
+    // tries two and three: a fresh seed each spin (so no number is carried over), then locked
+    const seeds = new Set([r.data.serverSeed]);
+    let next = r.data.nextServerSeedHash!;
+    for (let k = 2; k <= 3; k++) {
+      const x = await api.spin([{ spot: "black", amount: 1_000 }], SEED, next);
+      assert.ok(x.ok, `try ${k} on the full 1,000`);
+      seeds.add(x.data.serverSeed);
+      next = x.data.nextServerSeedHash!;
+      assert.ok(store.update((y) => finishGuestRound(y, T0 + 5 + k)).ok);
+    }
+    assert.equal(seeds.size, 3);
+    const again = await api.spin([{ spot: "black", amount: 10 }], SEED, next);
     assert.equal(again.ok, false);
-    if (!again.ok) assert.match(again.err.error, /guest try is used/);
+    if (!again.ok) assert.match(again.err.error, /guest tries here are used/);
   });
 
   it("more than 1,000 on the felt is refused (the table's own 5,000 limit is higher)", async () => {
@@ -75,7 +87,8 @@ describe("guest roulette", () => {
     assert.equal(guestPhase(store.get()), "ready");
     const max = await api.spin([{ spot: "red", amount: 1_000 }], SEED, s.data.serverSeedHash!);
     assert.ok(max.ok);
-    assert.equal(max.data.balance, 0);
+    assert.equal(max.data.balance, max.data.totalWin);
+    assert.equal(store.get()?.balance, 0);
   });
 
   it("a reload after the spin can't buy another", async () => {

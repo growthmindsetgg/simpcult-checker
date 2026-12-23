@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import s from "./SimpMusic.module.css";
 
@@ -171,6 +172,9 @@ export function SimpMusic() {
     };
   }, [on]);
 
+  // the live games' stage keeps its own sound button bottom left, right where this one sits
+  const right = /^\/games\/(live|chog-fight|moncock-fight|molandak-race)(\/|$)/.test(usePathname() ?? "");
+
   const toggle = () => {
     const next = !on;
     localStorage.setItem(KEY, next ? "on" : "off");
@@ -178,7 +182,7 @@ export function SimpMusic() {
   };
 
   return (
-    <button type="button" className={s.btn} data-on={on} onClick={toggle} aria-pressed={on} aria-label={on ? "Turn off Simp Radio" : "Play Simp Radio"}>
+    <button type="button" className={s.btn} data-on={on} data-side={right ? "right" : undefined} onClick={toggle} aria-pressed={on} aria-label={on ? "Turn off Simp Radio" : "Play Simp Radio"}>
       <span aria-hidden className={s.heart}>♥</span>
       <span className={s.label} aria-hidden>{on ? "Playing" : "Simp Radio"}</span>
       <span aria-hidden className={s.bars}>

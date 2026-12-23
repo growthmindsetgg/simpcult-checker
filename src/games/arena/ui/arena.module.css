@@ -23,13 +23,26 @@
   gap: 16px;
   margin-bottom: 14px;
 }
+/* the his & hers eyes logo over the "simp arena" line (components/brand/SimpEyes.tsx) */
+.eyes {
+  display: block;
+  width: 66px;
+  height: auto;
+  margin: 0 0 6px -2px;
+}
+@media (max-width: 640px) {
+  .eyes {
+    width: 56px;
+  }
+}
 .kicker {
   font-size: 14px;
   color: var(--gold);
   font-weight: 600;
 }
 .title {
-  font-family: var(--display);
+  font-family: var(--callout);
+  font-weight: 800;
   font-size: clamp(2rem, 5vw, 3.4rem);
   line-height: 1;
   font-weight: 600;
@@ -42,7 +55,7 @@
   color: var(--mute);
 }
 .balance strong {
-  font-family: var(--font-sans);
+  font-family: var(--f-mono);
   font-size: 1.25rem;
   color: var(--gold-hi);
   font-variant-numeric: tabular-nums;
@@ -155,7 +168,8 @@
     0 10px 30px -10px rgb(0 0 0 / 0.7);
 }
 .flatName {
-  font-family: var(--font-sans);
+  font-family: var(--display);
+  font-weight: 600;
   font-size: 1.05rem;
   font-weight: 650;
 }
@@ -289,8 +303,8 @@
   margin-bottom: 12px;
 }
 .lineupHead h2 {
-  font-family: var(--font-sans);
-  font-weight: 650;
+  font-family: var(--display);
+  font-weight: 600;
   letter-spacing: -0.012em;
   font-size: 1.35rem;
 }
@@ -436,17 +450,17 @@
   border-radius: 50%;
   background: #fbf6ea;
   color: #1a1024;
-  font-family: var(--font-sans);
-  font-weight: 650;
-  letter-spacing: -0.012em;
+  font-family: var(--display);
+  font-weight: 600;
   font-size: 13px;
+  letter-spacing: -0.012em;
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 .entrantName {
   grid-area: name;
-  font-family: var(--font-sans);
-  font-weight: 650;
+  font-family: var(--display);
+  font-weight: 600;
   letter-spacing: -0.012em;
   font-size: 1.15rem;
   line-height: 1.1;
@@ -466,8 +480,8 @@
 }
 .odds {
   grid-area: odds;
-  font-family: var(--font-sans);
-  font-weight: 650;
+  font-family: var(--display);
+  font-weight: 600;
   letter-spacing: -0.012em;
   font-size: 1.35rem;
   line-height: 1;
@@ -595,7 +609,7 @@
   color: var(--mute);
 }
 .mono {
-  font-family: var(--f-mono);
+  font-family: var(--code);
   font-size: 13px;
   word-break: break-all;
 }
@@ -765,7 +779,7 @@
   display: flex;
   align-items: center;
   min-width: 0;
-  font-family: var(--font-sans);
+  font-family: var(--f-mono);
   font-size: 14px;
 }
 .bettorName > span {
@@ -793,15 +807,22 @@
 .yourStake {
   position: absolute;
   top: -9px;
-  left: 12px;
+  right: 10px;
   padding: 1px 8px;
   border-radius: 999px;
   background: linear-gradient(180deg, var(--gold-hi), var(--gold));
   color: #1a0f22;
-  font-family: var(--font-sans);
+  font-family: var(--f-mono);
   font-size: 13px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+/* a phone's card is too narrow for a name and the tag side by side: the tag rides the bottom edge */
+@media (max-width: 480px) {
+  .yourStake {
+    top: auto;
+    bottom: -9px;
+  }
 }
 
 /* your bets on the round: each stake, its state, its cancel window */
@@ -963,7 +984,7 @@
   border-color: rgb(255 59 92 / 0.55);
 }
 .tabName {
-  font-family: var(--font-sans);
+  font-family: var(--f-display, inherit);
   font-size: 1.05rem;
   font-weight: 650;
 }
@@ -982,12 +1003,23 @@
   color: #7ff0b8;
 }
 @media (max-width: 560px) {
+  /* three across on a phone too, so the show starts higher up the page */
   .tabRow {
-    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
   }
   .tab {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
+    padding: 9px 8px;
+  }
+  .tabName {
+    font-family: var(--callout);
+    font-weight: 800;
+    font-size: min(1.0625rem, 3.7vw);
+    white-space: nowrap;
+  }
+  .tabState {
+    font-size: min(var(--fs-xs), 3.2vw);
+    letter-spacing: 0;
+    white-space: nowrap;
   }
 }
 .jump {
@@ -1383,5 +1415,22 @@
 @media (max-width: 480px) {
   .lineup[data-compact] .cornerTag {
     margin-inline: -10px;
+  }
+}
+
+/* recent form: always on the card, a row of its own under the chance */
+.entrant > .lastRow {
+  grid-column: 1 / -1;
+  flex-wrap: nowrap;
+  margin: 0;
+}
+@media (max-width: 480px) {
+  /* room under the results for your stake tag, which rides the bottom edge here */
+  .lineup .entrant:has(.yourStake) {
+    padding-bottom: 17px;
+  }
+  /* two cards across a phone: the five results say it without the words */
+  .entrant > .lastRow > span {
+    display: none;
   }
 }

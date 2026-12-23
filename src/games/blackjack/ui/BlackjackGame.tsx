@@ -15,10 +15,14 @@ import { DomTable } from "./DomTable";
 import { Fairness, Rules } from "./Drawers";
 import { getStage, setStage, subscribeStage } from "./scene";
 import { TableLazy } from "./TableLazy";
+import { Totals } from "./Totals";
+import { setBetPreview } from "./preview";
 import { fmt, useBlackjack, type BlackjackApi } from "./useBlackjack";
 import styles from "./blackjack.module.css";
 import { RoundResult } from "../../shared/RoundResult";
-import { GuestBadge, GuestElsewhere, GuestOffer, GuestUsed, guestBetNote } from "../../shared/GuestTrial";
+import { BigWin } from "../../shared/BigWin";
+import { liveBus } from "./sound";
+import { GuestBadge, GuestOffer, GuestUsed, guestBetNote } from "../../shared/GuestTrial";
 import { NoPointsNote, cantCoverMin } from "../../shared/NoPoints";
 
 type Drawer = "rules" | "fairness" | null;
@@ -77,6 +81,13 @@ export function BlackjackGame() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // between hands the bet's chips stand ready on the felt (3D table), growing and shrinking with it
+  const nextBet = game.status === "ready" && !game.live ? game.bet : null;
+  useEffect(() => {
+    setBetPreview(nextBet);
+    return () => setBetPreview(null);
+  }, [nextBet]);
+
   // a blackjack: one short zoom punch on the whole view (game-feel, large tier; skipped for reduced motion)
   const stageEl = useRef<HTMLDivElement>(null);
   const bannerKey = game.banner?.key;
@@ -91,6 +102,7 @@ export function BlackjackGame() {
 
   return (
     <div className={styles.room} data-mode={wants3D ? "stage" : "dom"} data-testid="bj-room">
+      <BigWin sound={liveBus} />
       <div className={styles.stage} ref={stageEl}>
         <DomTable covered={wants3D && stage.ready} />
         {tier && (
@@ -146,11 +158,9 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
   const guestSide = status === "signedOut" || guest.mode;
   const guestCard =
     guestSide && guest.session && (guest.phase === "locked" || (guest.phase === "settled" && !guest.showing)) ? (
-      <GuestUsed session={guest.session} tone="paper" />
-    ) : guestSide && guest.session && guest.phase === "playing" && guest.session.round?.game !== "blackjack" ? (
-      <GuestElsewhere session={guest.session} tone="paper" />
+      <GuestUsed game="blackjack" session={guest.session} tone="paper" />
     ) : null;
-  // no seat: signed out (the offer), or a guest whose try is used or elsewhere (its card)
+  // no seat: signed out (the offer), or a guest whose tries are used (its card)
   const signedOut = status === "signedOut" || !!guestCard;
   const ready = status === "ready";
   // signed in with less than the smallest bet, between hands: the reason and the way to the portal, no dead Deal key
@@ -174,19 +184,7 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
             {sentence(game.say)}
           </p>
         )}
-        {t && (
-          <div className={styles.totals} aria-hidden data-quiet={!!game.banner || undefined}>
-            <span>
-              Dealer <b>{t.phase === "done" ? sayTotal(t.dealer.total, t.dealer.soft, t.dealer.cards.length) : t.dealer.total}</b>
-            </span>
-            {t.hands.map((h, i) => (
-              <span key={i}>
-                {t.hands.length > 1 ? `Hand ${i + 1}` : "You"} <b>{sayTotal(h.total, h.soft, h.cards.length)}</b>
-                {h.outcome && t.phase === "done" ? ` · ${h.outcome}` : ""}
-              </span>
-            ))}
-          </div>
-        )}
+        {!signedOut && status !== "error" && <Totals table={t ?? null} quiet={!!game.banner} />}
         {t && <p className="sr-only">{describeTable(t)}</p>}
         {game.banner && (
           <div className={styles.banner} key={`banner-${game.banner.key}`} data-testid="bj-banner">
@@ -200,7 +198,7 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
         {guestCard ? (
           guestCard
         ) : signedOut ? (
-          <GuestOffer tone="paper" title="Take a seat" what="hand" lead="Sign in to play: hands use SIMP Points you earn by checking in and posting." />
+          <GuestOffer game="blackjack" tone="paper" title="Take a seat" />
         ) : status === "error" ? (
           <Slip
             stamp="Back soon"
@@ -313,18 +311,20 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
         </div>
       </div>
 
-      {/* a guest's one hand: its result is the table, then the locked card (pretend, never "again") */}
-      <RoundResult
-        unit="hand"
-        net={!guest.mode && !live && !busy ? net : null}
-        balance={ready ? game.serverBalance : null}
-        roundKey={game.lastHand?.handId}
-        againLabel={`Deal again · ${fmt(bet)}`}
-        onAgain={() => void game.deal()}
-        againDisabled={!game.canDeal}
-        againLink={broke ? { href: "/portal", label: "Earn points on the portal" } : null}
-        idle={signedOut || status === "error" || guest.mode ? "" : undefined}
-      />
+      {/* a guest's hand shows its result on the table and the plates (pretend, never "again"), and an
+          empty seat has none: no tray for either, only for a signed-in player */}
+      {signedOut || status === "error" || guest.mode ? null : (
+        <RoundResult
+          unit="hand"
+          net={!live && !busy ? net : null}
+          balance={ready ? game.serverBalance : null}
+          roundKey={game.lastHand?.handId}
+          againLabel={`Deal again · ${fmt(bet)}`}
+          onAgain={() => void game.deal()}
+          againDisabled={!game.canDeal}
+          againLink={broke ? { href: "/portal", label: "Earn points on the portal" } : null}
+        />
+      )}
 
       <p className={styles.hint}>
         {status === "loading" ? (
@@ -333,7 +333,7 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
           // a guest at the table: the badge, and what pretend points mean, where they bet
           <span data-guest-note>
             <GuestBadge session={guest.session} />{" "}
-            {!live && !game.canAfford ? `That's more than your ${fmt(game.serverBalance)} pretend points: lower the bet.` : guestBetNote()}
+            {!live && !game.canAfford ? `That's more than your ${fmt(game.serverBalance)} pretend points: lower the bet.` : guestBetNote(guest.session)}
           </span>
         ) : broke ? (
           <NoPointsNote balance={game.serverBalance} minStake={BET_STEPS[0]} />

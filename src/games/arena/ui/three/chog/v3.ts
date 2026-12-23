@@ -377,9 +377,6 @@ export function awardV3(side: number, winner: number, plan: FightPlan, real: Fig
 
 /* ── the graphics' text ───────────────────────────────────────────────────────────────────────── */
 
-/** a judge's card as announced before the raise: high–low, no corner ("29–28") */
-export const cardText = (c: readonly [number, number]) => `${Math.max(c[0], c[1])}–${Math.min(c[0], c[1])}`;
-
 /** the round card's line under "ROUND 2" in a v3 fight */
 export const V3_ROUND_LINE = `${FIGHT_V3.roundMs / 1000} SECONDS · KO, PIN OR THE JUDGES`;
 

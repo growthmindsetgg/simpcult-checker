@@ -18,7 +18,10 @@ import type { WheelDriver } from "./wheelBridge";
 import { devCount } from "./devCount";
 import styles from "./roulette.module.css";
 import { RoundResult } from "../../shared/RoundResult";
-import { GuestBadge, GuestElsewhere, GuestOffer, GuestUsed, guestBetNote } from "../../shared/GuestTrial";
+import { BigWin } from "../../shared/BigWin";
+import { liveBus } from "./sound";
+import { GUEST_TRIAL, guestTryNumber } from "../../shared/guest";
+import { GuestBadge, GuestOffer, GuestUsed, guestBetNote } from "../../shared/GuestTrial";
 import { NoPointsNote, cantCoverMin } from "../../shared/NoPoints";
 
 /**
@@ -77,7 +80,7 @@ export function RouletteGame() {
     undoRef.current = game.undo;
     gameRef.current = game;
   });
-  const onPlace = useCallback((spot: string) => gameRef.current.place(spot), []);
+  const onPlace = useCallback((spot: string) => gameRef.current.tap(spot), []);
   const onRemove = useCallback((spot: string) => gameRef.current.remove(spot), []);
   // Space spins (not while typing or on a control); Ctrl/Cmd+Z undoes the last chip
   useEffect(() => {
@@ -112,6 +115,7 @@ export function RouletteGame() {
 
   return (
     <div className={styles.room} data-phase={game.phase} data-status={game.status}>
+      <BigWin sound={liveBus} />
       <div className={styles.stage} ref={stageEl} data-live={live3D || undefined}>
         <FlatWheel driverRef={flatDriver} tilted={tier !== null} live={tier === null} />
         {gate && tier && <Stage3D tier={tier} reducedMotion={game.reduceMotion} />}
@@ -230,6 +234,18 @@ function Marquee({ game }: { game: RouletteGameApi }) {
 const isBroke = (game: RouletteGameApi) =>
   game.status === "ready" && !game.guest.mode && game.phase !== "spinning" && cantCoverMin(game.serverBalance, MIN_TOTAL);
 
+/** a guest's points label; a phone has no room for the badge, so the try rides here */
+function GuestLabel({ n }: { n: number }) {
+  return (
+    <>
+      <span className={styles.tryLong}>Pretend points</span>
+      <span className={styles.tryShort}>
+        Pretend · try {n}/{GUEST_TRIAL.rounds}
+      </span>
+    </>
+  );
+}
+
 function Hud({ game }: { game: RouletteGameApi }) {
   devCount("Hud");
   const { status, phase, total, guest } = game;
@@ -237,26 +253,19 @@ function Hud({ game }: { game: RouletteGameApi }) {
   const ready = status === "ready";
 
   // the guest try (games/shared/guest.ts), for a signed-out visitor or one playing as a guest here:
-  // used (once this page's own spin has had its moment on screen), under way elsewhere, or offered
+  // every try used (once this page's own spin has had its moment on screen), or offered
   const guestSide = status === "signedOut" || guest.mode;
   if (guestSide && guest.session && (guest.phase === "locked" || (guest.phase === "settled" && !guest.showing))) {
     return (
       <div className={styles.hud}>
-        <GuestUsed session={guest.session} tone="paper" />
-      </div>
-    );
-  }
-  if (guestSide && guest.session && guest.phase === "playing" && guest.session.round?.game !== "roulette") {
-    return (
-      <div className={styles.hud}>
-        <GuestElsewhere session={guest.session} tone="paper" />
+        <GuestUsed game="roulette" session={guest.session} tone="paper" />
       </div>
     );
   }
   if (status === "signedOut") {
     return (
       <div className={styles.hud}>
-        <GuestOffer tone="paper" title="Take a seat" what="spin" lead="Sign in to play: spins use SIMP Points you earn by checking in and posting." />
+        <GuestOffer game="roulette" tone="paper" title="Take a seat" />
       </div>
     );
   }
@@ -298,7 +307,7 @@ function Hud({ game }: { game: RouletteGameApi }) {
     <div className={styles.hud} data-spinning={spinning || undefined}>
       <div className={styles.plaque}>
         <div className={styles.plaqueCell}>
-          <span className={`t-caps ${styles.engraved}`}>{guest.mode ? "Pretend points" : "Your points"}</span>
+          <span className={`t-caps ${styles.engraved}`}>{guest.mode && guest.session ? <GuestLabel n={guestTryNumber(guest.session)} /> : guest.mode ? "Pretend points" : "Your points"}</span>
           <span className={styles.balance} data-testid="rl-balance">
             {ready ? fmt(game.balance) : "—"}
           </span>
@@ -364,15 +373,15 @@ function Hud({ game }: { game: RouletteGameApi }) {
 
       {broke ? null : <Actions game={game} className={styles.hudActions} />}
 
-      {/* a guest's one spin: its result is the wheel, the counter and then the locked card (pretend, never "again") */}
+      {/* a guest's spin: its result is the wheel and the counter (pretend), then the next try or the locked card */}
       <RoundResult
         unit="spin"
         net={!guest.mode && game.phase === "result" && game.result ? game.result.totalWin - game.result.total : null}
         balance={ready ? game.serverBalance : null}
         roundKey={game.result?.spinId}
-        againLabel={`Spin again · ${fmt(total)}`}
-        onAgain={() => void game.spin()}
-        againDisabled={!game.canSpin}
+        againLabel={`Same bets · ${fmt(game.lastTotal)}`}
+        onAgain={() => void game.spinAgain()}
+        againDisabled={!game.canSpinAgain}
         againLink={broke ? { href: "/portal", label: "Earn points on the portal" } : null}
         idle={guest.mode ? "" : undefined}
         offOnPhone
@@ -383,7 +392,7 @@ function Hud({ game }: { game: RouletteGameApi }) {
           (guest.mode && guest.session ? (
             // a guest at the table: the badge, and what pretend points mean, where they bet
             <span data-guest-note>
-              <GuestBadge session={guest.session} /> {guestBetNote()}
+              <GuestBadge session={guest.session} /> {guestBetNote(guest.session)}
             </span>
           ) : (
             <span data-howto>Spin when ready. Space works too.</span>
@@ -398,14 +407,20 @@ function Actions({ game, className }: { game: RouletteGameApi; className: string
   const spinning = game.phase === "spinning";
   const total = game.total;
   if (game.status !== "ready" && game.status !== "loading") return null;
-  // a guest's one spin has been played: nothing left to arrange on the felt
-  if (game.guest.mode && game.guest.phase !== "ready") return null;
+  // a guest between tries, or out of them: nothing to arrange on the felt. Between tries the row
+  // keeps its place, unseen, so the phone's board doesn't jump under a finger
+  const away = game.guest.mode && game.guest.phase !== "ready";
+  if (away && (game.guest.phase === "none" || game.guest.phase === "locked")) return null;
   return (
-    <div className={`${styles.actions} ${className}`}>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={game.undo} disabled={spinning || game.history.length === 0} aria-keyshortcuts="Control+Z">
+    <div className={`${styles.actions} ${className}`} data-away={away || undefined}>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={game.undo} disabled={spinning || game.spent || game.history.length === 0} aria-keyshortcuts="Control+Z">
         Undo
       </button>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={game.clear} disabled={spinning || total === 0}>
+      {/* a tap on the felt takes a chip back while this is on (a mouse can also right click a chip) */}
+      <button type="button" className="btn btn-ghost btn-sm" onClick={() => game.setRemoving(!game.removing)} aria-pressed={game.removing} disabled={spinning || (total === 0 && !game.removing)}>
+        {game.removing ? "Done" : "Take back"}
+      </button>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={game.clear} disabled={spinning || (total === 0 && !game.spent)}>
         Clear
       </button>
       {total === 0 && game.lastLayout ? (

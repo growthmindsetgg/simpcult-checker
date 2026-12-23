@@ -2,6 +2,7 @@
 
 import { memo, useEffect, useImperativeHandle, useMemo, useRef, type Ref } from "react";
 import { POCKETS, WHEEL_ORDER, colorOf, wheelIndexOf } from "../config";
+import { MONAD_GLYPH_BOX, MONAD_GLYPH_PATH } from "@/lib/brand/marks";
 import type { WheelDriver } from "./wheelBridge";
 import styles from "./roulette.module.css";
 
@@ -11,6 +12,10 @@ import styles from "./roulette.module.css";
  */
 const SEG = 360 / POCKETS;
 const FILL = { red: "#9e1b2f", black: "#17111b", green: "#0f6b45" } as const;
+
+/** the mon animals on the turning cone, between the spokes (the slot's symbol art, shared with the 3D wheel) */
+const MONS = ["chog", "molandak", "moyaki"] as const;
+const GLYPH = MONAD_GLYPH_BOX.join(" ");
 
 /** rounded: the server's and the browser's Math.cos differ in the last digits, which breaks hydration */
 const round = (v: number) => Math.round(v * 1000) / 1000;
@@ -118,13 +123,18 @@ export const FlatWheel = memo(function FlatWheel({ driverRef, tilted, live }: { 
       <svg viewBox="-112 -112 224 224" className={styles.flatSvg}>
         <defs>
           <radialGradient id="rl-wood" cx="50%" cy="45%" r="60%">
-            <stop offset="0.72" stopColor="#5a2414" />
-            <stop offset="0.86" stopColor="#3a150c" />
-            <stop offset="1" stopColor="#240b06" />
+            <stop offset="0.72" stopColor="#3b2091" />
+            <stop offset="0.86" stopColor="#28125f" />
+            <stop offset="1" stopColor="#140733" />
           </radialGradient>
           <radialGradient id="rl-cone" cx="45%" cy="40%" r="60%">
-            <stop offset="0" stopColor="#7a3a1e" />
-            <stop offset="1" stopColor="#3b170b" />
+            <stop offset="0" stopColor="#4a30c0" />
+            <stop offset="1" stopColor="#1f0d63" />
+          </radialGradient>
+          <radialGradient id="rl-disc">
+            <stop offset="0" stopColor="#ddd4ff" />
+            <stop offset="0.55" stopColor="#b5a4ff" />
+            <stop offset="1" stopColor="#7e68f2" />
           </radialGradient>
           <linearGradient id="rl-brass" x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stopColor="#f6dc95" />
@@ -134,8 +144,8 @@ export const FlatWheel = memo(function FlatWheel({ driverRef, tilted, live }: { 
         </defs>
         <circle r="110" fill="url(#rl-wood)" />
         <circle r="104" fill="none" stroke="url(#rl-brass)" strokeWidth="1.4" />
-        <circle r="96" fill="#2b120a" />
-        <circle r="91" fill="none" stroke="#4a1f10" strokeWidth="6" />
+        <circle r="96" fill="#1a0a45" />
+        <circle r="91" fill="none" stroke="#4a34a6" strokeWidth="6" />
         {Array.from({ length: 8 }, (_, i) => {
           const [x, y] = polar(93, i * 45 + 22.5);
           return <rect key={i} x={x - 1.6} y={y - 3} width="3.2" height="6" fill="url(#rl-brass)" transform={`rotate(${i * 45 + 22.5} ${x} ${y})`} />;
@@ -165,6 +175,18 @@ export const FlatWheel = memo(function FlatWheel({ driverRef, tilted, live }: { 
           <circle r="88" fill="none" stroke="url(#rl-brass)" strokeWidth="1.2" />
           <circle r="71.5" fill="none" stroke="url(#rl-brass)" strokeWidth="0.8" />
           <circle r="56" fill="url(#rl-cone)" stroke="url(#rl-brass)" strokeWidth="1" />
+          {[...MONS, null].map((mon, i) => (
+            <g key={mon ?? "monad"} transform={`rotate(${i * 90 - 135}) translate(0 38)`}>
+              <circle r="13.5" fill={mon ? "url(#rl-disc)" : "#6e54ff"} stroke="url(#rl-brass)" strokeWidth="1" />
+              {mon ? (
+                <image href={`/games/slot/symbols/mascot-${mon}.webp`} x="-11" y="-11" width="22" height="22" />
+              ) : (
+                <svg x="-7" y="-7" width="14" height="14" viewBox={GLYPH}>
+                  <path d={MONAD_GLYPH_PATH} fill="#fff" fillRule="evenodd" />
+                </svg>
+              )}
+            </g>
+          ))}
           {[0, 90, 180, 270].map((a) => {
             const [x, y] = polar(30, a);
             return (
@@ -174,7 +196,11 @@ export const FlatWheel = memo(function FlatWheel({ driverRef, tilted, live }: { 
               </g>
             );
           })}
-          <circle r="9" fill="url(#rl-brass)" />
+          <circle r="11.5" fill="url(#rl-brass)" />
+          <circle r="9.4" fill="#6e54ff" />
+          <svg x="-5.5" y="-5.5" width="11" height="11" viewBox={GLYPH}>
+            <path d={MONAD_GLYPH_PATH} fill="#fff" fillRule="evenodd" />
+          </svg>
           <path ref={hiRef} className={styles.flatHi} d="" />
         </g>
         <g ref={ballOrbit}>

@@ -31,6 +31,7 @@ const SPINUP_S = 0.28;
 const MIN_TRAVEL = 4; // whole slots travelled while decelerating (the result slots start round the back)
 const OVERSHOOT = 0.13 * ALPHA;
 const SETTLE_S = 0.2;
+const CLUNK_AHEAD = 0.08;
 
 type Phase =
   | { kind: "idle" }
@@ -171,7 +172,6 @@ class Reel {
   faceFx: (FaceFx | null)[] = Array.from({ length: N }, () => null);
   hunt = 0;
   huntTarget = 0;
-  lastTick = 0;
   lastSlot = 0;
 
   constructor(
@@ -300,10 +300,15 @@ class Reel {
       const prev = this.theta;
       this.theta = p.from + (p.to + OVERSHOOT - p.from) * easeOutCubic(k);
       this.speed = dt > 0 ? (this.theta - prev) / dt : 0;
+      // the clunk, told a little early so it's heard as the drum hits and not a speaker's delay later
+      const left = p.dur - (now - p.t0);
+      if (left < CLUNK_AHEAD && !p.landed) {
+        p.landed = true;
+        sfx.reelStop(this.index, Math.max(0, left));
+      }
       if (k >= 1) {
         this.phase = { kind: "settle", t0: now, from: this.theta, to: p.to };
         this.huntTarget = 0;
-        sfx.reelStop(this.index);
         const t = now;
         this.visible().forEach((s) => {
           if (isFace(this.symbols[s])) this.faceFx[s] = { t0: t, kind: "land" };
@@ -325,16 +330,16 @@ class Reel {
       this.theta = mod(this.theta, Math.PI * 2);
     }
 
-    // ratchet ticks while slowing down
+    // sound: a tick for every symbol that passed since the last frame, each at the moment it passed
     const slotNow = Math.floor(this.theta / ALPHA);
-    if (slotNow !== this.lastSlot) {
-      this.lastSlot = slotNow;
-      const slowing = this.phase.kind === "decel" || (this.phase.kind === "spin" && this.phase.speed < SPEED);
-      if (slowing && now - this.lastTick > 0.06) {
-        this.lastTick = now;
-        sfx.reelTick(this.index);
+    if (slotNow > this.lastSlot && this.speed > 0) {
+      const passed = Math.min(6, slotNow - this.lastSlot);
+      for (let j = passed - 1; j >= 0; j--) {
+        const ago = (this.theta - (slotNow - j) * ALPHA) / this.speed;
+        sfx.reelTick(this.index, this.speed / SPEED, Math.min(dt, ago), dt);
       }
     }
+    this.lastSlot = slotNow;
 
     const u = this.mat.uniforms;
     u.uTheta.value = this.theta;
@@ -447,6 +452,8 @@ export class ReelSystem {
     this.clock += dt;
     const now = this.clock;
     for (const r of this.reels) r.update(now, dt);
+    // the motor's pitch follows the drums themselves
+    if (this.busy) sfx.reelSpeed(this.reels[0].speed / SPEED, this.reels[1].speed / SPEED, this.reels[2].speed / SPEED);
   }
 
   dispose() {

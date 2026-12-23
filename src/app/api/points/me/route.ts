@@ -87,13 +87,13 @@ export const GET = handle(async () => {
       todayPool(bucket, a),
       checkin.checkedInToday
         ? Promise.resolve(null)
-        : quote(bucket, Math.max(1, Math.round(checkinReward(season, checkin.streak + 1) * mult * sd)), a),
-      quote(bucket, Math.max(1, Math.round(postBase * mult * postSd)), a),
+        : quote(bucket, Math.max(1, Math.round(checkinReward(season, checkin.streak + 1) * mult * sd))),
+      quote(bucket, Math.max(1, Math.round(postBase * mult * postSd))),
       store().get<LedgerEntry>(K.ref("e", a.toLowerCase(), `dayshare:${yday}:${bucket}:${a.toLowerCase()}`)),
     ]);
     today = {
       ...pool,
-      /** "max today": the most this wallet can get today (instant + day share) */
+      /** the most the midnight share tops this wallet up to; what an action pays on the spot isn't limited by it */
       maxToday: pool.walletCap,
       checkinNow: ck ? ck.instant : null,
       postNow: post.instant,

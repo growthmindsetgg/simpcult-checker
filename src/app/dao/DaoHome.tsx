@@ -14,6 +14,8 @@ import { PageHeader } from "@/components/PageHeader";
 import { NewProposal } from "./NewProposal";
 import type { ArchivedProposal } from "./page";
 
+const TABS = { live: "Live", past: "Closed", archive: "Voting history" } as const;
+
 export function DaoHome({ archive }: { archive: ArchivedProposal[] }) {
   const cfg = useDaoConfig();
   const props = useProposals(cfg.data?.count);
@@ -21,14 +23,13 @@ export function DaoHome({ archive }: { archive: ArchivedProposal[] }) {
   // a server session alone (the walletless "send a transaction" sign-in) cannot propose: that needs a connected wallet
   const { isConnected } = useAccount();
   const [creating, setCreating] = useState(false);
-  const [tab, setTab] = useState<"live" | "past" | "archive">("live");
+  const [tab, setTab] = useState<"live" | "past" | "archive">(DAO_DEPLOYED ? "live" : "archive");
   const mounted = useMounted();
 
   const quorum = cfg.data?.quorum ?? 0;
   const all = props.data ?? [];
   const live = all.filter((p) => ["active", "pending"].includes(deriveState(p, quorum)));
   const past = all.filter((p) => !["active", "pending"].includes(deriveState(p, quorum)));
-  const shownArchive = archive.filter((a) => a.id !== "archive-example");
 
   return (
     <section className="page max-w-5xl">
@@ -54,7 +55,7 @@ export function DaoHome({ archive }: { archive: ArchivedProposal[] }) {
         <div className="on-light mt-10 flex flex-wrap items-baseline gap-x-5 gap-y-1.5 rounded-[var(--key-radius-xl)] bg-[var(--lav)] px-6 py-5 shadow-[0_24px_50px_-28px_rgba(14,9,28,0.8)]">
           <span className="t-caps text-[var(--lav-ink-2)]">Not open yet</span>
           <p className="text-[17px] font-medium leading-snug text-[var(--lav-ink)]">
-            Voting opens when the DAO contract goes live on Monad. Proposals will appear here.
+            On-chain voting opens when the DAO contract goes live on Monad. Until then, here is every vote held on Telegram.
           </p>
         </div>
       )}
@@ -70,12 +71,12 @@ export function DaoHome({ archive }: { archive: ArchivedProposal[] }) {
 
       </Reveal>
 
-      <div className="segment mt-12 pointer-coarse:[&>button]:h-11" role="group" aria-label="Proposals">
+      <div className="segment mt-12 pointer-coarse:[&>button]:h-11" role="group" aria-label="Votes">
         {(["live", "past", "archive"] as const).map((t) => (
           <button key={t} type="button" onClick={() => setTab(t)} data-active={tab === t} aria-pressed={tab === t}>
-            {t[0].toUpperCase() + t.slice(1)}
+            {TABS[t]}
             {/* full strength: 0.7 white on the lit purple segment fell under 4.5:1 */}
-            <span className="num opacity-100">{t === "live" ? live.length : t === "past" ? past.length : shownArchive.length}</span>
+            <span className="num opacity-100">{t === "live" ? live.length : t === "past" ? past.length : archive.length}</span>
           </button>
         ))}
       </div>
@@ -83,7 +84,7 @@ export function DaoHome({ archive }: { archive: ArchivedProposal[] }) {
       <Stagger key={tab} className="mt-7 grid gap-5 md:grid-cols-2">
         {tab === "live" && (live.length ? live.map((p) => <ProposalCard key={p.id} p={p} quorum={quorum} />) : <Empty text={!DAO_DEPLOYED ? "No proposals yet. They will appear here once voting opens." : !mounted || props.isLoading ? "Loading proposals…" : "No live proposals right now."} />)}
         {tab === "past" && (past.length ? past.map((p) => <ProposalCard key={p.id} p={p} quorum={quorum} />) : <Empty text="No proposals have closed yet." />)}
-        {tab === "archive" && (shownArchive.length ? shownArchive.map((a) => <ArchiveCard key={a.id} a={a} />) : <Empty text="Votes held before the on-chain DAO will be listed here." />)}
+        {tab === "archive" && (archive.length ? archive.map((a) => <ArchiveCard key={a.id} a={a} />) : <Empty text="Votes held before the on-chain DAO will be listed here." />)}
       </Stagger>
 
       <NewProposal open={creating} onClose={() => setCreating(false)} />
@@ -104,30 +105,45 @@ function Empty({ text }: { text: string }) {
   return <Item className="col-span-full"><div className="rounded-[var(--r-lg)] border border-dashed border-line-strong px-6 py-12 text-center text-[16px] text-dim">{text}</div></Item>;
 }
 
+/** a vote held on Telegram before the on-chain DAO: the count, what won, and what is on record about it */
 function ArchiveCard({ a }: { a: ArchivedProposal }) {
   const total = a.options.reduce((s, o) => s + o.votes, 0);
+  const top = Math.max(...a.options.map((o) => o.votes));
+  const facts = [
+    `${total} votes`,
+    a.open ? "still open when recorded" : a.until ? `live until ${a.until}` : null,
+    a.by ? `posted by ${a.by}` : null,
+    a.anonymous ? "anonymous poll" : null,
+  ].filter(Boolean);
   return (
-    <Item><Spotlight className="h-full"><div className="glass glass-hover h-full p-6">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <div className="mono text-mute">{a.date} · {a.source}</div>
-          <h3 className="t-h3 mt-2 text-[17px]">{a.title}</h3>
-        </div>
-        <span className="pill">{a.result}</span>
-      </div>
-      <p className="mt-3 text-[14px] leading-relaxed text-dim">{a.description}</p>
-      <div className="mt-6 space-y-3 text-xs">
+    <Item><Spotlight className="h-full"><article className="glass glass-hover h-full p-6" data-vote={a.id}>
+      <p className="mono text-mute">{a.no ? `DAO vote ${a.no}` : "DAO vote"} · {archiveDate(a)}</p>
+      <h3 className="t-h3 mt-2 text-[17px]">{a.title}</h3>
+      <p className="mt-3"><span className="pill">{a.open ? "Leading" : "Result"}: {a.result}</span></p>
+      <ul className="mt-5 space-y-3 text-[13px]">
         {a.options.map((o) => {
           const pct = total ? Math.round((o.votes / total) * 100) : 0;
+          const won = o.votes === top;
           return (
-            <div key={o.label}>
-              <div className="mb-1 flex justify-between"><span className="text-dim">{o.label}</span><span>{o.votes} · {pct}%</span></div>
-              <div className="bar"><span style={{ width: `${pct}%`, background: "var(--gold)" }} /></div>
-            </div>
+            <li key={o.label}>
+              <div className="mb-1 flex justify-between gap-4">
+                <span className={won ? "font-semibold" : "text-dim"}>{o.label}</span>
+                <span className={`num shrink-0 ${won ? "font-semibold" : "text-dim"}`}>{o.votes} · {pct}%</span>
+              </div>
+              <div className="bar"><span style={{ width: `${pct}%`, background: won ? "var(--gold)" : "var(--lav)" }} /></div>
+            </li>
           );
         })}
-      </div>
+      </ul>
+      <p className="mt-5 text-[13px] leading-relaxed text-mute">{facts.join(" · ")}</p>
+      {a.note && <p className="mt-2 text-[13px] leading-relaxed text-dim">{a.note}</p>}
       {a.link && <a className="link mt-4 inline-block text-xs" href={a.link} target="_blank" rel="noreferrer">Source</a>}
-    </div></Spotlight></Item>
+    </article></Spotlight></Item>
   );
+}
+
+/** the day it was posted as far as it's on record; a missing date is said, never guessed */
+function archiveDate(a: ArchivedProposal): string {
+  if (a.date) return new Date(`${a.date}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  return a.dateText ?? "date not on record";
 }

@@ -44,7 +44,7 @@
     inset 0 0 0 1px rgba(246, 220, 149, 0.06),
     inset 0 1px 0 rgba(246, 220, 149, 0.16),
     var(--shadow-1);
-  --serif: var(--font-bodoni, "Bodoni Moda", Didot, "Bodoni 72", Georgia, serif);
+  --serif: var(--display);
   --mono: var(--font-mono, ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace);
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
   /* paper fibres: dark speckle for cream stock */
@@ -106,12 +106,11 @@
 /* the page title: the same token as every h1 (globals .t-h1, --fs-h1) */
 .mastTitle {
   margin: 12px 0 0;
-  font-family: var(--serif);
-  font-optical-sizing: auto;
-  font-weight: 500;
+  font-family: var(--callout);
+  font-weight: 800;
   font-size: var(--fs-h1, clamp(44px, 6vw, 88px));
   line-height: 0.94;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
   color: var(--d-text);
   text-wrap: balance;
 }
@@ -130,7 +129,7 @@
   text-align: right;
 }
 .clockTime {
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-size: 15px;
   color: var(--d-text);
   font-variant-numeric: tabular-nums;
@@ -160,10 +159,10 @@
 .panelTitle {
   margin: 0;
   font-family: var(--serif);
-  font-weight: 500;
+  font-weight: 600;
   font-size: clamp(26px, 2.6vw, 34px);
   line-height: 1.05;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
   text-wrap: balance;
 }
 
@@ -190,7 +189,7 @@
   gap: 12px;
 }
 .todayDate {
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-size: 13px;
   color: var(--d-mute);
   font-variant-numeric: tabular-nums;
@@ -303,13 +302,13 @@
   border-style: dashed;
 }
 .questMeta {
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-size: 13px;
   color: var(--d-paper-ink-2);
 }
 .questName {
   margin: 4px 0 0;
-  font-family: var(--font-sans);
+  font-family: var(--serif);
   font-style: normal;
   font-weight: 600;
   font-size: 21px;
@@ -319,7 +318,7 @@
 }
 .questReward {
   margin: 0;
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-size: 17px;
   font-weight: 700;
   line-height: 1.3;
@@ -387,7 +386,7 @@
   border-style: solid;
 }
 .holesKey {
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-size: 13px;
   line-height: 1.4;
   color: var(--d-paper-ink-2);
@@ -401,7 +400,7 @@
   display: grid;
   justify-items: center;
   padding: 7px 14px 6px;
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-weight: 800;
   text-transform: none;
   letter-spacing: 0;
@@ -454,7 +453,7 @@
   border-top: 1px solid var(--d-line);
 }
 .summary b {
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-weight: 600;
   color: var(--d-text);
   font-variant-numeric: tabular-nums;
@@ -532,7 +531,7 @@
 }
 .copied {
   min-width: 4em;
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-size: 14px;
   font-weight: 700;
   color: var(--d-green);
@@ -607,7 +606,7 @@
   border: 0;
   background: none;
   color: var(--d-gold-hi);
-  font-family: var(--font-sans);
+  font-family: var(--serif);
   font-style: normal;
   font-size: 16px;
   font-weight: 600;
@@ -688,7 +687,7 @@
   position: relative;
   min-height: 44px;
   padding: 0 16px 2px;
-  font-family: var(--font-sans);
+  font-family: var(--serif);
   font-style: normal;
   font-size: 16px;
   font-weight: 600;
@@ -738,7 +737,7 @@
   width: 100%;
   min-height: 44px;
   padding: 8px 2px 6px;
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-size: 16px; /* ≥16 so phones don't zoom */
   color: var(--d-paper-ink);
   background: transparent;
@@ -782,7 +781,7 @@ textarea.field {
   gap: 10px;
   padding-bottom: 14px;
   border-bottom: 1px dashed rgba(43, 19, 32, 0.28);
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-size: 13px;
 }
 .verified {
@@ -790,7 +789,7 @@ textarea.field {
   align-items: center;
   gap: 6px;
   padding: 0 8px 2px;
-  font-family: var(--font-sans);
+  font-family: var(--serif);
   font-style: normal;
   font-size: 15px;
   font-weight: 700;
@@ -810,7 +809,7 @@ textarea.field {
   border-top: 1px dashed rgba(43, 19, 32, 0.28);
 }
 .slipHint {
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-size: 13px;
   line-height: 1.5;
   color: var(--d-paper-ink-2);
@@ -838,7 +837,7 @@ textarea.field {
 .printed {
   margin: 0 18px;
   padding: 16px 18px 26px;
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-size: 13px;
   line-height: 1.55;
   -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 12px 100%;
@@ -930,7 +929,7 @@ textarea.field {
   min-width: 0;
   margin: 0;
   font-family: var(--serif);
-  font-weight: 500;
+  font-weight: 600;
   font-size: clamp(22px, 2.2vw, 26px);
   line-height: 1.1;
   letter-spacing: -0.015em;
@@ -986,7 +985,7 @@ textarea.field {
 }
 /* a small serif label heading a fold's content ("Season 1", "Top simps") */
 .foldSub {
-  font-family: var(--font-sans);
+  font-family: var(--serif);
   font-style: normal;
   font-size: 18px;
   color: var(--d-dim);
@@ -997,7 +996,7 @@ textarea.field {
   max-width: 560px;
   margin: 8px auto 6px;
   padding: 22px clamp(16px, 2.4vw, 22px) 34px;
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-size: 13px;
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
@@ -1013,7 +1012,7 @@ textarea.field {
 }
 .rollHead strong {
   display: block;
-  font-family: var(--font-sans);
+  font-family: var(--font-bodoni), Didot, Georgia, serif;
   font-style: normal;
   font-size: 22px;
   font-weight: 600;
@@ -1118,7 +1117,7 @@ textarea.field {
 }
 .dialLabel {
   margin-top: -6px;
-  font-family: var(--font-sans);
+  font-family: var(--serif);
   font-style: normal;
   font-size: 16px;
   color: var(--d-dim);
@@ -1135,7 +1134,7 @@ textarea.field {
 }
 .onTableNum {
   display: block;
-  font-family: var(--font-sans);
+  font-family: var(--serif);
   font-weight: 600;
   font-size: clamp(36px, 4.4vw, 50px);
   line-height: 1;
@@ -1181,19 +1180,19 @@ textarea.field {
   opacity: 0.18;
 }
 .rackName {
-  font-family: var(--font-sans);
+  font-family: var(--serif);
   font-size: 17px;
   line-height: 1.15;
 }
 .rackMeta {
   margin-top: 4px;
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-size: 13px;
   color: var(--d-mute);
   font-variant-numeric: tabular-nums;
 }
 .rackAmt {
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-size: 14px;
   color: var(--d-text);
   text-align: right;
@@ -1212,13 +1211,13 @@ textarea.field {
   justify-content: space-between;
   gap: 12px;
   padding-top: 14px;
-  font-family: var(--font-sans);
+  font-family: var(--serif);
   font-style: normal;
   font-size: 17px;
   color: var(--d-dim);
 }
 .next b {
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-style: normal;
   font-size: 14px;
   font-weight: 500;
@@ -1243,7 +1242,7 @@ textarea.field {
   gap: 10px;
   align-items: baseline;
   padding: 7px 6px;
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-size: 13.5px;
   font-variant-numeric: tabular-nums;
   color: var(--d-dim);
@@ -1258,7 +1257,7 @@ textarea.field {
   color: var(--d-text);
 }
 .boardRank {
-  font-family: var(--font-sans);
+  font-family: var(--serif);
   font-style: normal;
   font-size: 15px;
   text-align: right;
@@ -1308,7 +1307,7 @@ textarea.field {
 }
 .boardYou {
   margin-left: 8px;
-  font-family: var(--font-sans);
+  font-family: var(--serif);
   font-style: normal;
   font-size: 14px;
   color: var(--d-monad-text);
@@ -1325,7 +1324,7 @@ textarea.field {
   width: 100%;
   min-height: 44px;
   padding: 0 6px;
-  font-family: var(--font-sans);
+  font-family: var(--serif);
   font-style: normal;
   font-size: 16px;
   text-align: left;
@@ -1343,7 +1342,7 @@ textarea.field {
 }
 .boardEmpty {
   margin: 12px 0 0;
-  font-family: var(--font-sans);
+  font-family: var(--serif);
   font-style: normal;
   font-size: 17px;
   color: var(--d-dim);
@@ -1413,7 +1412,7 @@ textarea.field {
 }
 .payTitle {
   margin: 0;
-  font-family: var(--font-sans);
+  font-family: var(--serif);
   font-style: normal;
   font-weight: 600;
   font-size: 21px;
@@ -1422,7 +1421,7 @@ textarea.field {
   max-width: 44rem;
   margin: 4px auto 0;
   text-align: center;
-  font-family: var(--font-sans);
+  font-family: var(--serif);
   font-size: 16px;
   line-height: 1.5;
   color: var(--d-paper-ink);
@@ -1446,7 +1445,7 @@ textarea.field {
   gap: 8px;
   align-items: baseline;
   padding: 8px 0;
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-size: 13.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -1500,10 +1499,10 @@ textarea.field {
   margin: 0;
   font-family: var(--serif);
   font-style: normal;
-  font-weight: 500;
+  font-weight: 600;
   font-size: clamp(30px, 3.6vw, 40px);
   line-height: 0.95;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
   color: var(--d-paper-ink);
 }
 .printing {
@@ -1511,7 +1510,7 @@ textarea.field {
   align-content: start;
   gap: 12px;
   min-height: 220px;
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-size: 13px;
 }
 .printingLine {
@@ -1588,7 +1587,7 @@ textarea.field {
 }
 .engravedV {
   margin-top: 6px;
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-size: clamp(14px, 1.6vw, 16px);
   color: var(--d-text);
   font-variant-numeric: tabular-nums;
@@ -1644,7 +1643,7 @@ textarea.field {
   outline-offset: -1px;
 }
 .monogram {
-  font-family: var(--font-sans);
+  font-family: var(--serif);
   font-style: normal;
   font-weight: 600;
   font-size: 30px;
@@ -1657,7 +1656,7 @@ textarea.field {
   min-width: 0;
 }
 .profileHandle {
-  font-family: var(--font-sans);
+  font-family: var(--serif);
   font-weight: 600;
   font-size: clamp(22px, 2.2vw, 26px);
   line-height: 1.1;
@@ -1687,7 +1686,7 @@ textarea.field {
 }
 .profileGrid dd {
   margin: 4px 0 0;
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-size: 13.5px;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
@@ -1720,14 +1719,14 @@ textarea.field {
   border-left: 3px solid var(--d-red);
 }
 .refusalTitle {
-  font-family: var(--font-sans);
+  font-family: var(--serif);
   font-style: normal;
   font-size: 16px;
   font-weight: 700;
   color: var(--d-red);
 }
 .refusalHint {
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-size: 13px;
   color: var(--d-paper-ink-2);
 }
@@ -1803,7 +1802,7 @@ a.refusalHint {
   color: var(--d-red);
 }
 .under {
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-size: 13px;
   color: var(--d-mute);
   font-variant-numeric: tabular-nums;
@@ -1924,7 +1923,7 @@ a.refusalHint {
   margin: 0;
 }
 .countsAsOf {
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-size: 13px;
   color: var(--d-mute);
 }
@@ -1987,12 +1986,12 @@ a.refusalHint {
   border-radius: var(--key-radius-sm, 6px);
 }
 .simpBadge b {
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-weight: 800;
   color: var(--d-gold-hi);
 }
 .simpBadge > span:not(.simpBadgeNote) {
-  font-family: var(--font-sans);
+  font-family: var(--mono);
   font-variant-numeric: tabular-nums;
 }
 .simpBadgeNote {

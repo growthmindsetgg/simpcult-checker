@@ -12,6 +12,7 @@ import { settle, type Lineup } from "../engine";
 import type { ArenaRound } from "../types";
 import { RoundResult } from "../../shared/RoundResult";
 import { useRouletteTier } from "@/games/roulette/ui/tier";
+import { SimpEyes } from "@/components/brand/SimpEyes";
 import { demoSnapshot } from "./demo";
 import { FlatShow } from "./FlatShow";
 import { LiveBanner } from "./LiveBanner";
@@ -130,6 +131,7 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
       <LiveBanner />
       <header className={s.head}>
         <div>
+          <SimpEyes className={s.eyes} />
           <p className={s.kicker}>simp arena</p>
           <h1 className={s.title}>{cfg.name}</h1>
         </div>

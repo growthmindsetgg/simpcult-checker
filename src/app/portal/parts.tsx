@@ -1433,7 +1433,7 @@ export function Standing({ me, info }: { me: Me; info?: SeasonInfo }) {
                 ? "Check in or post to get a share."
                 : me.today.mine.roomLeft === 0
                   ? // at the cap the close adds nothing more, so no "~0" share line
-                    "You’ve hit today’s limit. More activity still counts toward your season-end bonus."
+                    "You’ve already had your full slice of today’s pot. Check-ins and posts still pay on the spot."
                   : `Your share so far: about ${fmt(me.today.mine.provisional)}, paid at ${potAt(now)}.`}
               {me.today.yesterdayShare ? ` Yesterday you got +${fmt(me.today.yesterdayShare)}.` : ""}
             </p>
@@ -2095,7 +2095,7 @@ export function Paytable() {
     { k: "Holding", n: "Paid once at season end, split by the days you’ve held each NFT.", v: "21% of the season" },
     {
       k: "Today’s pot (paid at midnight UTC)",
-      n: `Each day’s budget, split by that day’s shares. No wallet gets more than ${CAP_PCT}% of a day’s pot.`,
+      n: `Each day’s budget, split by that day’s shares, up to ${CAP_PCT}% of the pot each. Check-ins and posts pay on the spot either way.`,
       v: `${CAP_PCT}% max each`,
     },
     {
@@ -2132,7 +2132,7 @@ export function Paytable() {
       <p className={s.payFine}>
         Each season pays out half of what’s left, and every reward halves with it. In the active and community pools, 10%
         is paid day by day: each day gets an even slice, a little is paid the moment you act, and the rest is split at
-        00:00 UTC among everyone who showed up. No wallet gets more than {CAP_PCT}% of a day’s pot; anything left rolls
+        00:00 UTC among everyone who showed up, up to {CAP_PCT}% of the pot each; anything left rolls
         into the next days, and whatever is still unspent at season end joins the season-end bonus. The other 90% is the
         season-end bonus, split by points earned among wallets that post a claim post in the last 48 hours. Holders split
         the holding pool by the days they’ve held each NFT, if they hold through all 5 surprise checks and have made a

@@ -5,7 +5,7 @@
  */
 import { CanvasTexture, ClampToEdgeWrapping, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping, SRGBColorSpace, type Texture } from "three";
 import { BLUSH, CHOG, EYE, FACE, HEAD, MOUTH } from "./palette";
-import { brandLockup, lockupWidth } from "./ringbrand";
+import { brandLockupAspect, drawBrandLockup, drawSimpEyes } from "../../../../../lib/brand/marks";
 
 /** small deterministic PRNG (mulberry32), so every paint is the same on every load */
 export function rng(seed: number) {
@@ -335,14 +335,53 @@ export function furNormal(): CanvasTexture {
   return t;
 }
 
+/**
+ * The fighters' cloth in the normals: one small tile of ribbed knit (V-stitches in columns), used
+ * at the jersey's scale and, finer, at the shorts' (one image, two repeats).
+ */
+export function weaveNormals(): { knit: CanvasTexture; satin: CanvasTexture } {
+  const N = 128;
+  const { c, g } = canvas(N, N);
+  const cells = 8;
+  const S = N / cells;
+  // the height of a V-stitch column at (x, y): two strands leaning in to the middle, wrapped every cell
+  const h = (x: number, y: number) => {
+    const u = ((((x % S) + S) % S) / S) * 2 - 1;
+    const v = ((((y + Math.abs(u) * S * 0.55) % S) + S) % S) / S;
+    return Math.sqrt(Math.max(0, 1 - (Math.abs(u) - 0.5) ** 2 * 3.4)) * (0.55 + 0.45 * Math.sin(v * Math.PI));
+  };
+  const img = g.createImageData(N, N);
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const dx = (h(x + 1, y) - h(x - 1, y)) * 1.6;
+      const dy = (h(x, y + 1) - h(x, y - 1)) * 1.6;
+      const l = Math.hypot(dx, dy, 1);
+      const i = (y * N + x) * 4;
+      img.data[i] = ((-dx / l) * 0.5 + 0.5) * 255;
+      img.data[i + 1] = ((dy / l) * 0.5 + 0.5) * 255;
+      img.data[i + 2] = ((1 / l) * 0.5 + 0.5) * 255;
+      img.data[i + 3] = 255;
+    }
+  g.putImageData(img, 0, 0);
+  const knit = tex(c, false, 4);
+  knit.wrapS = knit.wrapT = RepeatWrapping;
+  // a stitch is about 4.5 mm on the jersey, 3 mm on the shorts
+  knit.repeat.set(36, 20);
+  const satin = knit.clone();
+  satin.repeat.set(56, 15);
+  return { knit, satin };
+}
+
 /* ── the ring canvas ──────────────────────────────────────────────────────────────────────── */
 
 /** v0.6: the canvas's "MONAD × SIMPCULT" lockups (matTexture): centres (v down the canvas, 0 the back), height px, widest fraction */
-export const MAT_BRAND = { at: [0.155, 0.845], h: 64, maxW: 0.45 } as const;
+export const MAT_BRAND = { at: [0.15, 0.85], h: 64, maxW: 0.6 } as const;
 
-export function matTexture(): CanvasTexture {
+/** `size`: the texture's px (laid out in 1024 units, so every size paints the same canvas) */
+export function matTexture(size = 1024): CanvasTexture {
   const N = 1024;
-  const { c, g } = canvas(N, N);
+  const { c, g } = canvas(size, size);
+  g.scale(size / N, size / N);
   const r = rng(3);
   g.fillStyle = "#56406e";
   g.fillRect(0, 0, N, N);
@@ -393,17 +432,19 @@ export function matTexture(): CanvasTexture {
   g.fillStyle = gold;
   g.textAlign = "center";
   g.textBaseline = "middle";
-  g.font = 'italic 700 92px "Bodoni 72", "Didot", "Bodoni MT", Georgia, serif';
-  g.fillText("Simp", N / 2, N / 2 - 30);
-  g.font = '600 38px "Bodoni 72", "Didot", "Bodoni MT", Georgia, serif';
-  g.fillText("A  R  E  N  A", N / 2, N / 2 + 52);
+  g.font = 'italic 700 104px "Bodoni 72", "Didot", "Bodoni MT", Georgia, serif';
+  g.fillText("Simp", N / 2, N / 2 + 42);
+  g.font = '600 40px "Bodoni 72", "Didot", "Bodoni MT", Georgia, serif';
+  g.fillText("A  R  E  N  A", N / 2, N / 2 + 126);
+  // the his & hers eyes logo, over the name
+  g.globalAlpha = 1;
+  drawSimpEyes(g, N / 2 - 135, N / 2 - 200, 270, 180);
   // v0.6: "MONAD × SIMPCULT" painted on the canvas behind the fighters and in front of them (upright
   // for the main camera: the canvas's top is the ring's back). MAT_BRAND: centres as a fraction of
   // the canvas, the height in px (1024 px ≈ 3.1 m, so 64 px ≈ 0.19 m)
   g.globalAlpha = 0.82;
   for (const y of MAT_BRAND.at) {
-    const h = Math.min(MAT_BRAND.h, (N * MAT_BRAND.maxW) / lockupWidth(1));
-    brandLockup(g, N / 2, y * N, h, "#f6eefc");
+    drawBrandLockup(g, N / 2, y * N, Math.min(MAT_BRAND.h, (N * MAT_BRAND.maxW) / brandLockupAspect(g)), { color: "#f6eefc" });
   }
   g.globalAlpha = 1;
   return tex(c, true, 8);

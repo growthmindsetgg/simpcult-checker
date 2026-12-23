@@ -88,7 +88,7 @@ async function meReads() {
     getBalance(A), checkinStatus(A), getHandle(A), verifiedHandle(A), capsLeft(A), mySubmissions(A, 20), myRank(A),
     telegramStanding(A), seasonPostStatus(A, s), holdingStatus(A, s), snapshotCount(s), projection(A, s), simpDayStatus(A),
   ]);
-  await Promise.all([todayPool("active", A), quote("active", 10, A), quote("active", 10, A)]);
+  await Promise.all([todayPool("active", A), quote("active", 10), quote("active", 10)]);
 }
 
 describe("Redis commands per view", { skip: seasonAt() < 1 }, () => {

@@ -109,6 +109,23 @@ play-by-play's line or open the same way as the line it answers (a test checks i
 `{pbp}` / `{col}` the booth's first names, `{spec}` a fighter's specialty word ("striker",
 "high-flyer"); a `colour.spec*` line always names `{a}`.
 
+### The natural rhythm (v0.7.5)
+
+- **Spacing** is drawn per line from `COMMENTARY.rhythm`: quick after big calls, long in lulls, a
+  beat of crowd after a peak. Never fill a silence just because it's there.
+- **`colour.gasp`**: one to four words, straight after a big moment ("Ohh, that's nasty!").
+- **`colour.cut`**: a real thought broken off mid-sentence, ending in "…" ("If I'm Rocket, I'm
+  thinking…"). The next call lands on it. Never start one that gives away what happens next.
+- **`colour.resume`**: the analyst after being cut off ("Well. That was my point.").
+- **`colour.back.*`**: a callback to a moment that was called earlier in this show. Each pool's
+  `fires` note says which fact it may use; add nothing the engine didn't check.
+- **Consecutive live rounds** deal each pool from the next of four hands, so a pool needs lines in
+  fours: 12 lines give three per round, 8 give two.
+- **Lines that can go stale** ("Nothing yet.", "The first clean shot…", "still leads") don't belong
+  in a pool that can fire late in a show.
+- After editing the bank, read whole shows, not lines: print a few seeds of each game with the time,
+  the gap, the speaker and the text.
+
 ## The intensity model (0 to 3)
 
 `Call.intensity` (core.ts) drives the delivery. Every draft in race.ts, fight.ts and walkout.ts
@@ -170,10 +187,10 @@ context key in the table.
 5. **No filler.** Never "What an exciting moment" or "This is very exciting". Show the excitement
    with the fact and the verb. A little wit is welcome, about once a show, e.g. "{a} could have
    stopped for a snack! By {gap}!" or "Somebody tell them it's a fight, not a hug-a-thon!"
-6. **Say numbers like a person, not a stat sheet.** Never "Strikes landed: {a} {la}, {b} {lb}."
+6. **Say numbers like a person, not a stat sheet.** Numbers reach the voice as words (v0.7.5). Never "Strikes landed: {a} {la}, {b} {lb}."
    Give the number a feeling around it: "Listen to this crowd! {La} landed for {a}, {lb} for
    {b}." or "What a performance from {a}! {La} to {lb}!" A line can't open with `{la}` (it
-   fills with digits), and a `stats` line must stay true at any score: level (the slot names the
+   fills in lower case; `{La}` is for that), and a `stats` line must stay true at any score: level (the slot names the
    busier one first, but they can be tied, so no "leads" or "out-landing") and lopsided (five to
    none airs too, so no "trading hard" or "busy hands" from both).
 7. **Bring the crowd in, and talk to the room, never to the viewer.** One general call goes to
@@ -182,8 +199,8 @@ context key in the table.
    on its feet!" are the room's voice.
 8. **Read it aloud at the target pace.** If you stumble, the voice will too. Commas are breaths.
    Avoid lists of more than four names.
-9. **Respect the time budget.** `speakMs` = 260 + 300 per word + 220 per extra sentence + 110 per
-   comma + 300 per `…`, and two-word names ("Sugar Rush", "Crimson Crest") count twice. The
+9. **Respect the time budget.** `speakMs` = 440 + 245 per word + 310 per extra sentence + 240 per
+   comma + 250 per `…` (v0.7.5, fitted to 147 lines timed in Edge and Chrome), and two-word names ("Sugar Rush", "Crimson Crest") count twice. The
    scheduler reserves air for the pool's longest line that fits, so one long line in a
    high-priority pool squeezes everything after it. Known limits:
 
