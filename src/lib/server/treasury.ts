@@ -40,6 +40,10 @@ export async function currentDao(): Promise<Address | null> {
   return (await currentLaunch())?.dao ?? null;
 }
 
+/** the DAO for a page: null when there is none yet, undefined when Monad didn't say in time */
+export const daoForPage = (): Promise<Address | null | undefined> =>
+  Promise.race([currentDao().catch(() => undefined), new Promise<undefined>((r) => setTimeout(r, 4000, undefined))]);
+
 /** launches this instance has proved; what a launcher created never changes */
 const proved = new Map<string, Launch>();
 

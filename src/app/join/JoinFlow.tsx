@@ -1042,8 +1042,8 @@ function SafetyAccordion() {
           >
             <ul className="glass mt-3 list-disc space-y-2 px-7 py-4 text-[14px] leading-relaxed text-dim marker:text-mute">
               <li>
-                <b className="text-text">No approvals, ever.</b> The only transactions this site asks for are DAO votes and
-                proposals, and your own 0 MON check.
+                <b className="text-text">No approvals, ever.</b> The only transactions this site asks holders for are DAO votes
+                and proposals, and your own 0 MON check.
               </li>
               <li>
                 <b className="text-text">One chain.</b> Monad ({CHAIN_ID}) only. Nothing here asks you to switch.

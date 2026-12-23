@@ -46,7 +46,7 @@ export function useWaiting(l: Launch | null | undefined) {
             // not a signature for this transaction
           }
         }
-        // the number under each transaction is worked out here from what it does
+        // the hash is worked out here from what the transaction does, never taken from the server
         list.push({ hash: safeTxHash(l!.treasury, tx), tx, at: p.at, signed });
       }
       return list;
