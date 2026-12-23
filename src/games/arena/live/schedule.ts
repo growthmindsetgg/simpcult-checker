@@ -109,10 +109,11 @@ export const LIVE = {
    * Chog Fight v7 (script version 7: v6's fight with three judges who each score a decision on
    * their own, config.CHOG_V7), for Chog rounds locking at or after `at` (slot `chogV7Slot`);
    * earlier Chog rounds keep the version they were shown with. Who wins, how and when are v6's to
-   * the byte: only a decision's cards differ. The same rules as chogV6.at: never earlier than the
+   * the byte: only a decision's cards differ. 14:30 UTC 2026-12-23, over an hour after v0.7.6's
+   * deploy (it must be live by 14:15). The same rules as chogV6.at: never earlier than the
    * deploy that ships it, never moved once a v7 round has aired (pinned in derby-field5.test.ts).
    */
-  chogV7: { at: Date.UTC(2026, 11, 24, 12, 0, 0) },
+  chogV7: { at: Date.UTC(2026, 11, 23, 14, 30, 0) },
   /**
    * The boost's second chance (live/boost.ts BOOST_BACK), for the two fights' rounds locking at or
    * after `at`: a boosted winner's boosts are paid back, and a boosted loser gives one random roll
@@ -120,7 +121,7 @@ export const LIVE = {
    * nothing else). The roll has its own secret seed per round (`boostTag`), never the fight's:
    * the fight's seed is public from the bell, while boosts are still on sale.
    */
-  boostBackAt: Date.UTC(2026, 11, 24, 12, 0, 0),
+  boostBackAt: Date.UTC(2026, 11, 23, 14, 30, 0),
   boostTag: "simp-arena-boost:v1",
 } as const;
 

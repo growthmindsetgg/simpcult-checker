@@ -177,3 +177,16 @@ Found while checking the live site at phone sizes:
   move it searched for the words on the button, and those words had changed. They now use the
   `data-simp-radio` mark, and `src/components/__tests__/css-labels.test.ts` stops any style from
   depending on a label's wording again.
+
+## 14. v0.7.6: judges and boosts (2026-12-23)
+
+Both apply to rounds that lock at or after **14:30 UTC on 2026-12-23** (`LIVE.chogV7.at` and
+`LIVE.boostBackAt` in `src/games/arena/live/schedule.ts`). The times never move once a round has aired under them.
+
+| Subject | What applies | Where |
+|---|---|---|
+| Chog Fight judges | Each of the three scores the fight on their own, so the cards differ from fight to fight. The winner on the cards is always the winner of the fight. The board names the sides, for example "28 RED – 29 BLUE" | `config.CHOG_V7`, [chog-v6.md](../v0.6/chog-v6.md) |
+| Boost on the winner | Every boost bought on it is paid back in full | [boost.md](../v0.6/boost.md) |
+| Boost on the loser | One random roll of 3%, 4% or 5% (one, two or three boosts) to be paid as if it had won. Its seed is separate from the fight's and is shown after the round | `BOOST_BACK` in `live/boost.ts` |
+
+A boost never changes who wins, or what anyone else is paid.
