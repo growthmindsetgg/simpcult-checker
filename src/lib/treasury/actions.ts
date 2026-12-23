@@ -44,6 +44,8 @@ export const setArtwork = (nft: Address, uri: string): Call => ({
 
 /** moves nothing: proves that both keys work before anything is entrusted to them */
 export const testCall = (treasury: Address): Call => ({ to: treasury, value: 0n, data: "0x" });
+export const isTest = (tx: Pick<SafeTx, "to" | "value" | "data" | "operation">, treasury: Address) =>
+  tx.operation === 0 && isAddressEqual(tx.to, treasury) && tx.value === 0n && tx.data === "0x";
 
 /** the kinds of proposals the DAO knows (`Kind` in contracts/src/SimpDAO.sol, same numbers) */
 export const KIND = { decision: 0, mon: 1, token: 2, nft: 3, artwork: 4 } as const;
@@ -78,7 +80,7 @@ export const carryOut = (dao: Address, id: bigint, action: Call | null): Call[] 
 /** the start of a Safe's linked list of signers */
 const HEAD = "0x0000000000000000000000000000000000000001" as Address;
 
-type Signers = { treasury: Address; guard: Address; mainWallet: Address; owners: readonly Address[] };
+export type Signers = { treasury: Address; guard: Address; mainWallet: Address; owners: readonly Address[] };
 
 const isSigner = (t: Signers, who: Address) => t.owners.some((o) => isAddressEqual(o, who));
 
