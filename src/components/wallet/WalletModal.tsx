@@ -140,7 +140,7 @@ function walletLinks(path: string) {
  *  - a phone browser with no wallet: open this page in a wallet app, WalletConnect, or a 0 MON check
  *  - a desktop with no extension: says so, then WalletConnect / 0 MON check
  * `onSendInstead` replaces the link to /join?via=send; `showSend={false}` drops that row where the
- * page already offers the 0 MON check beside the list (/join).
+ * page already offers the 0 MON check beside the list (/join), or where only a real wallet will do (/treasury).
  */
 export function WalletList({
   onClose,
@@ -275,7 +275,8 @@ export function WalletList({
       <div className="space-y-2.5">
         {noWallet && !coarse && (
           <p className="text-[14px] text-dim">
-            No wallet extension found in this browser.{!showSend && " Install one, or send the 0 MON check instead."}
+            No wallet extension found in this browser.
+            {!showSend && (onSendInstead ? " Install one, or send the 0 MON check instead." : " Open this page in a browser that has your wallet.")}
           </p>
         )}
         {noWallet && coarse && (
