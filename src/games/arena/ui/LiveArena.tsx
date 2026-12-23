@@ -619,11 +619,11 @@ function LiveRoom({
                   ) : null}
                   {last.length ? (
                     <span className={s.lastRow}>
-                      <span>last {last.length}</span>
+                      <span>Last {last.length}</span>
                       {last.map((r) => {
                         const won = r.place === 1;
                         return (
-                          <i key={r.slot} data-won={won || undefined} title={fight ? `${won ? "beat" : "lost to"} ${r.vs ?? "…"}${r.how ? ` · ${r.how}` : ""}` : `${r.place} of ${r.of}`}>
+                          <i key={r.slot} data-won={won || undefined} title={fight ? `${won ? "Beat" : "Lost to"} ${r.vs ?? "…"}${r.how ? ` · ${r.how}` : ""}` : `${r.place} of ${r.of}`}>
                             {fight ? (won ? "W" : "L") : r.place}
                           </i>
                         );
