@@ -207,10 +207,10 @@ function upgrade(s: FightScriptV1): FightScript {
 }
 
 const upgraded = new WeakMap<FightScriptV1, FightScript>();
-/** the playable view of any fight script: v2, v3 (v5) and v6 as they are, v1 upgraded to v2 (null for a race) */
+/** the playable view of any fight script: v2, v3 (v5), v6 and v7 as they are, v1 upgraded to v2 (null for a race) */
 export function fightOf(s: AnyScript | null | undefined): AnyFight | null {
   if (!s || s.kind !== "fight") return null;
-  if (s.v === 2 || s.v === 5 || s.v === 6) return s;
+  if (s.v === 2 || s.v === 5 || s.v === 6 || s.v === 7) return s;
   const v1 = s as FightScriptV1;
   let u = upgraded.get(v1);
   if (!u) upgraded.set(v1, (u = upgrade(v1)));
@@ -242,8 +242,8 @@ export function fightPlan(src: AnyFight | FightScriptV1): FightPlan {
   const s = fightOf(src)!;
   const cached = plans.get(s);
   if (cached) return cached;
-  const v3 = s.v === 5 || s.v === 6;
-  const v6 = s.v === 6;
+  const v3 = s.v === 5 || s.v === 6 || s.v === 7;
+  const v6 = s.v === 6 || s.v === 7;
   const breakMs = v3 ? s.breaks : s.rounds.slice(1).map(() => FIGHT.breakMs);
   const end: FightEndV3 = v3 ? s.end : { how: "ko", round: s.rounds.length };
   const events: TimedEvent[] = [];

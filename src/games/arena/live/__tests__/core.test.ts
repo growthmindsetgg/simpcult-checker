@@ -79,6 +79,7 @@ function rig(start: number, opts: { hsetDelayMs?: number } = {}) {
         ledger.refs.add(key);
       },
     },
+    boostSeed: async (g, s) => createHmac("sha256", "boost-test-secret").update(`${LIVE.boostTag}:${g}:${s}`).digest("hex"),
     async seed(game, slot) {
       seeded.push({ game, slot, at: now });
       return seedOf(game, slot);

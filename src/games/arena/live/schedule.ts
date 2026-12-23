@@ -105,6 +105,23 @@ export const LIVE = {
    * moved once a v6 round has aired: live/__tests__/derby-field5.test.ts pins it.
    */
   chogV6: { at: Date.UTC(2026, 11, 20, 21, 30, 0) },
+  /**
+   * Chog Fight v7 (script version 7: v6's fight with three judges who each score a decision on
+   * their own, config.CHOG_V7), for Chog rounds locking at or after `at` (slot `chogV7Slot`);
+   * earlier Chog rounds keep the version they were shown with. Who wins, how and when are v6's to
+   * the byte: only a decision's cards differ. The same rules as chogV6.at: never earlier than the
+   * deploy that ships it, never moved once a v7 round has aired (pinned in derby-field5.test.ts).
+   */
+  chogV7: { at: Date.UTC(2026, 11, 24, 12, 0, 0) },
+  /**
+   * The boost's second chance (live/boost.ts BOOST_BACK), for the two fights' rounds locking at or
+   * after `at`: a boosted winner's boosts are paid back, and a boosted loser gives one random roll
+   * of at most 5% to be paid as if it had won. Earlier rounds keep the old rule (a boost is spent,
+   * nothing else). The roll has its own secret seed per round (`boostTag`), never the fight's:
+   * the fight's seed is public from the bell, while boosts are still on sale.
+   */
+  boostBackAt: Date.UTC(2026, 11, 24, 12, 0, 0),
+  boostTag: "simp-arena-boost:v1",
 } as const;
 
 /**
@@ -135,10 +152,18 @@ export function chogV6AtFrom(env: { NODE_ENV?: string; NEXT_PUBLIC_CHOG_V6_AT?: 
   const ms = /^\d+$/.test(raw) ? Number(raw) : Date.parse(raw);
   return Number.isFinite(ms) ? ms : at;
 }
+/** DEV ONLY: the Chog v7 cutover moved by NEXT_PUBLIC_CHOG_V7_AT, by the same rules as chogV6AtFrom */
+export function chogV7AtFrom(env: { NODE_ENV?: string; NEXT_PUBLIC_CHOG_V7_AT?: string }, at: number = LIVE.chogV7.at): number {
+  return chogV6AtFrom({ NODE_ENV: env.NODE_ENV, NEXT_PUBLIC_CHOG_V6_AT: env.NEXT_PUBLIC_CHOG_V7_AT }, at);
+}
+/** DEV ONLY: the boost-back switch moved by NEXT_PUBLIC_BOOST_BACK_AT, by the same rules */
+export function boostBackAtFrom(env: { NODE_ENV?: string; NEXT_PUBLIC_BOOST_BACK_AT?: string }, at: number = LIVE.boostBackAt): number {
+  return chogV6AtFrom({ NODE_ENV: env.NODE_ENV, NEXT_PUBLIC_CHOG_V6_AT: env.NEXT_PUBLIC_BOOST_BACK_AT }, at);
+}
 /** the env as built (each name written out in full, so Next.js inlines it; `process` may not exist outside Next) */
-function builtEnv(): { NODE_ENV?: string; NEXT_PUBLIC_CHOG_V3_AT?: string; NEXT_PUBLIC_CHOG_V6_AT?: string } {
+function builtEnv(): { NODE_ENV?: string; NEXT_PUBLIC_CHOG_V3_AT?: string; NEXT_PUBLIC_CHOG_V6_AT?: string; NEXT_PUBLIC_CHOG_V7_AT?: string; NEXT_PUBLIC_BOOST_BACK_AT?: string } {
   try {
-    return { NODE_ENV: process.env.NODE_ENV, NEXT_PUBLIC_CHOG_V3_AT: process.env.NEXT_PUBLIC_CHOG_V3_AT, NEXT_PUBLIC_CHOG_V6_AT: process.env.NEXT_PUBLIC_CHOG_V6_AT };
+    return { NODE_ENV: process.env.NODE_ENV, NEXT_PUBLIC_CHOG_V3_AT: process.env.NEXT_PUBLIC_CHOG_V3_AT, NEXT_PUBLIC_CHOG_V6_AT: process.env.NEXT_PUBLIC_CHOG_V6_AT, NEXT_PUBLIC_CHOG_V7_AT: process.env.NEXT_PUBLIC_CHOG_V7_AT, NEXT_PUBLIC_BOOST_BACK_AT: process.env.NEXT_PUBLIC_BOOST_BACK_AT };
   } catch {
     return {};
   }
@@ -193,17 +218,26 @@ export const isChogV3 = (game: string, slot: number, from: number = chogV3Slot) 
 export const chogV6SlotFor = (at: number): number => chogV3SlotFor(at);
 /** the first Chog round on v6 (= chogV6SlotFor(LIVE.chogV6.at), unless a dev build moved it) */
 export const chogV6Slot = chogV6SlotFor(chogV6AtFrom(builtEnv()));
-/** a Chog round on v6 (script version 6) */
+/** a Chog round with specialties: v6, or v7 after it */
 export const isChogV6 = (game: string, slot: number, from: number = chogV6Slot) => game === "chog-fight" && slot >= from;
 
+/** when boosts start paying back (= LIVE.boostBackAt, unless a dev build moved it) */
+export const boostBackAt = boostBackAtFrom(builtEnv());
+
+/** the first Chog round (by lock time) of a v7 cutover at `at` */
+export const chogV7SlotFor = (at: number): number => chogV3SlotFor(at);
+/** the first Chog round on v7 (= chogV7SlotFor(LIVE.chogV7.at), unless a dev build moved it) */
+export const chogV7Slot = chogV7SlotFor(chogV7AtFrom(builtEnv()));
+
 /**
- * the show generator version for a round (fair.scriptFor's `version`): Chog v6 is 6 (from
+ * the show generator version for a round (fair.scriptFor's `version`): Chog v7 is 7 (from
+ * `chogV7From`, its cutover slot), Chog v6 is 6 (from
  * `chogV6From`, its cutover slot), Chog v3 is 5 (from `chogFrom`, its cutover slot). Pass
  * chogV3SlotFor(LIVE.chogV3.at) and chogV6SlotFor(LIVE.chogV6.at) to ignore a dev override, or
  * Infinity as `chogV6From` for the rule before v6
  */
-export const liveScriptVersion = (game: LiveGame, slot: number, chogFrom: number = chogV3Slot, chogV6From: number = chogV6Slot): 2 | 3 | 4 | 5 | 6 =>
-  isChogV6(game, slot, chogV6From) ? 6 : isChogV3(game, slot, chogFrom) ? 5 : game !== "molandak-race" ? 3 : isDerbyV4(game, slot) ? 4 : slotInfo(game, slot).lockAt < LIVE.raceV3At ? 2 : 3;
+export const liveScriptVersion = (game: LiveGame, slot: number, chogFrom: number = chogV3Slot, chogV6From: number = chogV6Slot, chogV7From: number = chogV7Slot): 2 | 3 | 4 | 5 | 6 | 7 =>
+  game === "chog-fight" && slot >= chogV7From ? 7 : isChogV6(game, slot, chogV6From) ? 6 : isChogV3(game, slot, chogFrom) ? 5 : game !== "molandak-race" ? 3 : isDerbyV4(game, slot) ? 4 : slotInfo(game, slot).lockAt < LIVE.raceV3At ? 2 : 3;
 
 /** a live round's lineup and odds, from its public commitment (v4 Derby rounds draw theirs from the v4 stable) */
 export const liveLineup = (game: LiveGame, slot: number, hash: string): Lineup =>

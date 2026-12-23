@@ -17,8 +17,10 @@ const SECRET = "pin-secret-pin-secret-pin-secret-0001";
 const seedOf = (g: string, s: number) => createHmac("sha256", SECRET).update(`${LIVE.tag}:${g}:${s}`).digest("hex");
 const V3 = chogV3SlotFor(LIVE.chogV3.at);
 const V6 = chogV6SlotFor(LIVE.chogV6.at);
+/** the rule as v6 shipped it, before the v7 cutover (chog-v7.test.ts has that one) */
+const NO_V7 = Infinity;
 
-async function roundOf(game: LiveGame, slot: number, version: number = liveScriptVersion(game, slot, V3, V6)) {
+async function roundOf(game: LiveGame, slot: number, version: number = liveScriptVersion(game, slot, V3, V6, NO_V7)) {
   const seed = seedOf(game, slot);
   const hash = createHash("sha256").update(seed).digest("hex");
   const lineup = liveLineup(game, slot, hash);
@@ -46,11 +48,11 @@ describe("Chog Fight v6 cutover", () => {
   });
 
   it("gives version 6 to Chog rounds from the cutover only; v5 and v2 before it; Moncock and the Derby never move", () => {
-    for (const slot of [0, 700, V3 - 1]) assert.equal(liveScriptVersion("chog-fight", slot, V3, V6), 3);
-    for (const slot of [V3, V3 + 1, V6 - 1]) assert.equal(liveScriptVersion("chog-fight", slot, V3, V6), 5);
-    for (const slot of [V6, V6 + 1, V6 + 5000]) assert.equal(liveScriptVersion("chog-fight", slot, V3, V6), 6);
+    for (const slot of [0, 700, V3 - 1]) assert.equal(liveScriptVersion("chog-fight", slot, V3, V6, NO_V7), 3);
+    for (const slot of [V3, V3 + 1, V6 - 1]) assert.equal(liveScriptVersion("chog-fight", slot, V3, V6, NO_V7), 5);
+    for (const slot of [V6, V6 + 1, V6 + 5000]) assert.equal(liveScriptVersion("chog-fight", slot, V3, V6, NO_V7), 6);
     // before v6 (no v6 cutover) the rule is v5's, unchanged
-    for (const slot of [V3, V6, V6 + 5000]) assert.equal(liveScriptVersion("chog-fight", slot, V3, Infinity), 5);
+    for (const slot of [V3, V6, V6 + 5000]) assert.equal(liveScriptVersion("chog-fight", slot, V3, Infinity, NO_V7), 5);
     for (const slot of [0, V3, V6 - 1, V6, V6 + 5000]) {
       assert.equal(liveScriptVersion("moncock-fight", slot, V3, V6), 3, "Moncock keeps v2 for good");
       assert.equal(isChogV6("moncock-fight", slot, V6), false);

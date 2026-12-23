@@ -160,6 +160,13 @@ async function seed(game: LiveGame, slot: number) {
   return toHex(new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(`${LIVE.tag}:${game}:${slot}`))));
 }
 
+/** the boosts' own seed (LIVE.boostTag), from the same secret */
+async function boostSeed(game: LiveGame, slot: number) {
+  const enc = new TextEncoder();
+  const k = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return toHex(new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(`${LIVE.boostTag}:${game}:${slot}`))));
+}
+
 const logs: string[] = [];
 const raw = memKV();
 /* every store call counted: the Redis budget (free plan: 500k commands a month) */
@@ -172,7 +179,7 @@ const store = new Proxy(raw, {
   },
 }) as typeof raw;
 // two server instances on one store (separate caches), like two serverless instances
-const mk = () => liveArena({ kv: store, points, seed, now: () => clock, log: (m) => logs.push(m) });
+const mk = () => liveArena({ kv: store, points, seed, boostSeed, now: () => clock, log: (m) => logs.push(m) });
 const servers = [mk(), mk()];
 const srv = () => servers[Math.floor(Math.random() * servers.length)];
 
@@ -497,7 +504,7 @@ ok(`late bets refused at the lock (${refusedLate} during the run, plus one probe
 // the Redis budget: what one viewer, one bet and one settlement cost, in commands
 {
   failNextDebit.clear(); // the stress run's injected timeouts are over
-  const fresh = liveArena({ kv: store, points, seed, now: () => clock, log: () => {} });
+  const fresh = liveArena({ kv: store, points, seed, boostSeed, now: () => clock, log: () => {} });
   const G: LiveGame = "chog-fight";
   const quiet = slotAt(G, clock) + 50; // a round nobody bets on
   const qi = slotInfo(G, quiet);

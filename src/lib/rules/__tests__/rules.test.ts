@@ -160,13 +160,18 @@ describe("rules: who plays for what", () => {
 describe("rules: the power boost (v0.6)", () => {
   it("is explained in both fights, with its numbers from BOOST, and never in the Derby", async () => {
     const { BOOST } = await import("@/games/arena/live/boost");
-    for (const g of ["chog-fight", "moncock-fight"] as const) {
-      const step = rulesFor(g).steps.find((s) => s.title === "Power boost");
+    const { LIVE } = await import("@/games/arena/live/schedule");
+    for (const g of ["chog-fight", "moncock-fight"] as const) for (const back of [false, true]) {
+      const step = rulesFor(g, LIVE.boostBackAt + (back ? 3_600_000 : -3_600_000)).steps.find((s) => s.title === "Power boost");
       assert.ok(step, `${g}: a power boost step`);
       const t = step.lines.join(" ");
       assert.ok(t.includes(`${Math.round(BOOST.potShare * 100)}% of everything staked`), t);
       assert.ok(t.includes(`${BOOST.closeBeforeEndMs / 1000} seconds before the end`), t);
-      assert.match(t, /never changes who wins or what any bet pays/);
+      if (back) {
+        assert.match(t, /you get every boost back in full/);
+        assert.match(t, /3% with one boost and never more than 5%/);
+        assert.match(t, /never changes who wins the fight/);
+      } else assert.match(t, /never changes who wins or what any bet pays/);
     }
     assert.equal(rulesFor("molandak-race").steps.some((s) => /boost/i.test(s.title + s.lines.join(" "))), false);
   });
