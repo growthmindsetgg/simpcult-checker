@@ -169,6 +169,34 @@ Measured:
 - The dev-only override `NEXT_PUBLIC_CHOG_V6_AT` takes ms or an ISO date and works like `NEXT_PUBLIC_CHOG_V3_AT`. It is read only when `NODE_ENV === "development"`, so a production build, the tests and a bare script all get the real `at`.
 - `fair.scriptFor(..., 6)` gives Chog a v6 fight. For Moncock it gives the v2 fight, byte for byte. `scriptVersionOf` returns 6. `verifyRound` doesn't read scripts, so nothing changes there.
 
+## The judges from script version 7 (v0.7.6)
+
+Version 7 is the version 6 fight, blow for blow: the same digest, the same draws and the same winner. Only the way a
+decision is scored is new (`engine.cardsOfV7`, numbers in `config.CHOG_V7.judges`).
+
+**Why:** before it, a decision had only 22 possible sets of cards, and about 45% of them were three identical cards.
+
+Each of the three judges now scores every round alone:
+
+| Round | Scored |
+|---|---|
+| With a knockdown | 10-8 to the one who scored it, 10-9 in 24% of cases |
+| Clear, won by 13 or more damage | 10-9, or 10-8 in 22% of cases |
+| Clear | 10-9 to the one who did more damage |
+| Narrow (9 damage or less apart, no knockdown) | the other way in 14% of cases |
+| Close (`CHOG_V3.closeDmg` or less, no knockdown) | even (10-10) in 6% of cases, the other way in 34% |
+
+**The right winner is always declared.** The seed picks the winner before anything is scored. A card is kept only if it
+agrees with the decision: all three for the winner, or in a split exactly one for the loser, and never the last one read.
+A set of three equal cards is drawn again. If no draw fits after 24 tries, version 6's rule stands in.
+
+**Checked over 6,000 fights:** 273 different sets of cards, no set of three equal cards, no wrong winner.
+
+**On screen** every card names its sides, for example "28 RED – 29 BLUE" (`ui/timeline.ts` `cardLabel`).
+
+**Cutover:** `LIVE.chogV7.at`, pinned in `live/__tests__/derby-field5.test.ts`. Never move it once rounds have aired from it.
+Tests: `live/__tests__/chog-v7.test.ts`.
+
 ## Pre-bet details
 
 - `live/form.ts`: on v6 Chog rounds only (`isChogV6(game, slot)`), every guide entry gets `specialty: { k, label, short, line, wins: { ko, pin, decision } }`, and the matchup opens with a "Specialties" note. That note covers both specialties, what each means, how each tends to win, and a line on how the two meet (`specialtyClash`). Moncock's guide keys are unchanged (they are pinned).
