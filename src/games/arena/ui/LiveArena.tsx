@@ -372,6 +372,8 @@ function LiveRoom({
   const myStake = g.myPicks.reduce((a, p) => a + p.stake, 0);
   const myWin = g.myPicks.reduce((a, p) => a + p.win, 0);
   const myResult = g.phase === "result" && settled ? { stake: myStake, win: myWin, refunded: g.myPicks.every((p) => p.refunded) } : null;
+  /** your boosts on this round, once settled (rounds whose boosts pay back) */
+  const myBoost = g.myPicks.reduce((a, p) => ({ spent: a.spent + p.boost.spent, back: a.back + p.boost.back, saved: a.saved || p.saved }), { spent: 0, back: 0, saved: false });
   const why = canBet ? g.limitFor(g.pick, g.stake) : null;
   /** the stakes you already have on the card you're choosing (a win pays each on its own) */
   const onChosen = g.pick >= 0 ? g.stakesOn(g.pick) : [];
@@ -494,6 +496,15 @@ function LiveRoom({
             </p>
           ) : g.myPicks.length ? (
             <p>Settling your bets…</p>
+          ) : null}
+          {myResult && myBoost.spent > 0 ? (
+            <p>
+              {myBoost.saved
+                ? `second chance! your boost came in: paid as a win, and ${fmt(myBoost.back)} boost points are back.`
+                : myBoost.back > 0
+                  ? `boost refunded: +${fmt(myBoost.back)}.`
+                  : `boost spent: −${fmt(myBoost.spent)}.`}
+            </p>
           ) : null}
           {g.pub?.results && g.pub.results.some((p) => p.win > 0) ? (
             <ul className={s.payouts}>
@@ -754,6 +765,14 @@ function LiveRoom({
               <dd className={s.mono}>{g.reveal ? `${g.reveal.clientSeed} · ${g.reveal.nonce}` : g.slot ? `live-${g.slot.game}-${g.slot.slot} · ${g.slot.slot}` : "…"}</dd>
               <dt>Server seed</dt>
               <dd className={s.mono}>{g.reveal?.serverSeed ?? "Revealed when betting closes"}</dd>
+              {g.pub?.boostSeal ? (
+                <>
+                  <dt>Boost seed hash · boost seed (the second chance)</dt>
+                  <dd className={s.mono}>
+                    {g.pub.boostSeal.hash} · {g.pub.boostSeal.seed ?? "Revealed after the show"}
+                  </dd>
+                </>
+              ) : null}
             </dl>
             <p className={s.small}>
               Everyone watches the same round. Its lineup and odds come from the hash above, published before the first bet; the seed is revealed when betting closes and this page re-checks
@@ -833,7 +852,7 @@ function MyBets({ g, lineup, fight }: { g: ReturnType<typeof useLiveArena>; line
         {g.myBets.map((b) => {
           const left = g.cancelLeft(b);
           const name = who(b.pick);
-          const result = b.status === "settled" ? ((b.win ?? 0) > 0 ? `Won +${fmt(b.win!)}` : "Lost") : STATUS[b.status];
+          const result = b.status === "settled" ? ((b.win ?? 0) > 0 ? `${b.saved ? "Second chance" : "Won"} +${fmt(b.win!)}` : "Lost") : STATUS[b.status];
           return (
             <li key={b.req ?? `${b.n}`} className={s.myBet} data-status={b.status} data-won={b.status === "settled" && (b.win ?? 0) > 0 ? "1" : undefined}>
               <span className={s.myBetWhat} data-corner={fight && b.pick < 2 ? b.pick : undefined}>

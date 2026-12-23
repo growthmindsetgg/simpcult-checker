@@ -154,7 +154,7 @@ describe("Derby v3 audit: what must not change", () => {
   });
 
   it("claim 4: the live core serves v2 up to the cutover and v3 from it, with the same winner and show length as the pure derivation", async () => {
-    const arena = liveArena({ kv: memKV(() => 0), points: fakePoints(), seed: async (g, s) => seedOf(g, s), now: () => slotInfo(DERBY, CUT + 2).closeAt, log: () => {} });
+    const arena = liveArena({ kv: memKV(() => 0), points: fakePoints(), seed: async (g, s) => seedOf(g, s), boostSeed: async (g, s) => seedOf(g, s, "boost-test-secret"), now: () => slotInfo(DERBY, CUT + 2).closeAt, log: () => {} });
     for (const slot of [CUT - 2, CUT - 1, CUT, CUT + 1]) {
       const a = await arena.round(DERBY, slot);
       const b = await roundOf(DERBY, slot);
@@ -479,7 +479,7 @@ describe("Derby v3 audit: nothing leaks before the lock", () => {
     const slot = CUT + 60;
     const info = slotInfo(DERBY, slot);
     let clock = info.openAt + 5_000;
-    const arena = liveArena({ kv: memKV(() => clock), points: fakePoints(), seed: async (g, s) => seedOf(g, s), now: () => clock, log: () => {} });
+    const arena = liveArena({ kv: memKV(() => clock), points: fakePoints(), seed: async (g, s) => seedOf(g, s), boostSeed: async (g, s) => seedOf(g, s, "boost-test-secret"), now: () => clock, log: () => {} });
     const seed = seedOf(DERBY, slot);
     const secretBits = (o: unknown) => {
       const j = JSON.stringify(o);
@@ -515,7 +515,7 @@ describe("Derby v3 audit: nothing leaks before the lock", () => {
     const info = slotInfo(DERBY, slot);
     const kv = memKV(() => info.lockAt);
     const points = fakePoints();
-    const at = (skew: number, base: { t: number }) => liveArena({ kv, points, seed: async (g, s) => seedOf(g, s), now: () => base.t + skew, log: () => {} });
+    const at = (skew: number, base: { t: number }) => liveArena({ kv, points, seed: async (g, s) => seedOf(g, s), boostSeed: async (g, s) => seedOf(g, s, "boost-test-secret"), now: () => base.t + skew, log: () => {} });
     const t = { t: info.lockAt - LIVE.serverGraceMs };
     // instance A runs fast by exactly the grace: it reveals at the same instant B (on time) refuses
     const A = at(LIVE.serverGraceMs, t);
@@ -543,7 +543,7 @@ describe("Derby v3 audit: nothing leaks before the lock", () => {
       const info = slotInfo(DERBY, slot);
       let clock = info.lockAt - 5_000;
       const points = fakePoints(START, () => clock);
-      const arena = liveArena({ kv: memKV(() => clock), points, seed: async (g, s) => seedOf(g, s), now: () => clock, log: () => {} });
+      const arena = liveArena({ kv: memKV(() => clock), points, seed: async (g, s) => seedOf(g, s), boostSeed: async (g, s) => seedOf(g, s, "boost-test-secret"), now: () => clock, log: () => {} });
       const w = `0x${(0xd0de0000 + n++).toString(16).padStart(40, "0")}`;
       points.timeouts.set(w, { n: 2, landed });
       await assert.rejects(arena.placeBet(w, { game: DERBY, slot, pick, stake: STAKE, serverSeedHash: r.hash }), (e: unknown) => e instanceof LiveBetError && e.body.code === "pending");

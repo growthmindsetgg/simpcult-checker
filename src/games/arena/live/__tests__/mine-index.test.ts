@@ -89,6 +89,7 @@ function rig(start: number, startBalance = 1_000) {
       isInsufficient: (e) => e instanceof Insufficient,
       async countRound() {},
     },
+    boostSeed: async (g, s) => createHmac("sha256", "boost-test-secret").update(`${LIVE.boostTag}:${g}:${s}`).digest("hex"),
     async seed(game, slot) {
       return seedOf(game, slot);
     },

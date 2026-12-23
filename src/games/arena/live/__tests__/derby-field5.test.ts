@@ -30,6 +30,9 @@ describe("the switch times never move", () => {
     // Chog v6 (v0.6.0): specialties and top-rope moves from the 21:30 UTC lock
     assert.equal(LIVE.chogV6.at, Date.UTC(2026, 11, 20, 21, 30, 0), "Chog v6: 21:30 UTC 2026-12-20");
     assert.equal(chogV6SlotFor(LIVE.chogV6.at), 834);
+    // v0.7.6: set at its release, then never moved
+    assert.equal(LIVE.chogV7.at, Date.UTC(2026, 11, 23, 14, 30, 0), "Chog v7: 14:30 UTC 2026-12-23");
+    assert.equal(LIVE.boostBackAt, LIVE.chogV7.at, "boosts pay back from the same moment");
   });
   it("the first five-runner race opens at 14:58:02 and goes at 15:01:54; the one before is the last v4 field", () => {
     const first = slotInfo(G, derbyField5Slot);

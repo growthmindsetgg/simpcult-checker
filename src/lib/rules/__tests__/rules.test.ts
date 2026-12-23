@@ -97,10 +97,10 @@ describe("rules: the fights", () => {
     for (const k of Object.keys(CHOG_V3.ending)) assert.ok(CHOG_ENDINGS[k as keyof typeof CHOG_ENDINGS], `no words for the ${k} ending`);
     assert.match(text("chog-fight"), /a knockout, a pin or the judges' decision\. Never a draw\./);
   });
-  it("the fight scripts the text describes are the ones live now (Chog v5 or v6, Moncock v3: KO in the last round)", () => {
+  it("the fight scripts the text describes are the ones live now (Chog v5, v6 or v7, Moncock v3: KO in the last round)", () => {
     // a new script version needs its rules looked at: this fails until the text knows it
     const now = Date.now();
-    assert.ok([5, 6].includes(liveScriptVersion("chog-fight", slotAt("chog-fight", now))));
+    assert.ok([5, 6, 7].includes(liveScriptVersion("chog-fight", slotAt("chog-fight", now))));
     assert.equal(liveScriptVersion("moncock-fight", slotAt("moncock-fight", now)), 3);
     assert.match(text("moncock-fight"), /settled by a knockout in the last one/);
   });
@@ -160,13 +160,18 @@ describe("rules: who plays for what", () => {
 describe("rules: the power boost (v0.6)", () => {
   it("is explained in both fights, with its numbers from BOOST, and never in the Derby", async () => {
     const { BOOST } = await import("@/games/arena/live/boost");
-    for (const g of ["chog-fight", "moncock-fight"] as const) {
-      const step = rulesFor(g).steps.find((s) => s.title === "Power boost");
+    const { LIVE } = await import("@/games/arena/live/schedule");
+    for (const g of ["chog-fight", "moncock-fight"] as const) for (const back of [false, true]) {
+      const step = rulesFor(g, LIVE.boostBackAt + (back ? 3_600_000 : -3_600_000)).steps.find((s) => s.title === "Power boost");
       assert.ok(step, `${g}: a power boost step`);
       const t = step.lines.join(" ");
       assert.ok(t.includes(`${Math.round(BOOST.potShare * 100)}% of everything staked`), t);
       assert.ok(t.includes(`${BOOST.closeBeforeEndMs / 1000} seconds before the end`), t);
-      assert.match(t, /never changes who wins or what any bet pays/);
+      if (back) {
+        assert.match(t, /you get every boost back in full/);
+        assert.match(t, /3% with one boost and never more than 5%/);
+        assert.match(t, /never changes who wins the fight/);
+      } else assert.match(t, /never changes who wins or what any bet pays/);
     }
     assert.equal(rulesFor("molandak-race").steps.some((s) => /boost/i.test(s.title + s.lines.join(" "))), false);
   });

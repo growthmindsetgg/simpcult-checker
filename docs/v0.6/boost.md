@@ -6,10 +6,54 @@ sparks and a "POWER BOOST" plate. The crowd surges, a banner reads "POWER BOOST 
 0x12ab…cdef", and the commentary can call it.
 
 **A boost never changes the fight.** The commit–reveal seed fixes the winner and the whole script
-before the bell (`fair.ts`). The odds and every payout stay as shown. A boost is stored apart from the
-stakes, and settlement never reads it. The purchase step says so in these words:
+before the bell (`fair.ts`), and nobody else's odds or payouts move. What a boost does for the wallet
+that bought it changed in v0.7.6 (next section). The purchase step says it in these words:
 
-> A boost powers up the show. It doesn't change the result: that was fixed by the fairness seed before the fight.
+> Your fighter wins: the boost comes back in full. Loses: a random second chance, up to 5%, to be paid as if they won. The fight itself never changes.
+
+## Boosts pay back (v0.7.6)
+
+Owner, 2026-12-23: *"if the user wins the bet, the boost points are fully refunded. The boost itself
+only increases winning chance by 5% or less and remains random."* It applies to rounds of both fights
+that lock at or after `LIVE.boostBackAt`. Earlier rounds keep the v0.6 rule, where a boost is spent.
+
+| the boosted fighter | the wallet's bet on it | its boosts |
+|---|---|---|
+| wins | pays as always | **all paid back** |
+| loses, the roll comes in | **paid as if the fighter had won** (record marked `saved`) | **all paid back** |
+| loses, the roll misses | lost | spent |
+| the round is refunded (seed re-check) | refunded | all paid back |
+
+**The second chance** depends on how many boosts the wallet bought on that fighter: **3%** for one,
+**4%** for two, **5%** for three (`BOOST_BACK.chance`, capped by `maxChance` 0.05). There is one roll
+per wallet and round.
+
+**Why it has its own seed.** The fight's seed, and so its winner, is public from the bell, while
+boosts are still on sale. A roll made from that seed could be worked out before paying. So each round
+has a second secret seed, from `LIVE.boostTag`. Its SHA-256 hash is public from the round's open
+(`boostSeal.hash`), and the seed only once the show is over (`boostSeal.seed`, also on `previous`).
+
+**Check a roll yourself:** `HMAC-SHA256(key = boost seed, msg = "live-<game>-<slot>:<address in lower
+case>")`, take the first 8 hex digits as a number and divide by 2^32. Below 0.03 / 0.04 / 0.05, the
+second chance came in. In code: `boostRoll()` and `boostChance()` in `live/boost.ts`.
+
+**It can't be farmed.** A boost costs at least twice the wallet's stake S on that fighter, and the
+best price on a fight is ×4.29. On a known loser, three boosts cost at least 6S and return on average
+at most 5% × (4.29S + 6S) = 0.51S. On a known winner, a boost returns exactly what it cost. So a
+boost never has a positive expected return for someone who already knows the result, and on a winner
+it is a free light show. `boost-back.test.ts` checks this over a range of prices, stakes and pots.
+
+**Settlement** (`live/core.ts settleSlot`), every step idempotent, so a retry ends the same:
+
+1. Decide the boosts. A `pending` one is asked about again with its own ledger ref: taken in time, it
+   counts; taken only now, it is handed back under `<ref>:void`; refused, it is dropped. If the ledger
+   doesn't answer, nothing of that wallet settles until a retry can ask.
+2. Settle the stakes, with a saved wallet's stakes on that fighter paid as wins under the same ref.
+3. Pay the boosts back under `<ref>:back` with the boost's own reason (so the boards undo the spend),
+   or mark them `spent`. The outcome goes on one of the wallet's stakes: `boost: { spent, back }`.
+
+A debit counts only if the ledger took it within `BOOST_BACK.lateMs` (4 s) after boosts close. That
+is before the show ends, so before any settlement and before the boost seed is shown.
 
 Code: `src/games/arena/live/boost.ts` (rules, shared by server and client), `live/core.ts` `boost()`,
 `src/app/api/games/arena/live/boost/route.ts`, `ui/useLiveArena.ts` (boost additions),
@@ -49,7 +93,7 @@ Corners: entrant 0 is the **RED** corner, entrant 1 the **BLUE** corner.
 | `staleMs` | `15000` | a boost first seen later than this (a reload mid-fight) doesn't play |
 | `pendingQuietMs` | `6000` | a boost still being paid for stays off the public list this long (= `LIVE_BETS.lockBudgetMs`) |
 | `pollMs` | `6000` | how often a room re-reads the round during a fight with real bettors |
-| `ttlSec` | `86400` | how long the boosts hash lives |
+| `ttlSec` | `86400` | how long the boosts hash lives (rounds that pay back: `BOOST_BACK.ttlSec`, 7 days, like the stakes) |
 
 ## API
 
@@ -91,8 +135,9 @@ caching is unchanged.
 ## Storage
 
 - `live:<game>:boosts:<slot>`: a hash, field `<address>#<k>` (k = 0, 1, 2) →
-  `{ name, pick, at, cost, req, status: "pending" | "on" }`. TTL 1 day, set on the round's first boost.
-  It is **not** the bets hash, so settlement never sees it.
+  `{ name, pick, at, cost, req, status: "pending" | "on" | "back" | "spent" | "void" }`. TTL 1 day (7 for
+  rounds that pay back), set on the round's first boost. It is **not** the bets hash; settlement reads
+  it only for rounds that pay back.
 - `{live:<game>:boosts:<slot>}:boostlock:<address>`: the wallet's boost lock, the bet lock's pattern.
   It is SETNX with a token and a 10 s TTL, writes are fenced by it (`hwriteIf`, one single-slot Lua
   script), it stops after 6 s, and it is released with `delIf`. It is hash-tagged with the boosts
@@ -124,7 +169,7 @@ settlement only starts at the show's end.
 
 - Reason: **`game:arena-live:<game>:boost`** (e.g. `game:arena-live:chog-fight:boost`).
 - Ref: `live-<game>-<slot>:boost:<requestId>`. A late debit handed back is credited under
-  `<ref>:void` with the same reason.
+  `<ref>:void` with the same reason. A boost paid back is credited under `<ref>:back`, same reason.
 - `{ countRound: false }`, and the reason never ends in `:bet`.
 - The portal's activity list shows these as "Arena live · chog-fight" (`src/app/portal/lib.ts`
   `reasonLabel` splits on `:`). A one-line special case there would read better: "Chog Fight · boost".
@@ -188,6 +233,9 @@ that would be ≈ 100k commands a month, the worst case to watch on the free tie
 
 ## Tests
 
+- `live/__tests__/boost-back.test.ts` covers the pay-back rule: win, loss, second chance, the 3/4/5%
+  steps, the round before the switch, a credit that fails or whose answer is lost, undecided debits,
+  the sealed seed, an even roll and the no-farming check.
 - `live/__tests__/boost.test.ts` covers:
   - the formula, and the client quote matching the server's;
   - the window and the panel states;
@@ -201,7 +249,7 @@ that would be ≈ 100k commands a month, the worst case to watch on the free tie
   - the late retry (kept and refunded);
   - the payload shape, and no reads on quiet rounds or the Derby;
   - Moncock;
-  - settlement, payouts, results and the stakes byte-identical with and without boosts;
+  - settlement, payouts, results and the stakes byte-identical with and without boosts (rounds before the switch);
   - the command counts.
 - `live/__tests__/boost-ledger.test.ts` runs on the real ledger. It checks that game net, this
   week's board and the total drop by exactly C, that season points and round counts are unchanged,

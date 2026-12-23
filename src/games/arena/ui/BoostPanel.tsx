@@ -4,8 +4,8 @@
  *
  * Bettors pick a corner they back (entrant 0 = RED, 1 = BLUE), see what the boost costs (the
  * higher of half the round's real pot and twice their own stake on that fighter; the server
- * confirms the price and never charges more than the one shown), read that a boost doesn't change
- * the result, and confirm. Guests, signed-out viewers and viewers without a bet see why they can't
+ * confirms the price and never charges more than the one shown), read what a boost
+ * does (and that it never changes the fight), and confirm. Guests, signed-out viewers and viewers without a bet see why they can't
  * boost. All the rules live in live/boost.ts (boostView) and the server (live/core.ts boost).
  *
  * Props (every one comes straight from the room's hook, `const g = useLiveArena(game)`):
@@ -65,11 +65,12 @@ export function BoostPanel({ view, boosting, message, onBoost, demo = false }: B
           <p className={s.ask}>
             Boost <strong>{chosen.name}</strong> ({chosen.corner} corner) for <strong>{fmt(chosen.cost)}</strong> {demo ? "pretend " : ""}points?
           </p>
-          <p className={s.fair}>{BOOST.fairnessLine}</p>
-          <p className={s.small}>
-            {demo ? "Pretend points: no real points move." : "Counts as points spent in games this week."} The odds and every payout stay as shown. Points spent on a boost don&apos;t come
-            back.
-          </p>
+          <p className={s.fair}>{view.back ? BOOST.backLine : BOOST.fairnessLine}</p>
+          {demo || !view.back ? (
+            <p className={s.small}>
+              {demo ? "Pretend points: no real points move." : "Counts as points spent in games this week. Points spent on a boost don\u2019t come back."}
+            </p>
+          ) : null}
           {chosen.why ? (
             <p className={s.why} role="status">
               {sentence(chosen.why)}
@@ -119,7 +120,7 @@ export function BoostPanel({ view, boosting, message, onBoost, demo = false }: B
               </button>
             ))}
           </div>
-          <p className={s.fair}>{BOOST.fairnessLine}</p>
+          <p className={s.fair}>{view.back ? BOOST.backLine : BOOST.fairnessLine}</p>
         </>
       )}
 

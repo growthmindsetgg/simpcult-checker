@@ -43,6 +43,10 @@ export type LiveBetRecord = {
   req?: string;
   /** points returned on settlement (stake included); 0 on a loss */
   win?: number;
+  /** its fighter lost, and the boost's second chance came in: paid as if it had won (live/boost.ts BOOST_BACK) */
+  saved?: true;
+  /** what became of the wallet's boosts on this fighter, on one of its stakes there, once settled: points spent, points paid back */
+  boost?: { spent: number; back: number };
 };
 
 export type LiveReveal = {
@@ -58,7 +62,10 @@ export type LiveReveal = {
 
 export type LiveBettor = { name: string; pick: number; stake: number; at: number };
 
-export type LivePayout = { name: string; bot: boolean; pick: number; stake: number; win: number };
+export type LivePayout = { name: string; bot: boolean; pick: number; stake: number; win: number; /** paid by a boost's second chance */ saved?: true };
+
+/** a round's boost seed: its hash from the open, the seed itself once the show is over (null before; live/boost.ts boostRoll) */
+export type LiveBoostSeal = { hash: string; seed: string | null };
 
 export type LivePublic = {
   now: number;
@@ -74,14 +81,16 @@ export type LivePublic = {
   /** this round's payouts (bots included) once it has settled */
   results: LivePayout[] | null;
   /** the round before, once it has settled */
-  previous: { slot: SlotInfo; lineup: Lineup; winner: number; payouts: LivePayout[] } | null;
+  previous: { slot: SlotInfo; lineup: Lineup; winner: number; payouts: LivePayout[]; boostSeal?: LiveBoostSeal } | null;
   upcoming: SlotInfo[];
   /**
-   * v0.6: the power boosts bought during this round's fight (oldest first). Visual only: a boost
-   * never changes the fight, its winner or any payout (live/boost.ts). Absent from older servers;
-   * [] outside a fight's show.
+   * v0.6: the power boosts bought during this round's fight (oldest first). A boost never changes
+   * the fight, its winner or anyone else's payout (live/boost.ts). Absent from older servers; []
+   * outside a fight's show.
    */
   boosts?: LiveBoost[];
+  /** the boost seed's commitment, for a round whose boosts pay back (absent on every other round) */
+  boostSeal?: LiveBoostSeal;
 };
 
 /** one power boost as everyone sees it: who (shortened wallet), which fighter (0 red, 1 blue), when (server ms) */
@@ -90,8 +99,12 @@ export type LiveBoost = { name: string; pick: number; at: number };
 export type LiveBoostRecord = LiveBoost & {
   cost: number;
   req: string;
-  /** "pending": written, its debit not yet confirmed (a retry with the same request id finishes it); "on": paid */
-  status: "pending" | "on";
+  /**
+   * "pending": written, its debit not yet confirmed (a retry with the same request id finishes it);
+   * "on": paid. Once the round has settled (rounds from LIVE.boostBackAt): "back" its points were
+   * paid back, "spent" they weren't, "void" its debit never went through in time (nothing charged)
+   */
+  status: "pending" | "on" | "back" | "spent" | "void";
 };
 export type LiveBoostResponse = {
   /** your boost (its cost included) */

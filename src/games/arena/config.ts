@@ -459,6 +459,29 @@ export const CHOG_V6 = {
   plainFlyMs: 2_400,
 } as const;
 
+/**
+ * How a v7 decision is scored (engine.cardsOfV7): three judges, each on their own. Derivation
+ * inputs once v7 rounds have aired: change any of them only behind a new script version and cutover.
+ */
+export const CHOG_V7 = {
+  judges: {
+    /** a close round (CHOG_V3.closeDmg, no knockdown) is scored even, 10-10, this often … */
+    even: 0.06,
+    /** … and else goes the other way when u is under this (so 0.40 − 0.06 of the time) */
+    flipClose: 0.4,
+    /** a round decided by at most this much damage goes the other way this often (0 past it, or with a knockdown) */
+    narrow: 9,
+    flipNarrow: 0.14,
+    /** a knockdown round is 10-8, bar this share scored 10-9 */
+    kdTen9: 0.24,
+    /** a round won by at least this much damage is scored 10-8 this often */
+    lopsided: 13,
+    lopsidedTen8: 0.22,
+    /** draws of a card (and of the set of three) before v6's rule stands in */
+    tries: 24,
+  },
+} as const;
+
 /* ── Molandak Derby v4 (live Derby rounds from LIVE.derbyV4.at) ────────────────────────────── */
 
 const runner = (id: string, name: string, rating: number, body: string, accent: string, style: RunStyle): Contestant => ({

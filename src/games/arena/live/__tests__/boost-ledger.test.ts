@@ -59,6 +59,7 @@ async function playRound(boost: boolean) {
     kv: new MemoryKV(() => clock),
     points,
     seed: async (g, s) => createHmac("sha256", SECRET).update(`${LIVE.tag}:${g}:${s}`).digest("hex"),
+    boostSeed: async (g, s) => createHmac("sha256", "boost-test-secret").update(`${LIVE.boostTag}:${g}:${s}`).digest("hex"),
     now: () => clock,
     log: () => {},
   });

@@ -1,19 +1,31 @@
 /**
- * The fight "power boost" (v0.6): a bettor who already backs a fighter in the live round can spend
- * extra points, while that round's fight is on, to power the fighter up ON SCREEN for everyone
- * watching (an aura, bigger hit sparks, a crowd surge, a banner and a commentary call).
+ * The fight "power boost": a bettor who already backs a fighter in the live round can spend extra
+ * points, while that round's fight is on, to power the fighter up ON SCREEN for everyone watching
+ * (an aura, bigger hit sparks, a crowd surge, a banner and a commentary call).
  *
- * A boost NEVER changes the fight. The winner and the whole script are fixed by the round's
- * commit–reveal seed before the bell (fair.ts); the odds and every payout stay exactly as shown.
- * Boosts live in their own key, apart from the stakes: settlement never reads them. The points
- * spent are a game spend (a house sink, ledger reason `game:arena-live:<game>:boost`).
+ * A boost NEVER changes the fight: the winner and the whole script are fixed by the round's
+ * commit–reveal seed before the bell (fair.ts), and nobody else's odds or payouts move.
  *
- * Pure and client-safe: the server (live/core.ts boost()) and the client (ui/useLiveArena.ts,
+ * What it does for the wallet that bought it (rounds from LIVE.boostBackAt; owner, 2026-12-23):
+ *  - the boosted fighter wins: every boost on it is paid back in full;
+ *  - it loses: one random roll per wallet and round gives a second chance of 3 / 4 / 5% (1 / 2 / 3
+ *    boosts on that fighter, BOOST_BACK.chance, never above 5%) that the wallet's stakes on it are
+ *    paid as if it had won, and the boosts come back too. Otherwise the boosts are spent.
+ * The roll can't come from the fight's seed: that one is public from the bell, while boosts are
+ * still on sale. Each round has a second secret seed (LIVE.boostTag): its hash is public from the
+ * round's open, the seed itself once the show is over, so anyone can redo the roll (boostRoll).
+ *
+ * It can't be farmed: a boost costs at least twice the wallet's stake on that fighter and the best
+ * price is ×4.29, so on a loser a boost returns at most 5% × (4.29 + 6) − 95% × 6 < 0 stakes, and
+ * on a winner exactly nothing. Rounds before LIVE.boostBackAt keep v0.6's rule: a boost is spent.
+ *
+ * Pure and client-safe: the server (live/core.ts) and the client (ui/useLiveArena.ts,
  * ui/BoostPanel.tsx) price, window and check a boost with these same functions.
  * Docs: docs/v0.6/boost.md.
  */
 import { ARENA_GAMES, BET_STEPS } from "../config";
-import { liveRoundId, shortAddr, type LiveGame } from "./schedule";
+import { sha256Hex, toHex } from "../fair";
+import { boostBackAt, liveRoundId, shortAddr, type LiveGame } from "./schedule";
 import type { LiveBetRecord, LiveBettor, LiveBoost, LiveBoostRecord } from "./types";
 
 export const BOOST = {
@@ -40,9 +52,46 @@ export const BOOST = {
   pollMs: 6_000,
   /** the boosts hash lives a day (the fight is long over by then) */
   ttlSec: 60 * 60 * 24,
-  /** said at the purchase step, as is */
+  /** said at the purchase step, as is (a round before LIVE.boostBackAt) */
   fairnessLine: "A boost powers up the show. It doesn't change the result: that was fixed by the fairness seed before the fight.",
+  /** the same once boosts pay back */
+  backLine: "Your fighter wins: the boost comes back in full. Loses: a random second chance, up to 5%, to be paid as if they won. The fight itself never changes.",
 } as const;
+
+/** how a boost pays back (rounds from LIVE.boostBackAt) */
+export const BOOST_BACK = {
+  /** the second chance on a losing fighter, by how many boosts the wallet bought on it */
+  chance: [0, 0.03, 0.04, 0.05] as const,
+  /** never above this, whatever the table says (owner: 5% or less) */
+  maxChance: 0.05,
+  /**
+   * a boost counts only if the ledger took its debit within this long after boosts close. It must
+   * stay under BOOST.closeBeforeEndMs: settlement, and the seed's reveal, start when the show ends,
+   * and by then a boost is either paid for or handed back, whoever looks
+   */
+  lateMs: 4_000,
+  /** the boosts hash of such a round lives as long as the round's stakes (settlement reads it) */
+  ttlSec: 60 * 60 * 24 * 7,
+} as const;
+
+/** does this round's boost pay back? */
+export const boostBackOn = (game: LiveGame, lockAt: number): boolean => isBoostGame(game) && lockAt >= boostBackAt;
+/** the second chance `n` boosts on a losing fighter give */
+export const boostChance = (n: number): number => Math.min(BOOST_BACK.maxChance, BOOST_BACK.chance[Math.max(0, Math.min(BOOST_BACK.chance.length - 1, Math.floor(n)))]);
+
+/**
+ * A wallet's roll on a round, 0 (included) to 1 (not): HMAC-SHA256(key = the round's boost seed,
+ * msg = "<LIVE round id>:<address, lower case>"), its first 32 bits over 2^32. The second chance
+ * comes in when it is under boostChance(boosts on the loser).
+ */
+export async function boostRoll(boostSeed: string, game: LiveGame, slot: number, addr: string): Promise<number> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(boostSeed), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(`${liveRoundId(game, slot)}:${addr.toLowerCase()}`)));
+  return parseInt(toHex(sig.slice(0, 4)), 16) / 2 ** 32;
+}
+/** the boost seed's public commitment */
+export const boostSealOf = (boostSeed: string): Promise<string> => sha256Hex(boostSeed);
 
 export type BoostGame = (typeof BOOST.games)[number];
 export const isBoostGame = (g: unknown): g is BoostGame => typeof g === "string" && (BOOST.games as readonly string[]).includes(g);
@@ -121,7 +170,7 @@ export const boostFieldOwner = (field: string) => {
 /** the public view of a round's boosts, oldest first (the cost and request id stay private) */
 export function publicBoosts(recs: Record<string, LiveBoostRecord> | null | undefined, now?: number): LiveBoost[] {
   return Object.values(recs ?? {})
-    .filter((b) => b && typeof b.at === "number" && (b.pick === 0 || b.pick === 1))
+    .filter((b) => b && typeof b.at === "number" && (b.pick === 0 || b.pick === 1) && b.status !== "void")
     // a boost still being paid for stays off the public list while its request can still decide it
     // (a refused debit deletes it): only one whose debit never answered (probably paid) is shown
     .filter((b) => now === undefined || b.status !== "pending" || now - b.at >= BOOST.pendingQuietMs)
@@ -169,6 +218,8 @@ export type BoostOption = {
 
 export type BoostView = {
   state: BoostState;
+  /** this round's boosts pay back (LIVE.boostBackAt) */
+  back: boolean;
   /** one plain line for the state (empty for "hidden") */
   note: string;
   /** one per corner while open (a side you don't back says why) */
@@ -204,19 +255,20 @@ const fmt = (n: number) => n.toLocaleString("en-US");
 
 /** the boost panel's state: the server enforces the same rules (live/core.ts boost) */
 export function boostView(x: BoostViewInput): BoostView {
-  const hidden: BoostView = { state: "hidden", note: "", options: [], left: 0, closesIn: 0 };
+  const back = x.lockAt !== null && boostBackOn(x.game, x.lockAt);
+  const hidden: BoostView = { state: "hidden", back, note: "", options: [], left: 0, closesIn: 0 };
   if (!isBoostGame(x.game) || x.lockAt === null || x.showMs === null) return hidden;
   const w = boostWindow(x.lockAt, x.showMs);
   if (x.now < w.from || x.now >= x.lockAt + x.showMs) return hidden;
   const left = Math.max(0, BOOST.maxPerRound - x.mine);
   const closesIn = Math.max(0, w.to - x.now);
   const unit = ARENA_GAMES[x.game].playUnit;
-  if (x.now >= w.to) return { state: "closed", note: `boosts closed for this ${unit}: it's nearly over.`, options: [], left, closesIn: 0 };
-  if (x.guest) return { state: "guest", note: "boosts use real SIMP Points: sign in with your wallet and bet on a fighter to boost them next time.", options: [], left, closesIn };
-  if (x.signedIn !== true && !x.demo) return { state: "signed-out", note: "sign in with your wallet and bet on a fighter to boost them.", options: [], left, closesIn };
+  if (x.now >= w.to) return { state: "closed", back, note: `boosts closed for this ${unit}: it's nearly over.`, options: [], left, closesIn: 0 };
+  if (x.guest) return { state: "guest", back, note: "boosts use real SIMP Points: sign in with your wallet and bet on a fighter to boost them next time.", options: [], left, closesIn };
+  if (x.signedIn !== true && !x.demo) return { state: "signed-out", back, note: "sign in with your wallet and bet on a fighter to boost them.", options: [], left, closesIn };
   const backed = new Set(x.myBets.filter((b) => BOOST_STAKE.has(b.status)).map((b) => b.pick));
-  if (!backed.size) return { state: "no-stake", note: `only bettors can boost: you need a bet on this ${unit}. bet the next one, then boost your fighter.`, options: [], left, closesIn };
-  if (left === 0) return { state: "limit", note: `you've used your ${BOOST.maxPerRound} boosts for this ${unit}.`, options: [], left, closesIn };
+  if (!backed.size) return { state: "no-stake", back, note: `only bettors can boost: you need a bet on this ${unit}. bet the next one, then boost your fighter.`, options: [], left, closesIn };
+  if (left === 0) return { state: "limit", back, note: `you've used your ${BOOST.maxPerRound} boosts for this ${unit}.`, options: [], left, closesIn };
   const options: BoostOption[] = [0, 1].map((pick) => {
     const q = quoteFor(x.bettors, x.myBets, pick);
     const cost = Math.max(q.cost, x.floor?.[pick] ?? 0);
@@ -229,7 +281,7 @@ export function boostView(x: BoostViewInput): BoostView {
         : null;
     return { pick, corner, name, cost, own: q.own, why };
   });
-  return { state: "open", note: `${left} of ${BOOST.maxPerRound} boosts left · boosts close in ${Math.ceil(closesIn / 1000)} s`, options, left, closesIn };
+  return { state: "open", back, note: `${left} of ${BOOST.maxPerRound} boosts left · boosts close in ${Math.ceil(closesIn / 1000)} s`, options, left, closesIn };
 }
 
 /** the banner line: "POWER BOOST · Spike · by 0x12ab…cdef" */

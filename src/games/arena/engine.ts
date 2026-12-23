@@ -6,7 +6,7 @@
  * browser verifier and the RTP sim run this exact code. (The one clock read: a payout asked for
  * without the round's time is priced by the rule in force now; see winOf.)
  */
-import { ARENA_GAMES, CHOG_V3, CHOG_V6, DERBY_V4, DERBY_V4_ROSTER, EXACT_PAYOUT_AT, FORM_SPREAD, MIN_MULTIPLIER, TARGET_RTP, specialtyOf, type ArenaGameId, type ChogSpecialty, type ChogStyleV6, type Contestant, type RunStyle } from "./config";
+import { ARENA_GAMES, CHOG_V3, CHOG_V6, CHOG_V7, DERBY_V4, DERBY_V4_ROSTER, EXACT_PAYOUT_AT, FORM_SPREAD, MIN_MULTIPLIER, TARGET_RTP, specialtyOf, type ArenaGameId, type ChogSpecialty, type ChogStyleV6, type Contestant, type RunStyle } from "./config";
 
 export type Entrant = {
   id: string;
@@ -355,13 +355,14 @@ export type FightRoundV3 = { ms: number; events: FightEventV3[] };
 /**
  * A Chog Fight v3 script: v 5 (fightScriptV3) or, from LIVE.chogV6.at, v 6 (fightScriptV6: the
  * same format, the fighters' specialties shaping the moves and the ending, top-rope flying moves
- * with `top`). Everything that plays a v5 script plays a v6 one (ui/timeline.ts: plan.v3 for both,
- * plan.v6 for v6 alone).
+ * with `top`) or, from LIVE.chogV7.at, v 7 (fightScriptV7: v6 with judges who score on their own).
+ * Everything that plays a v5 script plays them all (ui/timeline.ts: plan.v3 for all three, plan.v6
+ * from v6 on).
  */
 export type FightScriptV3 = {
   kind: "fight";
-  v: 5 | 6;
-  /** v6 only: each fighter's specialty (lineup order; config.CHOG_SPECIALTY by its id) */
+  v: 5 | 6 | 7;
+  /** from v6: each fighter's specialty (lineup order; config.CHOG_SPECIALTY by its id) */
   spec?: [ChogSpecialty, ChogSpecialty];
   story: FightStory;
   /** 1–3 rounds: a fight stopped early has fewer */
@@ -740,7 +741,7 @@ type RoundPlanV3 = {
 };
 
 /** the judges' scores for a round as fought: [fighter 0, fighter 1], and whether it was close */
-function scoreRound(events: readonly FightEventV3[]): { score: [number, number]; win: number; close: boolean } {
+function scoreRound(events: readonly FightEventV3[]): { score: [number, number]; win: number; close: boolean; kd: boolean; margin: number } {
   const dmg = [0, 0];
   const kd = [0, 0];
   for (const e of events) {
@@ -753,7 +754,8 @@ function scoreRound(events: readonly FightEventV3[]): { score: [number, number];
   const win = kd[0] !== kd[1] ? (kd[0] > kd[1] ? 0 : 1) : dmg[0] >= dmg[1] ? 0 : 1;
   const lose = 10 - (kd[win] > kd[1 - win] ? 2 : 1);
   const score: [number, number] = win === 0 ? [10, lose] : [lose, 10];
-  return { score, win, close: kd[0] === 0 && kd[1] === 0 && Math.abs(dmg[0] - dmg[1]) <= CHOG_V3.closeDmg };
+  const margin = Math.abs(dmg[0] - dmg[1]);
+  return { score, win, close: kd[0] === 0 && kd[1] === 0 && margin <= CHOG_V3.closeDmg, kd: kd[0] !== kd[1], margin };
 }
 
 /**
@@ -1171,6 +1173,19 @@ const shotOdds = (t: Readonly<Record<TakedownKind, number>>, kinds: readonly Tak
  * nothing. Same digest, same seed rule: it never feeds back into who won.
  */
 export function fightScriptV6(bytes: Uint8Array, winner: number, spec: readonly [ChogSpecialty, ChogSpecialty]): FightScriptV3 {
+  return fightScriptStyled(bytes, winner, spec, 6);
+}
+
+/**
+ * Chog Fight v7 (script version 7): v6's fight, blow for blow (same digest, same draws), with the
+ * three judges scoring a decision independently (cardsOfV7), so the cards vary from fight to fight
+ * and from judge to judge; the fight's winner always takes at least two of them.
+ */
+export function fightScriptV7(bytes: Uint8Array, winner: number, spec: readonly [ChogSpecialty, ChogSpecialty]): FightScriptV3 {
+  return fightScriptStyled(bytes, winner, spec, 7);
+}
+
+function fightScriptStyled(bytes: Uint8Array, winner: number, spec: readonly [ChogSpecialty, ChogSpecialty], v: 6 | 7): FightScriptV3 {
   const r = rand(bytes);
   const w = winner;
   const l = 1 - winner;
@@ -1226,7 +1241,7 @@ export function fightScriptV6(bytes: Uint8Array, winner: number, spec: readonly 
   }
 
   const rounds: FightRoundV3[] = plans.map((pl, ri) => buildRoundV6(r, pl, story, ri, w, S));
-  const end: FightEndV3 = how === "decision" ? { how: "decision", ...cardsOf(r, rounds, split, w) } : { how, round: R };
+  const end: FightEndV3 = how === "decision" ? { how: "decision", ...(v === 7 ? cardsOfV7 : cardsOf)(r, rounds, split, w) } : { how, round: R };
 
   const blows: Blow[] = [];
   const hp: [number, number] = [100, 100];
@@ -1237,7 +1252,59 @@ export function fightScriptV6(bytes: Uint8Array, winner: number, spec: readonly 
       hp[1 - e.by] = Math.max(0, hp[1 - e.by] - dmg);
       blows.push({ by: e.by, power: dmg, kind: e.k === "strike" ? e.kind : e.k === "flying" ? "kick" : e.k === "takedown" ? "slam" : "hook" });
     }
-  return { kind: "fight", v: 6, spec: [spec[0], spec[1]], story, rounds, breaks, end, hp, blows };
+  return { kind: "fight", v, spec: [spec[0], spec[1]], story, rounds, breaks, end, hp, blows };
+}
+
+/**
+ * A v7 decision's cards: three judges, each scoring every round as fought on its own (the draws
+ * are the script digest's, after the whole fight is built, so they never touch the fight).
+ *  - a round with a knockdown goes to the one who scored it, 10-8 (now and then 10-9);
+ *  - a clear round goes to the one who did more damage, 10-9 (a lopsided one sometimes 10-8);
+ *  - a close round can go either way, and once in a while is even, 10-10.
+ * A card is kept only if it agrees with the decision: every judge for the winner, or in a split
+ * exactly one (never the last read) for the loser. A set with three equal cards is drawn again.
+ * v6's own rule stands in on the rare fight no draw fits.
+ */
+function cardsOfV7(r: Rand, rounds: readonly FightRoundV3[], split: boolean, w: number): { cards: [number, number][]; split?: true } {
+  const scored = rounds.map((rd) => scoreRound(rd.events));
+  const J = CHOG_V7.judges;
+  const judge = (): [number, number] => {
+    const t: [number, number] = [0, 0];
+    for (const s of scored) {
+      const u = r.u();
+      const x = r.u();
+      if (s.close && u < J.even) {
+        t[0] += 10;
+        t[1] += 10;
+        continue;
+      }
+      const other = !s.kd && u < (s.close ? J.flipClose : s.margin <= J.narrow ? J.flipNarrow : 0);
+      const to = other ? 1 - s.win : s.win;
+      const wide = !other && (s.kd ? x >= J.kdTen9 : s.margin >= J.lopsided && x < J.lopsidedTen8);
+      t[to] += 10;
+      t[1 - to] += wide ? 8 : 9;
+    }
+    return t;
+  };
+  /** one judge's card for `side`, or null when these rounds won't give one */
+  const cardFor = (side: number): [number, number] | null => {
+    for (let k = 0; k < J.tries; k++) {
+      const c = judge();
+      if (c[side] > c[1 - side]) return c;
+    }
+    return null;
+  };
+  const dissentAt = r.int(0, 1);
+  for (let k = 0; k < J.tries; k++) {
+    const dissent = split ? cardFor(1 - w) : null;
+    const cards = [cardFor(w), cardFor(w), cardFor(w)];
+    if (dissent) cards[dissentAt] = dissent;
+    if (cards.some((c) => !c)) break;
+    const set = cards as [number, number][];
+    if (new Set(set.map((c) => c.join())).size === 1) continue;
+    return { cards: set, ...(dissent ? { split: true as const } : {}) };
+  }
+  return cardsOf(r, rounds, split, w);
 }
 
 /** a v6 decision's cards, scored from the rounds as fought: v5's rule (fightScriptV3) exactly */

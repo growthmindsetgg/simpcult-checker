@@ -20,7 +20,7 @@ function secret(): string {
 }
 
 let key: Promise<CryptoKey> | null = null;
-async function seed(game: LiveGame, slot: number): Promise<string> {
+async function sealed(domain: string, game: LiveGame, slot: number): Promise<string> {
   const enc = new TextEncoder();
   if (!key) {
     const k = crypto.subtle.importKey("raw", enc.encode(secret()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -33,10 +33,13 @@ async function seed(game: LiveGame, slot: number): Promise<string> {
   // a preview deployment never derives production's seeds, even if it shares the secret and runs a
   // different schedule (which would otherwise publish production's future rounds early)
   const env = process.env.VERCEL_ENV;
-  const tag = env && env !== "production" ? `${LIVE.tag}:${env}` : LIVE.tag;
+  const tag = env && env !== "production" ? `${domain}:${env}` : domain;
   const sig = await crypto.subtle.sign("HMAC", await key, enc.encode(`${tag}:${game}:${slot}`));
   return toHex(new Uint8Array(sig));
 }
+const seed = (game: LiveGame, slot: number) => sealed(LIVE.tag, game, slot);
+/** the boosts' own seed: another domain of the same secret, so the fight's (public from the bell) says nothing about it */
+const boostSeed = (game: LiveGame, slot: number) => sealed(LIVE.boostTag, game, slot);
 
 declare global {
   var __simpLive: { make: typeof liveArena; arena: LiveArena } | undefined;
@@ -51,6 +54,7 @@ export function live(): LiveArena {
         kv: kv(),
         points,
         seed,
+        boostSeed,
         now: () => Date.now(),
         log: (m, ...r) => console.error(m, ...r),
       }),
