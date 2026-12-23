@@ -15,7 +15,7 @@ export const RPC_URL =
 export const NFT_ADDRESS = (process.env.NEXT_PUBLIC_NFT_ADDRESS ??
   "0xd8830709f8527033e03f44217ad093624997e60f") as Address;
 
-/** SimpDAO governor (set after `forge script` deploy). */
+/** Overrides the DAO contract. Normally unset: the site finds the DAO through the NFT contract's owner (lib/server/treasury.ts). */
 export const DAO_ADDRESS = (process.env.NEXT_PUBLIC_DAO_ADDRESS ??
   "0x0000000000000000000000000000000000000000") as Address;
 

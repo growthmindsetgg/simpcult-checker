@@ -16,7 +16,7 @@ src/app/            pages + API routes (app router)
 src/components/     nav, footer, wallet modal, dao cards, Toast, GlobalRipple
 src/lib/            config, wagmi, dao hooks, session hooks
 src/lib/server/     chain client, kv store, sessions, telegram bot (server only)
-contracts/          Foundry project — SimpDAO.sol + tests + deploy script
+contracts/          Foundry project: SimpDAO, the treasury's agent and launcher, staking + tests
 ```
 
 ## the gateway (`/join`)
@@ -65,7 +65,7 @@ Public (safe, build-time baked):
 - `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_SITE_DOMAIN`
 - `NEXT_PUBLIC_MONAD_RPC`
 - `NEXT_PUBLIC_NFT_ADDRESS` (ERC-721, Monad Simp Cult)
-- `NEXT_PUBLIC_DAO_ADDRESS` (after `forge script` deploy)
+- `NEXT_PUBLIC_DAO_ADDRESS` (optional: the site finds the DAO through the NFT contract's owner; this overrides it)
 - `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` (optional — enables QR / mobile)
 - `NEXT_PUBLIC_TELEGRAM_BOT` (bot username without `@`)
 
@@ -81,21 +81,27 @@ Server-only (secrets):
 - `POINTS_ADMINS`: admin wallets, comma separated. `ADMIN_PASSWORD` (optional): opens `/portal/admin` without a
   wallet for 12 hours; use a long one. Changing it signs everyone out, deleting it turns it off
 
-## 3. deploy the DAO contract (Monad mainnet, chain 143)
+## 3. create the treasury and the DAO (Monad mainnet, chain 143)
+
+Nothing is deployed from the command line. The owner of the NFT contract opens
+`/treasury/setup`, connects that wallet and follows the steps. One transaction
+creates the treasury (an official Safe), the agent that makes the main wallet's
+signature necessary, the DAO and the NFT mover. No private key is ever pasted
+anywhere. How it works, who can do what, and what was tested:
+[`docs/v0.8/treasury-and-dao.md`](docs/v0.8/treasury-and-dao.md) and
+[`docs/v0.8/audit.md`](docs/v0.8/audit.md).
+
+After changing a contract, test it and write the new code into the site:
 
 ```bash
 cd contracts
 forge install foundry-rs/forge-std OpenZeppelin/openzeppelin-contracts --no-git
-forge test                     # 12 tests
-
-NFT=0xd8830709f8527033e03f44217ad093624997e60f \
-OWNER=<your wallet or multisig> QUORUM=20 PERIOD=259200 COOLDOWN=86400 \
-forge script script/Deploy.s.sol --rpc-url https://rpc.monad.xyz --broadcast --private-key $PK
+forge test --no-match-path "test/fork/*"
+cd .. && node contracts/export-site.mjs    # after `forge build --root contracts`
 ```
 
-Paste the printed address into `NEXT_PUBLIC_DAO_ADDRESS` and verify the source
-on monadvision/monadscan. 1 NFT = 1 vote, cast **per tokenId**; a token can't
-vote twice on the same proposal even if sold mid-vote.
+Never change the exported launcher (`src/lib/treasury/launcher-code.ts`) once a
+treasury is live: the site recognises the treasury by that exact code.
 
 ## 4. deploy the site on Vercel
 

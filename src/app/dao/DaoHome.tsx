@@ -3,8 +3,9 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useAccount } from "wagmi";
-import { DAO_ADDRESS, DAO_DEPLOYED, explorerAddress, short } from "@/lib/config";
-import { useDaoConfig, useProposals, deriveState } from "@/lib/dao";
+import type { Address } from "viem";
+import { explorerAddress, short } from "@/lib/config";
+import { RULES, STATE, useMyTokens, useProposals } from "@/lib/dao";
 import { useSession } from "@/lib/useSession";
 import { useMounted } from "@/lib/useMounted";
 import { ProposalCard } from "@/components/dao/ProposalCard";
@@ -16,56 +17,58 @@ import type { ArchivedProposal } from "./page";
 
 const TABS = { live: "Live", past: "Closed", archive: "Voting history" } as const;
 
-export function DaoHome({ archive }: { archive: ArchivedProposal[] }) {
-  const cfg = useDaoConfig();
-  const props = useProposals(cfg.data?.count);
-  const { session, isHolder } = useSession();
-  // a server session alone (the walletless "send a transaction" sign-in) cannot propose: that needs a connected wallet
+export function DaoHome({ dao, archive }: { dao: Address | null | undefined; archive: ArchivedProposal[] }) {
+  const [limit, setLimit] = useState(30);
+  const { data, error } = useProposals(dao ?? null, limit);
+  const { session } = useSession();
+  // proposing is a transaction, so it needs a connected wallet that holds an NFT; being signed in is not enough
   const { isConnected } = useAccount();
+  const { data: tokens } = useMyTokens();
   const [creating, setCreating] = useState(false);
-  const [tab, setTab] = useState<"live" | "past" | "archive">(DAO_DEPLOYED ? "live" : "archive");
+  const [tab, setTab] = useState<"live" | "past" | "archive">(dao ? "live" : "archive");
   const mounted = useMounted();
 
-  const quorum = cfg.data?.quorum ?? 0;
-  const all = props.data ?? [];
-  const live = all.filter((p) => ["active", "pending"].includes(deriveState(p, quorum)));
-  const past = all.filter((p) => !["active", "pending"].includes(deriveState(p, quorum)));
+  const all = data?.list ?? [];
+  const live = all.filter((p) => p.state === STATE.active);
+  const past = all.filter((p) => p.state !== STATE.active);
 
   return (
     <section className="page max-w-5xl">
       <PageHeader
         title="Simp DAO"
-        lead="One NFT, one vote. Holders open proposals and decide them. Every vote is a Monad transaction, so the record can’t be edited."
+        lead="One wallet, one vote, for everyone who holds a Simp Cult NFT. Holders open proposals and decide them. Every vote is a Monad transaction, so the record can’t be edited."
         aside={
           // nothing to sign in for until voting opens (a "sign in to vote" key beside "not open yet" contradicts itself)
-          !DAO_DEPLOYED ? null : mounted && session && isHolder && isConnected ? (
+          !dao ? null : mounted && isConnected && tokens?.length ? (
             <button className="btn btn-primary" onClick={() => setCreating(true)}>
               New proposal
             </button>
           ) : (
-            <WalletButton label="Sign in to vote" />
+            <WalletButton label="Connect to vote" />
           )
         }
       />
       <Reveal>
 
-      {/* not live yet. to go live: deploy contracts/SimpDAO.sol and set NEXT_PUBLIC_DAO_ADDRESS;
-          proposals then show up here on their own. */}
-      {!DAO_DEPLOYED && (
+      {/* opens by itself once the treasury owns the NFT contract (/treasury/setup) */}
+      {!dao && (
         <div className="on-light mt-10 flex flex-wrap items-baseline gap-x-5 gap-y-1.5 rounded-[var(--key-radius-xl)] bg-[var(--lav)] px-6 py-5 shadow-[0_24px_50px_-28px_rgba(14,9,28,0.8)]">
-          <span className="t-caps text-[var(--lav-ink-2)]">Not open yet</span>
+          <span className="t-caps text-[var(--lav-ink-2)]">{dao === null ? "Not open yet" : "Can’t reach Monad"}</span>
           <p className="text-[17px] font-medium leading-snug text-[var(--lav-ink)]">
-            On-chain voting opens when the DAO contract goes live on Monad. Until then, here is every vote held on Telegram.
+            {dao === null
+              ? "On-chain voting opens once the new treasury owns the NFT contract. Until then, here is every vote held on Telegram."
+              : "Monad didn’t answer just now, so the on-chain votes can’t be shown. Reload the page in a moment. Here is every vote held on Telegram."}
           </p>
         </div>
       )}
 
-      {DAO_DEPLOYED && cfg.data && cfg.data.period > 0 && (
+      {dao && (
         <div className="num mt-8 flex flex-wrap gap-x-7 gap-y-2 text-[14px] text-mute">
-          <span>Quorum <b className="text-dim">{cfg.data.quorum} votes</b></span>
-          <span>Voting period <b className="text-dim">{Math.round(cfg.data.period / 3600)}h</b></span>
-          <span>To propose <b className="text-dim">≥ {cfg.data.threshold} NFT</b></span>
-          <span>Contract <a className="link mono" href={explorerAddress(DAO_ADDRESS)} target="_blank" rel="noreferrer">{short(DAO_ADDRESS)}</a></span>
+          <span>Quorum <b className="text-dim">{RULES.quorum} votes</b></span>
+          <span>To pass <b className="text-dim">more than half For</b></span>
+          <span>Voting time <b className="text-dim">{RULES.votingDays} days</b></span>
+          <span>Contract <a className="link mono" href={explorerAddress(dao)} target="_blank" rel="noreferrer">{short(dao)}</a></span>
+          <Link className="link" href="/treasury">Treasury</Link>
         </div>
       )}
 
@@ -82,12 +85,16 @@ export function DaoHome({ archive }: { archive: ArchivedProposal[] }) {
       </div>
 
       <Stagger key={tab} className="mt-7 grid gap-5 md:grid-cols-2">
-        {tab === "live" && (live.length ? live.map((p) => <ProposalCard key={p.id} p={p} quorum={quorum} />) : <Empty text={!DAO_DEPLOYED ? "No proposals yet. They will appear here once voting opens." : !mounted || props.isLoading ? "Loading proposals…" : "No live proposals right now."} />)}
-        {tab === "past" && (past.length ? past.map((p) => <ProposalCard key={p.id} p={p} quorum={quorum} />) : <Empty text="No proposals have closed yet." />)}
+        {tab === "live" && (live.length ? live.map((p) => <ProposalCard key={p.id} p={p} />) : <Empty text={dao === null ? "No proposals yet. They will appear here once voting opens." : !dao ? "Couldn’t read the proposals from Monad." : data ? "No live proposals right now." : error ? "Couldn’t read the proposals from Monad. Trying again by itself." : "Loading proposals…"} />)}
+        {tab === "past" && (past.length ? past.map((p) => <ProposalCard key={p.id} p={p} />) : <Empty text="No proposals have closed yet." />)}
         {tab === "archive" && (archive.length ? archive.map((a) => <ArchiveCard key={a.id} a={a} />) : <Empty text="Votes held before the on-chain DAO will be listed here." />)}
       </Stagger>
 
-      <NewProposal open={creating} onClose={() => setCreating(false)} />
+      {tab !== "archive" && data && data.total > all.length && (
+        <button type="button" className="btn btn-ghost mt-7" onClick={() => setLimit(limit + 30)}>Show older proposals</button>
+      )}
+
+      {dao && <NewProposal dao={dao} open={creating} onClose={() => setCreating(false)} />}
       {!session && (
         <p className="mt-12 text-[14px] text-mute">
           Not signed in yet?{" "}

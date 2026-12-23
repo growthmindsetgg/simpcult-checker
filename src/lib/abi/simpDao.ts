@@ -1,4 +1,4 @@
-// generated from contracts/src/SimpDAO.sol — `forge inspect SimpDAO abi`
+// generated from contracts/src/SimpDAO.sol by contracts/export-site.mjs
 export const simpDaoAbi = [
   {
     "type": "constructor",
@@ -9,37 +9,25 @@ export const simpDaoAbi = [
         "internalType": "address"
       },
       {
-        "name": "owner_",
+        "name": "treasury_",
         "type": "address",
         "internalType": "address"
-      },
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "EXECUTION_PERIOD",
+    "inputs": [],
+    "outputs": [
       {
-        "name": "threshold_",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "quorum_",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "delay_",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "period_",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "cooldown_",
+        "name": "",
         "type": "uint256",
         "internalType": "uint256"
       }
     ],
-    "stateMutability": "nonpayable"
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -69,6 +57,87 @@ export const simpDaoAbi = [
   },
   {
     "type": "function",
+    "name": "MAX_URI",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "PROPOSAL_COOLDOWN",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "QUORUM",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "VOTING_PERIOD",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "actionCall",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "target",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "value",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "data",
+        "type": "bytes",
+        "internalType": "bytes"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "cancel",
     "inputs": [
       {
@@ -91,13 +160,13 @@ export const simpDaoAbi = [
       },
       {
         "name": "support",
-        "type": "uint8",
-        "internalType": "enum SimpDAO.Support"
+        "type": "bool",
+        "internalType": "bool"
       },
       {
-        "name": "tokenIds",
-        "type": "uint256[]",
-        "internalType": "uint256[]"
+        "name": "tokenId",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "outputs": [],
@@ -145,14 +214,46 @@ export const simpDaoAbi = [
             "internalType": "uint32"
           },
           {
-            "name": "abstainVotes",
-            "type": "uint32",
-            "internalType": "uint32"
+            "name": "executedAt",
+            "type": "uint64",
+            "internalType": "uint64"
           },
           {
             "name": "canceled",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "action",
+            "type": "tuple",
+            "internalType": "struct SimpDAO.Action",
+            "components": [
+              {
+                "name": "kind",
+                "type": "uint8",
+                "internalType": "enum SimpDAO.Kind"
+              },
+              {
+                "name": "target",
+                "type": "address",
+                "internalType": "address"
+              },
+              {
+                "name": "to",
+                "type": "address",
+                "internalType": "address"
+              },
+              {
+                "name": "amount",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "uri",
+                "type": "string",
+                "internalType": "string"
+              }
+            ]
           },
           {
             "name": "title",
@@ -165,6 +266,11 @@ export const simpDaoAbi = [
             "internalType": "string"
           }
         ]
+      },
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "enum SimpDAO.State"
       }
     ],
     "stateMutability": "view"
@@ -174,19 +280,19 @@ export const simpDaoAbi = [
     "name": "getProposals",
     "inputs": [
       {
-        "name": "offset",
+        "name": "from",
         "type": "uint256",
         "internalType": "uint256"
       },
       {
-        "name": "limit",
+        "name": "count",
         "type": "uint256",
         "internalType": "uint256"
       }
     ],
     "outputs": [
       {
-        "name": "out",
+        "name": "list",
         "type": "tuple[]",
         "internalType": "struct SimpDAO.Proposal[]",
         "components": [
@@ -216,14 +322,46 @@ export const simpDaoAbi = [
             "internalType": "uint32"
           },
           {
-            "name": "abstainVotes",
-            "type": "uint32",
-            "internalType": "uint32"
+            "name": "executedAt",
+            "type": "uint64",
+            "internalType": "uint64"
           },
           {
             "name": "canceled",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "action",
+            "type": "tuple",
+            "internalType": "struct SimpDAO.Action",
+            "components": [
+              {
+                "name": "kind",
+                "type": "uint8",
+                "internalType": "enum SimpDAO.Kind"
+              },
+              {
+                "name": "target",
+                "type": "address",
+                "internalType": "address"
+              },
+              {
+                "name": "to",
+                "type": "address",
+                "internalType": "address"
+              },
+              {
+                "name": "amount",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "uri",
+                "type": "string",
+                "internalType": "string"
+              }
+            ]
           },
           {
             "name": "title",
@@ -236,28 +374,61 @@ export const simpDaoAbi = [
             "internalType": "string"
           }
         ]
+      },
+      {
+        "name": "states",
+        "type": "uint8[]",
+        "internalType": "enum SimpDAO.State[]"
       }
     ],
     "stateMutability": "view"
   },
   {
     "type": "function",
-    "name": "lastProposalAt",
+    "name": "getVotes",
     "inputs": [
       {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
       {
-        "name": "",
+        "name": "offset",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "count",
         "type": "uint256",
         "internalType": "uint256"
       }
     ],
+    "outputs": [
+      {
+        "name": "voters",
+        "type": "address[]",
+        "internalType": "address[]"
+      },
+      {
+        "name": "support",
+        "type": "bool[]",
+        "internalType": "bool[]"
+      }
+    ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "markExecuted",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -267,33 +438,7 @@ export const simpDaoAbi = [
       {
         "name": "",
         "type": "address",
-        "internalType": "contract IERC721"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "owner",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "proposalCooldown",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
+        "internalType": "contract ISimpCultNft"
       }
     ],
     "stateMutability": "view"
@@ -313,21 +458,13 @@ export const simpDaoAbi = [
   },
   {
     "type": "function",
-    "name": "proposalThreshold",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "propose",
     "inputs": [
+      {
+        "name": "tokenId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
       {
         "name": "title",
         "type": "string",
@@ -337,6 +474,38 @@ export const simpDaoAbi = [
         "name": "description",
         "type": "string",
         "internalType": "string"
+      },
+      {
+        "name": "action",
+        "type": "tuple",
+        "internalType": "struct SimpDAO.Action",
+        "components": [
+          {
+            "name": "kind",
+            "type": "uint8",
+            "internalType": "enum SimpDAO.Kind"
+          },
+          {
+            "name": "target",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "to",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "amount",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "uri",
+            "type": "string",
+            "internalType": "string"
+          }
+        ]
       }
     ],
     "outputs": [
@@ -346,83 +515,6 @@ export const simpDaoAbi = [
         "internalType": "uint256"
       }
     ],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "quorum",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "receipt",
-    "inputs": [
-      {
-        "name": "id",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "voter",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint8",
-        "internalType": "uint8"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "renounceOwnership",
-    "inputs": [],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "setConfig",
-    "inputs": [
-      {
-        "name": "threshold_",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "quorum_",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "delay_",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "period_",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "cooldown_",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
     "stateMutability": "nonpayable"
   },
   {
@@ -446,13 +538,8 @@ export const simpDaoAbi = [
   },
   {
     "type": "function",
-    "name": "tokenVoted",
+    "name": "tokenCanProposeAt",
     "inputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
       {
         "name": "",
         "type": "uint256",
@@ -462,66 +549,59 @@ export const simpDaoAbi = [
     "outputs": [
       {
         "name": "",
-        "type": "bool",
-        "internalType": "bool"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "transferOwnership",
-    "inputs": [
-      {
-        "name": "newOwner",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "unusedTokens",
-    "inputs": [
-      {
-        "name": "id",
         "type": "uint256",
         "internalType": "uint256"
-      },
-      {
-        "name": "tokenIds",
-        "type": "uint256[]",
-        "internalType": "uint256[]"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "free",
-        "type": "bool[]",
-        "internalType": "bool[]"
       }
     ],
     "stateMutability": "view"
   },
   {
     "type": "function",
-    "name": "votingDelay",
+    "name": "treasury",
     "inputs": [],
     "outputs": [
       {
         "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "stateMutability": "view"
   },
   {
     "type": "function",
-    "name": "votingPeriod",
-    "inputs": [],
+    "name": "voteOf",
+    "inputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "walletCanProposeAt",
+    "inputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
     "outputs": [
       {
         "name": "",
@@ -530,62 +610,6 @@ export const simpDaoAbi = [
       }
     ],
     "stateMutability": "view"
-  },
-  {
-    "type": "event",
-    "name": "ConfigUpdated",
-    "inputs": [
-      {
-        "name": "threshold",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      },
-      {
-        "name": "quorum",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      },
-      {
-        "name": "delay",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      },
-      {
-        "name": "period",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      },
-      {
-        "name": "cooldown",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "OwnershipTransferred",
-    "inputs": [
-      {
-        "name": "previousOwner",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "newOwner",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      }
-    ],
-    "anonymous": false
   },
   {
     "type": "event",
@@ -596,12 +620,6 @@ export const simpDaoAbi = [
         "type": "uint256",
         "indexed": true,
         "internalType": "uint256"
-      },
-      {
-        "name": "by",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
       }
     ],
     "anonymous": false
@@ -623,22 +641,35 @@ export const simpDaoAbi = [
         "internalType": "address"
       },
       {
+        "name": "tokenId",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "kind",
+        "type": "uint8",
+        "indexed": false,
+        "internalType": "enum SimpDAO.Kind"
+      },
+      {
         "name": "title",
         "type": "string",
         "indexed": false,
         "internalType": "string"
-      },
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "ProposalExecuted",
+    "inputs": [
       {
-        "name": "start",
-        "type": "uint64",
-        "indexed": false,
-        "internalType": "uint64"
-      },
-      {
-        "name": "end",
-        "type": "uint64",
-        "indexed": false,
-        "internalType": "uint64"
+        "name": "id",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
       }
     ],
     "anonymous": false
@@ -648,34 +679,28 @@ export const simpDaoAbi = [
     "name": "VoteCast",
     "inputs": [
       {
-        "name": "voter",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
         "name": "id",
         "type": "uint256",
         "indexed": true,
         "internalType": "uint256"
       },
       {
-        "name": "support",
-        "type": "uint8",
-        "indexed": false,
-        "internalType": "enum SimpDAO.Support"
+        "name": "voter",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
       },
       {
-        "name": "weight",
+        "name": "support",
+        "type": "bool",
+        "indexed": false,
+        "internalType": "bool"
+      },
+      {
+        "name": "tokenId",
         "type": "uint256",
         "indexed": false,
         "internalType": "uint256"
-      },
-      {
-        "name": "tokenIds",
-        "type": "uint256[]",
-        "indexed": false,
-        "internalType": "uint256[]"
       }
     ],
     "anonymous": false
@@ -683,29 +708,22 @@ export const simpDaoAbi = [
   {
     "type": "error",
     "name": "AlreadyVoted",
-    "inputs": [
-      {
-        "name": "tokenId",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "BadInput",
     "inputs": []
   },
   {
     "type": "error",
-    "name": "Cooldown",
-    "inputs": [
-      {
-        "name": "until",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
+    "name": "BadAction",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "BadText",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "HeldTooLate",
+    "inputs": []
   },
   {
     "type": "error",
@@ -714,41 +732,30 @@ export const simpDaoAbi = [
   },
   {
     "type": "error",
-    "name": "NoVotes",
+    "name": "NotAHolder",
     "inputs": []
   },
   {
     "type": "error",
-    "name": "NotActive",
+    "name": "NotPassed",
     "inputs": []
   },
   {
     "type": "error",
-    "name": "NotAuthorized",
+    "name": "OnlyProposer",
     "inputs": []
   },
   {
     "type": "error",
-    "name": "NotEnoughNFTs",
+    "name": "OnlyTreasury",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "TooSoon",
     "inputs": [
       {
-        "name": "have",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "need",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "NotTokenOwner",
-    "inputs": [
-      {
-        "name": "tokenId",
+        "name": "availableAt",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -756,29 +763,17 @@ export const simpDaoAbi = [
   },
   {
     "type": "error",
-    "name": "OwnableInvalidOwner",
-    "inputs": [
-      {
-        "name": "owner",
-        "type": "address",
-        "internalType": "address"
-      }
-    ]
+    "name": "TreasuryCannotVote",
+    "inputs": []
   },
   {
     "type": "error",
-    "name": "OwnableUnauthorizedAccount",
-    "inputs": [
-      {
-        "name": "account",
-        "type": "address",
-        "internalType": "address"
-      }
-    ]
+    "name": "VotingClosed",
+    "inputs": []
   },
   {
     "type": "error",
-    "name": "VotingEnded",
+    "name": "VotingStarted",
     "inputs": []
   }
 ] as const;

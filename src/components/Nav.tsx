@@ -18,7 +18,7 @@ export const NAV_ITEMS = [
   { href: "/games", match: "/games", label: "Games", note: "Slot, roulette, 21 and the live arena" },
   { href: "/portal", match: "/portal", label: "Earn", note: "Check in, post, share alpha" },
   { href: "/portal#leaderboard", match: "#leaderboard", label: "Leaderboard", note: "This season’s top simps" },
-  { href: "/dao", match: "/dao", label: "DAO", note: "One NFT, one vote" },
+  { href: "/dao", match: "/dao", label: "DAO", note: "One wallet, one vote" },
   { href: "/join", match: "/join", label: "Join", note: "Verify your wallet" },
 ];
 

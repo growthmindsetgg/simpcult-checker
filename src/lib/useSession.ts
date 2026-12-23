@@ -107,7 +107,7 @@ export class WalletBusyError extends Error {
 }
 
 /** run one wallet prompt; a "request already open" refusal comes back as a WalletBusyError */
-async function walletPrompt<T>(run: () => Promise<T>): Promise<T> {
+export async function walletPrompt<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (e) {
@@ -123,6 +123,7 @@ export function humanError(e: unknown): string {
     if (x.code === 4001 || x.name === "UserRejectedRequestError" || /user (rejected|denied)|rejected the request/i.test(x.message ?? "")) {
       return "You cancelled it in your wallet.";
     }
+    if (x.name === "ConnectorAccountNotFoundError") return "Your wallet is on another account now. Switch back to the one shown here and try again.";
     if (x.name === "ProviderNotFoundError" || /provider not found/i.test(x.message ?? "")) {
       return "No browser wallet found. Open this site in your wallet app, or send a transaction instead.";
     }
