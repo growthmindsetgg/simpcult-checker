@@ -323,6 +323,7 @@ function Hud({
         againDisabled={!canSpin}
         againLink={broke ? { href: "/portal", label: "Earn points on the portal" } : null}
         idle={signedOut || status === "error" || guest.mode ? "" : undefined}
+        offOnPhone={!broke}
       />
 
       <p className={styles.hint}>

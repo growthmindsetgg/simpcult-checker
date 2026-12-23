@@ -1033,10 +1033,18 @@
     justify-content: center;
     gap: 6px;
   }
-  /* five keys on one row at 360px and up */
+  /* six keys on one row at 360px and up: a second row pushed the HUD up over the reels */
+  .side {
+    gap: 4px;
+  }
   .side :global(.btn) {
-    padding-inline: 10px;
+    padding-inline: 7px;
     font-size: 13px;
+  }
+  @media (max-width: 379px) {
+    .side :global(.btn) {
+      padding-inline: 4px;
+    }
   }
   .side :global(.btn-icon) {
     padding: 0;
@@ -1046,6 +1054,37 @@
   }
   .room[data-mode="stage"] .hud {
     padding-top: 22px;
+  }
+  /* the camera keeps the bottom 44% of a phone free for the HUD (casino/scene/Director.tsx), so the
+     first screen is the machine and its keys only: the art credits come after it, down the page */
+  .room[data-mode="stage"] {
+    display: grid;
+    grid-template-rows: minmax(100svh, auto) auto;
+  }
+  .room[data-mode="stage"] .stage {
+    inset: 0 0 auto;
+    height: 100svh;
+  }
+  .room[data-mode="stage"] .hud {
+    align-self: end;
+    grid-row: 1;
+  }
+  .room[data-mode="stage"] .credits {
+    grid-row: 2;
+  }
+  /* the slot has its own music key: the radio button shows here only while the radio plays, up by the sign */
+  :global(body):has(.room) :global(button[data-simp-radio][data-on="false"]) {
+    display: none;
+  }
+  :global(body):has(.room) :global(button[data-simp-radio]) {
+    left: auto;
+    right: 14px;
+    top: 76px;
+    bottom: auto;
+    width: 40px;
+    min-height: 40px;
+    padding: 0;
+    justify-content: center;
   }
   .voiceSlot {
     min-height: 24px;
@@ -1090,6 +1129,97 @@
     padding: 4px 16px 10px;
     font-size: 13px;
     line-height: 1.4;
+  }
+}
+/* ── a phone on its side: the machine on the left, its keys in a column on the right ──
+   The stage is half as tall again as the screen, so it gets the upright phone's framing: the reels
+   in its top half, which is the part you see. */
+@media (max-height: 480px) and (min-aspect-ratio: 3/2) {
+  .room[data-mode="stage"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 46%);
+    grid-template-rows: minmax(100svh, auto) auto;
+  }
+  .room[data-mode="stage"] .stage {
+    inset: 0 auto auto 0;
+    width: min(54%, 100% - 320px);
+    height: 150svh;
+  }
+  .room[data-mode="stage"] .hud {
+    grid-area: 1 / 2;
+    align-self: end;
+    padding: 60px 10px 8px;
+    background: rgb(30 10 76 / 0.94);
+    min-height: 100svh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .room[data-mode="stage"] .credits {
+    grid-area: 2 / 1 / auto / -1;
+    position: relative;
+    z-index: 1;
+    background: var(--ink);
+  }
+  .room[data-mode="stage"] .hudRow {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: stretch;
+    gap: 8px;
+  }
+  .room[data-mode="stage"] .plaque {
+    justify-self: stretch;
+    grid-template-columns: 1fr 1fr;
+  }
+  .room[data-mode="stage"] .plaqueCell {
+    gap: 2px;
+    padding: 5px 12px 6px;
+  }
+  .room[data-mode="stage"] .balance {
+    font-size: 24px;
+  }
+  .room[data-mode="stage"] .thisSpin {
+    font-size: 16px;
+    line-height: 1.5;
+  }
+  .room[data-mode="stage"] .console {
+    justify-content: center;
+    gap: 8px;
+  }
+  .room[data-mode="stage"] .bet {
+    grid-template-columns: 36px minmax(52px, auto) 36px;
+    padding: 0 8px 3px;
+  }
+  .room[data-mode="stage"] .spin {
+    min-width: 0;
+    flex: 1;
+    max-width: 220px;
+  }
+  .room[data-mode="stage"] .side {
+    grid-column: auto;
+    justify-self: center;
+    justify-content: center;
+    gap: 3px;
+  }
+  .room[data-mode="stage"] .side :global(.btn) {
+    padding-inline: 3px;
+    font-size: 13px;
+  }
+  .room[data-mode="stage"] .side :global(.btn-icon) {
+    padding: 0;
+  }
+  .room[data-mode="stage"] .voiceSlot {
+    min-height: 20px;
+    margin-bottom: 6px;
+  }
+  .room[data-mode="stage"] .hudVoice {
+    font-size: 15px;
+  }
+  .room[data-mode="stage"] .hint {
+    margin-top: 6px;
+  }
+  /* the plaque shows the result, the bar above has the way back */
+  .room[data-mode="stage"] .hud > section[data-phone-off] {
+    display: none;
   }
 }
 /* touch: there's no space bar to mention, and the spin button explains itself */
