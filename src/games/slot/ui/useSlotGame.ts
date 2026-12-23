@@ -112,7 +112,8 @@ async function api<T>(url: string, init?: RequestInit): Promise<ApiResult<T>> {
       ...init,
       headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
     });
-    const data = await r.json().catch(() => ({}));
+    // an answer cut off half way is a lost answer (the catch below), never an empty "ok"
+    const data = r.ok ? await r.json() : await r.json().catch(() => ({}));
     if (r.ok) {
       const m = /^(\d+),(\d+)$/.exec(r.headers.get("x-spins-left") ?? "");
       return { ok: true, data: data as T, ...(m ? { left: { hour: Number(m[1]), day: Number(m[2]) } } : {}) };
