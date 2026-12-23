@@ -1,5 +1,6 @@
 import { decodeErrorResult, formatEther, isAddressEqual, isHex, parseEther, type Address, type Hex, type PublicClient } from "viem";
 import { simpDaoAbi } from "@/lib/abi/simpDao";
+import { clean } from "@/lib/text";
 import { guardAbi, moverAbi, safeAbi } from "./abi";
 import type { Call } from "./safe";
 
@@ -67,7 +68,7 @@ export function whyNot(e: unknown): string {
     try {
       const r = decodeErrorResult({ abi: ABI, data });
       if (WHY[r.errorName]) return WHY[r.errorName];
-      if ((r.errorName as string) === "Error") return SAFE[String(r.args?.[0])] ?? `The contract says: ${String(r.args?.[0]).slice(0, 160)}`;
+      if ((r.errorName as string) === "Error") return SAFE[String(r.args?.[0])] ?? `The contract says: ${clean(String(r.args?.[0])).slice(0, 160)}`;
     } catch {
       // an error of some other contract
     }
@@ -81,6 +82,11 @@ export function whyNot(e: unknown): string {
   return "Couldn't check this on Monad just now. Try again.";
 }
 
+const NO_PAYMENT = "The token refuses this payment. Is the amount more than the wallet holds?";
+const isPayment = (data: Hex) => data.startsWith("0xa9059cbb");
+/** some tokens answer "false" instead of failing when they don't pay */
+const saidNo = (data: Hex, answer: Hex | undefined) => isPayment(data) && !!answer && answer !== "0x" && BigInt(answer) !== 1n;
+
 export type Tx = { to: Address; data: Hex; value?: bigint };
 export type Checked = { ok: true; gas: bigint; fee: bigint } | { ok: false; why: string };
 
@@ -91,7 +97,8 @@ export type Checked = { ok: true; gas: bigint; fee: bigint } | { ok: false; why:
 export async function checkTx(client: PublicClient, from: Address, tx: Tx): Promise<Checked> {
   const value = tx.value ?? 0n;
   try {
-    await client.call({ account: from, to: tx.to, data: tx.data, value });
+    const { data } = await client.call({ account: from, to: tx.to, data: tx.data, value });
+    if (saidNo(tx.data, data)) return { ok: false, why: NO_PAYMENT };
     const [gas, price, balance] = await Promise.all([
       client.estimateGas({ account: from, to: tx.to, data: tx.data, value }),
       client.getGasPrice(),
@@ -128,15 +135,11 @@ export async function checkCalls(client: PublicClient, t: { treasury: Address; g
     for (const c of calls) {
       if (isAddressEqual(c.to, t.guard)) continue;
       const { data } = await client.call({ account: t.treasury, to: c.to, data: c.data, value: c.value });
-      if (c.data.startsWith("0xa9059cbb") && data && data !== "0x" && BigInt(data) !== 1n) {
-        return "The token refuses this payment. Is the amount more than the treasury holds?";
-      }
+      if (saidNo(c.data, data)) return NO_PAYMENT;
     }
   } catch (e) {
     const why = whyNot(e);
-    return why === "The contract would refuse this." && calls.some((c) => c.data.startsWith("0xa9059cbb"))
-      ? "The token refuses this payment. Is the amount more than the treasury holds?"
-      : why;
+    return why === "The contract would refuse this." && calls.some((c) => isPayment(c.data)) ? NO_PAYMENT : why;
   }
   return null;
 }

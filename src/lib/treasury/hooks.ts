@@ -11,6 +11,14 @@ import { readTreasury, type Launch, type TreasuryState } from "./state";
 import { safeTxHash, safeTxSigner, safeTypedData, type SafeTx, type Signed } from "./safe";
 import { fromWire, toWire, type PendingTx } from "./wire";
 
+/** the wallet has sent it, but nobody knows yet how it went: not a failure, and no reason to send it again */
+export class StillGoing extends Error {
+  name = "StillGoing";
+  constructor() {
+    super("It was sent, but this page hasn't seen it confirmed yet. Look at your wallet's activity before you try again.");
+  }
+}
+
 /** the public client for Monad, whatever network the wallet is on */
 export const useMonad = () => usePublicClient({ chainId: CHAIN_ID })!;
 
@@ -99,10 +107,26 @@ export function useSigner() {
     client,
     /** send a transaction with the gas limit that was checked, and wait until it is on the chain */
     async send(tx: Tx, gas: bigint, onHash?: (hash: Hex) => void): Promise<TransactionReceipt> {
+      if (!address) throw new Error("Connect a wallet first.");
       await onMonad();
-      const hash = await walletPrompt(() => sendTransaction({ chainId: CHAIN_ID, to: tx.to, data: tx.data, value: tx.value ?? 0n, gas }));
+      // the account is named, so a wallet that has moved on to another one can't send it from there
+      const hash = await walletPrompt(() => sendTransaction({ account: address, chainId: CHAIN_ID, to: tx.to, data: tx.data, value: tx.value ?? 0n, gas }));
       onHash?.(hash);
-      const receipt = await client.waitForTransactionReceipt({ hash, timeout: 120_000 });
+      let swapped = false;
+      const receipt = await client
+        .waitForTransactionReceipt({
+          hash,
+          timeout: 120_000,
+          onReplaced: (r) => {
+            // "repriced" is the same transaction with another fee; anything else means it never ran
+            if (r.reason === "repriced") onHash?.(r.transaction.hash);
+            else swapped = true;
+          },
+        })
+        .catch(() => {
+          throw new StillGoing();
+        });
+      if (swapped) throw new Error("Your wallet cancelled it or sent something else in its place, so this was not done.");
       if (receipt.status !== "success") throw new Error("Monad refused the transaction, so nothing moved.");
       return receipt;
     },
@@ -110,7 +134,7 @@ export function useSigner() {
     async signTreasuryTx(l: Launch, tx: SafeTx): Promise<void> {
       if (!address) throw new Error("Connect a wallet first.");
       await onMonad();
-      const signature = await walletPrompt(() => signTypedData(safeTypedData(l.treasury, tx)));
+      const signature = await walletPrompt(() => signTypedData({ account: address, ...safeTypedData(l.treasury, tx) }));
       const signer = await safeTxSigner(l.treasury, tx, signature).catch(() => null);
       if (!signer || !isAddressEqual(signer, address)) {
         throw new Error("This wallet's signature can't be used by the treasury. It needs a normal wallet with its own key.");
@@ -119,7 +143,8 @@ export function useSigner() {
       await qc.invalidateQueries({ queryKey: ["treasuryTxs", l.launcher] });
     },
     async signText(message: string): Promise<Hex> {
-      return walletPrompt(() => signMessage({ message }));
+      if (!address) throw new Error("Connect a wallet first.");
+      return walletPrompt(() => signMessage({ account: address, message }));
     },
     /** read everything again after something changed */
     refresh: () =>

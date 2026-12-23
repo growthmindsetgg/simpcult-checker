@@ -1,7 +1,7 @@
 import { isAddress, isAddressEqual, zeroAddress, type Address, type Hex } from "viem";
 import { NFT_ADDRESS } from "@/lib/config";
 import { guardAbi, launcherAbi, nftAbi, safeAbi } from "./abi";
-import { launcherAddress } from "./launcher";
+import { launchOf } from "./launcher";
 import { GUARD_SLOT } from "./safe";
 import { addressIn, type Client, type Launch } from "./state";
 
@@ -10,8 +10,8 @@ export { readTreasury, type Launch, type TreasuryState } from "./state";
 /**
  * Read a launcher and prove it is ours. Its address comes from its code and settings, so when the
  * address worked out from the settings it reports is its own address, the code there is exactly the
- * audited code, and everything it reports (treasury, agent, DAO, mover) is what that code created.
- * Null when it isn't.
+ * audited code. What that code created (treasury, agent, DAO, mover) is worked out here too, not
+ * taken from the answer. Null when it isn't ours.
  */
 export async function readLaunch(client: Client, launcher: Address): Promise<Launch | null> {
   const get = <F extends (typeof launcherAbi)[number]["name"]>(functionName: F) => ({ address: launcher, abi: launcherAbi, functionName }) as const;
@@ -26,10 +26,6 @@ export async function readLaunch(client: Client, launcher: Address): Promise<Lau
       get("nft"),
       get("keep"),
       get("salt"),
-      get("treasury"),
-      get("guard"),
-      get("dao"),
-      get("mover"),
     ],
   });
   const failed = r.find((x) => x.status !== "success");
@@ -37,12 +33,9 @@ export async function readLaunch(client: Client, launcher: Address): Promise<Lau
     if (notOurs(failed.error)) return null;
     throw failed.error;
   }
-  const [mainWallet, secondKey, backupKey, nft, keep, salt, treasury, guard, dao, mover] = r.map((x) => x.result) as [
-    Address, Address, Address, Address, bigint, Hex, Address, Address, Address, Address,
-  ];
-  const settings = { mainWallet, secondKey, backupKey, nft, keep, salt };
-  if (!isAddressEqual(launcherAddress(settings), launcher) || !isAddressEqual(nft, NFT_ADDRESS)) return null;
-  return { launcher, settings, treasury, guard, dao, mover };
+  const [mainWallet, secondKey, backupKey, nft, keep, salt] = r.map((x) => x.result) as [Address, Address, Address, Address, bigint, Hex];
+  const launch = launchOf({ mainWallet, secondKey, backupKey, nft, keep, salt });
+  return isAddressEqual(launch.launcher, launcher) && isAddressEqual(nft, NFT_ADDRESS) ? launch : null;
 }
 
 /** "not one of ours" and "the chain didn't answer" must not look the same */

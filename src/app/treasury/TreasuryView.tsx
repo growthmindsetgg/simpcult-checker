@@ -11,11 +11,11 @@ import { Confirm, type Ask } from "@/components/treasury/Confirm";
 import { WaitingList } from "@/components/treasury/Waiting";
 import { WalletButton } from "@/components/wallet/WalletButton";
 import { NFT_ADDRESS } from "@/lib/config";
-import { STATE, useProposals, type Proposal } from "@/lib/dao";
-import { actionCall, addSigner, carryOut, changeMainWallet, KIND, parseAddress, removeSigner, replaceSigner, testCall } from "@/lib/treasury/actions";
+import { usePassed, type Proposal } from "@/lib/dao";
+import { actionCall, addSigner, carryOut, changeMainWallet, KIND, marks, parseAddress, removeSigner, replaceSigner, testCall } from "@/lib/treasury/actions";
 import { mon } from "@/lib/treasury/check";
 import { useBalances, useNfts } from "@/lib/treasury/holdings";
-import { nextNonce, signersOf, useMonad, useTreasury, useWaiting } from "@/lib/treasury/hooks";
+import { nextNonce, signersOf, useMonad, useTreasury, useWaiting, type Waiting } from "@/lib/treasury/hooks";
 import { toSafeTx, type Call } from "@/lib/treasury/safe";
 import type { Launch, TreasuryState } from "@/lib/treasury/state";
 import type { Token } from "@/lib/treasury/tokens";
@@ -41,7 +41,7 @@ function Loaded({ launch, state, official }: { launch: Launch; state: TreasurySt
     <div className="mt-10 space-y-12">
       {!official && (
         <Note>
-          This treasury isn&apos;t the official one until it owns the Simp Cult NFT contract. Don&apos;t send anything to it unless you are one of the people setting it up.
+          This treasury isn&apos;t the official one until it owns the Simp Cult NFT contract. Don&apos;t send anything to it.
         </Note>
       )}
       {!state.agentOn && <Note tone="bad">The agent is off, so two signatures without the main wallet would be enough. This can&apos;t be turned back on.</Note>}
@@ -51,9 +51,9 @@ function Loaded({ launch, state, official }: { launch: Launch; state: TreasurySt
         <h2 id="waiting" className="t-h2 text-[24px]">Waiting for signatures</h2>
         <div className="mt-4"><WaitingList launch={launch} state={state} empty="Nothing is waiting." /></div>
       </section>
-      {isSigner && sign ? (
+      {isSigner && sign && waiting ? (
         <>
-          <Passed launch={launch} state={state} sign={sign} />
+          <Passed launch={launch} state={state} waiting={waiting} sign={sign} />
           <Pay launch={launch} sign={sign} />
           <SignerChanges launch={launch} state={state} sign={sign} />
         </>
@@ -136,10 +136,11 @@ function Rules({ launch, state }: { launch: Launch; state: TreasuryState }) {
   );
 }
 
-function Passed({ launch, state, sign }: { launch: Launch; state: TreasuryState; sign: Sign }) {
-  const { data } = useProposals(launch.dao);
-  const list = (data?.list ?? []).filter((p) => p.state === STATE.passed);
-  if (!list.length) return null;
+function Passed({ launch, state, waiting, sign }: { launch: Launch; state: TreasuryState; waiting: Waiting[]; sign: Sign }) {
+  const { data: list } = usePassed(launch.dao);
+  if (!list?.length) return null;
+  // a vote somebody has signed for already: a second transaction for it could never run
+  const begun = new Set(waiting.filter((w) => w.tx.nonce >= state.nonce).flatMap((w) => marks(w.tx, launch.dao).ids.map(Number)));
   const carry = (p: Proposal) => sign(`Carry out vote #${p.id}`, carryOut(launch.dao, BigInt(p.id), actionCall(p.action, launch.treasury)));
   return (
     <section aria-labelledby="passed">
@@ -149,7 +150,11 @@ function Passed({ launch, state, sign }: { launch: Launch; state: TreasuryState;
         {list.map((p) => (
           <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--r-lg)] border border-line p-4">
             <Link className="link min-w-0 [overflow-wrap:anywhere]" href={`/dao/${p.id}`}>#{p.id} {p.title}</Link>
-            <button type="button" className="btn btn-primary btn-sm" disabled={!state.ownsNft} onClick={() => carry(p)}>Check and sign</button>
+            {begun.has(p.id) ? (
+              <span className="text-[13.5px] text-mute">Waiting for signatures above</span>
+            ) : (
+              <button type="button" className="btn btn-primary btn-sm" disabled={!state.ownsNft} onClick={() => carry(p)}>Check and sign</button>
+            )}
           </li>
         ))}
       </ul>

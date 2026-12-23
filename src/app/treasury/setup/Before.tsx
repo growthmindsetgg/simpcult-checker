@@ -91,7 +91,10 @@ export function Keys({ main, saved, save }: { main: Address; saved: Saved; save:
           </a>
         </p>
       </div>
-      <p className="text-[13px] text-mute">Send the link only to yourself. The site never sees a key or a secret phrase.</p>
+      <p className="text-[13px] text-mute">
+        Send the link only to yourself. The site never sees a key or a secret phrase. If something goes wrong with it,{" "}
+        <button type="button" className="link tap" onClick={() => save({ code: random(16).slice(2) })}>make a new link</button> and sign again with that one.
+      </p>
 
       <div aria-live="polite" className="space-y-4">
         {error && <Note tone="bad">{humanError(error)}</Note>}

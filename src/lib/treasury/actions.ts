@@ -18,7 +18,8 @@ import { simpDaoAbi } from "@/lib/abi/simpDao";
 import { guardAbi, multiSendAbi, nftAbi, safeAbi, tokenAbi } from "./abi";
 import { MULTISEND_CALL_ONLY, type Call, type SafeTx } from "./safe";
 import { NFT_ADDRESS } from "@/lib/config";
-import { TOKENS, type Token } from "./tokens";
+import { clean } from "@/lib/text";
+import { listed, type Token } from "./tokens";
 
 // ---------------------------------------------------------------- making calls
 
@@ -169,7 +170,8 @@ export function parseAddress(text: string): Address | null {
 /** where every NFT's details are read from: the token number is glued on the end, so it ends in "/" */
 export function parseArtwork(text: string): string | null {
   const t = text.trim();
-  return /^(ipfs|https):\/\/[^\s"'<>\\]+\/$/.test(t) && new TextEncoder().encode(t).length <= 200 ? t : null;
+  // plain characters only: letters that look like others would lead somewhere else
+  return /^(ipfs|https):\/\/[^\s"'<>\\]+\/$/.test(t) && /^[!-~]{1,200}$/.test(t) ? t : null;
 }
 
 // ---------------------------------------------------------------- saying what a transaction does
@@ -274,15 +276,16 @@ function describeCall(call: Call, c: Context): Line {
     return unknown;
   }
 
-  const token = [...(c.tokens ?? []), ...TOKENS].find((t) => same(t.address, call.to));
+  const known = listed(call.to);
+  const token = known ?? c.tokens?.find((t) => same(t.address, call.to));
   const isNft = same(call.to, c.nft);
   switch (f.functionName) {
     case "transfer":
-      return isNft || same(call.to, c.treasury)
-        ? unknown
-        : token
-          ? plain(`Send ${formatUnits(f.args[1], token.decimals)} ${token.symbol} to ${f.args[0]}. Token contract: ${token.address}.`)
-          : warn(`Send ${f.args[1]} of the smallest units of an unlisted token (${call.to}) to ${f.args[0]}.`);
+      if (isNft || same(call.to, c.treasury)) return unknown;
+      if (!token) return warn(`Send ${f.args[1]} of the smallest units of an unlisted token (${call.to}) to ${f.args[0]}.`);
+      return known
+        ? plain(`Send ${formatUnits(f.args[1], token.decimals)} ${token.symbol} to ${f.args[0]}. Token contract: ${token.address}.`)
+        : warn(`Send ${formatUnits(f.args[1], token.decimals)} “${clean(token.symbol)}” to ${f.args[0]}. This token is not on this site's list and the name is its own claim, so check its contract: ${token.address}.`);
     case "transferFrom":
     case "safeTransferFrom":
       if (!same(f.args[0], c.treasury)) return unknown;
@@ -293,7 +296,10 @@ function describeCall(call: Call, c: Context): Line {
       }
       return unknown;
     case "setBaseURI":
-      return isNft ? warn(`Change the picture and details of every Simp Cult NFT. They will be read from ${f.args[0]}`) : unknown;
+      if (!isNft) return unknown;
+      return parseArtwork(f.args[0]) === f.args[0]
+        ? warn(`Change the picture and details of every Simp Cult NFT. They will be read from ${f.args[0]}`)
+        : danger(`Breaks the picture and details of every Simp Cult NFT: this is not a usable address for them: ${clean(f.args[0]).slice(0, 300) || "(empty)"}`);
     case "lockURI":
       return danger("Freezes the NFT pictures and details FOREVER. They can never be changed again.");
     case "transferOwnership":
@@ -333,6 +339,51 @@ function describeCall(call: Call, c: Context): Line {
       return danger("Changes how the treasury answers other contracts. The agent will refuse this.");
   }
   return unknown;
+}
+
+type Bytes = Pick<SafeTx, "to" | "value" | "data" | "operation">;
+
+/** the votes a transaction marks as carried out, and everything else it does */
+export function marks(tx: Bytes, dao: Address | undefined): { ids: bigint[]; rest: Call[] } {
+  const ids: bigint[] = [];
+  const rest: Call[] = [];
+  for (const x of (tx.operation ? splitBatch(tx.data) : [tx]) ?? []) {
+    try {
+      if (!same(x.to, dao)) throw 0;
+      const f = decodeFunctionData({ abi: simpDaoAbi, data: x.data });
+      if (f.functionName !== "markExecuted") throw 0;
+      ids.push(f.args[0]);
+    } catch {
+      rest.push({ to: x.to, value: x.value, data: x.data });
+    }
+  }
+  return { ids, rest };
+}
+
+/**
+ * Does a transaction that marks votes as carried out do what those votes decided, all of it and nothing
+ * more? `decided` holds what the chain says each marked vote decided, in the order marks() gives them.
+ */
+export function compareVotes(tx: Bytes, c: Context, decided: (DaoAction | null)[]): Line[] {
+  const { ids, rest } = marks(tx, c.dao);
+  const danger = (text: string): Line => ({ tone: "danger", text });
+  if (!ids.length) return [];
+  const unread = ids.filter((_, i) => !decided[i]);
+  if (unread.length) return [danger(`Couldn't read what vote #${unread.join(", #")} decided, so nobody can say if this fits it. Reload the page before you sign.`)];
+
+  const left = [...rest];
+  const lines: Line[] = [];
+  ids.forEach((id, i) => {
+    const must = actionCall(decided[i]!, c.treasury);
+    if (!must) return;
+    const at = left.findIndex((x) => same(x.to, must.to) && x.value === must.value && same(x.data, must.data));
+    if (at < 0) lines.push(danger(`Leaves out what vote #${id} decided: ${describeCall(must, c).text}`));
+    else left.splice(at, 1);
+  });
+  for (const x of left) lines.push(danger(`No vote named here decided this: ${describeCall(x, c).text}`));
+  if (lines.length) return lines;
+  const votes = ids.length === 1 ? `vote #${ids[0]}` : `votes #${ids.join(", #")}`;
+  return [{ tone: "plain", text: rest.length ? `The rest is exactly what ${votes} decided.` : `Nothing has to be sent for ${votes}.` }];
 }
 
 /** the strongest warning in a list */

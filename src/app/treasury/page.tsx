@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { isAddress } from "viem";
+import { isAddress, isAddressEqual } from "viem";
 import { Note } from "@/components/treasury/Bits";
 import { PageHeader } from "@/components/PageHeader";
 import { currentLaunch, provedLaunch } from "@/lib/server/treasury";
@@ -22,7 +22,7 @@ export default async function TreasuryPage({ searchParams }: { searchParams: Pro
     <section className="page max-w-4xl">
       <PageHeader title="Treasury" lead="Simp Cult’s funds, NFTs and the NFT contract sit in one wallet. Nothing leaves it unless the main wallet and a second key both sign." />
       {launch ? (
-        <TreasuryView launch={launch} official={official?.launcher === launch.launcher} />
+        <TreasuryView launch={launch} official={!!official && isAddressEqual(official.launcher, launch.launcher)} />
       ) : (
         <div className="mt-10">
           <Note tone={failed ? "bad" : "warn"}>

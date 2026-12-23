@@ -135,3 +135,6 @@ const ROWS: [Address, string, number][] = [
 ];
 
 export const TOKENS: Token[] = ROWS.map(([address, symbol, decimals]) => ({ address, symbol, decimals }));
+
+/** the token at an address when it is one of these; any other token's name is only its own claim */
+export const listed = (address: Address) => TOKENS.find((t) => t.address.toLowerCase() === address.toLowerCase());

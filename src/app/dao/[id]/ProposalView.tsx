@@ -13,6 +13,7 @@ import { toast } from "@/components/Toast";
 import { explorerAddress, explorerTx, short } from "@/lib/config";
 import { fmtDate, RULES, STATE, timeLeft, useDaoTx, useMyVote, useProposal, useVoters, whyDefeated, type Proposal } from "@/lib/dao";
 import { KIND } from "@/lib/treasury/actions";
+import { StillGoing } from "@/lib/treasury/hooks";
 import { useMounted } from "@/lib/useMounted";
 import { humanError } from "@/lib/useSession";
 
@@ -154,7 +155,8 @@ function VotePanel({ dao, p, pending, setPending }: { dao: Address; p: Proposal;
     } catch (e) {
       const why = humanError(e);
       setErr(why);
-      toast.bad(failed, why);
+      if (e instanceof StillGoing) toast.info("Not confirmed yet", why);
+      else toast.bad(failed, why);
     } finally {
       setPending(null);
       setCanceling(false);

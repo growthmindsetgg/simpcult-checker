@@ -1,16 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getAddress, isAddressEqual, type Address, type Hex, type TransactionReceipt } from "viem";
 import { Icon } from "@/components/Icon";
 import { ModalShell } from "@/components/motion";
 import { toast } from "@/components/Toast";
 import { explorerTx, NFT_ADDRESS } from "@/lib/config";
+import { useVoteLines } from "@/lib/dao";
 import { splitBatch, describe, worst, type Line } from "@/lib/treasury/actions";
 import { checkCalls, checkTx, mon, type Tx } from "@/lib/treasury/check";
 import type { Launch, TreasuryState } from "@/lib/treasury/state";
-import { useSigner } from "@/lib/treasury/hooks";
+import { StillGoing, useSigner } from "@/lib/treasury/hooks";
 import { safeTxHash, type SafeTx } from "@/lib/treasury/safe";
 import type { Token } from "@/lib/treasury/tokens";
 import { humanError } from "@/lib/useSession";
@@ -51,6 +52,20 @@ export function Confirm({ ask, onClose }: { ask: Ask | null; onClose: () => void
   );
 }
 
+/** closes the window, unless this one is gone already and another has taken its place */
+function useCloseMine(onClose: () => void) {
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  return () => {
+    if (here.current) onClose();
+  };
+}
+
 function Row({ name, children }: { name: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-t border-line py-2.5 text-[14px]">
@@ -62,6 +77,7 @@ function Row({ name, children }: { name: string; children: React.ReactNode }) {
 
 function Send({ ask, onClose }: { ask: Extract<Ask, { kind: "send" }>; onClose: () => void }) {
   const { address, client, send, refresh } = useSigner();
+  const close = useCloseMine(onClose);
   const [stage, setStage] = useState<"idle" | "wallet" | "mining">("idle");
   const [hash, setHash] = useState<Hex | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -89,10 +105,11 @@ function Send({ ask, onClose }: { ask: Extract<Ask, { kind: "send" }>; onClose: 
       toast.ok(ask.done ?? "Done", "It is on Monad now.");
       await ask.onDone?.(receipt);
       await refresh();
-      onClose();
+      close();
     } catch (e) {
       setErr(humanError(e));
-      setStage("idle");
+      // still on its way: the button stays off, so nobody sends it twice
+      if (!(e instanceof StillGoing)) setStage("idle");
       void refresh();
     }
   }
@@ -126,7 +143,7 @@ function Send({ ask, onClose }: { ask: Extract<Ask, { kind: "send" }>; onClose: 
         ) : (
           <Note tone="bad">{check.why}</Note>
         )}
-        {err && <div className="mt-2"><Note tone="bad">{err}</Note></div>}
+        {err && <div className="mt-2"><Note tone={stage === "mining" ? "warn" : "bad"}>{err}</Note></div>}
       </div>
       <div className="mt-5 flex gap-3">
         <button type="button" className="btn btn-primary flex-1" disabled={wrong || !check?.ok || stage !== "idle" || (isFetching && !check)} onClick={go}>
@@ -142,11 +159,14 @@ function Send({ ask, onClose }: { ask: Extract<Ask, { kind: "send" }>; onClose: 
 function Sign({ ask, onClose }: { ask: Extract<Ask, { kind: "sign" }>; onClose: () => void }) {
   const { launch, state, tx } = ask;
   const { address, client, signTreasuryTx } = useSigner();
+  const close = useCloseMine(onClose);
   const [busy, setBusy] = useState(false);
   const [sure, setSure] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const hash = safeTxHash(launch.treasury, tx);
-  const lines = describe(tx, { ...launch, nft: NFT_ADDRESS, mainWallet: state.mainWallet, tokens: ask.tokens });
+  const about = { ...launch, nft: NFT_ADDRESS, mainWallet: state.mainWallet, tokens: ask.tokens };
+  const votes = useVoteLines(tx, about);
+  const lines = [...describe(tx, about), ...votes.lines];
   const bad = worst(lines) === "danger";
   const isSigner = !!address && state.owners.some((o) => isAddressEqual(o, address));
   // later ones may rest on the ones before them, so only the next one has to work already
@@ -168,7 +188,7 @@ function Sign({ ask, onClose }: { ask: Extract<Ask, { kind: "sign" }>; onClose: 
       await signTreasuryTx(launch, tx);
       toast.ok("Signed", "Nothing moves until the other signature is there too and someone sends it.");
       await ask.onDone?.();
-      onClose();
+      close();
     } catch (e) {
       setErr(humanError(e));
       setBusy(false);
@@ -190,8 +210,8 @@ function Sign({ ask, onClose }: { ask: Extract<Ask, { kind: "sign" }>; onClose: 
       <div className="mt-3 min-h-6" aria-live="polite">
         {!isSigner ? (
           <Note>Switch to one of the treasury&apos;s signers in your wallet app.</Note>
-        ) : why === undefined ? (
-          <p className="text-[14px] text-mute">Trying it on the live chain first…</p>
+        ) : why === undefined || votes.checking ? (
+          <p className="text-[14px] text-mute">{votes.checking ? "Comparing it with the vote…" : "Trying it on the live chain first…"}</p>
         ) : why === null ? (
           <Note tone="ok">Tried on the live chain just now: it would work.</Note>
         ) : (
@@ -206,7 +226,7 @@ function Sign({ ask, onClose }: { ask: Extract<Ask, { kind: "sign" }>; onClose: 
         </label>
       )}
       <div className="mt-5 flex gap-3">
-        <button type="button" className="btn btn-primary flex-1" disabled={busy || !isSigner || why === undefined || (next && why !== null) || (bad && !sure)} onClick={go}>
+        <button type="button" className="btn btn-primary flex-1" disabled={busy || !isSigner || why === undefined || votes.checking || (next && why !== null) || (bad && !sure)} onClick={go}>
           {busy && <Icon name="spinner" className="h-4 w-4 animate-spin" />}
           {busy ? "Sign in your wallet" : "Sign"}
         </button>

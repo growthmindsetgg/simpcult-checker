@@ -1,15 +1,17 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { encodeFunctionData, getAddress, isAddressEqual, type Address, type ContractFunctionArgs, type Hex, type TransactionReceipt } from "viem";
+import { encodeFunctionData, getAddress, isAddressEqual, type Address, type ContractFunctionArgs, type Hex, type PublicClient, type TransactionReceipt } from "viem";
 import { useAccount } from "wagmi";
 import { simpDaoAbi } from "@/lib/abi/simpDao";
 import { NFT_ADDRESS, short } from "@/lib/config";
 import { nftAbi } from "@/lib/treasury/abi";
-import { KIND, type DaoAction } from "@/lib/treasury/actions";
+import { cleanText } from "@/lib/text";
+import { compareVotes, KIND, marks, type Context, type DaoAction, type Line } from "@/lib/treasury/actions";
 import { checkTx } from "@/lib/treasury/check";
 import { useMonad, useSigner } from "@/lib/treasury/hooks";
-import type { Token } from "@/lib/treasury/tokens";
+import type { SafeTx } from "@/lib/treasury/safe";
+import { listed, type Token } from "@/lib/treasury/tokens";
 
 /** the contract's fixed rules (contracts/src/SimpDAO.sol), for the text on the pages */
 export const RULES = { quorum: 11, votingDays: 3, carryOutDays: 30, title: 120, description: 4000 } as const;
@@ -53,13 +55,19 @@ const fromChain = (id: number, p: Raw, state: number): Proposal => ({
   againstVotes: p.againstVotes,
   executedAt: Number(p.executedAt),
   action: p.action,
-  title: p.title,
-  description: p.description,
+  title: cleanText(p.title).replace(/\s+/g, " ").trim() || "Untitled",
+  description: cleanText(p.description),
   state,
 });
 
 /** proposals read in one call; ten of the longest possible ones still fit in it easily */
 const PAGE = 10;
+
+/** the ten proposals up to number `from`, newest first */
+async function readPage(client: PublicClient, dao: Address, from: number): Promise<Proposal[]> {
+  const [list, states] = await client.readContract({ address: dao, abi: simpDaoAbi, functionName: "getProposals", args: [BigInt(from), BigInt(PAGE)] });
+  return list.map((p, i) => fromChain(from - i, p, states[i]));
+}
 
 /** the newest proposals first, at most `limit` of them, and how many there are in all */
 export function useProposals(dao: Address | null, limit = 30) {
@@ -70,19 +78,63 @@ export function useProposals(dao: Address | null, limit = 30) {
     refetchInterval: 20_000,
     placeholderData: (before) => before,
     queryFn: async () => {
-      const at = { address: dao!, abi: simpDaoAbi } as const;
-      const total = Number(await client.readContract({ ...at, functionName: "proposalCount" }));
+      const total = Number(await client.readContract({ address: dao!, abi: simpDaoAbi, functionName: "proposalCount" }));
       const starts: number[] = [];
       for (let from = total; from > 0 && total - from < limit; from -= PAGE) starts.push(from);
-      const pages = await Promise.all(
-        starts.map(async (from) => {
-          const [list, states] = await client.readContract({ ...at, functionName: "getProposals", args: [BigInt(from), BigInt(PAGE)] });
-          return list.map((p, i) => fromChain(from - i, p, states[i]));
-        }),
-      );
+      const pages = await Promise.all(starts.map((from) => readPage(client, dao!, from)));
       return { total, list: pages.flat() };
     },
   });
+}
+
+/** every vote that passed and can still be carried out, however many proposals came after it */
+export function usePassed(dao: Address) {
+  const client = useMonad();
+  return useQuery({
+    queryKey: ["dao", dao, "passed"],
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      const [total, { timestamp }] = await Promise.all([
+        client.readContract({ address: dao, abi: simpDaoAbi, functionName: "proposalCount" }),
+        client.getBlock(),
+      ]);
+      const tooOld = Number(timestamp) - RULES.carryOutDays * 86_400;
+      const passed: Proposal[] = [];
+      for (let from = Number(total); from > 0; from -= 4 * PAGE) {
+        const starts = [0, 1, 2, 3].map((k) => from - k * PAGE).filter((n) => n > 0);
+        const list = (await Promise.all(starts.map((n) => readPage(client, dao, n)))).flat();
+        passed.push(...list.filter((p) => p.state === STATE.passed));
+        // all votes run equally long, so everything before this one ended even earlier
+        if (list[list.length - 1].end < tooOld) break;
+      }
+      return passed;
+    },
+  });
+}
+
+/**
+ * For a treasury transaction that marks votes as carried out: is it what those votes decided, all of it
+ * and nothing more? No lines for any other transaction.
+ */
+export function useVoteLines(tx: SafeTx, c: Context): { lines: Line[]; checking: boolean } {
+  const client = useMonad();
+  const { ids } = marks(tx, c.dao);
+  const { data, error } = useQuery({
+    queryKey: ["dao", c.dao, "decided", ids.join()],
+    enabled: ids.length > 0,
+    // what a proposal decides can never change
+    staleTime: Infinity,
+    refetchInterval: (q) => (q.state.status === "error" ? 10_000 : false),
+    queryFn: () =>
+      Promise.all(
+        ids.map(async (id) => {
+          const [p] = await client.readContract({ address: c.dao!, abi: simpDaoAbi, functionName: "getProposal", args: [id] });
+          return p.action as DaoAction;
+        }),
+      ),
+  });
+  if (!ids.length) return { lines: [], checking: false };
+  return { lines: data || error ? compareVotes(tx, c, data ?? []) : [], checking: !data && !error };
 }
 
 export function useProposal(dao: Address | null, id: number) {
@@ -222,7 +274,10 @@ export function useDaoTx(dao: Address) {
 export function actionLine(a: DaoAction, token?: Token | null, amount?: string): string {
   const to = short(a.to);
   if (a.kind === KIND.mon) return `Send ${amount} MON to ${to}`;
-  if (a.kind === KIND.token) return token ? `Send ${amount} ${token.symbol} to ${to}` : `Send a token to ${to}`;
+  if (a.kind === KIND.token) {
+    if (!token) return `Send a token to ${to}`;
+    return listed(a.target) ? `Send ${amount} ${token.symbol} to ${to}` : `Send ${amount} “${token.symbol}” (a token that is not on our list) to ${to}`;
+  }
   if (a.kind === KIND.nft) return `Send ${isAddressEqual(a.target, NFT_ADDRESS) ? "Simp Cult" : "NFT"} #${a.amount} to ${to}`;
   if (a.kind === KIND.artwork) return "Change the images of all NFTs";
   return "A decision only, nothing moves";

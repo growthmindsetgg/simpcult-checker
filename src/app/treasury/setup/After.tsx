@@ -128,7 +128,7 @@ export function Funds({ launch, main, ask, done }: { launch: Launch; main: Addre
   const { data, error } = useBalances(main, extra);
   const { data: there } = useBalances(launch.treasury, extra);
   const keep = parseAmount(leave, 18);
-  const tooLittle = keep === null || keep < RESERVE + parseEther("0.5");
+  const tooLittle = keep === null || keep < RESERVE + parseEther("1");
   const amount = data && keep !== null ? data.mon - keep : 0n;
   const token = parseAddress(text);
   const send = (what: string, tx: ReturnType<typeof sendMon>, toName: string, line: string) =>
@@ -158,7 +158,7 @@ export function Funds({ launch, main, ask, done }: { launch: Launch; main: Addre
           <input className="input mt-1.5 max-w-40" inputMode="decimal" value={leave} onChange={(e) => setLeave(e.target.value)} aria-invalid={tooLittle} />
         </label>
         <p className={`mt-1.5 text-[13px] ${tooLittle ? "text-bad" : "text-mute"}`}>
-          Monad wants 10 MON to stay in a wallet, and the next steps cost a little. {tooLittle && "Leave at least 10.5."}
+          Monad wants 10 MON to stay in a wallet, and the next steps cost a little. {tooLittle && "Leave at least 11."}
         </p>
         <button
           type="button"

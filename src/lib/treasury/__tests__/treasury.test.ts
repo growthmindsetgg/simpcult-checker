@@ -3,8 +3,9 @@ import { test } from "node:test";
 import { encodeFunctionData, encodePacked, getAddress, parseAbi, parseEther, size, slice, zeroAddress, zeroHash, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { multiSendAbi } from "../abi";
-import { addSigner, carryOut, changeMainWallet, coSigners, describe, parseAddress, parseAmount, parseArtwork, removeSigner, replaceSigner, sendMon, sendNft, sendToken, setArtwork, splitBatch, testCall, worst } from "../actions";
-import { launchTx, launcherAddress, readLaunchTx } from "../launcher";
+import { actionCall, addSigner, carryOut, changeMainWallet, compareVotes, coSigners, describe, KIND, marks, NO_ACTION, parseAddress, parseAmount, parseArtwork, removeSigner, replaceSigner, sendMon, sendNft, sendToken, setArtwork, splitBatch, testCall, worst, type DaoAction } from "../actions";
+import { checkCalls, checkTx } from "../check";
+import { launchOf, launchTx, launcherAddress, readLaunchTx } from "../launcher";
 import { MULTISEND_CALL_ONLY, canonical, packSignatures, safeTxHash, safeTxSigner, safeTypedData, toSafeTx, type Call } from "../safe";
 import { TOKENS } from "../tokens";
 import { fromWire, keyMessage, provesKey, toWire } from "../wire";
@@ -31,6 +32,23 @@ test("the launch transaction reads back as the settings it was made from, and no
   const other = `${tx.data.slice(0, 200)}${tx.data[200] === "0" ? "1" : "0"}${tx.data.slice(201)}` as Hex;
   assert.equal(readLaunchTx({ to: tx.to, input: other }), null, "one changed digit of the code");
   assert.notEqual(launcherAddress(settings), launcherAddress({ ...settings, secondKey: backup.address }));
+});
+
+test("every address of a treasury follows from its settings", () => {
+  // read off the chain in a rehearsal, where the real launcher made them
+  const l = launchOf({
+    mainWallet: "0xE9981d603496830249c05611e45dF3A207449a22",
+    secondKey: "0xc70ee04ae6c02265fFD9E01bC84417860C1EDcDa",
+    backupKey: "0x8A4af01e22b112CAAEB3dfDCfF095b27F9AB83AA",
+    nft,
+    keep: 50n,
+    salt: "0x3253d883e683e83aa7527053c43f8b230fb97ca17563720df26beede1d3376b7",
+  });
+  assert.equal(l.launcher, "0x207481a94f3667356Eee8B194dee40828A6C9E68");
+  assert.equal(l.treasury, "0x80a78F916204Cf1B03C9b78fD3BC790B6ccB877c");
+  assert.equal(l.guard, "0x93E96D41D46D8fb72D97322f4193a82b72987212");
+  assert.equal(l.dao, "0x038E3a7fDF5a74b038AA0CC88FA23aed2D4B003F");
+  assert.equal(l.mover, "0xD4fb88c3efAe452eBb2709d60bD1dbDF77D656b0");
 });
 
 test("a signature is good for one transaction of one treasury only", async () => {
@@ -154,6 +172,63 @@ test("everything that could give the treasury away is a danger", () => {
   assert.equal(worst(describe({ to: MULTISEND_CALL_ONLY, value: 0n, data: "0x1234", operation: 1 }, ctx)), "danger");
   // the DAO's and the agent's calls only count at the DAO's and the agent's address
   assert.equal(worst(say({ ...carryOut(a(5), 1n, null)[0] })), "danger");
+});
+
+test("a transaction that marks a vote is held against what that vote decided", () => {
+  const pay: DaoAction = { ...NO_ACTION, kind: KIND.mon, to: a(5), amount: parseEther("2") };
+  const must = actionCall(pay, treasury)!;
+  const mark = carryOut(dao, 5n, null)[0];
+  const compare = (calls: Call[], ...decided: (DaoAction | null)[]) => compareVotes(toSafeTx(calls, 0n), ctx, decided);
+  const tones = (calls: Call[], ...decided: (DaoAction | null)[]) => compare(calls, ...decided).map((l) => l.tone);
+
+  assert.deepEqual(marks(toSafeTx([mark, must], 0n), dao), { ids: [5n], rest: [must] });
+  assert.deepEqual(marks(toSafeTx([mark], 0n), a(1)).ids, [], "another contract's marks are not votes here");
+
+  assert.deepEqual(compare([must], pay), [], "nothing to compare without a vote");
+  assert.deepEqual(tones(carryOut(dao, 5n, must), pay), ["plain"]);
+  assert.deepEqual(tones([mark], NO_ACTION), ["plain"], "a decision has nothing to send");
+
+  assert.deepEqual(tones([mark], pay), ["danger"], "marked, but not paid");
+  assert.match(compare([mark], pay)[0].text, /Leaves out what vote #5 decided: Send 2 MON/);
+  assert.deepEqual(tones([mark, sendMon(a(6), pay.amount)], pay), ["danger", "danger"], "paid to someone else");
+  assert.deepEqual(tones([mark, sendMon(a(5), pay.amount + 1n)], pay), ["danger", "danger"], "another amount");
+  assert.deepEqual(tones([mark, must, must], pay), ["danger"], "paid twice");
+  assert.deepEqual(tones([mark, must, sendNft(nft, treasury, a(5), 7n)], pay), ["danger"], "something slipped in");
+  assert.deepEqual(tones([mark, must], NO_ACTION), ["danger"], "a decision only, with a payment next to it");
+  assert.deepEqual(tones([mark, must], null), ["danger"], "nobody could read the vote");
+  assert.deepEqual(tones([mark, must]), ["danger"]);
+
+  const other = carryOut(dao, 6n, null)[0];
+  assert.deepEqual(tones([mark, must, other, must], pay, pay), ["plain"], "two votes, two payments");
+  assert.deepEqual(tones([mark, other, must], pay, pay), ["danger"], "one payment can't stand for two votes");
+});
+
+test("what others wrote can't mislead whoever signs", () => {
+  const bad = (uri: string) => worst(say(setArtwork(nft, uri)));
+  assert.equal(bad("ipfs://QmZUHb1pQQR3KwdPa44BkACG65yKVM2XM9aVGbpVK5CfQd/"), "warn");
+  for (const uri of ["", "ipfs://abc", "http://a.example/", "https://a.example/\u202egnp/", "https://\u0430.example/", "hello"]) assert.equal(bad(uri), "danger", uri);
+
+  const real = TOKENS[0];
+  const fake = { address: a(0xfa), symbol: `\u202e${real.symbol}`, decimals: 18 };
+  const pay = (token: Address) => describe(toSafeTx([sendToken(token, a(5), 10n ** 18n)], 0n), { ...ctx, tokens: [fake, { ...fake, address: real.address }] })[0];
+  assert.equal(pay(real.address).tone, "plain", "the list wins over what a page passes in");
+  assert.match(pay(real.address).text, new RegExp(` ${real.symbol} to `));
+  assert.equal(pay(fake.address).tone, "warn");
+  assert.match(pay(fake.address).text, new RegExp(`Send 1 “${real.symbol}” to .* not on this site's list`));
+});
+
+test("a token that answers no is not a payment", async () => {
+  const said = (data: Hex | undefined) =>
+    ({ call: async () => ({ data }), estimateGas: async () => 100n, getGasPrice: async () => 1n, getBalance: async () => parseEther("100"), getCode: async () => "0x" }) as unknown as Parameters<typeof checkTx>[0];
+  const no = `0x${"0".repeat(64)}` as Hex;
+  const yes = `0x${"0".repeat(63)}1` as Hex;
+  const pay = sendToken(a(9), a(5), 1n);
+  assert.equal((await checkTx(said(no), main.address, pay)).ok, false);
+  assert.equal((await checkTx(said(yes), main.address, pay)).ok, true);
+  assert.equal((await checkTx(said("0x"), main.address, pay)).ok, true, "older tokens answer nothing");
+  assert.equal((await checkTx(said(no), main.address, sendNft(nft, main.address, a(5), 1n))).ok, true, "only payments are asked");
+  assert.match((await checkCalls(said(no), { treasury, guard }, [pay]))!, /refuses this payment/);
+  assert.equal(await checkCalls(said(yes), { treasury, guard }, [pay]), null);
 });
 
 test("changing signers names the one before it in the list, and refuses what the agent would refuse", () => {

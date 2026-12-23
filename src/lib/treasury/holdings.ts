@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { encodeFunctionData, isAddressEqual, type Address } from "viem";
 import { NFT_ADDRESS } from "@/lib/config";
+import { clean } from "@/lib/text";
 import { nftAbi, tokenAbi } from "./abi";
 import { useMonad } from "./hooks";
 import type { Launch } from "./state";
@@ -39,7 +40,7 @@ export async function readToken(client: ReturnType<typeof useMonad>, address: Ad
   const t = { address, abi: tokenAbi } as const;
   const [symbol, decimals] = await client.multicall({ contracts: [{ ...t, functionName: "symbol" }, { ...t, functionName: "decimals" }] });
   if (decimals.status !== "success") return null;
-  return { address, symbol: symbol.status === "success" ? symbol.result.slice(0, 20) : "token", decimals: decimals.result };
+  return { address, symbol: (symbol.status === "success" && clean(symbol.result).trim().slice(0, 20)) || "token", decimals: decimals.result };
 }
 
 export type Held = { ids: number[]; balance: number; approved: boolean };

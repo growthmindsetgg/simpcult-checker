@@ -5,6 +5,7 @@ import { encodeFunctionData, isAddressEqual, zeroAddress, type Address } from "v
 import { Icon } from "@/components/Icon";
 import { toast } from "@/components/Toast";
 import { NFT_ADDRESS } from "@/lib/config";
+import { useVoteLines } from "@/lib/dao";
 import { describe, isTest } from "@/lib/treasury/actions";
 import { safeAbi } from "@/lib/treasury/abi";
 import type { Launch, TreasuryState } from "@/lib/treasury/state";
@@ -48,7 +49,9 @@ function Item({ w, launch, state, tokens, rivals, ask }: { w: Waiting; launch: L
   const able = partners(w.tx, launch, state);
   const untested = able.filter((a) => has(a) && !state.tested.some((t) => isAddressEqual(t, a)));
   const sigs = packSignatures(state, w.signed, untested.length ? untested : able);
-  const lines = describe(w.tx, { ...launch, nft: NFT_ADDRESS, mainWallet: state.mainWallet, tokens });
+  const about = { ...launch, nft: NFT_ADDRESS, mainWallet: state.mainWallet, tokens };
+  const votes = useVoteLines(w.tx, about);
+  const lines = [...describe(w.tx, about), ...votes.lines];
   const next = w.tx.nonce === state.nonce;
   const mine = !!address && !has(address) && (isAddressEqual(address, state.mainWallet) || able.some((a) => isAddressEqual(a, address)));
   const isSigner = !!address && state.owners.some((o) => isAddressEqual(o, address));
@@ -75,6 +78,7 @@ function Item({ w, launch, state, tokens, rivals, ask }: { w: Waiting; launch: L
         {!next && ` · runs after #${w.tx.nonce - 1n}`}
       </p>
       <Lines lines={lines} />
+      {votes.checking && <p className="mt-2 text-[13px] text-mute">Comparing it with the vote…</p>}
       {rivals > 0 && <p className="mt-2 text-[13px] text-warn">Another transaction has this number too. Only one of them can run.</p>}
       <ul className="mt-3 space-y-1 text-[13.5px]">
         <Signature ok={has(state.mainWallet)} who="Main wallet" />
@@ -96,6 +100,7 @@ function Item({ w, launch, state, tokens, rivals, ask }: { w: Waiting; launch: L
           <button
             type="button"
             className="btn btn-primary btn-sm"
+            disabled={votes.checking}
             onClick={() =>
               ask({
                 kind: "send",
