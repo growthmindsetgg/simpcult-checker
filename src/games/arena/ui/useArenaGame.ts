@@ -42,7 +42,8 @@ async function untilShowEnds(end: number) {
 async function api<T>(url: string, init?: RequestInit): Promise<ApiResult<T>> {
   try {
     const r = await fetch(url, { ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
-    const data = await r.json().catch(() => ({}));
+    // an answer cut off half way is a lost answer (the catch below), never an empty "ok"
+    const data = r.ok ? await r.json() : await r.json().catch(() => ({}));
     if (r.ok) return { ok: true, data: data as T };
     return { ok: false, status: r.status, err: { code: "server", error: "something went wrong", ...(data as object) } as ArenaError };
   } catch {

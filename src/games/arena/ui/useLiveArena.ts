@@ -72,7 +72,8 @@ export type MyPick = { pick: number; stake: number; win: number; done: boolean; 
 async function get<T>(url: string, init?: RequestInit): Promise<Res<T>> {
   try {
     const r = await fetch(url, { ...init, signal: AbortSignal.timeout(15_000), headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
-    const data = await r.json().catch(() => ({}));
+    // an answer cut off half way is a lost answer (the catch below), never an empty "ok"
+    const data = r.ok ? await r.json() : await r.json().catch(() => ({}));
     if (r.ok) return { ok: true, data: data as T, age: Number(r.headers.get("age") ?? 0) || 0 };
     return { ok: false, status: r.status, err: { code: "server", error: "Something went wrong. Try again in a moment.", ...(data as object) } as LiveError };
   } catch {
@@ -181,9 +182,9 @@ export function useLiveArena(game: LiveGame) {
     });
   }, []);
 
-  // "cancelled. 50 back." is news for a moment, not for the whole show
+  // "Bet cancelled. 50 points back." is news for a moment, not for the whole show
   useEffect(() => {
-    if (!message?.startsWith("cancelled.")) return;
+    if (!message?.startsWith("Bet cancelled.")) return;
     const id = window.setTimeout(() => setMessage((m) => (m === message ? null : m)), 5_000);
     return () => window.clearTimeout(id);
   }, [message]);

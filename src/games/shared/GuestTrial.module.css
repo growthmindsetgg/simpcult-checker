@@ -207,8 +207,10 @@
   flex: none;
 }
 
+/* no room for the name beside a two-line title: "Guest · try 2 of 3" */
 @media (max-width: 480px) {
-  .badgeWord {
+  .badgeName,
+  .badgeTry > [aria-hidden] {
     display: none;
   }
   .card {
