@@ -1513,7 +1513,7 @@
     grid-template-columns: minmax(max-content, 1.35fr) minmax(0, 1fr) minmax(0, 1fr);
     padding-right: 44px;
   }
-  :global(body):has(.hud .plaque) :global(button[aria-label$="simp radio"]) {
+  :global(body):has(.hud .plaque) :global(button[data-simp-radio]) {
     left: auto;
     right: 16px;
     bottom: calc(77px + env(safe-area-inset-bottom, 0px));
@@ -1522,7 +1522,7 @@
     padding: 0;
     justify-content: center;
   }
-  :global(body):has(.hud .plaque) :global(button[aria-label$="simp radio"]) > :last-child {
+  :global(body):has(.hud .plaque) :global(button[data-simp-radio]) > :last-child {
     display: none;
   }
   .plaqueCell {

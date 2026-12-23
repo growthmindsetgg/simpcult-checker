@@ -182,7 +182,7 @@ export function SimpMusic() {
   };
 
   return (
-    <button type="button" className={s.btn} data-on={on} data-side={right ? "right" : undefined} onClick={toggle} aria-pressed={on} aria-label={on ? "Turn off Simp Radio" : "Play Simp Radio"}>
+    <button type="button" className={s.btn} data-simp-radio data-on={on} data-side={right ? "right" : undefined} onClick={toggle} aria-pressed={on} aria-label={on ? "Turn off Simp Radio" : "Play Simp Radio"}>
       <span aria-hidden className={s.heart}>♥</span>
       <span className={s.label} aria-hidden>{on ? "Playing" : "Simp Radio"}</span>
       <span aria-hidden className={s.bars}>
