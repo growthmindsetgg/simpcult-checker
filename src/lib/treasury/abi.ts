@@ -84,4 +84,5 @@ export const tokenAbi = parseAbi([
   "function symbol() view returns (string)",
   "function name() view returns (string)",
   "function transfer(address to, uint256 amount) returns (bool)",
+  "function supportsInterface(bytes4 id) view returns (bool)",
 ]);

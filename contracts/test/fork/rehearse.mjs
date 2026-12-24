@@ -20,6 +20,9 @@ const A = await import("@/lib/treasury/actions");
 const { checkTx } = await import("@/lib/treasury/check");
 const { findLaunch, readLaunch, readTreasury } = await import("@/lib/treasury/discover");
 const { launchOf, launchTx } = await import("@/lib/treasury/launcher");
+const { FEW, fewMover, fewMoverTx } = await import("@/lib/treasury/mover");
+const { readTokens, sweep } = await import("@/lib/treasury/sweep");
+const { TOKENS } = await import("@/lib/treasury/tokens");
 const { MULTISEND_CALL_ONLY, packSignatures, safeTypedData, toSafeTx } = await import("@/lib/treasury/safe");
 const { currentLaunch } = await import("@/lib/server/treasury");
 const { publicClient: chain } = await import("@/lib/server/chain");
@@ -156,6 +159,18 @@ await assert.rejects(chain.call({ account: addr(stranger), to: launch.treasury, 
 say(true, `a stranger's plain payment arrives (${paid.gasUsed} gas on this copy, about 41,000 on Monad; 21,000 is too little)`);
 
 // ------------------------------------------------------------ step 7: all NFTs but 50
+const small = fewMover(launch);
+const move = (mover, ids, keep) => ({ to: mover, data: encodeFunctionData({ abi: moverAbi, functionName: "moveToTreasury", args: [ids, keep] }) });
+const allow = (mover, on) => onNft("setApprovalForAll", [mover, on]);
+const snapshot = await rpc("evm_snapshot"); // all but 5 at once first, and then as if that had not happened
+await send(main, fewMoverTx(launch));
+assert.ok(((await chain.getCode({ address: small })) ?? "0x").length > 100, "the second mover is where the site says");
+await send(main, allow(small, true));
+const big = await send(main, move(small, owned.slice(0, -Number(FEW)), FEW));
+assert.equal(await nft("balanceOf", [addr(main)]), FEW);
+assert.ok(big.gasUsed < 26_000_000n, "fits into one transaction on Monad, which allows 30 million");
+say(true, `all but ${FEW} at once: ${owned.length - Number(FEW)} NFTs in one transaction (${big.gasUsed} gas)`);
+await rpc("evm_revert", snapshot);
 await send(main, take);
 await send(main, { to: launch.mover, data: encodeFunctionData({ abi: moverAbi, functionName: "moveToTreasury", args: [owned.slice(0, -50), KEEP] }) });
 await send(main, onNft("setApprovalForAll", [launch.mover, false]));
@@ -163,6 +178,55 @@ assert.equal(await nft("balanceOf", [addr(main)]), KEEP);
 assert.equal(await nft("balanceOf", [launch.treasury]), BigInt(owned.length) - KEEP);
 assert.equal(await nft("isApprovedForAll", [addr(main), launch.mover]), false);
 say(true, `${owned.length - 50} NFTs moved, exactly ${KEEP} stayed, the mover's permission is gone`);
+
+// ------------------------------------------------------------ 45 more with the second mover, 5 stay
+const rest = owned.slice(-50);
+await send(main, allow(launch.mover, true));
+assert.equal((await checkTx(chain, addr(main), move(launch.mover, rest.slice(0, 45), FEW))).ok, false, "the first mover never leaves fewer than 50");
+await send(main, allow(launch.mover, false));
+await send(main, fewMoverTx(launch));
+await send(main, allow(small, true));
+for (const [who, ids, keep] of [[main, rest.slice(0, 46), 4n], [main, rest.slice(0, 46), FEW], [stranger, rest.slice(0, 45), FEW]]) {
+  assert.equal((await checkTx(chain, addr(who), move(small, ids, keep))).ok, false);
+}
+await send(main, move(small, rest.slice(0, 45), FEW));
+await send(main, allow(small, false));
+assert.equal(await nft("balanceOf", [addr(main)]), FEW);
+assert.equal(await nft("balanceOf", [launch.treasury]), BigInt(owned.length) - FEW);
+assert.equal(await nft("isApprovedForAll", [addr(main), small]), false);
+say(true, "45 more moved with the second mover, exactly 5 stayed; it refused to leave 4, a wrong count and a stranger");
+
+// ------------------------------------------------------------ everything out of another wallet
+const other = wallet();
+await fund(other);
+const wmon = TOKENS.find((t) => t.symbol === "WMON");
+await send(other, { to: wmon.address, data: encodeFunctionData({ abi: parseAbi(["function deposit() payable"]), functionName: "deposit" }), value: parseEther("7") });
+await send(main, A.sendNft(NFT_ADDRESS, addr(main), addr(other), rest[49]));
+const holds = await readTokens(chain, addr(other), [NFT_ADDRESS]);
+assert.deepEqual(holds.map((h) => [h.token.symbol, h.amount]), [["WMON", parseEther("7")]]);
+const treasuryHad = await chain.getBalance({ address: launch.treasury });
+const otherHad = await chain.getBalance({ address: addr(other) });
+const log = [];
+const job = {
+  client: chain,
+  from: addr(other),
+  treasury: launch.treasury,
+  main: addr(main),
+  items: [{ kind: "mon", amount: otherHad }, ...holds.map((h) => ({ kind: "token", ...h })), { kind: "nft", id: Number(rest[49]) }],
+  send: async (tx, gas) => assert.equal((await chain.waitForTransactionReceipt({ hash: await other.sendTransaction({ ...tx, gas }), pollingInterval: 50 })).status, "success"),
+  on: (key, p) => p === "done" && log.push(key),
+  pause: () => rpc("anvil_mine", "0x2"), // the blocks Monad wants to pass before the last 10 MON may go
+};
+await assert.rejects(sweep({ ...job, from: addr(main) }), /stay with it/, "never out of the main wallet");
+assert.deepEqual(await sweep(job), { refused: 0, monKept: false });
+assert.deepEqual(log, [`nft${rest[49]}`, wmon.address, "mon"], "MON goes last");
+const crumbs = await chain.getBalance({ address: addr(other) });
+assert.ok(crumbs < parseEther("0.1"), `${formatEther(crumbs)} MON left`);
+assert.ok((await chain.getBalance({ address: launch.treasury })) - treasuryHad > otherHad - parseEther("0.2"));
+assert.equal(await nft("ownerOf", [rest[49]]), launch.treasury);
+assert.deepEqual(await readTokens(chain, addr(other), []), []);
+assert.deepEqual((await readTokens(chain, launch.treasury, [])).map((h) => h.amount), [parseEther("7")]);
+say(true, `another wallet emptied: its NFT, 7 WMON and then its MON, ${formatEther(crumbs)} MON left behind`);
 
 // ------------------------------------------------------------ nobody alone
 await fund(second, backup); // so that a refusal is about the signatures, not about the fee

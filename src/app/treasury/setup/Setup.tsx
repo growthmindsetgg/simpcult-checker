@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { getAddress, isAddressEqual, zeroAddress, type Address } from "viem";
+import { getAddress, isAddressEqual, zeroAddress } from "viem";
 import Link from "next/link";
 import { useState } from "react";
 import { useAccount } from "wagmi";
@@ -10,13 +10,14 @@ import { Addr, Note } from "@/components/treasury/Bits";
 import { Step } from "@/components/treasury/Step";
 import { NFT_ADDRESS } from "@/lib/config";
 import { nftAbi } from "@/lib/treasury/abi";
-import { useNfts, useRights } from "@/lib/treasury/holdings";
+import { useFewMover, useNfts, useRights } from "@/lib/treasury/holdings";
 import { useMonad, useTreasury } from "@/lib/treasury/hooks";
 import type { Launch, TreasuryState } from "@/lib/treasury/state";
 import { useMounted } from "@/lib/useMounted";
 import { Connect, Create, Keys } from "./Before";
 import { Finish, Funds, Nfts, Ownership, Tests } from "./After";
 import { RESERVED, useSaved } from "./saved";
+import { currentStep, FEW } from "./step";
 
 export function Setup({ live }: { live: Launch | null }) {
   const mounted = useMounted();
@@ -51,13 +52,16 @@ function Steps({ live }: { live: Launch | null }) {
   const state = treasury.data;
   const main = launch?.settings.mainWallet ?? owner.data;
   const nfts = useNfts(main, launch?.mover);
+  const { data: few } = useFewMover(launch);
+  // a permission that is already given says more than what this browser remembers
+  const keep = saved.few || few?.approved ? FEW : Number(launch?.settings.keep ?? RESERVED);
   const rights = useRights(launch, state?.ownsNft);
   const { address } = useAccount();
   const connected = !!address && !!main && isAddressEqual(address, main);
 
   const problem = owner.error ?? found.error ?? treasury.error;
   const waiting = !main || (!live && found.isPending) || (!!launch && !state);
-  const step = waiting ? 0 : currentStep({ launch, state, connected, saved, nfts: nfts.data });
+  const step = waiting ? 0 : currentStep({ launch, state, connected, saved, nfts: nfts.data, few, keep });
 
   return (
     <div className="mt-10">
@@ -94,14 +98,28 @@ function Steps({ live }: { live: Launch | null }) {
         <Step n={5} step={step} title="Move the NFT contract, with the metadata and image rights" summary="The treasury owns the NFT contract. Only it can change the metadata and images now.">
           {launch && state && main && <Ownership launch={launch} state={state} main={main} ask={setAsk} />}
         </Step>
-        <Step n={6} step={step} title="Move the funds" summary="Moved what you chose to move.">
+        <Step n={6} step={step} title="Bring in the money from another wallet" summary="Done. The main wallet's own MON and tokens stay with it.">
           {launch && state && main && <Funds launch={launch} state={state} main={main} held={nfts.data} ask={setAsk} done={() => save({ fundsDone: true })} />}
         </Step>
-        <Step n={7} step={step} title={`Move the NFTs, keep ${RESERVED}`} summary={nfts.data && `${nfts.data.ids.length} stay in the main wallet.`}>
-          {launch && main && nfts.data && <Nfts launch={launch} main={main} held={nfts.data} ask={setAsk} />}
+        <Step n={7} step={step} title={`Move the NFTs, keep ${keep}`} summary={nfts.data && `${nfts.data.ids.length} stay in the main wallet.`}>
+          {launch && main && nfts.data && few && (
+            <Nfts key={keep} launch={launch} main={main} held={nfts.data} few={few} keep={keep} choose={(x) => save({ few: x })} ask={setAsk} />
+          )}
         </Step>
         <Step n={8} step={step} title="Final check">
-          {launch && state && main && <Finish launch={launch} state={state} main={main} held={nfts.data} rights={rights.data} back={() => save({ fundsDone: false })} />}
+          {launch && state && main && (
+            <Finish
+              launch={launch}
+              state={state}
+              main={main}
+              held={nfts.data}
+              few={few}
+              keep={keep}
+              rights={rights.data}
+              back={() => save({ fundsDone: false })}
+              more={() => save({ few: true })}
+            />
+          )}
         </Step>
       </ol>
       {!live && launch && state && !state.ownsNft && (
@@ -124,19 +142,4 @@ function Steps({ live }: { live: Launch | null }) {
 function changed({ settings: s }: Launch, state: TreasuryState): boolean {
   const first = [s.mainWallet, s.secondKey, s.backupKey].filter((a) => !isAddressEqual(a, zeroAddress));
   return !isAddressEqual(s.mainWallet, state.mainWallet) || first.length !== state.owners.length || first.some((a) => !state.owners.some((o) => isAddressEqual(o, a)));
-}
-
-function currentStep(x: {
-  launch: Launch | null;
-  state?: TreasuryState;
-  connected: boolean;
-  saved: { second?: Address; salt?: string; fundsDone?: boolean };
-  nfts?: { ids: number[]; approved: boolean };
-}): number {
-  if (!x.launch || !x.state) return !x.connected ? 1 : !x.saved.second ? 2 : 3;
-  // once the contract has moved, a signer added later doesn't send anyone back to the tests
-  if (!x.state.ownsNft) return x.state.tested.length < x.state.owners.length ? 4 : 5;
-  if (!x.saved.fundsDone) return 6;
-  if (!x.nfts || x.nfts.ids.length > Number(x.launch.settings.keep) || x.nfts.approved) return 7;
-  return 8;
 }

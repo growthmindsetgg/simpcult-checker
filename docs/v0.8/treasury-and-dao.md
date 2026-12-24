@@ -140,8 +140,10 @@ site only ever sees addresses and signatures.
 3. **Create the treasury.** One transaction, about 0.6 MON.
 4. **Try every key.** The treasury sends itself nothing, once with each key. Nothing else unlocks until all of them worked. Signing is free, so the second and the backup key never need MON. The main wallet sends, and pays the small fee.
 5. **Move the NFT contract.** Its one owner holds the metadata and image rights too, so this moves all of it. This contract changes owner in a single step, there is no "accept" on the other side. That is why every key is tried first.
-6. **Move the funds.** MON and tokens. Leave at least 11 MON: Monad refuses transactions that take a wallet under 10. Whoever wants to can first send 1 MON and one NFT in, and take them out again with two signatures.
-7. **Move the NFTs, keep 50.** Pick the 50 that stay, allow the mover, move the rest in one transaction (about 0.4 MON), take the permission back.
+6. **Bring in the money from another wallet.** The main wallet's own MON and tokens stay with its owner; the page never offers to move them. Connect the other wallet and the page lists all it holds: MON, tokens, Simp Cult NFTs. The wallet is asked once for each, MON last, because everything else needs it for fees. What a token's own contract refuses is skipped. Tokens that are not on Monad's list start unticked. **NFTs of other collections are never sent.** Whoever wants to can first send 1 MON and one NFT in from the main wallet, and take them out again with two signatures.
+   - Monad lets a plain wallet go to almost zero, if it has sent nothing in the last three blocks. The page waits for that. A wallet with a smart account switched on (EIP-7702) has to keep 10 MON.
+   - Which tokens a wallet has comes from Monad's public server `rpc2.monad.xyz`. It is only a hint where to look: the balances are read from the chain, and a missing token can be added by its address.
+7. **Move the NFTs, keep 50 or 5.** Pick the ones that stay, allow the mover, move the rest in one transaction, take the permission back. The treasury's own mover has the 50 built in. To keep only 5, the main wallet first creates a second mover, the same contract with 5 instead of 50 (`src/lib/treasury/mover.ts`). This also works later, when 80 have already moved.
 8. **Final check.** Everything is read from the chain again.
 
 Afterwards:

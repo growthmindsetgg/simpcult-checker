@@ -16,7 +16,7 @@ import { Part } from "./Part";
 
 const SMALL = parseEther("1");
 /** with more than this in the treasury the real move has begun, and "take it out again" would undo it */
-const MOST = { mon: parseEther("5"), nfts: 3 };
+const MOST = { mon: SMALL, nfts: 1 };
 
 /** a rehearsal nobody has to do: something small goes into the treasury and comes out again with two signatures */
 export function Trial({ launch, state, main, held, ask }: { launch: Launch; state: TreasuryState; main: Address; held?: Held; ask: (a: Ask) => void }) {
