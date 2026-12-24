@@ -119,6 +119,24 @@ export const asLive = (ad: Ad): LiveAd => ({ id: ad.id, text: ad.text, link: ad.
 /** on the board from its first moment up to, not including, its last */
 export const isShowing = (a: { startsAt: number; endsAt: number }, now: number) => a.startsAt <= now && now < a.endsAt;
 
+/** a paid advert the board has no room for yet: `from` is when a spot opens for it, if that is known */
+export type Wait = { from?: number };
+
+/**
+ * A price stands for half an hour and a payment can't be stopped, so the last spot can be paid for
+ * twice. The later payment waits its turn: null when there is room, or nothing to wait for.
+ */
+export function waitOf(ad: Ad, all: Ad[], now: number): Wait | null {
+  if (ad.state !== "paid" || ad.orphan || !ad.paid) return null;
+  const { at, tx, log } = ad.paid;
+  const sooner = ({ paid: p }: Ad) => !!p && (p.at !== at ? p.at < at : p.tx !== tx ? p.tx < tx : p.log < log);
+  const ends = all.filter((a) => phaseAt(a, now) === "live").map((a) => a.endsAt!).sort((a, b) => a - b);
+  const over = ends.length + all.filter((a) => a.state === "paid" && !a.orphan && sooner(a)).length - SPOTS;
+  if (over < 0) return null;
+  // those before it in the line take the first spots that open
+  return over < ends.length ? { from: ends[over] } : {};
+}
+
 export const pay = (ad: Ad, paid: NonNullable<Ad["paid"]>): Ad => ({ ...ad, state: "paid", paid, updatedAt: paid.at });
 
 /** The week runs from the approval, not the payment, so nobody loses days to the queue. */

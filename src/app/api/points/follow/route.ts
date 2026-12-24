@@ -3,6 +3,8 @@ import { assertSameOrigin, handle, HttpError, ok, readJson, requireSession } fro
 import { getSession } from "@/lib/server/session";
 
 export const dynamic = "force-dynamic";
+// the first claim of an X account reads one post per account that was paid before
+export const maxDuration = 60;
 
 /** what this wallet can still claim → { signedIn, xLinked, done } */
 export const GET = handle(async () => {

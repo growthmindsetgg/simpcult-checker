@@ -1,4 +1,5 @@
 import type { Hex } from "viem";
+import type { Wait } from "@/lib/billboard/rules";
 
 /**
  * Payments this browser has sent and not collected yet. A payment is written down the moment the
@@ -31,7 +32,9 @@ const write = (list: Unclaimed[]) => {
 export const remember = (tx: Hex, wallet: string, at = Date.now(), ref?: string) => write([...unclaimed().filter((u) => u.tx !== tx), { tx, wallet: wallet.toLowerCase(), at, ...(ref ? { ref } : {}) }]);
 export const forget = (tx: Hex) => write(unclaimed().filter((u) => u.tx !== tx));
 
-export type Item = { product: "spoints" | "billboard"; mon: number; sPoints?: number; /** whether the advert has its payment, or why the MON goes back (ads.ts, PaidFor) */ advert?: "paid" | "twice" | "lost" | "short" | "small" };
+export type Item = { product: "spoints" | "billboard"; mon: number; sPoints?: number; /** whether the advert has its payment, or why the MON goes back (ads.ts, PaidFor) */ advert?: "paid" | "twice" | "lost" | "short" | "small"; /** paid, but the board has no room for it yet */ wait?: Wait };
+/** an advert that is paid for and has to wait until the board has room */
+export const waitingAdvert = (got: { items: Item[] }) => got.items.find((i) => i.advert === "paid" && i.wait);
 /** a payment that arrived and bought no advert */
 export const strayAdvert = (got: { items: Item[] }) => got.items.find((i) => i.product === "billboard" && i.advert !== "paid");
 export type ClaimAnswer = { status: "pending" } | { status: "done"; items: Item[]; purse: { balance: number; sPoints: number } };

@@ -105,6 +105,11 @@ export const K = {
   /** follow rewards a wallet has had (target → time), and which wallet an X account claimed one for */
   follows: (a: string) => `${P}:follows:${a.toLowerCase()}`,
   followedBy: (handle: string, target: string) => `${P}:x:followed:${handle.toLowerCase()}:${target}`,
+  /** set of `${handle}:${status id}`, a post by each X account that had a follow reward; hash of the same → the name its rewards are kept under */
+  followPosts: () => `${P}:x:followposts`,
+  followNames: () => `${P}:x:follownames`,
+  /** the rewards given before those two existed have been added to them */
+  followListed: () => `${P}:x:followlisted`,
   xOwner: (handle: string) => `${P}:x:handle:${handle.toLowerCase()}`, // handle → address
   tweet: (id: string) => `${P}:tweet:${id}`, // status id → submission id
   /** a released handle: { by, at }; other wallets can't verify it until it expires */

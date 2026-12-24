@@ -9,20 +9,18 @@ import { toast } from "@/components/Toast";
 import { WalletButton } from "@/components/wallet/WalletButton";
 import { WalletLink } from "@/components/wallet/WalletLink";
 import { BOARD_DAYS, DRAFTS_MAX, PRICE_MON, SPOTS, TEXT_MAX, checkLink, checkText, hostOf, isPunycode, textLength, type Ad } from "@/lib/billboard/rules";
-import type { Spots } from "@/lib/billboard/ads";
+import type { Mine } from "@/lib/billboard/ads";
 import { explorerAddress, explorerTx, short } from "@/lib/config";
 import { useNews } from "@/lib/news/client";
 import { gotLine } from "@/components/atm/words";
 import { useBuy, useLeftovers, useShop, type BuyStep, type ShopState } from "@/lib/shop/client";
 import { toWei } from "@/lib/shop/prices";
-import { strayAdvert, type Done } from "@/lib/shop/settle";
+import { strayAdvert, waitingAdvert, type Done } from "@/lib/shop/settle";
 import { useMounted } from "@/lib/useMounted";
 import { api, humanError, useSession } from "@/lib/useSession";
 import { BoardPreview } from "./BoardPreview";
 import s from "./billboard.module.css";
 import { PRICE, atTime, standing } from "./words";
-
-type Mine = { ads: Ad[]; spots: Spots };
 
 const STEP: Partial<Record<BuyStep, string>> = {
   quoting: "Getting the price…",
@@ -173,7 +171,7 @@ export function BillboardDesk() {
               <li>{BOARD_DAYS} days on the Derby’s boards, taking turns with the news. The days start when your line is approved.</li>
               <li>The same {BOARD_DAYS} days in the news on the tour’s projector.</li>
               <li>An “Ad” label, always. Your link is listed on this page while it runs.</li>
-              <li>At most {SPOTS} adverts at a time.</li>
+              <li>At most {SPOTS} adverts at a time. If the last spot goes while you pay, yours waits for the next one and still gets its {BOARD_DAYS} days.</li>
             </ul>
           </section>
           <section>
@@ -216,7 +214,8 @@ const LOST_MS = 60 * 60_000;
 
 function MyAds({ shop, mine, error, editing, onEdit, onGone, onChanged, onRetry }: { shop: ShopState; mine?: Mine; error: string | null; editing: string | null; onEdit(ad: Ad): void; onGone(id: string): void; onChanged(): Promise<void>; onRetry(): void }) {
   const { step, error: buyError, tx, buy, reset } = useBuy();
-  const arrived = (got: Done, title: string) => (strayAdvert(got) ? toast.bad("Your payment arrived", gotLine(got)) : toast.ok(title, "Your advert is waiting for review."));
+  const arrived = (got: Done, title: string) =>
+    strayAdvert(got) ? toast.bad("Your payment arrived", gotLine(got)) : waitingAdvert(got) ? toast.info("Paid, but the board is full", gotLine(got), 12_000) : toast.ok(title, "Your advert is waiting for review.");
   /** a payment from an earlier visit, or one that Monad is slow about: paying for the same advert again would only come back */
   const leftovers = useLeftovers((got) => arrived(got, "Your earlier payment arrived"));
   /** the draft the current (or last) payment is for */
@@ -312,7 +311,7 @@ function MyAds({ shop, mine, error, editing, onEdit, onGone, onChanged, onRetry 
           )}
           <ul className={s.ads}>
             {mine.ads.map((ad) => {
-              const st = standing(ad, now);
+              const st = standing(ad, now, mine.waits?.[ad.id]);
               const mineNow = paying === ad.id;
               const sent = ad.state === "draft" && !(mineNow && busy) ? leftovers.left.find((u) => u.ref === ad.id && now - u.at < LOST_MS) : undefined;
               return (
