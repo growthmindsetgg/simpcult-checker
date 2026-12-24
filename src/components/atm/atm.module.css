@@ -32,6 +32,7 @@
   text-shadow: 0 0 22px rgb(217 168 69 / 0.5);
 }
 .sale {
+  order: 1; /* after Close: on a phone it is the badge that drops to the next line */
   padding: 4px 10px;
   border-radius: var(--r-sm);
   background: var(--gold);
@@ -183,6 +184,7 @@
   color: var(--gold-hi);
 }
 .set:disabled .pack,
+.set:disabled .coin,
 .set:disabled .own {
   opacity: 0.6;
 }
@@ -300,6 +302,10 @@
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
+.receipt dd a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
 .receipt .total {
   align-items: baseline;
   margin-top: 4px;
@@ -310,6 +316,16 @@
 .receipt .total dd {
   font-size: 30px;
   line-height: 1;
+}
+/* on a phone the amount goes under its words instead of squeezing them */
+@container (max-width: 399.98px) {
+  .receipt .total {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .receipt .total dt {
+    flex: 1 0 100%;
+  }
 }
 
 .small {
@@ -360,6 +376,15 @@
 }
 
 /* ─── MON desk ─── */
+.actions {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.actions > :first-child {
+  flex: 1 1 auto;
+}
 .amount {
   display: flex;
   gap: 8px;
@@ -404,6 +429,18 @@
   color: var(--text);
 }
 
+/* one column: what you get comes right after what you choose, the small print last */
+@container (max-width: 759.98px) {
+  .split {
+    gap: 20px;
+  }
+  .controls {
+    display: contents;
+  }
+  .rules {
+    order: 1;
+  }
+}
 @container (min-width: 480px) {
   .packs {
     grid-template-columns: repeat(3, minmax(0, 1fr));

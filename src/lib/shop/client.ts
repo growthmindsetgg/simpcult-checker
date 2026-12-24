@@ -7,6 +7,7 @@ import { StillGoing, useSigner } from "@/lib/treasury/hooks";
 import { mon as inMon } from "@/lib/treasury/check";
 import { api, humanError, useSession } from "@/lib/useSession";
 import type { Purse } from "@/games/shared/purse";
+import { payIsFor, type ShopProduct } from "./pay";
 import { NO_PERKS, toMon, type Perks, type Worth } from "./prices";
 import { collect, forget, remember, unclaimed, type ClaimAnswer, type Done, type Unclaimed } from "./settle";
 
@@ -15,7 +16,6 @@ import { collect, forget, remember, unclaimed, type ClaimAnswer, type Done, type
  * quote from the server, payment signed by the buyer in their own wallet, then the server reads the
  * receipt from the chain and hands the goods over.
  */
-export type ShopProduct = "spoints" | "billboard";
 export type BuyStep = "idle" | "quoting" | "wallet" | "confirming" | "delivering" | "done" | "error";
 export type BuyOrder = {
   product: ShopProduct;
@@ -24,13 +24,17 @@ export type BuyOrder = {
   /** billboard: the saved advert's id */
   ref?: string;
   /** what the button promised, in wei and sPoints: a worse quote is never sent to the wallet */
-  shown?: { price: bigint; total: number };
+  shown: { price: bigint; total: number };
+  /** the shop the page said the payment goes to: no other address is ever put to the wallet */
+  shop: Address;
 };
 export type ShopState = {
   loading: boolean;
   open: boolean;
   /** plain words for a closed shop */
   note: string;
+  /** while it is open: the contract that is paid, and the treasury it hands the payment to */
+  paysTo?: { address: Address; treasury: Address };
   /** what this wallet gets on top; null while Monad hasn't said */
   perks: Perks | null;
   /** what the signed-in wallet has to play with; null signed out or while points are resting */
@@ -121,7 +125,11 @@ export function useBuy(): Buy {
         const quote = await api<Quote>("/api/shop/quote", { method: "POST", body: JSON.stringify({ product: order.product, mon: order.mon, ref: order.ref }) });
         const value = BigInt(quote.value);
         const total = quote.worth?.total ?? 0;
-        if (order.shown && (value > order.shown.price || total < order.shown.total)) {
+        if (!payIsFor(quote, order)) {
+          void refresh();
+          throw new Error("The payment that came back isn’t the one this page showed, so it stops here. Nothing was paid. Load the page again.");
+        }
+        if (value > order.shown.price || total < order.shown.total) {
           void refresh();
           throw new Error(`For this wallet it’s ${total.toLocaleString("en-US")} sPoints for ${toMon(value).toLocaleString("en-US")} MON now. Load the page again, then buy.`);
         }

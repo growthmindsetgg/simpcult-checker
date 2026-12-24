@@ -52,5 +52,5 @@ Nothing here has run on Monad itself yet. That needs the owner's own signatures.
 - More than six paid adverts can wait at once. An admin can only approve one when a spot is free.
 - Taking an advert down can take 10 to 15 minutes to reach every open page, and the page behind an approved link can change afterwards.
 - Follow rewards are paid once per wallet and per X account, on trust: X offers no free way to check a follow.
-- The swap at the Dirol ATM happens on Dirol's own site. Dirol's contracts were not reviewed.
+- The swap at the Dirol ATM happens inside the site, through Dirol's contract. The site rehearses every swap first and asks for exactly the amount typed, but Dirol's contracts were not reviewed.
 - Selling points that are played in games may need legal advice in some countries. That was not part of this review.

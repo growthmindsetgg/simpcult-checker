@@ -10,13 +10,13 @@ import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, 
 import { drawMon, monArtReady } from "@/casino/character/monArt";
 import { loadSignFont } from "@/casino/scene/textures";
 import { calloutFont, uiFont, onFaces } from "@/games/arena/ui/three/crowd/faces";
-import { BRAND, HEART_PATH, drawMonadGlyph, drawSimpEyes } from "@/lib/brand/marks";
+import { BRAND, drawMonadGlyph, drawSimpEyes } from "@/lib/brand/marks";
 import { BOARD_COLS, BOARD_ROWS, ECOSYSTEM, FOUNDERS, GALLERY, GALLERY_COLS, MUSEUM_CARDS, pictureSrc } from "../data";
 import { EMOJI, type Emoji } from "../hours";
 import type { Slide } from "../slides";
+import { type G, fitFont, heart, rr } from "./ink";
 import type { UvRect } from "./kit";
-
-type G = CanvasRenderingContext2D;
+import { drawSlide, screenSize } from "./projector";
 
 function canvas(w: number, h: number): [HTMLCanvasElement, G] {
   const c = document.createElement("canvas");
@@ -39,27 +39,6 @@ function texture(c: HTMLCanvasElement, aniso = 8): CanvasTexture {
 function bodoni(px: number, weight = 600, italic = false): string {
   const v = getComputedStyle(document.documentElement).getPropertyValue("--font-bodoni").trim();
   return `${italic ? "italic " : ""}${weight} ${px}px ${v ? `${v}, ` : ""}"Bodoni Moda Variable", SimpSignBodoni, Didot, "Bodoni 72", Georgia, serif`;
-}
-/** the largest size (at most px) at which the text fits in w */
-function fitFont(g: G, text: string, w: number, px: number, font: (px: number) => string): number {
-  g.font = font(px);
-  const m = g.measureText(text).width;
-  const size = m > w ? (px * w) / m : px;
-  g.font = font(size);
-  return size;
-}
-function rr(g: G, x: number, y: number, w: number, h: number, r: number) {
-  g.beginPath();
-  g.roundRect(x, y, w, h, r);
-}
-function heart(g: G, cx: number, cy: number, w: number, color: string) {
-  g.save();
-  g.translate(cx, cy);
-  g.scale(w / 16, w / 16);
-  g.translate(-8, -7);
-  g.fillStyle = color;
-  g.fill(new Path2D(HEART_PATH));
-  g.restore();
 }
 /** a neon tube's lettering: a coloured edge and a white-hot middle. The glow around it is drawn too, for phones without bloom. */
 function neon(g: G, text: string, x: number, y: number, w: number, h: number, color: string, hot: string, font: (px: number) => string) {
@@ -111,20 +90,36 @@ const REGION = {
   whiteboard: [1536, 1444, 512, 256],
   mat: [1024, 1700, 256, 256],
   poster: [1280, 1700, 256, 340],
-  bank: [1536, 1700, 512, 128],
-  lobby: [1536, 1828, 512, 212],
+  atmFoot: [1536, 1700, 512, 128],
+  // the street: what a lit window shows, the shine on the shopfronts' glass, leaves and blossom
+  paneBlind: [1536, 1828, 128, 212],
+  paneCurtain: [1664, 1828, 128, 212],
+  paneStudio: [1792, 1828, 128, 212],
+  paneLamp: [1920, 1828, 128, 212],
+  sheen: [0, 1956, 256, 92],
+  leafA: [256, 1956, 92, 92],
+  leafB: [348, 1956, 92, 92],
+  bloomA: [440, 1956, 92, 92],
+  bloomB: [532, 1956, 92, 92],
+  keypad: [624, 1956, 152, 92],
+  note: [776, 1956, 194, 92],
 } as const satisfies Record<string, readonly [number, number, number, number]>;
 export type SignId = keyof typeof REGION;
-/** a sign's place in the atlas, a pixel in so its neighbour never bleeds over the edge */
+/** neon stands well clear of its edges, so far off (in the small mips) it can give up more of them */
+const CLEAR: ReadonlySet<string> = new Set(["museum", "office", "simp", "atmHead", "atmFoot", "slotTop", "deskSign"]);
+/** a sign's place in the atlas, a little in so its neighbour never bleeds over the edge */
 export function signUv(id: SignId): UvRect {
   const [x, y, w, h] = REGION[id];
-  const p = 1.5;
+  const p = CLEAR.has(id) ? 14 : 1.5;
   return [(x + p) / SIZE, 1 - (y + h - p) / SIZE, (x + w - p) / SIZE, 1 - (y + p) / SIZE];
 }
 
+/** draw one region of the atlas, in its own corner, cut off at its edges */
+type At = (id: SignId, fn: (w: number, h: number) => void) => void;
+
 function drawSigns(g: G) {
   g.clearRect(0, 0, SIZE, SIZE);
-  const at = (id: SignId, fn: (w: number, h: number) => void) => {
+  const at: At = (id, fn) => {
     const [x, y, w, h] = REGION[id];
     g.save();
     g.beginPath();
@@ -169,38 +164,39 @@ function drawSigns(g: G) {
   at("slotTop", (w, h) => neon(g, "The Simp Machine", 0, 0, w, h, "#ff3fae", "#ffeaf6", script));
   at("deskSign", (w, h) => neon(g, "Roulette and 21", 0, 0, w, h, "#ffae45", "#fff3dc", script));
 
-  at("atmScreen", (w, h) => {
-    const bg = g.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, "#1b0f52");
-    bg.addColorStop(1, "#3a2299");
+  at("atmScreen", (w, h) => drawAtmScreen(g, w, h));
+  at("atmFoot", (w, h) => neon(g, "Swap and top up", 0, 0, w, h, "#4fc8f0", "#eafcff", (px) => calloutFont(px)));
+  // the keys' lettering, cut out: it lies on the real keys (atm.ts)
+  at("keypad", (w, h) => {
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    ["1", "2", "3", "X", "4", "5", "6", "C", "7", "8", "9", "OK", "", "0", "", ""].forEach((s, i) => {
+      g.fillStyle = "#1c0f52";
+      g.font = calloutFont(s === "OK" ? 19 : 22);
+      g.fillText(s, ((i % 4) + 0.5) * (w / 4), (Math.floor(i / 4) + 0.5) * (h / 4) + 1);
+    });
+  });
+  // a note out of the slot: the casino's own paper, nobody's money
+  at("note", (w, h) => {
+    const bg = g.createLinearGradient(0, 0, w, h);
+    bg.addColorStop(0, "#cbbcff");
+    bg.addColorStop(1, "#9c86f0");
     g.fillStyle = bg;
     g.fillRect(0, 0, w, h);
-    g.fillStyle = "#cfeeff";
+    g.strokeStyle = "#4a2cc4";
+    g.lineWidth = 3;
+    g.strokeRect(6, 6, w - 12, h - 12);
+    g.fillStyle = "#efe9ff";
+    g.beginPath();
+    g.ellipse(w / 2, h / 2, 40, 28, 0, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    g.fillStyle = "#3a1fa8";
+    g.textAlign = "center";
     g.textBaseline = "middle";
-    g.font = calloutFont(54);
-    g.fillText("Swap and top up", 34, 62);
-    const row = (y: number, a: string, b: string, c: string) => {
-      rr(g, 28, y, w - 56, 104, 18);
-      g.fillStyle = "rgba(241,237,255,.12)";
-      g.fill();
-      g.strokeStyle = c;
-      g.lineWidth = 3;
-      g.stroke();
-      g.fillStyle = "#fff";
-      g.font = calloutFont(50);
-      g.fillText(a, 52, y + 42);
-      g.fillStyle = "#d9cff5";
-      g.font = uiFont(25, 500);
-      g.fillText(b, 52, y + 80);
-      g.fillStyle = c;
-      g.beginPath();
-      g.moveTo(w - 92, y + 34);
-      g.lineTo(w - 62, y + 52);
-      g.lineTo(w - 92, y + 70);
-      g.fill();
-    };
-    row(118, "USDC to MON", "Swap through Dirol", "#85e6ff");
-    row(240, "Buy sPoints", "Pay in MON", "#ff8ee4");
+    g.font = calloutFont(28);
+    g.fillText("MON", w / 2, h / 2 + 2);
+    for (const k of [-1, 1]) heart(g, w / 2 + k * 66, h / 2, 20, "#ff5cb8");
   });
 
   at("slotReel", (w, h) => {
@@ -516,38 +512,257 @@ function drawSigns(g: G) {
     g.font = calloutFont(38);
     g.fillText("Hang in there", w / 2, h * 0.87);
   });
-  at("bank", (w, h) => {
-    g.fillStyle = "#120a34";
-    g.fillRect(0, 0, w, h);
-    g.fillStyle = "#85e6ff";
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.font = calloutFont(54);
-    g.fillText("USDC to MON, sPoints", w / 2, h / 2 + 2);
-  });
+  drawStreetArt(g, at);
+}
 
-  // what one sees through an office window at night: warm shelves, screens, a plant
-  at("lobby", (w, h) => {
+/** what the ATM offers: its two choices, as two big buttons */
+function drawAtmScreen(g: G, w: number, h: number) {
+  const bg = g.createLinearGradient(0, 0, w * 0.4, h);
+  bg.addColorStop(0, "#160b48");
+  bg.addColorStop(1, "#3d24a4");
+  g.fillStyle = bg;
+  g.fillRect(0, 0, w, h);
+  const glow = g.createRadialGradient(w * 0.8, 0, 0, w * 0.8, 0, w * 0.8);
+  glow.addColorStop(0, "rgba(95,200,255,.32)");
+  glow.addColorStop(1, "rgba(95,200,255,0)");
+  g.fillStyle = glow;
+  g.fillRect(0, 0, w, h);
+  g.textBaseline = "middle";
+  g.textAlign = "left";
+  g.fillStyle = "#eafaff";
+  fitFont(g, "What will it be?", w - 64, 40, calloutFont);
+  g.fillText("What will it be?", 32, 46);
+
+  const button = (y: number, name: string, note: string, from: string, to: string, ink: string) => {
+    const x = 24;
+    const bw = w - 48;
+    const bh = 132;
+    g.save();
+    g.shadowColor = to;
+    g.shadowBlur = 18;
+    const f = g.createLinearGradient(x, y, x + bw, y + bh);
+    f.addColorStop(0, from);
+    f.addColorStop(1, to);
+    rr(g, x, y, bw, bh, 26);
+    g.fillStyle = f;
+    g.fill();
+    g.restore();
+    // a lit upper edge, as on the site's own buttons
+    rr(g, x + 3, y + 3, bw - 6, bh - 6, 23);
+    g.strokeStyle = "rgba(255,255,255,.55)";
+    g.lineWidth = 2.5;
+    g.stroke();
+    g.fillStyle = ink;
+    fitFont(g, name, bw - 112, 46, calloutFont);
+    g.fillText(name, x + 26, y + 51);
+    g.globalAlpha = 0.82;
+    fitFont(g, note, bw - 112, 27, (px) => uiFont(px, 600));
+    g.fillText(note, x + 26, y + 95);
+    g.globalAlpha = 1;
+    g.beginPath();
+    g.arc(x + bw - 48, y + bh / 2, 27, 0, Math.PI * 2);
+    g.fillStyle = ink;
+    g.fill();
+    g.strokeStyle = from;
+    g.lineWidth = 7;
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    g.beginPath();
+    g.moveTo(x + bw - 53, y + bh / 2 - 12);
+    g.lineTo(x + bw - 41, y + bh / 2);
+    g.lineTo(x + bw - 53, y + bh / 2 + 12);
+    g.stroke();
+  };
+  button(82, "USDC / AUSD to MON", "Swap through Dirol", "#a6ecff", "#4fb4f5", "#120a3c");
+  button(232, "Buy sPoints", "Pay in MON", "#ffb0e2", "#ff5cb8", "#2a0838");
+}
+
+/** lit rooms behind the windows over the road, the glass's own shine, and what grows in the planters */
+function drawStreetArt(g: G, at: At) {
+  const room = (w: number, h: number, top: string, mid: string, low: string) => {
     const bg = g.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, "#ffe2b0");
-    bg.addColorStop(1, "#c98a5c");
+    bg.addColorStop(0, top);
+    bg.addColorStop(0.42, mid);
+    bg.addColorStop(1, low);
     g.fillStyle = bg;
     g.fillRect(0, 0, w, h);
-    g.fillStyle = "rgba(80,40,50,.55)";
-    for (let i = 0; i < 5; i++) g.fillRect(i * 104 + 8, 40, 88, 8);
-    for (let i = 0; i < 26; i++) {
-      g.fillStyle = ["#6e54ff", "#b0567c", "#f7efdd", "#3b2a55", "#e8c77c"][i % 5];
-      g.fillRect(14 + ((i * 41) % 480), 40 - 12 - ((i * 7) % 16), 12, 12 + ((i * 7) % 16));
+  };
+  const pool = (x: number, y: number, r: number, color: string) => {
+    const l = g.createRadialGradient(x, y, 0, x, y, r);
+    l.addColorStop(0, color);
+    l.addColorStop(1, "rgba(255,220,160,0)");
+    g.fillStyle = l;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  };
+  /** the glass in front of it: one soft diagonal, the same on every pane */
+  const shine = (w: number, h: number) => {
+    const l = g.createLinearGradient(0, h, w, h * 0.35);
+    l.addColorStop(0, "rgba(190,170,255,0)");
+    l.addColorStop(0.42, "rgba(190,170,255,.05)");
+    l.addColorStop(0.44, "rgba(215,200,255,.2)");
+    l.addColorStop(0.66, "rgba(215,200,255,.13)");
+    l.addColorStop(0.68, "rgba(190,170,255,.03)");
+    l.addColorStop(1, "rgba(190,170,255,0)");
+    g.fillStyle = l;
+    g.fillRect(0, 0, w, h);
+  };
+  at("paneBlind", (w, h) => {
+    room(w, h, "#ffe2ae", "#f7bd78", "#a85f3c");
+    // a tall plant on the sill, dark against the room
+    g.strokeStyle = g.fillStyle = "#5a3340";
+    g.fillRect(w * 0.6, h - 26, 30, 26);
+    g.lineWidth = 5;
+    g.lineCap = "round";
+    for (const [x, y] of [[-26, -58], [-12, -74], [4, -80], [20, -66], [30, -50]]) {
+      g.beginPath();
+      g.moveTo(w * 0.6 + 15, h - 26);
+      g.quadraticCurveTo(w * 0.6 + 15 + x * 0.3, h - 26 + y * 0.8, w * 0.6 + 15 + x, h - 26 + y);
+      g.stroke();
     }
-    for (let i = 0; i < 4; i++) {
-      g.fillStyle = "#4b2f45";
-      g.fillRect(24 + i * 122, 140, 104, 10);
-      g.fillStyle = "#231a3a";
-      g.fillRect(48 + i * 122, 96, 58, 38);
-      g.fillStyle = i % 2 ? "#a89bff" : "#9fe6ff";
-      g.fillRect(52 + i * 122, 100, 50, 30);
+    // the blind, a third of the way down
+    const l = g.createLinearGradient(0, 0, 0, h * 0.36);
+    l.addColorStop(0, "#fff0d2");
+    l.addColorStop(1, "#ffe0ae");
+    g.fillStyle = l;
+    g.fillRect(0, 0, w, h * 0.36);
+    g.fillStyle = "#b9835a";
+    g.fillRect(0, h * 0.36, w, 5);
+    shine(w, h);
+  });
+  at("paneCurtain", (w, h) => {
+    room(w, h, "#f3b26c", "#ffcf8e", "#8f4a3c");
+    pool(w / 2, h * 0.34, 74, "rgba(255,240,205,.95)");
+    g.fillStyle = "#6b3a3c";
+    g.fillRect(w / 2 - 1.5, 0, 3, h * 0.27);
+    g.beginPath();
+    g.moveTo(w / 2 - 20, h * 0.36);
+    g.quadraticCurveTo(w / 2 - 16, h * 0.27, w / 2, h * 0.265);
+    g.quadraticCurveTo(w / 2 + 16, h * 0.27, w / 2 + 20, h * 0.36);
+    g.fill();
+    for (const side of [0, 1])
+      for (let i = 0; i < 4; i++) {
+        const cw = w * 0.075;
+        const x = side ? w - (i + 1) * cw : i * cw;
+        const l = g.createLinearGradient(x, 0, x + cw, 0);
+        l.addColorStop(0, "#8e3a55");
+        l.addColorStop(0.5, "#c9627a");
+        l.addColorStop(1, "#7a2f4b");
+        g.fillStyle = l;
+        g.fillRect(x, 0, cw + 0.6, h);
+      }
+    shine(w, h);
+  });
+  at("paneStudio", (w, h) => {
+    room(w, h, "#e9e2ff", "#b3a2f2", "#4d3b96");
+    // two rows of light running away across the ceiling
+    g.fillStyle = "#ffffff";
+    for (const [x0, x1] of [[0.12, 0.4], [0.88, 0.6]]) {
+      g.beginPath();
+      g.moveTo(w * x0 - 7, 6);
+      g.lineTo(w * x0 + 7, 6);
+      g.lineTo(w * x1 + 3, h * 0.24);
+      g.lineTo(w * x1 - 3, h * 0.24);
+      g.fill();
+    }
+    g.fillStyle = "#3a2c78";
+    g.fillRect(0, h * 0.8, w, 6);
+    rr(g, w * 0.2, h * 0.6, w * 0.38, h * 0.16, 4);
+    g.fill();
+    g.fillStyle = "#cfeeff";
+    rr(g, w * 0.23, h * 0.615, w * 0.32, h * 0.13, 3);
+    g.fill();
+    g.fillStyle = "#3a2c78";
+    g.fillRect(w * 0.375, h * 0.76, w * 0.03, h * 0.05);
+    shine(w, h);
+  });
+  at("paneLamp", (w, h) => {
+    room(w, h, "#b8704a", "#c98350", "#5b2f38");
+    pool(w * 0.68, h * 0.46, 88, "rgba(255,228,170,.95)");
+    g.fillStyle = "#fff1cf";
+    g.beginPath();
+    g.moveTo(w * 0.57, h * 0.5);
+    g.lineTo(w * 0.62, h * 0.38);
+    g.lineTo(w * 0.75, h * 0.38);
+    g.lineTo(w * 0.8, h * 0.5);
+    g.fill();
+    g.fillStyle = "#4a2632";
+    g.fillRect(w * 0.675, h * 0.5, 3, h * 0.5);
+    g.fillStyle = "#4a2632";
+    g.fillRect(w * 0.14, h * 0.32, w * 0.3, h * 0.2);
+    g.fillStyle = "#e6b98a";
+    g.fillRect(w * 0.17, h * 0.34, w * 0.24, h * 0.16);
+    shine(w, h);
+  });
+
+  // added to what is behind the glass, so only its light counts: the evening sky, leaning across
+  at("sheen", (w, h) => {
+    const sky = g.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, "rgba(255,255,255,.34)");
+    sky.addColorStop(0.5, "rgba(255,255,255,.1)");
+    sky.addColorStop(1, "rgba(255,255,255,.03)");
+    g.fillStyle = sky;
+    g.fillRect(0, 0, w, h);
+    for (const [x, wide, a] of [[26, 34, 0.3], [70, 9, 0.22], [150, 48, 0.26], [212, 12, 0.2]]) {
+      const l = g.createLinearGradient(0, 0, 0, h);
+      l.addColorStop(0, `rgba(255,255,255,${a})`);
+      l.addColorStop(1, "rgba(255,255,255,.02)");
+      g.fillStyle = l;
+      g.beginPath();
+      g.moveTo(x + 30, 0);
+      g.lineTo(x + 30 + wide, 0);
+      g.lineTo(x + wide - 14, h);
+      g.lineTo(x - 14, h);
+      g.fill();
     }
   });
+
+  // a handful of leaves, and a spray of blossom: cut out, and hung in dozens
+  let r = 0.317;
+  const rnd = () => (r = (r * 16.807 + 0.317) % 1);
+  const spray = (n: number, one: (i: number) => void, w: number, h: number, reach: number) => {
+    for (let i = 0; i < n; i++) {
+      const a = i * 2.39996;
+      const d = Math.sqrt((n - i) / n) * reach;
+      g.save();
+      g.translate(w / 2 + Math.cos(a) * d, h / 2 + Math.sin(a) * d);
+      g.rotate(a + (rnd() - 0.5) * 0.9);
+      one(i);
+      g.restore();
+    }
+  };
+  const leaves = (dark: string, light: string) => (w: number, h: number) =>
+    spray(26, (i) => {
+      const l = 14 + rnd() * 5;
+      g.fillStyle = i % 3 ? dark : light;
+      g.beginPath();
+      g.moveTo(-l * 0.4, 0);
+      g.quadraticCurveTo(l * 0.2, -l * 0.52, l, 0);
+      g.quadraticCurveTo(l * 0.2, l * 0.52, -l * 0.4, 0);
+      g.fill();
+      g.fillStyle = "rgba(255,255,255,.2)";
+      g.beginPath();
+      g.moveTo(-l * 0.3, 0);
+      g.quadraticCurveTo(l * 0.2, -l * 0.46, l * 0.94, 0);
+      g.fill();
+    }, w, h, 28);
+  const bloom = (dark: string, light: string) => (w: number, h: number) =>
+    spray(19, (i) => {
+      const s = 7.5 + rnd() * 3;
+      for (let k = 0; k < 5; k++) {
+        g.fillStyle = (i + k) % 3 ? light : dark;
+        g.beginPath();
+        g.ellipse(Math.cos(k * 1.2566) * s * 0.62, Math.sin(k * 1.2566) * s * 0.62, s * 0.56, s * 0.44, k * 1.2566, 0, 7);
+        g.fill();
+      }
+      g.fillStyle = "#ffe6a8";
+      g.beginPath();
+      g.arc(0, 0, s * 0.22, 0, 7);
+      g.fill();
+    }, w, h, 31);
+  at("leafA", leaves("#2f8a5c", "#5cb878"));
+  at("leafB", leaves("#267a58", "#48a56c"));
+  at("bloomA", bloom("#f58ac4", "#ffc4e2"));
+  at("bloomB", bloom("#e86cb4", "#ffaad6"));
 }
 
 /* ── the ecosystem board ─────────────────────────────────────────────────────────────── */
@@ -697,7 +912,7 @@ function drawCard(g: G, i: number, img: HTMLImageElement | null) {
 
 /* ── faces ───────────────────────────────────────────────────────────────────────────── */
 
-const FACE = 256;
+const FACE = 384;
 export const FACE_COLS = 4;
 export const FACE_ROWS = 3;
 /** cells 0-3 the founders, then the crew's drawn faces (awake), the dealers', and the sleepers' */
@@ -706,16 +921,69 @@ function drawFounderFace(g: G, i: number, img: HTMLImageElement | null) {
   const x = (i % FACE_COLS) * FACE;
   const y = Math.floor(i / FACE_COLS) * FACE;
   if (img) return cover(g, img, x, y, FACE, FACE);
-  const bg = g.createLinearGradient(x, y, x, y + FACE);
-  bg.addColorStop(0, ["#ff5cb8", "#8b76ff", "#ffae45", "#4fc8f0"][i % 4]);
-  bg.addColorStop(1, "#2c0e6b");
+  // no picture (yet): a mask of the house's own, their initials on its heart
+  const [a, b, c] = ([["#ff7cc8", "#d81884", "#7a0a55"], ["#ff7cc8", "#d81884", "#7a0a55"], ["#ffc36b", "#e0801f", "#7d3510"], ["#7fdcff", "#2c8fd6", "#123f86"]] as const)[i % 4];
+  g.save();
+  g.translate(x + FACE / 2, y + FACE / 2);
+  g.scale(FACE / 256, FACE / 256);
+  g.beginPath();
+  g.rect(-128, -128, 256, 256);
+  g.clip();
+  const bg = g.createRadialGradient(0, -14, 10, 0, 0, 176);
+  bg.addColorStop(0, a);
+  bg.addColorStop(0.5, b);
+  bg.addColorStop(1, c);
   g.fillStyle = bg;
-  g.fillRect(x, y, FACE, FACE);
-  g.fillStyle = "#fff";
+  g.fillRect(-128, -128, 256, 256);
+  // rays, as on a marquee
+  g.fillStyle = "rgba(255,226,160,.2)";
+  for (let k = 0; k < 16; k++) {
+    const t = ((k + 0.5) / 16) * Math.PI * 2;
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(Math.cos(t - 0.1) * 200, Math.sin(t - 0.1) * 200);
+    g.lineTo(Math.cos(t + 0.1) * 200, Math.sin(t + 0.1) * 200);
+    g.fill();
+  }
+  // a gold line inside the edge, set with bulbs
+  rr(g, -108, -108, 216, 216, 62);
+  g.lineWidth = 9;
+  g.strokeStyle = "rgba(70,4,50,.4)";
+  g.stroke();
+  g.lineWidth = 5;
+  g.strokeStyle = "#ffd27a";
+  g.stroke();
+  const bulb = (px: number, py: number) => {
+    const glow = g.createRadialGradient(px, py, 1, px, py, 13);
+    glow.addColorStop(0, "rgba(255,244,214,.95)");
+    glow.addColorStop(0.4, "rgba(255,226,150,.55)");
+    glow.addColorStop(1, "rgba(255,210,122,0)");
+    g.fillStyle = glow;
+    g.fillRect(px - 13, py - 13, 26, 26);
+    g.fillStyle = "#fffaf0";
+    g.beginPath();
+    g.arc(px, py, 4.6, 0, 7);
+    g.fill();
+  };
+  for (const s of [-1, 1]) for (const t of [-46, -15.5, 15.5, 46]) {
+    bulb(s * 108, t);
+    bulb(t, s * 108);
+  }
+  for (const s of [-1, 1]) for (const q of [-1, 1]) bulb(s * 89.5, q * 89.5);
+  // the heart, cream on gold
+  g.shadowColor = "rgba(60,0,44,.55)";
+  g.shadowBlur = 16 * (FACE / 256);
+  g.shadowOffsetY = 5 * (FACE / 256);
+  heart(g, 0, 5, 178, "#ffd27a");
+  g.shadowColor = "transparent";
+  g.shadowBlur = g.shadowOffsetY = 0;
+  heart(g, 0, 4, 160, "#fff4e4");
+  g.fillStyle = c;
   g.textAlign = "center";
   g.textBaseline = "middle";
-  g.font = calloutFont(132);
-  g.fillText(initials(FOUNDERS[i]?.name ?? "S"), x + FACE / 2, y + FACE / 2 + 8);
+  g.font = calloutFont(78);
+  g.fillText(initials(FOUNDERS[i]?.name ?? "S"), 0, -4);
+  g.restore();
 }
 const SKIN = ["#f3c9a5", "#b97a56", "#e8b48c", "#8a5a3e", "#f7d9c0", "#cf966b"] as const;
 export const skinOf = (i: number) => SKIN[i % SKIN.length];
@@ -724,12 +992,13 @@ function drawCrewFace(g: G, cell: number, i: number, asleep: boolean) {
   const y = Math.floor(cell / FACE_COLS) * FACE;
   g.save();
   g.translate(x + FACE / 2, y + FACE / 2);
+  g.scale(FACE / 256, FACE / 256);
   g.beginPath();
-  g.rect(-FACE / 2, -FACE / 2, FACE, FACE);
+  g.rect(-128, -128, 256, 256);
   g.clip();
   // white: the head's own colour is multiplied in, so any face fits any skin
   g.fillStyle = "#fff";
-  g.fillRect(-FACE / 2, -FACE / 2, FACE, FACE);
+  g.fillRect(-128, -128, 256, 256);
   const blush = (sx: number) => {
     const gr = g.createRadialGradient(sx * 62, 26, 2, sx * 62, 26, 26);
     gr.addColorStop(0, "rgba(255,96,140,.5)");
@@ -775,7 +1044,7 @@ function drawCrewFace(g: G, cell: number, i: number, asleep: boolean) {
   g.restore();
 }
 
-/* ── monitors and the big screen ─────────────────────────────────────────────────────── */
+/* ── monitors ─────────────────────────────────────────────────────── */
 
 /** four screens on one canvas: the home page, the slot's code, the points chart, a sleeping one */
 function drawMonitors(g: G) {
@@ -858,101 +1127,12 @@ function drawMonitors(g: G) {
     heart(g, W / 2, H / 2, 64, "#5a2b8f");
   });
 }
+
 export const monitorUv = (i: number): UvRect => {
   const c = i % 2;
   const r = Math.floor(i / 2) % 2;
   return [c / 2 + 0.002, 1 - (r + 1) / 2 + 0.003, (c + 1) / 2 - 0.002, 1 - r / 2 - 0.003];
 };
-
-const SCREEN_W = 1024;
-const SCREEN_H = 576;
-export function drawSlide(g: G, s: Slide, i: number, n: number) {
-  const W = SCREEN_W;
-  const H = SCREEN_H;
-  const bg = g.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, "#2f1180");
-  bg.addColorStop(1, i % 2 ? "#5a1470" : "#16063e");
-  g.fillStyle = bg;
-  g.fillRect(0, 0, W, H);
-  // a soft beam across the corner, so a plain slide isn't flat
-  const beam = g.createRadialGradient(W * 0.86, H * 0.1, 20, W * 0.86, H * 0.1, W * 0.6);
-  beam.addColorStop(0, "rgba(255,142,228,.32)");
-  beam.addColorStop(1, "rgba(255,142,228,0)");
-  g.fillStyle = beam;
-  g.fillRect(0, 0, W, H);
-  g.textAlign = "left";
-  g.textBaseline = "alphabetic";
-  let kx = 112;
-  g.font = uiFont(36, 600);
-  if ("ad" in s && s.ad) {
-    // paid lines wear the same gold tag as on the Derby's board, so nobody takes one for news
-    g.font = uiFont(32, 700);
-    const w = g.measureText("Ad").width + 28;
-    rr(g, 64, 52, w, 46, 6);
-    g.fillStyle = "#f6c95c";
-    g.fill();
-    g.fillStyle = "#1d0b26";
-    g.fillText("Ad", 78, 87);
-    kx = 64 + w + 18;
-    g.font = uiFont(36, 600);
-  } else heart(g, 78, 74, 38, "#ff3fae");
-  g.fillStyle = "#f6dc95";
-  g.fillText(s.kicker, kx, 87);
-  if ("rows" in s) {
-    s.rows.slice(0, 5).forEach((r, k) => {
-      const y = 128 + k * 74;
-      rr(g, 54, y, W - 108, 64, 14);
-      g.fillStyle = k === 0 ? "rgba(246,220,149,.24)" : "rgba(241,237,255,.1)";
-      g.fill();
-      g.fillStyle = k === 0 ? "#f6dc95" : "#d9cff5";
-      g.font = uiFont(38, 700);
-      g.fillText(String(k + 1), 82, y + 46);
-      g.fillStyle = "#fff";
-      fitFont(g, r.name, W - 460, 42, (p) => calloutFont(p));
-      g.fillText(r.name, 142, y + 46);
-      g.textAlign = "right";
-      g.font = uiFont(36, 600);
-      g.fillText(r.value, W - 82, y + 45);
-      g.textAlign = "left";
-    });
-  } else {
-    // as big as it fits, in the middle of the space the kicker and the source leave
-    const lines = wrap(g, s.title, W - 130, 108, 4, (p) => calloutFont(p));
-    g.fillStyle = "#fff";
-    g.font = calloutFont(lines.px);
-    const top = 128 + (H - 214 - lines.text.length * lines.px * 1.08) / 2 + lines.px * 0.84;
-    lines.text.forEach((t, k) => g.fillText(t, 64, top + k * lines.px * 1.08));
-  }
-  if (s.note) {
-    g.fillStyle = "#cbbdf2";
-    fitFont(g, s.note, W - 260, 30, (p) => uiFont(p, 500));
-    g.fillText(s.note, 64, H - 38);
-  }
-  for (let k = 0; k < n; k++) {
-    g.beginPath();
-    g.arc(W - 64 - (n - 1 - k) * 30, H - 48, 8, 0, 7);
-    g.fillStyle = k === i ? "#ff8ee4" : "rgba(241,237,255,.32)";
-    g.fill();
-  }
-}
-/** words on at most `max` lines, a smaller size until they fit, then an ellipsis */
-function wrap(g: G, text: string, w: number, px: number, max: number, font: (px: number) => string): { px: number; text: string[] } {
-  for (let size = px; ; size -= 6) {
-    g.font = font(size);
-    const out: string[] = [];
-    let line = "";
-    for (const word of text.split(/\s+/)) {
-      const next = line ? `${line} ${word}` : word;
-      if (g.measureText(next).width > w && line) {
-        out.push(line);
-        line = word;
-      } else line = next;
-    }
-    out.push(line);
-    if (out.length <= max) return { px: size, text: out };
-    if (size <= 48) return { px: size, text: [...out.slice(0, max - 1), `${out[max - 1]}…`] };
-  }
-}
 
 /* ── the floor ───────────────────────────────────────────────────────────────────────── */
 
@@ -1012,7 +1192,7 @@ export function makeTextures(aniso: number) {
   const [cardC, cardG] = canvas(CARD_W * CARD_COLS, CARD_H * CARD_ROWS);
   const [faceC, faceG] = canvas(FACE * FACE_COLS, FACE * FACE_ROWS);
   const [monC, monG] = canvas(1024, 640);
-  const [scrC, scrG] = canvas(SCREEN_W, SCREEN_H);
+  const [scrC, scrG] = canvas(...screenSize());
   const [tileC, tileG] = canvas(512, 512);
   const [emoC, emoG] = canvas(128 * 4, 128 * 4);
 

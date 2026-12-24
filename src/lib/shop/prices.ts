@@ -79,6 +79,8 @@ export function worth(paid: bigint, perks: Perks, at: number): Worth {
   return { ...parts, total: parts.base + parts.sale + parts.holder + parts.card };
 }
 
+/** whole MON in wei */
+export const toWei = (mon: number): bigint => BigInt(mon) * MON;
 /** wei as MON for display and records, to four decimals */
 export const toMon = (wei: bigint): number => Number(wei / 10n ** 14n) / 10_000;
 

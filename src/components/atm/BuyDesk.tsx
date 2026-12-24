@@ -4,11 +4,12 @@ import { useId, useState, type FormEvent } from "react";
 import { isAddressEqual } from "viem";
 import { useAccount, useBalance } from "wagmi";
 import { WalletButton } from "@/components/wallet/WalletButton";
-import { CHAIN_ID, explorerTx } from "@/lib/config";
+import { CHAIN_ID, explorerAddress, explorerTx, short as shortAddress } from "@/lib/config";
 import { useBuy, useShop } from "@/lib/shop/client";
 import { CARD_EXTRA, FRIEND_OFF, HOLDER_EXTRA, isPackSize, MAX_MON, MIN_MON, NO_PERKS, OTHER_OFF, PACKS, priceOf, rateFor, SALE, toMon, worth } from "@/lib/shop/prices";
 import { useMounted } from "@/lib/useMounted";
 import { useSession } from "@/lib/useSession";
+import { SecondLook } from "./SecondLook";
 import { gotLine, monText, STEP, whole } from "./words";
 import s from "./atm.module.css";
 
@@ -40,7 +41,7 @@ export function BuyDesk({ onNeedMon }: { onNeedMon: () => void }) {
   const purse = got?.purse ?? shop.purse;
 
   const pay = () => {
-    if (ready && gets) void buy({ product: "spoints", mon, shown: { price, total: gets.total } });
+    if (ready && gets && shop.paysTo) void buy({ product: "spoints", mon, shown: { price, total: gets.total }, shop: shop.paysTo.address });
   };
   const collect = async (e: FormEvent) => {
     e.preventDefault();
@@ -140,6 +141,26 @@ export function BuyDesk({ onNeedMon }: { onNeedMon: () => void }) {
                 <dt>{perks.off > 0 ? `Price, ${perks.off}% off (${perks.offFor})` : "Price"}</dt>
                 <dd>{monText(toMon(price))} MON</dd>
               </div>
+              {shop.paysTo && (
+                <>
+                  <div>
+                    <dt>Paid to our shop</dt>
+                    <dd>
+                      <a href={explorerAddress(shop.paysTo.address)} target="_blank" rel="noopener noreferrer">
+                        {shortAddress(shop.paysTo.address)}
+                      </a>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>then our treasury</dt>
+                    <dd>
+                      <a href={explorerAddress(shop.paysTo.treasury)} target="_blank" rel="noopener noreferrer">
+                        {shortAddress(shop.paysTo.treasury)}
+                      </a>
+                    </dd>
+                  </div>
+                </>
+              )}
             </dl>
           ) : (
             <p>
@@ -185,6 +206,7 @@ export function BuyDesk({ onNeedMon }: { onNeedMon: () => void }) {
         <div className={s.rules}>
           <p>Play any game with sPoints, one for one like Points. What a winning sPoints bet pays comes back as real Points, and those can be played again like any others.</p>
           <p>Buying or playing sPoints never moves you up a leaderboard. A payment is final: sPoints can’t be turned back into MON.</p>
+          <SecondLook />
         </div>
         {signedIn && (
           <details className={s.lost}>

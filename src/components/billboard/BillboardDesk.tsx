@@ -7,10 +7,11 @@ import { toast } from "@/components/Toast";
 import { WalletButton } from "@/components/wallet/WalletButton";
 import { BOARD_DAYS, DRAFTS_MAX, PRICE_MON, SPOTS, TEXT_MAX, checkLink, checkText, hostOf, isPunycode, textLength, type Ad } from "@/lib/billboard/rules";
 import type { Spots } from "@/lib/billboard/ads";
-import { explorerTx } from "@/lib/config";
+import { explorerAddress, explorerTx, short } from "@/lib/config";
 import { useNews } from "@/lib/news/client";
 import { gotLine } from "@/components/atm/words";
 import { useBuy, useLeftovers, useShop, type BuyStep, type ShopState } from "@/lib/shop/client";
+import { toWei } from "@/lib/shop/prices";
 import { strayAdvert, type Done } from "@/lib/shop/settle";
 import { useMounted } from "@/lib/useMounted";
 import { api, humanError, useSession } from "@/lib/useSession";
@@ -229,9 +230,10 @@ function MyAds({ shop, mine, error, editing, onEdit, onGone, onChanged, onRetry 
     onError: (e) => toast.bad("Couldn’t remove it", humanError(e)),
   });
   const pay = async (ad: Ad) => {
+    if (!shop.paysTo) return;
     reset();
     setPaying(ad.id);
-    const got = await buy({ product: "billboard", mon: PRICE_MON, ref: ad.id });
+    const got = await buy({ product: "billboard", mon: PRICE_MON, ref: ad.id, shown: { price: toWei(PRICE_MON), total: 0 }, shop: shop.paysTo.address });
     if (got) {
       arrived(got, "Paid");
       if (!strayAdvert(got)) onGone(ad.id);
@@ -273,6 +275,19 @@ function MyAds({ shop, mine, error, editing, onEdit, onGone, onChanged, onRetry 
           {drafts > 0 && closed && (
             <p className={s.closed} id={why}>
               {closed}
+            </p>
+          )}
+          {drafts > 0 && shop.paysTo && (
+            <p className={s.hint}>
+              Your wallet will show {PRICE} going to the Simp shop,{" "}
+              <a className="link" href={explorerAddress(shop.paysTo.address)} target="_blank" rel="noopener noreferrer">
+                {short(shop.paysTo.address)}
+              </a>
+              , which passes all of it to the treasury,{" "}
+              <a className="link" href={explorerAddress(shop.paysTo.treasury)} target="_blank" rel="noopener noreferrer">
+                {short(shop.paysTo.treasury)}
+              </a>
+              . If it shows anything else, refuse.
             </p>
           )}
           {drafts > 0 && !closed && (

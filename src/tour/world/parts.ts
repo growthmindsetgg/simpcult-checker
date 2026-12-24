@@ -1,96 +1,9 @@
 /**
- * What the walkers are made of: small geometries joined into one, a material that knows which
- * vertices wear their owner's colour, and the emoji that float over heads. Every part is instanced
- * across everyone who has it, so a dozen people cost about as much as one.
+ * What the people and the animals share: two bones that reach for a point, and the emoji that
+ * float over heads.
  */
-import {
-  BufferAttribute,
-  type BufferGeometry,
-  Color,
-  DynamicDrawUsage,
-  InstancedBufferAttribute,
-  InstancedMesh,
-  type Material,
-  Matrix4,
-  MeshStandardMaterial,
-  PlaneGeometry,
-  Quaternion,
-  ShaderMaterial,
-  type Texture,
-  Vector3,
-} from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, Matrix4, PlaneGeometry, ShaderMaterial, type Texture, Vector3 } from "three";
 import { EMOJI_COLS } from "./textures";
-import { lin } from "./kit";
-
-/** gives a geometry one colour; `null` leaves it to whoever wears it (their instance colour) */
-export function paint(g: BufferGeometry, color: string | null, part = 0): BufferGeometry {
-  const n = g.getAttribute("position").count;
-  const c = color ? lin(color) : [1, 1, 1];
-  const col = new Float32Array(n * 3);
-  const own = new Float32Array(n).fill(color ? 1 : 0);
-  for (let i = 0; i < n; i++) col.set(c, i * 3);
-  g.setAttribute("color", new BufferAttribute(col, 3));
-  g.setAttribute("aOwn", new BufferAttribute(own, 1));
-  g.setAttribute("aPart", new BufferAttribute(new Float32Array(n).fill(part), 1));
-  return g;
-}
-/** joins painted parts and throws the pieces away */
-export function join(parts: BufferGeometry[]): BufferGeometry {
-  const g = mergeGeometries(parts, false);
-  if (!g) throw new Error("tour: parts don't match");
-  for (const p of parts) p.dispose();
-  return g;
-}
-
-/** lit cloth and skin: a vertex is its own colour or its owner's, by aOwn */
-export function wornMaterial(env: Texture, roughness: number, extra?: (s: { vertexShader: string; fragmentShader: string }) => void, map?: Texture): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ vertexColors: true, roughness, metalness: 0, envMap: env, envMapIntensity: 0.7, map: map ?? null });
-  m.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute float aOwn;\nattribute float aPart;")
-      .replace(
-        "#include <color_vertex>",
-        /* glsl */ `
-        vColor = vec4(color, 1.0);
-        #ifdef USE_INSTANCING_COLOR
-          vColor.rgb *= mix(instanceColor.rgb, vec3(1.0), aOwn);
-        #endif`,
-      );
-    extra?.(s);
-  };
-  // two of these with different extras must not share a program
-  m.customProgramCacheKey = () => `tour-worn-${extra ? extra.toString().length : 0}-${map ? 1 : 0}`;
-  return m;
-}
-
-const hidden = new Matrix4().makeScale(0, 0, 0);
-export function instances(g: BufferGeometry, m: Material, n: number, colors?: readonly string[]): InstancedMesh {
-  const mesh = new InstancedMesh(g, m, n);
-  mesh.instanceMatrix.setUsage(DynamicDrawUsage);
-  mesh.frustumCulled = false; // they are all over the place: one box round them says nothing
-  for (let i = 0; i < n; i++) mesh.setMatrixAt(i, hidden);
-  if (colors) {
-    const c = new Color();
-    colors.forEach((k, i) => mesh.setColorAt(i, c.set(k)));
-  }
-  return mesh;
-}
-export const hide = (mesh: InstancedMesh, i: number) => mesh.setMatrixAt(i, hidden);
-
-const UP = new Vector3(0, 1, 0);
-const dir = new Vector3();
-const mid = new Vector3();
-const size = new Vector3();
-const quat = new Quaternion();
-/** a limb from a to b: the geometry is `len` long and `r` thick, standing on y */
-export function limb(out: Matrix4, a: Vector3, b: Vector3, len: number, thick: number): Matrix4 {
-  dir.subVectors(b, a);
-  const l = dir.length() || 1e-4;
-  quat.setFromUnitVectors(UP, dir.divideScalar(l));
-  mid.addVectors(a, b).multiplyScalar(0.5);
-  return out.compose(mid, quat, size.set(thick, l / len, thick));
-}
 
 const ab = new Vector3();
 const side = new Vector3();
@@ -116,7 +29,6 @@ export function reach(a: Vector3, t: Vector3, l1: number, l2: number, pole: Vect
 
 /* ── the emoji over heads ─────────────────────────────────────────────────────────────── */
 
-export type Bubbles = ReturnType<typeof makeBubbles>;
 /** cream speech bubbles that always face the visitor, one instance each: where, which emoji, how big */
 export function makeBubbles(emoji: Texture, n: number) {
   const g = new PlaneGeometry(1, 1);

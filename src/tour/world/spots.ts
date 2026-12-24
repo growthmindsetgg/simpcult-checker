@@ -73,7 +73,7 @@ export function stillSpots(): Spot[] {
     mark: { kind: "rect", x: s.x, y: 1.2, z: s.z + 0.5, ry: 0, w: sw + 0.1, h: 2.46 },
   });
 
-  add({ id: "atm", label: "Dirol ATM", hint: "Swap, or buy sPoints", act: { open: { kind: "atm" } }, box: around(AT.atm.x, 1.15, AT.atm.z, 1.2, 2.3, 0.9), mark: { kind: "rect", x: AT.atm.x, y: 1.2, z: AT.atm.z + 0.46, ry: 0, w: 1.3, h: 2.46 } });
+  add({ id: "atm", label: "Dirol ATM", hint: "Swap to MON, or buy sPoints", act: { open: { kind: "atm" } }, box: around(AT.atm.x, 1.15, AT.atm.z, 1.2, 2.3, 0.9), mark: { kind: "rect", x: AT.atm.x, y: 1.2, z: AT.atm.z + 0.46, ry: 0, w: 1.3, h: 2.46 } });
   const c = AT.screen;
   add({ id: "screen", label: "The big screen", hint: "Read what's on it", act: { open: { kind: "screen" } }, box: around(c.x, c.y, c.z, c.w, c.h, 0.3), mark: { kind: "rect", x: c.x, y: c.y, z: c.z + 0.2, ry: 0, w: c.w + 0.34, h: c.h + 0.34 } });
 

@@ -110,7 +110,7 @@ type Eip1193 = { request(args: { method: string }): Promise<unknown> };
 function Connect({ onClose }: { onClose: () => void }) {
   return (
     <>
-      <Header title="Sign in with your wallet" sub={`${CHAIN_LABEL} only. No approvals, ever.`} />
+      <Header title="Sign in with your wallet" sub={`${CHAIN_LABEL} only. Signing in never asks for an approval.`} />
       <div className="mt-6">
         <WalletList onClose={onClose} />
       </div>
@@ -672,7 +672,7 @@ export function SafetyToggle() {
         </span>
       </button>
       <p id={id} hidden={!open} className="mt-1 text-[14px] leading-relaxed text-mute">
-        We never ask for approvals. If a prompt asks to approve tokens or switch networks, reject it.
+        Signing in never asks for an approval. If a prompt asks to approve tokens or switch networks here, reject it.
       </p>
     </div>
   );

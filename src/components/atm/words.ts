@@ -1,16 +1,33 @@
 import { PRICE_MON } from "@/lib/billboard/rules";
 import { strayAdvert, type Done } from "@/lib/shop/settle";
 import type { BuyStep } from "@/lib/shop/client";
+import { toMon } from "@/lib/shop/prices";
+import type { SwapStep } from "@/lib/atm/useSwap";
 
 export const whole = (n: number) => n.toLocaleString("en-US");
 /** MON for reading: no more digits than help */
 export const monText = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: n >= 1_000 ? 0 : n >= 10 ? 2 : 4 });
+/** the same, for a promised minimum: rounded down, never up */
+export const monFloor = (wei: bigint) => {
+  const n = toMon(wei);
+  const digits = n >= 1_000 ? 0 : n >= 10 ? 2 : 4;
+  return monText(Math.floor(n * 10 ** digits) / 10 ** digits);
+};
 
 export const STEP: Partial<Record<BuyStep, string>> = {
   quoting: "Checking the price…",
   wallet: "Confirm in your wallet…",
   confirming: "Waiting for Monad…",
   delivering: "Counting out your sPoints…",
+};
+
+export const SWAP_STEP: Partial<Record<SwapStep, string>> = {
+  checking: "Checking the swap…",
+  allow: "1 of 2: open your wallet…",
+  allowing: "Waiting for Monad…",
+  swap: "Confirm in your wallet…",
+  swapping: "Swapping…",
+  taking: "Taking the permission back…",
 };
 
 /** what a payment brought, in one line */

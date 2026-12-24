@@ -29,6 +29,11 @@
     background:
       linear-gradient(0deg, rgb(44 14 107) 0%, rgb(44 14 107 / 0.6) 16%, rgb(44 14 107 / 0) 42%),
       linear-gradient(90deg, rgba(28, 13, 41, 0.72) 0%, rgba(28, 13, 41, 0.22) 38%, rgba(28, 13, 41, 0) 56%);
+    transition: opacity 0.8s ease;
+  }
+  /* the whole casino is showing: it brings the words' shade itself (visit.module.css) */
+  .hero:has([data-room][data-live="true"]:not([data-at="slots"])) .scrim {
+    opacity: 0;
   }
 }
 
@@ -114,33 +119,6 @@
   .quietCta:hover {
     color: #fffaf0;
     text-decoration-color: var(--gold-hi);
-  }
-}
-
-/* the 3D room switch: a small brass caption, quieter than both calls to action */
-.toggle3d {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 10px 2px;
-  font: 500 14px/1 var(--font-sans);
-  letter-spacing: 0;
-  color: rgb(246 220 149 / 0.85);
-  transition: color 0.2s ease;
-}
-.toggle3d span {
-  padding: 3px 6px;
-  border: 1px solid rgb(217 168 69 / 0.4);
-  border-radius: 4px;
-}
-.toggle3d[aria-pressed="true"] span {
-  border-color: var(--gold-hi);
-  color: var(--gold-hi);
-}
-@media (hover: hover) and (pointer: fine) {
-  .toggle3d:hover {
-    color: #fffaf0;
   }
 }
 

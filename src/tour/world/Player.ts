@@ -5,15 +5,10 @@
  */
 import type { PerspectiveCamera } from "three";
 import { STOPS, type Stop, type StopId } from "../plan";
-import { type P, along, free, lengthOf, route, step, turn } from "../walk";
+import { EYE, type View, clamp, lensOf, viewOf } from "../view";
+import { type P, along, lengthOf, route, step, turn } from "../walk";
 
-const EYE = 1.62;
-const RAD = Math.PI / 180;
-const MAX_FOV = 82;
 const smooth = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
-const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
-
-type View = { x: number; z: number; yaw: number; pitch: number; fov: number };
 
 export class Player {
   p: P = { x: 0, z: 6.9 };
@@ -52,7 +47,7 @@ export class Player {
     const k = Math.min(1, (this.h * 0.5) / Math.max(1, top + bottom));
     this.top = top * k;
     this.bottom = bottom * k;
-    if (this.stop && !this.ride) this.apply(this.view(this.stop));
+    if (this.stop && !this.ride) this.apply(viewOf(this.stop, this.aspect));
     this.place();
   }
 
@@ -64,21 +59,6 @@ export class Player {
     return this.aspect > 1 ? 56 : 70;
   }
 
-  /** where to stand for a stop: back a little on a narrow screen, until the thing fits across it */
-  private view(s: Stop): View {
-    const dx = s.look[0] - s.x;
-    const dz = s.look[2] - s.z;
-    const flat = Math.hypot(dx, dz);
-    const half = Math.tan((MAX_FOV / 2) * RAD) * this.aspect;
-    let back = 0;
-    const need = s.fit / 2 / half;
-    while (back < 5 && flat + back < need && free(s.x - (dx / flat) * (back + 0.2), s.z - (dz / flat) * (back + 0.2))) back += 0.2;
-    const x = s.x - (dx / flat) * back;
-    const z = s.z - (dz / flat) * back;
-    const d = Math.hypot(flat + back, s.look[1] - EYE);
-    const fov = clamp((2 * Math.atan(s.fit / 2 / d / this.aspect)) / RAD, 40, MAX_FOV);
-    return { x, z, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(s.look[1] - EYE, flat + back), fov };
-  }
   private apply(v: View) {
     this.p = { x: v.x, z: v.z };
     this.yaw = v.yaw;
@@ -96,7 +76,7 @@ export class Player {
     this.stroll = null;
     this.v = { x: 0, z: 0 };
     this.spin = { yaw: 0, pitch: 0 };
-    const to = this.view(s);
+    const to = viewOf(s, this.aspect);
     if (instant || this.still) {
       this.ride = null;
       this.apply(to);
@@ -224,11 +204,10 @@ export class Player {
     c.position.set(this.p.x, EYE + Math.sin(this.bob) * 0.012 * Math.min(1, speed / 2), this.p.z);
     c.rotation.set(this.pitch, this.yaw, 0, "YXZ");
     // bar and card cover some of the picture: centre the view in what is left, by sliding the lens
-    const full = this.h;
-    const open = this.h - this.top - this.bottom;
-    c.fov = (2 * Math.atan(Math.tan((this.fov / 2) * RAD) * (full / open))) / RAD;
-    c.aspect = this.w / full;
-    c.setViewOffset(this.w, full, 0, (this.bottom - this.top) / 2, this.w, full);
+    const l = lensOf({ w: this.w, h: this.h, top: this.top, bottom: this.bottom }, this.fov);
+    c.fov = l.fov;
+    c.aspect = l.aspect;
+    c.setViewOffset(this.w, this.h, l.x, l.y, this.w, this.h);
     c.updateProjectionMatrix();
     c.updateMatrixWorld();
   }

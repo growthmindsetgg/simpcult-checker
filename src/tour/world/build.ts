@@ -1,50 +1,17 @@
 /**
- * The rooms, poured into Builders (kit.ts): the hall, the office, the museum and the street outside.
+ * The rooms, poured into Builders (kit.ts): the hall, the office and the museum
+ * (the street outside is street.ts).
  * Walls are built flat, in their own frame (x along the wall, y up, z out into the room), then stood
  * where the plan says. Metres throughout; places come from plan.ts so the walk and the picture agree.
  */
-import { BufferAttribute, BufferGeometry, ExtrudeGeometry, OctahedronGeometry, Shape, type Vector3 } from "three";
-import { AT, DANCE, DESKS, HALL, MUSEUM, MUSEUM_WAY, OFFICE, OFFICE_WAY, PLINTHS, STREET, STREET_DOOR, WINDOW, plinth } from "../plan";
+import { BufferAttribute, BufferGeometry, ExtrudeGeometry, OctahedronGeometry, Shape, ShapeGeometry, type Vector3 } from "three";
+import { AT, DANCE, DESKS, HALL, MUSEUM, MUSEUM_WAY, OFFICE, OFFICE_WAY, PLINTHS, STREET_DOOR, WINDOW, plinth } from "../plan";
 import { GALLERY, GALLERY_COLS } from "../data";
 import type { OfficeMode } from "../hours";
 import { Builder, type Box6, type Lamp, type Light, type V3, roundedRect } from "./kit";
-import { GALLERY_ASPECT, galleryUv, monitorUv, signUv, type SignId } from "./textures";
-
-/* ── paint ───────────────────────────────────────────────────────────────────────────── */
-
-const P = {
-  velvet: "#7a1f86",
-  velvetDeep: "#4b1577",
-  wall: "#5a3aa8",
-  wallDark: "#33186f",
-  lacquer: "#2a0f52",
-  lacquerHi: "#4a1f86",
-  trim: "#e9dcf7",
-  ceiling: "#3b2380",
-  wood: "#6b3a26",
-  woodHi: "#9a5b38",
-  cream: "#efe2c8",
-  leather: "#8c1d5c",
-  felt: "#4a1fa8",
-  leaf: "#3f8f5c",
-  leafHi: "#6cb56f",
-  brass: "#e3b75c",
-  steel: "#b9b4d6",
-  white: "#f7f3ff",
-} as const;
-/** brass as a conductor's own colour (src/casino/scene/brass.ts), linear */
-const BRASS: V3 = [0.89, 0.66, 0.3];
-const ROSE_BRASS: V3 = [0.9, 0.55, 0.38];
-/** light, linear and above 1 */
-const G = {
-  lav: [1.7, 1.45, 3.2] as V3,
-  pink: [3.6, 0.55, 2.1] as V3,
-  amber: [3.4, 1.9, 0.75] as V3,
-  warm: [3.3, 2.5, 1.55] as V3,
-  cyan: [0.55, 2.4, 3.3] as V3,
-  monad: [0.75, 0.5, 3.4] as V3,
-};
-const dim = (c: V3, k: number): V3 => [c[0] * k, c[1] * k, c[2] * k];
+import { buildAtm } from "./atm";
+import { BRASS, G, P, ROSE_BRASS, dim, frame, sign } from "./paint";
+import { GALLERY_ASPECT, galleryUv, monitorUv, signUv } from "./textures";
 
 const boxOf = (r: { x0: number; x1: number; z0: number; z1: number; h: number }): Box6 => ({ x0: r.x0, x1: r.x1, y0: 0, y1: r.h, z0: r.z0, z1: r.z1 });
 
@@ -135,40 +102,57 @@ function reveal(b: Builder, x0: number, x1: number, z0: number, z1: number, h: n
   b.wall([x1, 0, z1], [-d, 0, 0], [0, h, 0], 2, 8, color);
   b.wall([x0, h, z0], [d, 0, 0], [0, 0, z1 - z0], 2, 8, color);
 }
-const sign = (b: Builder, id: SignId, w: number, at: V3, o: { rot?: V3; bright?: number; h?: number; atlas?: "neon" | "signs" } = {}) => {
-  const uv = signUv(id);
-  const h = o.h ?? (w * (uv[3] - uv[1])) / (uv[2] - uv[0]);
-  b.quad(o.atlas ?? "neon", uv, w, h, { at, rot: o.rot, bright: o.bright ?? 1 });
-};
 
 /* ── furniture used more than once ───────────────────────────────────────────────────── */
 
+/** one long leaf: it rises, bends over and comes to a point, folded along its rib, seen from both sides */
+function blade(up: number, out: number, w: number, twist: number): BufferGeometry {
+  const n = 6;
+  const pos: number[] = [];
+  const idx: number[] = [];
+  for (const back of [0, 1])
+    for (let k = 0; k <= n; k++) {
+      const t = k / n;
+      const x = out * t * t * 1.15 + t * 0.05;
+      const y = up * (t * 1.38 - t * t * 0.62);
+      // narrow at the stalk, widest past a third, a point at the end
+      const half = w * Math.pow(Math.sin(Math.PI * Math.min(1, 0.06 + 0.94 * Math.pow(t, 0.72))), 0.8);
+      const roll = twist * t;
+      for (const s of [-1, 0, 1]) pos.push(x - Math.abs(s) * half * 0.12 + s * half * Math.sin(roll) * 0.5, y + Math.abs(s) * half * 0.42, s * half * Math.cos(roll));
+      if (k === n) continue;
+      const a = back * (n + 1) * 3 + k * 3;
+      for (const s of [0, 1]) {
+        const q = [a + s, a + s + 1, a + s + 4, a + s + 3] as const;
+        if (back) idx.push(q[0], q[1], q[2], q[0], q[2], q[3]);
+        else idx.push(q[0], q[2], q[1], q[0], q[3], q[2]);
+      }
+    }
+  const g = new BufferGeometry();
+  g.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
 function plant(b: Builder, x: number, z: number, size = 1, seed = 1) {
   b.within({ at: [x, 0, z], scale: size }, () => {
-    b.lathe([[0.2, 0], [0.25, 0.02], [0.3, 0.36], [0.33, 0.4], [0.31, 0.43], [0.27, 0.4], [0, 0.39]], BRASS, { bucket: "brass" }, 24);
+    b.lathe([[0.2, 0], [0.25, 0.02], [0.3, 0.36], [0.33, 0.4], [0.31, 0.43], [0.27, 0.4]], BRASS, { bucket: "brass" }, 28);
+    b.cyl(0.285, 0.285, 0.01, "#3d2436", { at: [0, 0.395, 0] }, 20);
     let r = seed * 97.13;
     const rnd = () => (r = (r * 16.807 + 0.317) % 1);
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2 * 2.6;
-      const up = 0.5 + rnd() * 0.9;
-      const out = 0.34 + rnd() * 0.42;
-      const w = 0.075 + rnd() * 0.05;
-      const n = 6;
-      // one leaf: a bent, pointed blade
-      b.within({ at: [0, 0.38, 0], rot: [0, a, 0] }, () => {
-        const c = (t: number): [number, number] => [out * t * t * 1.15 + t * 0.05, up * (t * 1.35 - t * t * 0.55)];
-        for (let k = 0; k < n; k++) {
-          const [x0, y0] = c(k / n);
-          const [x1, y1] = c((k + 1) / n);
-          const wa = w * Math.sin(Math.PI * (0.12 + 0.86 * (k / n)));
-          const wm = (wa + w * Math.sin(Math.PI * (0.12 + 0.86 * ((k + 1) / n)))) / 2;
-          b.wall([x0, y0, wm], [0, 0, -wm * 2], [x1 - x0, y1 - y0, 0], 1, 1, i % 3 ? P.leaf : P.leafHi);
-          b.wall([x0, y0, -wm], [0, 0, wm * 2], [x1 - x0, y1 - y0, 0], 1, 1, P.leaf);
-        }
-      });
+    // three rounds of leaves: the young ones upright in the middle, the old ones low and wide
+    const n = 16;
+    for (let i = 0; i < n; i++) {
+      const ring = i / n;
+      const up = 1.16 - ring * 0.62 + rnd() * 0.16;
+      const out = 0.1 + ring * 0.52 + rnd() * 0.12;
+      const color = ["#86d873", "#6cc766", "#a6e67f"][i % 3]!;
+      const low = 0.38 * size;
+      // paler towards the tips, darker down in the pot
+      b.add(blade(up, out, 0.085 + ring * 0.035 + rnd() * 0.02, (rnd() - 0.5) * 1.1), color, { at: [0, 0.38, 0], rot: [0, i * 2.39996, 0], tint: (p) => 0.75 + 1.25 * Math.min(1, Math.max(0, (p.y - low) / (size * 0.85))) });
     }
   });
 }
+
 function stool(b: Builder, x: number, z: number, h = 0.68) {
   b.within({ at: [x, 0, z] }, () => {
     b.lathe([[0.19, 0], [0.19, 0.015], [0.05, 0.05], [0.028, 0.08], [0.028, h - 0.12], [0.07, h - 0.08], [0.17, h - 0.06]], BRASS, { bucket: "brass" }, 16);
@@ -292,7 +276,7 @@ export function buildHall(): Builder {
   roulette(b);
   table21(b);
   slots(b);
-  atm(b);
+  buildAtm(b);
   screen(b);
 
   // rug and medallion lie on the floor: baked onto it by their own light
@@ -326,7 +310,8 @@ function windowFrame(b: Builder, w: Hole) {
     b.box(W + 0.3, 0.13, 0.24, BRASS, { bucket: "brass", at: [cx, cy + (k * (H + 0.1)) / 2, 0] });
     b.box(0.13, H + 0.2, 0.24, BRASS, { bucket: "brass", at: [cx + (k * (W + 0.1)) / 2, cy, 0] });
   }
-  for (let i = 1; i < 4; i++) b.box(0.05, H, 0.1, BRASS, { bucket: "brass", at: [w.s0 + (W * i) / 4, cy, 0] });
+  // one wide pane between two narrow ones: nothing stands in front of the street's middle
+  for (const k of [0.25, 0.75]) b.box(0.05, H, 0.1, BRASS, { bucket: "brass", at: [w.s0 + W * k, cy, 0] });
   b.box(W, 0.045, 0.09, BRASS, { bucket: "brass", at: [cx, w.t1 - 0.82, 0] });
   // a deep sill, with a cushion to sit on
   b.box(W + 0.2, 0.07, 0.42, P.lacquerHi, { at: [cx, w.t0 - 0.06, 0.2] }, [24, 1, 1]);
@@ -559,23 +544,41 @@ function slots(b: Builder) {
   for (let i = 0; i < AT.slots.n; i++) {
     b.within({ at: [slotX(i), 0, AT.slots.z] }, () => {
       const c = i % 2 ? G.lav : G.pink;
-      b.slab(0.9, 0.72, 0.66, 0.08, P.lacquerHi, { bucket: "gloss", at: [0, 0.36, 0] });
+      b.slab(0.96, 0.07, 0.74, 0.08, BRASS, { bucket: "brass", at: [0, 0.035, 0] });
+      b.slab(0.9, 0.7, 0.66, 0.08, P.lacquerHi, { bucket: "gloss", at: [0, 0.4, 0] });
       b.slab(0.9, 1.32, 0.5, 0.08, P.lacquerHi, { bucket: "gloss", at: [0, 1.36, -0.08] });
-      // the belly's lit panel, the button deck, the reels
-      b.box(0.62, 0.4, 0.02, i % 2 ? "#6e54ff" : "#d9459c", { at: [0, 0.37, 0.335], flat: true, tint: (p) => 0.35 + p.y * 1.2 });
-      b.box(0.9, 0.05, 0.4, BRASS, { bucket: "brass", at: [0, 0.76, 0.2], rot: [0.22, 0, 0] });
-      for (let k = 0; k < 4; k++) b.cyl(0.036, 0.036, 0.03, k === 3 ? G.pink : dim(G.warm, 0.55), { bucket: "glow", at: [-0.24 + k * 0.16, 0.8, 0.22], rot: [0.22, 0, 0] }, 14);
-      b.box(0.8, 0.62, 0.05, BRASS, { bucket: "brass", at: [0, 1.24, 0.165] });
-      sign(b, "slotReel", 0.7, [0, 1.24, 0.195], { atlas: "signs", bright: 1.25, h: 0.52 });
+      // the belly's lit panel, with the house heart on it
+      b.within({ at: [0, 0.39, 0.332] }, () => {
+        b.box(0.62, 0.42, 0.016, i % 2 ? "#7f66ff" : "#e24fa6", { at: [0, 0, 0], flat: true, tint: (p) => 0.2 + p.y * 1.5 });
+        frame(b, 0.62, 0.42, 0.016, 0.026);
+        b.add(new ShapeGeometry(heartShape(), 12), i % 2 ? dim(G.lav, 0.8) : dim(G.pink, 0.75), { bucket: "glow", at: [0, 0.01, 0.014], scale: 0.2 });
+        sign(b, "sheen", 0.62, [0, 0, 0.03], { atlas: "halo", h: 0.42, tint: "#ffc9ee", bright: 0.3 });
+      });
+      // the deck: dark lacquer with a brass lip, and the buttons in brass collars
+      b.within({ at: [0, 0.79, 0.21], rot: [0.24, 0, 0] }, () => {
+        b.slab(0.92, 0.055, 0.4, 0.05, "#3a1c86", { bucket: "gloss" });
+        b.box(0.86, 0.022, 0.014, BRASS, { bucket: "brass", at: [0, 0, 0.202] });
+        for (let k = 0; k < 4; k++) {
+          const at = -0.255 + k * 0.17;
+          b.cyl(0.052, 0.056, 0.014, BRASS, { bucket: "brass", at: [at, 0.032, 0.03] }, 12);
+          b.lathe([[0.04, 0], [0.04, 0.012], [0.032, 0.02], [0, 0.023]], k === 3 ? G.pink : dim(G.warm, 0.62), { bucket: "glow", at: [at, 0.038, 0.03] }, 12);
+        }
+      });
+      // the reels, behind glass
+      b.box(0.76, 0.58, 0.03, "#0c0420", { at: [0, 1.25, 0.165], flat: true });
+      b.within({ at: [0, 1.25, 0.172] }, () => frame(b, 0.72, 0.53, 0.036, 0.04));
+      sign(b, "slotReel", 0.72, [0, 1.25, 0.184], { atlas: "signs", bright: 1.25, h: 0.53 });
+      sign(b, "sheen", 0.72, [0, 1.25, 0.19], { atlas: "halo", h: 0.53, tint: "#ffd9f2", bright: 0.32 });
       for (const k of [-1, 1]) {
-        b.box(0.024, 1.18, 0.024, c, { bucket: "glow", at: [k * 0.425, 1.36, 0.175] });
-        b.box(0.02, 0.6, 0.02, c, { bucket: "glow", at: [k * 0.4, 0.38, 0.335] });
+        b.box(0.024, 0.86, 0.024, c, { bucket: "glow", at: [k * 0.425, 1.245, 0.175] });
+        b.box(0.02, 0.56, 0.02, c, { bucket: "glow", at: [k * 0.4, 0.39, 0.335] });
       }
-      // the topper
-      b.lathe([[0.3, 0], [0.3, 0.06]], BRASS, { bucket: "brass", at: [0, 1.99, -0.08] }, 24);
-      b.box(0.86, 0.3, 0.1, "#1a0733", { at: [0, 1.79, 0.17], flat: true });
-      sign(b, "slotTop", 0.86, [0, 1.79, 0.224], { bright: 1.9, h: 0.2 });
-      b.add(heartGeometry(), G.pink, { bucket: "glow", at: [0, 2.21, -0.08], scale: 0.2 });
+      // the name, and the crown with its heart
+      b.box(0.84, 0.25, 0.08, "#1a0733", { at: [0, 1.82, 0.15], flat: true });
+      b.within({ at: [0, 1.82, 0.172] }, () => frame(b, 0.84, 0.25, 0.018, 0.03));
+      sign(b, "slotTop", 0.84, [0, 1.82, 0.198], { bright: 1.9, h: 0.17 });
+      b.lathe([[0.3, 0], [0.3, 0.035], [0.27, 0.05], [0.12, 0.06], [0.09, 0.1], [0, 0.1]], BRASS, { bucket: "brass", at: [0, 2.015, -0.08], scale: [1, 1, 0.62] }, 20);
+      b.add(heartGeometry(), G.pink, { bucket: "glow", at: [0, 2.215, -0.08], scale: 0.22 });
       // the arm
       b.cyl(0.018, 0.018, 0.42, BRASS, { bucket: "brass", at: [0.5, 1.2, 0.02], rot: [0.25, 0, 0] }, 8);
       b.ball(0.05, "#ff3fae", { bucket: "gloss", at: [0.5, 1.42, 0.075] }, 14);
@@ -585,37 +588,19 @@ function slots(b: Builder) {
   }
 }
 /** the house heart, a unit wide, thick enough to catch the light */
-export function heartGeometry(depth = 0.22) {
+function heartShape() {
   const s = new Shape();
   s.moveTo(0, -0.42);
   s.bezierCurveTo(-0.12, -0.3, -0.5, -0.08, -0.5, 0.18);
   s.bezierCurveTo(-0.5, 0.46, -0.12, 0.52, 0, 0.24);
   s.bezierCurveTo(0.12, 0.52, 0.5, 0.46, 0.5, 0.18);
   s.bezierCurveTo(0.5, -0.08, 0.12, -0.3, 0, -0.42);
-  const g = new ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.04, bevelSegments: 3, curveSegments: 14 });
+  return s;
+}
+export function heartGeometry(depth = 0.22) {
+  const g = new ExtrudeGeometry(heartShape(), { depth, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.04, bevelSegments: 3, curveSegments: 14 });
   g.translate(0, 0, -depth / 2);
   return g;
-}
-
-function atm(b: Builder) {
-  b.within({ at: [AT.atm.x, 0, AT.atm.z] }, () => {
-    b.slab(1.36, 2.36, 0.6, 0.12, "#2a1a78", { bucket: "gloss", at: [0, 1.18, -0.16] });
-    b.slab(1.44, 0.1, 0.72, 0.12, BRASS, { bucket: "brass", at: [0, 0.05, -0.12] });
-    b.box(1.18, 0.34, 0.06, "#0e0a30", { at: [0, 2.1, 0.13], flat: true });
-    sign(b, "atmHead", 1.12, [0, 2.1, 0.165], { bright: 2.2, h: 0.28 });
-    b.box(1.02, 0.78, 0.05, BRASS, { bucket: "brass", at: [0, 1.5, 0.14] });
-    sign(b, "atmScreen", 0.94, [0, 1.5, 0.17], { atlas: "signs", bright: 1.35, h: 0.7 });
-    // the shelf: keypad, card slot, the tray the money comes from
-    b.slab(1.2, 0.1, 0.5, 0.06, "#3a2a98", { bucket: "gloss", at: [0, 0.98, 0.16] });
-    for (let i = 0; i < 12; i++) b.box(0.05, 0.02, 0.045, P.white, { bucket: "gloss", at: [-0.34 + (i % 3) * 0.066, 1.04, 0.08 + Math.floor(i / 3) * 0.062] });
-    b.box(0.34, 0.03, 0.06, "#0e0a30", { at: [0.26, 1.04, 0.2], flat: true });
-    b.box(0.34, 0.012, 0.012, G.cyan, { bucket: "glow", at: [0.26, 1.06, 0.235] });
-    b.box(0.72, 0.16, 0.03, "#0e0a30", { at: [0, 0.68, 0.15], flat: true });
-    b.box(0.74, 0.016, 0.02, G.cyan, { bucket: "glow", at: [0, 0.775, 0.16] });
-    sign(b, "bank", 0.9, [0, 0.36, 0.146], { atlas: "signs", bright: 0.9, h: 0.225 });
-    for (const k of [-1, 1]) b.box(0.022, 2.12, 0.022, G.cyan, { bucket: "glow", at: [k * 0.62, 1.2, 0.14] });
-    b.box(1.3, 0.022, 0.022, G.cyan, { bucket: "glow", at: [0, 2.345, 0.13] });
-  });
 }
 
 /** the big screen's frame and stage, and the projector that throws the picture */
@@ -838,90 +823,4 @@ export function buildMuseum(): Builder {
   b.lathe([[0.5, 0.06], [0.5, 0.34], [0, 0.34]], "#351a62", { at: [14.4, 0, -6.6] }, 32);
   b.lathe([[0.52, 0.34], [0.56, 0.37], [0.56, 0.43], [0.5, 0.46], [0, 0.46]], P.velvet, { bucket: "gloss", at: [14.4, 0, -6.6] }, 32);
   return b;
-}
-
-/* ── the street ──────────────────────────────────────────────────────────────────────── */
-
-export function buildStreet(): Builder {
-  const { z, monad, category } = STREET;
-  const lamps: Lamp[] = [
-    { a: [monad.x - 3.6, 3.1, z - 1.4], b: [monad.x + 3.6, 3.1, z - 1.4], color: "#e6dcff", power: 1.5, reach: 2 },
-    { a: [category.x - 3.6, 3.1, z - 1.4], b: [category.x + 3.6, 3.1, z - 1.4], color: "#ffdcae", power: 1.5, reach: 2 },
-    { a: [-11.6, 4.2, 15.2], color: "#ffbe73", power: 2.2, reach: 1.7 },
-    { a: [0, 4.2, 15.2], color: "#ffbe73", power: 2.2, reach: 1.7 },
-    { a: [11.6, 4.2, 15.2], color: "#ffbe73", power: 2.2, reach: 1.7 },
-    { a: [-6, 2.4, 7.6], b: [6, 2.4, 7.6], color: "#ff9fe0", power: 0.9, reach: 2.4 },
-  ];
-  const b = new Builder({ lamps, up: "#5b6cff", under: "#2a2470", ambient: 0.3 });
-  // road, kerbs, pavements
-  b.wall([-26, -0.12, 14.6], [52, 0, 0], [0, 0, -5.2], 80, 12, "#3a3560");
-  b.wall([-26, 0, 9.4], [52, 0, 0], [0, 0, -1.3], 80, 4, "#7d74a8");
-  b.wall([-26, 0, z], [52, 0, 0], [0, 0, -3.9], 80, 9, "#7d74a8");
-  b.box(52, 0.13, 0.16, "#a79fd0", { at: [0, -0.06, 14.6] }, [60, 1, 1]);
-  for (let i = 0; i < 13; i++) b.box(1.5, 0.004, 0.12, "#e8e2ff", { at: [-24 + i * 4, -0.115, 12] });
-
-  building(b, monad.x, z, monad.w, monad.h, "#6a5fae", "streetMonad", "#efeaff", 3);
-  building(b, category.x, z, category.w, category.h, "#8a4f52", "streetCategory", "#ffe9c9", 8);
-  // the neighbours, further back and darker
-  for (const [x, w, h, d, c] of [[-15.6, 7.6, 9, 0.6, "#2c2a66"], [15.8, 8, 15, 0.4, "#2f2560"], [0, 3.4, 8, 3, "#252055"], [-23.6, 8, 14, 1, "#241f52"], [24, 8, 10, 1, "#241f52"]] as const) {
-    b.box(w, h, 5, c, { at: [x, h / 2, z + d + 2.5] }, [6, 10, 1]);
-    windows(b, x, z + d, w, h, 1.2, 0.34, Math.round(x + 40));
-  }
-  // street lamps
-  for (const x of [-11.6, 0, 11.6]) {
-    b.within({ at: [x, 0, 15.2] }, () => {
-      b.lathe([[0.13, 0], [0.13, 0.12], [0.06, 0.3], [0.04, 0.5], [0.035, 3.9], [0.06, 3.95]], "#1c1640", {}, 12);
-      b.ball(0.2, G.amber, { bucket: "glow", at: [0, 4.14, 0] }, 14);
-      b.lathe([[0.22, 4.28], [0.1, 4.4], [0, 4.46]], "#1c1640", {}, 14);
-      b.quad("halo", signUv("halo"), 2.6, 2.6, { at: [0, 4.14, -0.25], rot: [0, Math.PI, 0], tint: "#ff9f4a", bright: 0.5 });
-    });
-  }
-  return b;
-}
-/** one of the two offices: brick or stone above, a lit glass front below, its name over the door */
-function building(b: Builder, x: number, z: number, w: number, h: number, color: string, id: SignId, light: string, seed: number) {
-  const g = 3.7; // the ground floor's height
-  b.within({ at: [x, 0, z] }, () => {
-    b.box(w, h - g, 5, color, { at: [0, g + (h - g) / 2, 2.5] }, [16, 16, 1]);
-    b.box(w + 0.24, 0.24, 0.5, color, { at: [0, g + 0.02, 0.05] }, [16, 1, 1]);
-    b.box(w + 0.3, 0.34, 0.6, color, { at: [0, h - 0.1, 0.1] }, [12, 1, 1]);
-    for (const k of [-1, 1]) b.box(0.42, g, 0.5, color, { at: [k * (w / 2 - 0.21), g / 2, 0.2] }, [2, 8, 1]);
-    // the lobby, a real recess so it moves as one walks past the window
-    const iw = w - 0.84;
-    b.box(iw, 0.02, 2.6, "#d9b48a", { at: [0, 0.02, 1.4], flat: true, tint: (p) => 0.9 - (p.z - z) * 0.12 });
-    b.box(iw, 0.02, 2.6, light, { at: [0, g - 0.1, 1.4], flat: true });
-    for (const k of [-1, 1]) b.box(0.02, g, 2.6, "#e8caa6", { at: [(k * iw) / 2, g / 2, 1.4], flat: true });
-    b.quad("signs", signUv("lobby"), iw, g - 0.1, { at: [0, g / 2, 2.6], rot: [0, Math.PI, 0], bright: 0.95, tint: light });
-    for (let i = 0; i < 3; i++) b.box(iw * 0.26, 0.04, 0.1, G.warm, { bucket: "glow", at: [(i - 1) * iw * 0.33, g - 0.14, 1.2] });
-    // a front desk and two plants
-    b.box(1.9, 1, 0.5, "#4a2f58", { at: [iw * 0.24, 0.5, 1.7], flat: true });
-    b.box(2, 0.05, 0.6, "#e8c77c", { at: [iw * 0.24, 1.02, 1.7], flat: true });
-    for (const k of [-0.44, -0.12]) {
-      b.cyl(0.2, 0.15, 0.4, "#c9925c", { at: [iw * k, 0.2, 1], flat: true }, 12);
-      b.ball(0.42, "#3d7d5a", { at: [iw * k, 0.78, 1], flat: true, scale: [1, 1.25, 1], tint: (p) => 0.6 + (p.y - 0.4) * 0.6 }, 10);
-    }
-    // glazing bars and the door
-    for (let i = 0; i <= 6; i++) b.box(0.06, g - 0.2, 0.08, "#241a3c", { at: [-iw / 2 + (iw * i) / 6, g / 2, 0.02], flat: true });
-    b.box(iw, 0.06, 0.08, "#241a3c", { at: [0, 2.55, 0.02], flat: true });
-    // the name, on a lit box over the glass
-    b.box(w * 0.74, w * 0.74 * 0.215 + 0.12, 0.3, "#1a1436", { at: [0, g + 0.86, -0.12], flat: true });
-    b.quad("signs", signUv(id), w * 0.72, w * 0.72 * 0.215, { at: [0, g + 0.86, -0.28], rot: [0, Math.PI, 0], bright: 1.35 });
-    windows(b, 0, 0, w, h, 1.75, 0.62, seed, g + 1.9);
-  });
-}
-/** rows of windows, some lit */
-function windows(b: Builder, x: number, z: number, w: number, h: number, gap: number, lit: number, seed: number, from = 1.4) {
-  let r = seed * 0.6180339;
-  const rnd = () => (r = (r * 9.301 + 0.49297) % 1);
-  const n = Math.floor((w - 0.6) / gap);
-  for (let y = from; y < h - 1; y += gap * 1.05)
-    for (let i = 0; i < n; i++) {
-      const cx = x + (i - (n - 1) / 2) * gap;
-      const on = rnd() < lit;
-      const warm = rnd() > 0.4;
-      const k = on ? 0.5 + rnd() * 0.7 : 0.05;
-      const c: V3 = warm ? [1.25 * k, 0.78 * k, 0.4 * k] : [0.6 * k, 0.62 * k, 1.35 * k];
-      b.box(gap * 0.52, gap * 0.62, 0.03, c, { at: [cx, y, z - 0.02], flat: true, tint: (p) => 0.75 + (p.y - y) * 0.45 });
-      b.box(gap * 0.6, 0.06, 0.14, "#8d84bd", { at: [cx, y - gap * 0.34, z - 0.06] });
-    }
 }

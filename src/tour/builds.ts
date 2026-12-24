@@ -1,0 +1,25 @@
+/**
+ * What the projector says about this site: the builds that are out, newest first, and the one thing
+ * being built next. Kept by hand. With every release:
+ *
+ *   1. add the build at the top of SHIPPED: its version, its day, and one plain sentence,
+ *   2. put what is certainly being built into NEXT. Say what it is and nothing about when.
+ *
+ * slides.test.ts checks the order, the days and that the sentences fit the screen.
+ */
+export type Art = "wheel" | "derby" | "swap" | "podium";
+export type Shipped = { version: string; day: string; line: string; art?: Art };
+
+export const SHIPPED: readonly [Shipped, ...Shipped[]] = [
+  { version: "0.9.9", day: "2026-12-24", line: "Simp mode on the front page, and swapping to MON inside the ATM.", art: "swap" },
+  { version: "0.9.8", day: "2026-12-24", line: "Pages keep loading when a Monad server is busy, and votes name the network fee." },
+  { version: "0.9.7", day: "2026-12-24", line: "DAO votes can carry answers of your own, once the team opens them.", art: "podium" },
+  { version: "0.9.6", day: "2026-12-24", line: "Longer rests between rounds, and slot, roulette and 21 take their time.", art: "wheel" },
+  { version: "0.9.5", day: "2026-12-24", line: "The roulette wheel is back on the left, with your bets on the right.", art: "wheel" },
+  { version: "0.9.4", day: "2026-12-24", line: "Molandak Derby: a bigger track and a longer race, at the pace you liked.", art: "derby" },
+];
+
+export const NEXT: { line: string; note: string; art?: Art } = {
+  line: "New artwork for every Simp Cult NFT.",
+  note: "On the plan",
+};

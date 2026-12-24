@@ -21,6 +21,7 @@ import { Player } from "./Player";
 import { stillSpots } from "./spots";
 import type { Slide } from "../slides";
 import { makeTextures } from "./textures";
+import { newPace, newReel, tooSlow, turnReel } from "./upkeep";
 import { makeWorld } from "./world";
 
 export type SceneProps = {
@@ -43,9 +44,6 @@ export type SceneProps = {
   onLeave: () => void;
   onLost: () => void;
 };
-
-/** seconds a slide stays up */
-const SLIDE = 5;
 
 /** where the visitor stands and looks, on the little map */
 function mark(el: HTMLElement | null, at: { x: number; z: number }, yaw: number) {
@@ -150,8 +148,8 @@ function Rooms({ high, mobile, still, mode, running, top, bottom, slides, stage,
     live.current?.player.size(size.width, size.height, top, bottom);
   }, [size, top, bottom, high, mobile, still, mode]);
 
-  const reel = useRef({ i: 0, t: 0, on: null as Slide | null });
-  const pace = useRef({ t: 0, n: 0, slow: 0 });
+  const reel = useRef(newReel());
+  const pace = useRef(newPace());
   useFrame((_, dt) => {
     const l = live.current;
     if (!l) return;
@@ -163,32 +161,8 @@ function Rooms({ high, mobile, still, mode, running, top, bottom, slides, stage,
     l.mons.update(d, camera.position);
     mark(you.current, camera.position, l.player.yaw);
 
-    // the projector: the next slide every five seconds, drawn only when somebody can see it
-    const r = reel.current;
-    const list = now.current.slides;
-    r.t += d;
-    if (list.length && Math.abs(camera.position.x) < 11.4 && (r.t > SLIDE || list[r.i % list.length] !== r.on)) {
-      if (r.t > SLIDE) r.i++;
-      r.i %= list.length;
-      r.t = 0;
-      r.on = list[r.i];
-      l.tex.show(r.on, r.i, list.length);
-    }
-
-    // a device that can't keep up gets fewer pixels, never fewer things
-    const p = pace.current;
-    if (dt < 0.25) {
-      p.t += dt;
-      p.n++;
-    }
-    if (p.t > 2) {
-      p.slow = p.t / p.n > 0.028 ? p.slow + 1 : 0;
-      p.t = p.n = 0;
-      if (p.slow > 1) {
-        p.slow = 0;
-        now.current.slower();
-      }
-    }
+    turnReel(reel.current, l.tex, now.current.slides, camera.position.x, d);
+    if (tooSlow(pace.current, dt)) now.current.slower();
   });
   return null;
 }

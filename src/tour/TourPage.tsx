@@ -6,7 +6,7 @@
  */
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type Tier, useReducedMotion, useTier } from "@/casino/quality";
 import { Cards } from "./Cards";
 import { Everything } from "./Everything";
@@ -17,35 +17,13 @@ import { STOPS } from "./plan";
 import { goTo, tour, useTour } from "./store";
 import s from "./tour.module.css";
 import { type Hours, useHours } from "./useHours";
+import { useInView } from "./useInView";
 
 const Scene = dynamic(loadScene, { ssr: false });
 /** the site's bar over the top of the picture */
 const BAR = 64;
 
 const asked = () => STOPS.find((q) => q.id === new URLSearchParams(window.location.search).get("at"))?.id;
-
-/** true while a fair part of it is on screen and the tab is in front */
-function useInView(ref: RefObject<HTMLElement | null>) {
-  const [on, setOn] = useState(false);
-  useEffect(() => {
-    let seen = false;
-    const say = () => setOn(seen && !document.hidden);
-    const io = new IntersectionObserver(
-      (es) => {
-        seen = es[es.length - 1].intersectionRatio >= 0.2;
-        say();
-      },
-      { threshold: [0, 0.2, 0.5] },
-    );
-    if (ref.current) io.observe(ref.current);
-    document.addEventListener("visibilitychange", say);
-    return () => {
-      io.disconnect();
-      document.removeEventListener("visibilitychange", say);
-    };
-  }, [ref]);
-  return on;
-}
 
 export function TourPage() {
   const tier = useTier();

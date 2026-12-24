@@ -1,13 +1,13 @@
 import Link from "next/link";
-import { CasinoLazy } from "@/casino/CasinoLazy";
-import { ThreeDToggle } from "@/casino/ThreeDToggle";
 import { MonadMark } from "@/components/brand/MonadMark";
 import { Heart } from "@/components/Logo";
 import { Icon } from "@/components/Icon";
 import { LINKS } from "@/lib/config";
 import { TourLink } from "@/tour/TourLink";
 import { CharacterCustomizer } from "./CharacterCustomizer";
+import { HeroModes } from "./HeroModes";
 import { HeroPoster } from "./HeroPoster";
+import { HeroStage } from "./HeroStage";
 import { HeroStart } from "./HeroStart";
 import s from "./home.module.css";
 
@@ -58,15 +58,15 @@ function BrandRail() {
  * Full-bleed hero. The poster (a still of the 3D stage's resting frame) is
  * always painted first, in the server HTML; the live 3D casino mounts over it
  * and fades in once it draws. On the low tier the poster is the hero. The
- * copy sits over both, bottom-left, out of the machine's way.
+ * copy sits over both, bottom-left, out of the machine's way. A drag on the
+ * picture turns the view into the whole casino, and back (HeroStage.tsx).
  */
 export function Hero() {
   return (
     <section className={s.hero} aria-labelledby="hero-title">
-      <div className={s.stage}>
+      <HeroStage className={s.stage} canvas={s.stageCanvas}>
         <HeroPoster />
-        <CasinoLazy mode="hero" fallback={null} className={s.stageCanvas} />
-      </div>
+      </HeroStage>
       <div className={s.scrim} aria-hidden />
       <BrandRail />
       <CharacterCustomizer />
@@ -89,8 +89,8 @@ export function Hero() {
           <Link href="/games" className={s.quietCta}>
             See the games
           </Link>
-          {/* phones open on the poster; this brings the live room up (and a laggy desktop can turn it off) */}
-          <ThreeDToggle className={s.toggle3d} />
+          {/* the still picture, the live room or the whole casino */}
+          <HeroModes />
         </div>
       </div>
     </section>

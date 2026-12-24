@@ -161,7 +161,8 @@ treasury is live: the site recognises the treasury by that exact code.
 - One chain (Monad 143). Connectors: EIP-6963 injected + WalletConnect
   (gated by `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID`).
 - Verification = SIWE (EIP-4361) **or** a self-transaction with a server-
-  issued random MON amount. The site never requests approvals.
+  issued random MON amount. Signing in never requests an approval; the only
+  one visitors can meet is for a swap at the ATM, for exactly the amount typed.
 - Sessions are HMAC-signed httpOnly cookies; holder status is re-read from
   chain for every gated action.
 - Strict CSP + security headers in `next.config.ts`.

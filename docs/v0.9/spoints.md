@@ -63,4 +63,5 @@ A quote's bonuses and discount hold for 24 hours. A payment without a quote is w
 | --- | --- |
 | Open the shop | `/shop/setup`: one signature, from any wallet. Possible once the treasury owns the NFT contract |
 | Stop sales | `SHOP_PAUSED=1` in the site's settings. Payments already made are still credited |
+| Stop swaps at the ATM | `SWAP_PAUSED=1` in the site's settings. Prices still show |
 | Change prices, sale, bonuses | `src/lib/shop/prices.ts` |
