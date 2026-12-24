@@ -153,7 +153,7 @@ function Form({ dao, polls, pollsLive, treasury, onClose, title, setTitle, text,
           </div>
         </fieldset>
       )}
-      {poll && <div className="mt-4"><AnswerRows rows={rows} setRows={setRows} /></div>}
+      {poll && <div className="mt-4"><AnswerRows rows={rows} setRows={(next) => { setErr(null); setRows(next); }} /></div>}
       {decision && pollsLive === false && keeper && (
         <div className="mt-4">
           <Note tone="warn">Votes with your own answers aren&apos;t switched on yet. <Link className="link" href="/dao/setup">Switch them on</Link>, it is one transaction.</Note>

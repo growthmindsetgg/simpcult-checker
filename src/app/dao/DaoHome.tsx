@@ -95,7 +95,8 @@ export function DaoHome({ dao, polls, archive }: { dao: Address | null | undefin
         ))}
       </div>
 
-      <Stagger key={tab} className="mt-7 grid gap-5 md:grid-cols-2">
+      {/* it fades in once, so cards that arrive later (the list loads after the page) need a new one or they stay invisible */}
+      <Stagger key={[tab, ...(tab === "live" ? live : tab === "past" ? past : []).map((c) => c.key)].join()} className="mt-7 grid gap-5 md:grid-cols-2">
         {tab === "live" && (live.length ? live : <Empty text={dao === null ? "No proposals yet. They will appear here once voting opens." : !dao ? "Couldn’t read the proposals from Monad." : data ? "No live proposals right now." : error ? "Couldn’t read the proposals from Monad. Trying again by itself." : "Loading proposals…"} />)}
         {tab === "past" && (past.length ? past : <Empty text="No proposals have closed yet." />)}
         {tab === "archive" && (archive.length ? archive.map((a) => <ArchiveCard key={a.id} a={a} />) : <Empty text="Votes held before the on-chain DAO will be listed here." />)}
