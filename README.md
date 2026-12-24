@@ -72,7 +72,7 @@ Public (safe, build-time baked):
 Server-only (secrets):
 
 - `SESSION_SECRET` — `openssl rand -hex 32` (≥32 chars; required in prod)
-- `MONAD_RPC` — private RPC for server reads (optional)
+- `MONAD_RPC` — private RPC for server reads (optional: asked first; Monad's public servers are asked one after the other when it is busy)
 - `POINTS_DB_URL` + `POINTS_DB_TOKEN`: our own database on Cloudflare (`cloudflare/points-db`), used first when set;
 - `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` — **required in prod** without it;
   storage for the self-tx challenges and telegram link codes
