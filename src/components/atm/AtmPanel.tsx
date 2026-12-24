@@ -2,6 +2,7 @@
 
 import { useId, useState, type KeyboardEvent } from "react";
 import { SALE, saleOn } from "@/lib/shop/prices";
+import { useSwap } from "@/lib/atm/useSwap";
 import { useLeftovers } from "@/lib/shop/client";
 import { strayAdvert } from "@/lib/shop/settle";
 import { toast } from "@/components/Toast";
@@ -17,13 +18,15 @@ const TABS = [
 export type AtmTab = (typeof TABS)[number]["id"];
 
 /**
- * The Dirol ATM: a price for stablecoins in MON (the swap itself is on Dirol's site), and sPoints
- * for MON. On /atm it is the page; in the 3D tour it opens in a dialog, with `onClose`.
+ * The Dirol ATM: stablecoins to MON through Dirol's exchange, and sPoints for MON, both
+ * from the visitor's own wallet. On /atm it is the page; in the 3D tour it opens in a dialog, with `onClose`.
  */
 export function AtmPanel({ onClose, start = "spoints" }: { onClose?: () => void; start?: AtmTab }) {
   const id = useId();
   const [tab, setTab] = useState<AtmTab>(start);
   const [sale] = useState(() => saleOn(Date.now()));
+  // kept here, so a look at the other tab doesn't lose a swap halfway
+  const swap = useSwap();
   useLeftovers((got) => (strayAdvert(got) ? toast.bad : toast.ok)("Your earlier payment arrived", gotLine(got)));
 
   const arrows = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -68,7 +71,7 @@ export function AtmPanel({ onClose, start = "spoints" }: { onClose?: () => void;
           ))}
         </div>
         <div id={`${id}-desk`} role="tabpanel" aria-labelledby={`${id}-${tab}`} className={s.desk}>
-          {tab === "mon" ? <MonDesk onHaveMon={() => setTab("spoints")} /> : <BuyDesk onNeedMon={() => setTab("mon")} />}
+          {tab === "mon" ? <MonDesk swap={swap} onHaveMon={() => setTab("spoints")} /> : <BuyDesk onNeedMon={() => setTab("mon")} />}
         </div>
       </section>
     </div>

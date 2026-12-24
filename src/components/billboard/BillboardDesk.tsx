@@ -3,14 +3,18 @@
 import Link from "next/link";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { isAddressEqual } from "viem";
+import { useAccount } from "wagmi";
 import { toast } from "@/components/Toast";
 import { WalletButton } from "@/components/wallet/WalletButton";
+import { WalletLink } from "@/components/wallet/WalletLink";
 import { BOARD_DAYS, DRAFTS_MAX, PRICE_MON, SPOTS, TEXT_MAX, checkLink, checkText, hostOf, isPunycode, textLength, type Ad } from "@/lib/billboard/rules";
 import type { Spots } from "@/lib/billboard/ads";
-import { explorerTx } from "@/lib/config";
+import { explorerAddress, explorerTx, short } from "@/lib/config";
 import { useNews } from "@/lib/news/client";
 import { gotLine } from "@/components/atm/words";
 import { useBuy, useLeftovers, useShop, type BuyStep, type ShopState } from "@/lib/shop/client";
+import { toWei } from "@/lib/shop/prices";
 import { strayAdvert, type Done } from "@/lib/shop/settle";
 import { useMounted } from "@/lib/useMounted";
 import { api, humanError, useSession } from "@/lib/useSession";
@@ -218,6 +222,9 @@ function MyAds({ shop, mine, error, editing, onEdit, onGone, onChanged, onRetry 
   /** the draft the current (or last) payment is for */
   const [paying, setPaying] = useState<string | null>(null);
   const why = useId();
+  const { session } = useSession();
+  const { address } = useAccount();
+  const unplugged = !!session && (!address || !isAddressEqual(address, session.address));
   const [now] = useState(() => Date.now());
   const busy = !["idle", "done", "error"].includes(step);
   const remove = useMutation({
@@ -229,9 +236,10 @@ function MyAds({ shop, mine, error, editing, onEdit, onGone, onChanged, onRetry 
     onError: (e) => toast.bad("Couldn’t remove it", humanError(e)),
   });
   const pay = async (ad: Ad) => {
+    if (!shop.paysTo) return;
     reset();
     setPaying(ad.id);
-    const got = await buy({ product: "billboard", mon: PRICE_MON, ref: ad.id });
+    const got = await buy({ product: "billboard", mon: PRICE_MON, ref: ad.id, shown: { price: toWei(PRICE_MON), total: 0 }, shop: shop.paysTo.address });
     if (got) {
       arrived(got, "Paid");
       if (!strayAdvert(got)) onGone(ad.id);
@@ -273,6 +281,24 @@ function MyAds({ shop, mine, error, editing, onEdit, onGone, onChanged, onRetry 
           {drafts > 0 && closed && (
             <p className={s.closed} id={why}>
               {closed}
+            </p>
+          )}
+          {drafts > 0 && !closed && unplugged && (
+            <p className={s.closed} id={why}>
+              <WalletLink>Connect the wallet you signed in with</WalletLink> to pay.
+            </p>
+          )}
+          {drafts > 0 && shop.paysTo && (
+            <p className={s.hint}>
+              Your wallet will show {PRICE} going to the Simp shop,{" "}
+              <a className="link" href={explorerAddress(shop.paysTo.address)} target="_blank" rel="noopener noreferrer">
+                {short(shop.paysTo.address)}
+              </a>
+              , which passes all of it to the treasury,{" "}
+              <a className="link" href={explorerAddress(shop.paysTo.treasury)} target="_blank" rel="noopener noreferrer">
+                {short(shop.paysTo.treasury)}
+              </a>
+              . If it shows anything else, refuse.
             </p>
           )}
           {drafts > 0 && !closed && (
@@ -329,7 +355,7 @@ function MyAds({ shop, mine, error, editing, onEdit, onGone, onChanged, onRetry 
                   </div>
                   {ad.state === "draft" && (
                     <div className={s.actions}>
-                      <button type="button" className="btn btn-primary" disabled={!!closed || busy || !!sent} aria-describedby={closed ? why : undefined} onClick={() => pay(ad)}>
+                      <button type="button" className="btn btn-primary" disabled={!!closed || unplugged || busy || !!sent} aria-describedby={closed || unplugged ? why : undefined} onClick={() => pay(ad)}>
                         Pay {PRICE}
                       </button>
                       <button type="button" className="btn btn-ghost" disabled={busy || editing === ad.id} onClick={() => onEdit(ad)} aria-label={`Change: ${ad.text}`}>

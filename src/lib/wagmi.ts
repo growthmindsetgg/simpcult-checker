@@ -9,10 +9,12 @@ import { PUBLIC_SERVERS, servers } from "./rpc";
  *    switch to another chain.
  *  - Connectors are limited to injected (EIP-6963 discovered) wallets and
  *    WalletConnect. No custom / unknown providers.
- *  - Visitors are never asked for an approval. Their on-chain writes are DAO
- *    propose/vote/cancel, the optional 0-value self-transaction used for
- *    verification, and paying MON for sPoints or an advert.
- *  - The one approval on the site is on the owner's own /treasury/setup page:
+ *  - Visitors' on-chain writes are DAO propose/vote/cancel, the optional
+ *    0-value self-transaction used for verification, paying MON for sPoints or
+ *    an advert, and swapping USDC or AUSD to MON at the ATM.
+ *  - A swap is the only thing that asks a visitor for an approval: for exactly
+ *    the amount typed, never more (src/lib/atm/swap.ts).
+ *  - The owner's own /treasury/setup page has the only other one:
  *    the main wallet lets the NFT mover, which can only send to the treasury,
  *    move its NFTs, and takes that back once they have moved.
  */

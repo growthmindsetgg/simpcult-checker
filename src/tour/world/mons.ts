@@ -1,29 +1,19 @@
 /**
- * Chog, Molandak and Moyaki on the rug with a ball: whoever is closest goes for it and kicks it to
- * one of the others, who come round to meet it. Every so often one wanders off across the casino
- * and comes back. Built here from a few turned shapes each (the arena's own fighters are far too
- * heavy to have three of them in a corner of a room).
+ * Chog, Molandak and Moyaki on the rug with their ball. The game itself (who chases, who passes, who
+ * sits down) is play.ts and the bodies are critters.ts; this file moves the one by the other: a trot
+ * whose paws stay where they are put, a squash on landing and a stretch in the air, leaves and tails
+ * that arrive a moment late, and eyes that follow the ball, or you.
  *
- * Each animal is one mesh: its legs are swung in the vertex shader, so three animals and a ball are
- * four draw calls.
+ * Each animal is one smooth skinned mesh and so is the ball: four draws, and four more in the floor.
  */
-import {
-  BufferAttribute,
-  type BufferGeometry,
-  Euler,
-  Group,
-  InstancedBufferAttribute,
-  InstancedMesh,
-  Matrix4,
-  Quaternion,
-  SphereGeometry,
-  Vector3,
-} from "three";
-import { AT } from "../plan";
+import { Euler, Group, Matrix4, Quaternion, Vector3 } from "three";
 import type { Emoji, Reaction } from "../hours";
-import { type P, route, turn } from "../walk";
-import { Builder, type V3, lin } from "./kit";
-import { instances, join, makeBubbles, wornMaterial } from "./parts";
+import { turn } from "../walk";
+import { BODY, BUILDS, CRITTER, EYE, HEAD, LID, PAW, SOFT, TAIL, TIP, ball as ballShape, critter } from "./critters";
+import { Form, clamp, ease, formMaterial, makeRig } from "./form";
+import type { V3 } from "./kit";
+import { makeBubbles } from "./parts";
+import { BALL_R, type Beast, makePlay } from "./play";
 import { type Spot, monSpot, moveSpot } from "./spots";
 import { emojiCell, type Textures } from "./textures";
 import type { World } from "./world";
@@ -31,212 +21,320 @@ import type { World } from "./world";
 export const MONS = ["Chog", "Molandak", "Moyaki"] as const;
 /** blob shadows are shared with the people: ours come after theirs */
 const FIRST_SHADOW = 18;
-const RUG = AT.rug;
-const BALL_R = 0.17;
-const TOP = [0.8, 0.62, 0.68];
+/** the body turns about a point this far ahead of its feet's middle in a sit: over the back paws */
+const HAUNCH: V3 = [0, 0.06, -0.17];
 
-type Mon = { x: number; z: number; yaw: number; v: number; phase: number; y: number; vy: number; cool: number; path: P[]; out: boolean; emoji: Emoji | null; emojiT: number };
+/** something on a spring: where it is and how fast it moves */
+type Spring = { x: number; v: number };
+const spring = (x = 0): Spring => ({ x, v: 0 });
+/** `k` pulls it home, `c` calms it; small steps, so a slow frame can't blow it up */
+const ease2 = (s: Spring, to: number, k: number, c: number, dt: number) => {
+  const n = Math.ceil(dt / 0.012);
+  const h = dt / n;
+  for (let i = 0; i < n; i++) {
+    s.v += ((to - s.x) * k - s.v * c) * h;
+    s.x += s.v * h;
+  }
+};
+/** 0 up to 1 and back, once, over the time given */
+const bump = (t: number, long: number) => (t <= 0 || t >= long ? 0 : Math.sin((t / long) * Math.PI) ** 2);
+
+type Self = {
+  /** where in its stride */
+  phase: number;
+  went: number;
+  tall: Spring;
+  pitch: Spring;
+  roll: Spring;
+  /** the soft parts, behind the head: nod and lean */
+  flopX: Spring;
+  flopZ: Spring;
+  wag: Spring;
+  lift: Spring;
+  look: Spring;
+  nod: Spring;
+  tilt: Spring;
+  /** haunches down, 0 to 1 */
+  sit: number;
+  /** curled up, 0 to 1 */
+  curl: number;
+  /** feet off the floor, 0 to 1 */
+  air: number;
+  lid: Spring;
+  gx: number;
+  gy: number;
+  /** until the next blink, and how far through this one */
+  blink: number;
+  shut: number;
+  /** asleep: seconds left */
+  nap: number;
+  /** pleased with itself: seconds left */
+  glad: number;
+  speed: number;
+  emoji: Emoji | null;
+  emojiT: number;
+};
 
 export function makeMons(world: World, tex: Textures, o: { still: boolean; twin: boolean }) {
   const root = new Group();
   root.name = "mons";
-  const skin = world.keep(wornMaterial(world.env, 0.48, legShader));
-  const swing = MONS.map(() => new InstancedBufferAttribute(new Float32Array(4), 4));
-  const meshes = [chog(), molandak(), moyaki()].map((g, i) => {
-    g.setAttribute("aSwing", swing[i]);
-    world.keep(g);
-    return instances(g, skin, 1);
-  });
-  const ballGeo = ballGeometry();
-  world.keep(ballGeo);
-  const ball = instances(ballGeo, skin, 1);
-  const bubbles = makeBubbles(tex.emoji, MONS.length);
-  root.add(...meshes, ball, bubbles.mesh);
+  const play = makePlay();
+  const n = MONS.length;
+  const BALL = n * CRITTER;
+  const rig = makeRig([...BUILDS.flatMap((b) => b.rest), [0, 0, 0]]);
+  world.keep(rig.skeleton);
+  const coat = world.keep(formMaterial(world.env, tex.faces));
+  const bubbles = makeBubbles(tex.emoji, n);
+  root.add(bubbles.mesh);
+  const under = new Group();
+  under.scale.y = -1;
   world.root.add(root);
-  if (o.twin) {
-    const under = new Group();
-    under.scale.y = -1;
-    for (const m of [...meshes, ball]) {
-      const t = new InstancedMesh(m.geometry, m.material, 1);
-      t.instanceMatrix = m.instanceMatrix;
-      t.frustumCulled = false;
-      under.add(t);
-    }
-    world.root.add(under);
-  }
-
-  const mons: Mon[] = [
-    [0.2, 1, 2.4],
-    [-1.15, -0.5, 0.9],
-    [1.1, -0.75, -0.9],
-  ].map(([x, z, yaw], i) => ({ x: RUG.x + x, z: RUG.z + z, yaw, v: 0, phase: i * 2, y: 0, vy: 0, cool: i * 0.4, path: [], out: false, emoji: null, emojiT: 0 }));
-  const b = { x: RUG.x + 0.15, z: RUG.z + 0.1, y: BALL_R, vx: 0, vz: 0, vy: 0, q: new Quaternion() };
-  const spots: Spot[] = MONS.map((n, i) => monSpot(i, n));
-
-  let seed = 11;
-  const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-  let next = 16;
-
-  const strolls: readonly P[] = [{ x: 0.3, z: -0.4 }, { x: 6.4, z: 5.4 }, { x: -7.2, z: 5.6 }, { x: -7.4, z: -0.4 }, { x: 0.4, z: 5 }];
-  const roll = new Quaternion();
-  const axis = new Vector3();
-
-  const think = (dt: number, viewer: Vector3) => {
-    // the ball
-    b.x += b.vx * dt;
-    b.z += b.vz * dt;
-    b.vy -= 9 * dt;
-    b.y += b.vy * dt;
-    if (b.y < BALL_R) {
-      b.y = BALL_R;
-      b.vy = b.vy < -0.7 ? -b.vy * 0.55 : 0;
-    }
-    const drag = Math.exp(-dt * (b.y > BALL_R + 0.01 ? 0.25 : 0.85));
-    b.vx *= drag;
-    b.vz *= drag;
-    const bx = b.x - RUG.x;
-    const bz = b.z - RUG.z;
-    const bd = Math.hypot(bx, bz);
-    if (bd > RUG.r - 0.12) {
-      // the rug's thick edge sends it back
-      const nx = bx / bd;
-      const nz = bz / bd;
-      const out = b.vx * nx + b.vz * nz;
-      if (out > 0) {
-        b.vx -= 1.7 * out * nx;
-        b.vz -= 1.7 * out * nz;
-      }
-      b.x = RUG.x + nx * (RUG.r - 0.12);
-      b.z = RUG.z + nz * (RUG.r - 0.12);
-    }
-    const speed = Math.hypot(b.vx, b.vz);
-    if (speed > 0.01) b.q.premultiply(roll.setFromAxisAngle(axis.set(b.vz / speed, 0, -b.vx / speed), (speed * dt) / BALL_R));
-
-    next -= dt;
-    if (next < 0) {
-      next = 22 + rand() * 12;
-      const i = Math.floor(rand() * 3);
-      const to = strolls[Math.floor(rand() * strolls.length)];
-      if (!mons.some((m) => m.out) && Math.hypot(to.x - viewer.x, to.z - viewer.z) > 1.6) {
-        const there = route(mons[i], to, 0.32);
-        const home = route(to, { x: RUG.x, z: RUG.z + 1.2 }, 0.32);
-        if (there && home) {
-          mons[i].path = [...there, ...home];
-          mons[i].out = true;
-        }
-      }
-    }
-
-    let near = -1;
-    let nd = Infinity;
-    mons.forEach((m, i) => {
-      const d = Math.hypot(m.x - b.x, m.z - b.z);
-      if (!m.out && m.cool <= 0 && d < nd) {
-        nd = d;
-        near = i;
-      }
-    });
-    mons.forEach((m, i) => {
-      m.cool -= dt;
-      m.vy -= 9 * dt;
-      m.y = Math.max(0, m.y + m.vy * dt);
-      if (!m.y) m.vy = Math.max(0, m.vy);
-      let tx = m.x;
-      let tz = m.z;
-      let want = 0;
-      if (m.path.length) {
-        const to = m.path[0];
-        tx = to.x;
-        tz = to.z;
-        want = 0.95;
-        // the visitor is in the way: wait, then go round behind them soon enough
-        const vx = viewer.x - m.x;
-        const vz = viewer.z - m.z;
-        const l = Math.hypot(vx, vz);
-        if (l < 0.95 && (vx * Math.sin(m.yaw) + vz * Math.cos(m.yaw)) / (l || 1) > 0.5) want = 0;
-        if (Math.hypot(tx - m.x, tz - m.z) < 0.12) {
-          m.path.shift();
-          if (!m.path.length) m.out = false;
-        }
-      } else if (i === near) {
-        tx = b.x;
-        tz = b.z;
-        want = 1.75;
-        if (nd < 0.44 && b.y < 0.5) {
-          // to a friend, a little ahead of them
-          const mates = mons.filter((q) => q !== m && !q.out);
-          const mate = mates[Math.floor(rand() * mates.length)];
-          const ax = (mate ? mate.x : RUG.x) + (rand() - 0.5) * 0.8 - b.x;
-          const az = (mate ? mate.z : RUG.z) + (rand() - 0.5) * 0.8 - b.z;
-          const l = Math.hypot(ax, az) || 1;
-          const p = 1.5 + rand() * 0.9;
-          b.vx = (ax / l) * p;
-          b.vz = (az / l) * p;
-          b.vy = 1.1 + rand() * 1.3;
-          m.cool = 1.1 + rand() * 0.7;
-          m.vy = 1.5;
-        }
-      } else {
-        // round the other side, ready for it
-        const a = Math.atan2(b.x - RUG.x, b.z - RUG.z) + (i % 2 ? 2.2 : -2.2);
-        tx = RUG.x + Math.sin(a) * 1.15;
-        tz = RUG.z + Math.cos(a) * 1.15;
-        want = Math.hypot(tx - m.x, tz - m.z) > 0.35 ? 0.75 : 0;
-      }
-      // room for each other
-      for (const q of mons) {
-        if (q === m) continue;
-        const dx = m.x - q.x;
-        const dz = m.z - q.z;
-        const d = Math.hypot(dx, dz);
-        if (d < 0.86 && d > 1e-3) {
-          m.x += (dx / d) * (0.86 - d) * Math.min(1, dt * 6);
-          m.z += (dz / d) * (0.86 - d) * Math.min(1, dt * 6);
-        }
-      }
-      const face = want ? Math.atan2(tx - m.x, tz - m.z) : Math.atan2(b.x - m.x, b.z - m.z);
-      m.yaw += turn(m.yaw, face) * (1 - Math.exp(-dt * 6));
-      m.v += (want - m.v) * (1 - Math.exp(-dt * 5));
-      const left = Math.hypot(tx - m.x, tz - m.z);
-      const go = Math.min(m.v * dt, left);
-      if (left > 1e-3) {
-        m.x += ((tx - m.x) / left) * go;
-        m.z += ((tz - m.z) / left) * go;
-      }
-      m.phase += m.v * dt * 13;
-    });
+  if (o.twin) world.root.add(under);
+  /** the animals, then the ball */
+  const poured = (i: number, q: number) => {
+    const f = new Form(q);
+    f.base = i * CRITTER;
+    if (i < n) critter(f, i);
+    else ballShape(f);
+    return rig.mesh(world.keep(f.geometry()), coat);
   };
+  const meshes = [0, 1, 2, 3].map((i) => {
+    const mesh = poured(i, o.twin ? 1 : 0.7);
+    root.add(mesh);
+    const twin = o.twin ? poured(i, 0.42) : null;
+    if (twin) under.add(twin);
+    return { mesh, twin };
+  });
+  const bound = (i: number, x: number, y: number, z: number, r: number) => {
+    const { mesh, twin } = meshes[i];
+    mesh.boundingSphere!.center.set(x, y, z);
+    mesh.boundingSphere!.radius = r;
+    if (!twin) return;
+    twin.boundingSphere!.copy(mesh.boundingSphere!);
+    // only the hall's floor is a mirror
+    twin.visible = Math.abs(x) < 11.3;
+  };
+
+  let seed = 29;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  const selves: Self[] = MONS.map((_, i) => ({
+    phase: i * 0.37,
+    went: play.beasts[i].went,
+    tall: spring(1),
+    pitch: spring(),
+    roll: spring(),
+    flopX: spring(),
+    flopZ: spring(),
+    wag: spring(),
+    lift: spring(),
+    look: spring(),
+    nod: spring(),
+    tilt: spring(),
+    sit: 0,
+    curl: 0,
+    air: 0,
+    lid: spring(BUILDS[i].lids),
+    gx: 0,
+    gy: 0,
+    blink: 1 + i * 1.3,
+    shut: 0,
+    nap: 0,
+    glad: 0,
+    speed: 0,
+    emoji: null,
+    emojiT: 0,
+  }));
+  const spots: Spot[] = MONS.map((name, i) => monSpot(i, name));
 
   const E = new Euler();
   const Q = new Quaternion();
+  const QT = new Quaternion();
+  const Q2 = new Quaternion();
   const M = new Matrix4();
+  const N = new Matrix4();
+  const body = new Matrix4();
   const at = new Vector3();
+  const to = new Vector3();
   const sz = new Vector3();
+  const ONE = new Vector3(1, 1, 1);
+  const turned = (x: number, y: number, z: number) => N.makeRotationFromEuler(E.set(x, y, z, "YXZ"));
+  /** a bone hung on another: at its own place there, turned a little, perhaps grown a little */
+  const hang = (m: Matrix4, on: Matrix4, from: V3, p: V3, x: number, y: number, z: number, k = 1) => {
+    m.copy(on).multiply(M.makeTranslation(p[0] - from[0], p[1] - from[1], p[2] - from[2])).multiply(turned(x, y, z));
+    if (k !== 1) m.scale(sz.set(k, k, k));
+    return m;
+  };
+
   let t = 0;
+  const move = (m: Beast, i: number, dt: number, viewer: Vector3) => {
+    const s = selves[i];
+    const b = BUILDS[i];
+    const B = play.ball;
+    const bone = (k: number) => rig.at(i * CRITTER + k);
+    const flying = m.y > 0.012;
+    const toward = 1 - Math.exp(-dt * 14);
+    const napping = s.nap > 0;
+    if (dt > 0) {
+      s.nap -= dt;
+      s.glad -= dt;
+    }
+
+    /* ── the state it is in, eased ── */
+    const acc = dt > 0 ? clamp((m.v - s.speed) / dt, -9, 9) : 0;
+    s.speed += (m.v - s.speed) * toward;
+    s.sit += ((m.act === "sit" ? 1 : 0) - s.sit) * (1 - Math.exp(-dt * 8));
+    s.air += ((flying ? 1 : 0) - s.air) * (1 - Math.exp(-dt * (flying ? 22 : 30)));
+    const curl = m.act === "roll" ? ease(0, 0.2, m.t) * ease(1.66, 1.46, m.t) : 0;
+    s.curl += (curl - s.curl) * (dt > 0 ? 1 - Math.exp(-dt * 26) : 1);
+    const go = ease(0.04, 0.32, m.v + Math.abs(m.turn) * 0.06) * (1 - s.sit) * (1 - s.curl);
+    const breath = Math.sin(t * 2.1 + i * 1.9);
+
+    // squash and stretch: down before a jump, long in the air, flat for a moment after it
+    if (m.thud) {
+      s.tall.v -= Math.min(2.6, m.thud * 0.95);
+      s.flopX.v += m.thud * 1.6;
+      s.lift.v -= m.thud * 1.4;
+      m.thud = 0;
+    }
+    const long = m.crouch > 0 ? 0.8 : flying ? 1 + clamp(Math.abs(m.vy) * 0.036, 0, 0.11) : 1;
+    ease2(s.tall, long, m.crouch > 0 ? 420 : 300, 15, dt);
+    const tall = clamp(s.tall.x + breath * 0.009 * (1 - go), 0.66, 1.2);
+
+    /* ── the stride: the paws cover the ground the body does ── */
+    const stride = b.stride * (0.78 + 0.42 * Math.min(1.8, m.v));
+    s.phase = (s.phase + Math.max(0, m.went - s.went) / stride) % 1;
+    s.went = m.went;
+    const beat = s.phase * Math.PI * 2;
+
+    /* ── the body ── */
+    const hit = bump(m.kick, 0.34);
+    const spin = m.act === "flip" || m.act === "roll" ? m.spin : 0;
+    ease2(s.pitch, clamp(acc * -0.018, -0.1, 0.1) + (flying && !spin ? clamp(-m.vy * 0.085, -0.26, 0.24) : 0) + hit * 0.2 + 0.03 * go, 190, 20, dt);
+    ease2(s.roll, clamp(-m.turn * m.v * 0.045, -0.16, 0.16) + Math.sin(beat) * 0.05 * go, 240, 22, dt);
+    const bounce = Math.abs(Math.sin(beat)) * (0.012 + 0.012 * Math.min(1, m.v)) * go;
+    // curled into a ball it goes round on its back; sitting, it rocks down onto its haunches
+    const y = m.y + bounce - 0.02 * s.curl;
+    const wide = 1 / Math.sqrt(tall);
+    const [cx, cy, cz] = [1 + 0.06 * s.curl, 1 + 0.12 * s.curl, 1 - 0.13 * s.curl];
+    const lean = s.sit * (i === 0 ? -0.5 : i === 1 ? -0.34 : -0.4);
+    const mid = b.mid * (1 - 0.06 * s.curl);
+    body
+      .makeTranslation(m.x, y, m.z)
+      .multiply(turned(0, m.yaw, 0))
+      .multiply(M.makeTranslation(0, HAUNCH[1] - 0.012 * s.sit, HAUNCH[2]))
+      .multiply(turned(lean, 0, 0))
+      .multiply(M.makeTranslation(0, mid - HAUNCH[1], -HAUNCH[2]))
+      .multiply(turned(s.pitch.x + spin, 0, s.roll.x))
+      .multiply(M.makeScale(wide * cx, tall * cy, wide * cz))
+      .multiply(M.makeTranslation(0, -mid, 0));
+    // feet on the floor: a flatter body is a lower one
+    if (!flying) body.elements[13] -= mid * (1 - tall) * (1 - s.curl);
+    bone(BODY).copy(body);
+
+    /* ── the head, and where it looks ── */
+    const you = napping ? false : m.act === "sit" || m.eyes > 0 || s.glad > 0;
+    const tx = you ? viewer.x : B.x;
+    const ty = you ? viewer.y : B.y;
+    const tz = you ? viewer.z : B.z;
+    const dx = tx - m.x;
+    const dz = tz - m.z;
+    const far = Math.hypot(dx, dz) || 1;
+    const side = turn(m.yaw, Math.atan2(dx, dz));
+    const seen = Math.abs(side) < 2.3 ? 1 : 0;
+    const up = clamp(Math.atan2(ty - (y + b.rest[HEAD][1] + 0.08), Math.max(0.35, far)), -0.75, 0.75);
+    const most = i === 0 ? 0.72 : 0.4;
+    const calm = 1 - s.curl;
+    const wantLook = clamp(side * 0.72, -most, most) * seen * calm * (napping ? 0 : 1);
+    const wantNod = napping ? 0.34 + breath * 0.03 : (-clamp(up * 0.6, i === 0 ? -0.4 : -0.24, i === 0 ? 0.42 : 0.3) * seen - (lean + s.pitch.x) * 0.75) * calm + 0.45 * s.curl - hit * 0.12;
+    ease2(s.look, wantLook, 95, 17, dt);
+    ease2(s.nod, wantNod, 120, 18, dt);
+    ease2(s.tilt, (m.act === "sit" && !napping ? Math.sin(t * 0.8 + i) * 0.13 : 0) + (s.glad > 0 ? Math.sin(t * 9) * 0.1 : 0) - s.roll.x * 0.6, 80, 14, dt);
+    const head = hang(bone(HEAD), body, b.rest[BODY], b.rest[HEAD], s.nod.x, s.look.x, s.tilt.x);
+
+    // what is soft comes after: blown back by a run, thrown up by a fall
+    ease2(s.flopX, clamp(-m.v * 0.09 - acc * 0.012 + (flying ? m.vy * 0.05 : 0), -0.34, 0.3), 130, 9, dt);
+    ease2(s.flopZ, clamp(-m.turn * 0.05 - s.look.v * 0.03, -0.24, 0.24) + Math.sin(t * 1.3 + i * 2) * 0.018, 110, 8, dt);
+    hang(bone(SOFT), b.soft === HEAD ? head : body, b.rest[b.soft], b.rest[SOFT], s.flopX.x, 0, s.flopZ.x, 1 + (tall - 1) * -0.35 + breath * 0.008);
+    const merry = (i === play.lead ? 1 : 0.45) * (napping ? 0 : 1);
+    ease2(s.wag, clamp(-m.turn * 0.1, -0.5, 0.5) + Math.sin(i === 2 ? beat + t * 2.2 : t * 8.5 + i) * (0.12 + 0.2 * merry), 170, 13, dt);
+    ease2(s.lift, clamp(flying ? m.vy * 0.12 : 0, -0.5, 0.4) - 0.1 * go + 0.3 * s.sit * (i === 2 ? 1 : 0.6), 120, 9, dt);
+    const tail = hang(bone(TAIL), body, b.rest[BODY], b.rest[TAIL], s.lift.x + 0.9 * s.curl * (i === 1 ? 1 : 0), s.wag.x, 0);
+    hang(bone(TIP), tail, b.rest[TAIL], b.rest[TIP], s.lift.x * 0.7, s.wag.x * 0.9 - s.wag.v * 0.035, 0);
+
+    /* ── the eyes ── */
+    if (dt > 0) {
+      s.blink -= dt;
+      if (s.blink < 0) {
+        // now and then twice in a row
+        s.blink = rand() < 0.22 ? 0.26 : 1.8 + rand() * 3.4;
+        s.shut = 0.17;
+      }
+      s.shut = Math.max(0, s.shut - dt);
+    }
+    const mood = napping ? 1 : s.glad > 0 ? 0.62 : m.act === "roll" ? 0.95 : b.lids + (m.act === "sit" ? (i ? -0.2 : 0.1) : m.crouch > 0 || flying ? -0.3 : hit * 0.35) - 0.1 * Math.min(1, m.v);
+    ease2(s.lid, clamp(mood, -0.95, 1), 260, 28, dt);
+    const lid = Math.max(s.lid.x, s.shut > 0 ? s.lid.x + (1 - s.lid.x) * Math.sin((s.shut / 0.17) * Math.PI) : -1);
+    const gx = clamp((side - s.look.x) * seen, -0.42, 0.42);
+    const gy = clamp(-(up + s.nod.x + s.pitch.x + lean) * 0.8, -0.3, 0.34);
+    s.gx += (gx - s.gx) * toward;
+    s.gy += (gy - s.gy) * toward;
+    for (const k of [0, 1]) {
+      const out = b.out * (k ? -1 : 1);
+      const eye = hang(bone(EYE + k), head, b.rest[HEAD], b.rest[EYE + k], 0, 0, 0);
+      bone(LID + k).copy(eye).multiply(turned(0, out, 0)).multiply(turned(lid * 1.12, 0, 0)).multiply(turned(0, -out, 0));
+      eye.multiply(turned(s.gy, s.gx - out * 0.35, 0));
+    }
+
+    /* ── the paws ── */
+    const cos = Math.cos(m.yaw);
+    const sin = Math.sin(m.yaw);
+    for (let k = 0; k < 4; k++) {
+      const [px, , pz] = b.rest[PAW + k];
+      // a trot: opposite corners together, on the ground for a little over half of it
+      const u = (s.phase + (k === 0 || k === 3 ? 0 : 0.5)) % 1;
+      const reachOut = stride * 0.27;
+      const step = u < 0.54 ? 1 - (2 * u) / 0.54 : -1 + 2 * ease(0, 1, (u - 0.54) / 0.46);
+      const raise = u < 0.54 ? 0 : Math.sin(((u - 0.54) / 0.46) * Math.PI);
+      const front = pz > 0;
+      const pat = k === 0 ? hit : 0;
+      const fz = pz + step * reachOut * go + (front ? -0.035 : 0.05) * s.sit + pat * 0.13;
+      const fx = px * (1 + (front ? -0.12 : 0.24) * s.sit);
+      const fy = raise * (0.03 + 0.03 * Math.min(1, m.v)) * go + pat * 0.075;
+      at.set(m.x + cos * fx + sin * fz, m.y + fy, m.z - sin * fx + cos * fz);
+      Q.setFromEuler(E.set(raise * 0.5 * go - pat * 0.5, m.yaw + (front ? 0 : (px > 0 ? 0.3 : -0.3) * s.sit), 0, "YXZ"));
+      const free = Math.max(s.air, s.curl);
+      if (free > 0.001) {
+        // off the floor they go with the body: reaching on the way up, gathered on the way down
+        const gather = flying ? clamp(0.5 - m.vy * 0.2, 0, 1) : 1;
+        const curled = s.curl;
+        to.set(px * (1 - 0.25 * curled), 0.035 + 0.03 * gather + 0.09 * curled, pz * (1 - 0.45 * curled) + (front ? 0.06 : -0.07) * (1 - gather) * (1 - curled)).applyMatrix4(body);
+        Q2.setFromRotationMatrix(N.extractRotation(body)).multiply(QT.setFromEuler(E.set(front ? -0.35 : 0.7 - gather * 0.4, 0, 0, "YXZ")));
+        at.lerp(to, free);
+        Q.slerp(Q2, free);
+      }
+      bone(PAW + k).compose(at, Q, ONE);
+    }
+
+    bound(i, m.x, y + b.mid, m.z, 0.82);
+    world.shadow(FIRST_SHADOW + i, m.x, m.z, 0.95, m.y);
+    moveSpot(spots[i], m.x, m.z, 0.34, b.top, m.y);
+    if (s.emojiT > 0) s.emojiT -= dt;
+    let size = 0;
+    if (s.emojiT > 0 && s.emoji) size = 0.36 * Math.min(1, (2.6 - s.emojiT) * 6) * Math.min(1, s.emojiT * 5);
+    bubbles.set(i, m.x, m.y + b.top + 0.02, m.z, size, s.emoji ? emojiCell(s.emoji) : 0);
+  };
+
   const update = (dt: number, viewer: Vector3) => {
-    t += dt;
-    if (!o.still && dt > 0) think(dt, viewer);
-    mons.forEach((m, i) => {
-      if (m.emojiT > 0) m.emojiT -= dt;
-      const run = Math.min(1, m.v / 0.9);
-      const bob = Math.abs(Math.sin(m.phase * 0.5)) * 0.035 * run + (o.still ? 0 : Math.sin(t * 2.2 + i) * 0.004);
-      // squash on landing, stretch in the air
-      const s = 1 + Math.min(0.09, m.y * 0.35) - (m.y ? 0 : bob * 0.4);
-      Q.setFromEuler(E.set(-m.y * 0.7 + 0.05 * run, m.yaw, Math.sin(m.phase * 0.5) * 0.055 * run, "YXZ"));
-      meshes[i].setMatrixAt(0, M.compose(at.set(m.x, m.y + bob, m.z), Q, sz.set(2 - s, s, 2 - s)));
-      meshes[i].instanceMatrix.needsUpdate = true;
-      const a = Math.sin(m.phase) * 0.62 * run;
-      const air = m.y > 0.02 ? 0.5 : 0;
-      swing[i].setXYZW(0, a - air, -a - air, -a + air, a + air);
-      swing[i].needsUpdate = true;
-      world.shadow(FIRST_SHADOW + i, m.x, m.z, 0.95, m.y);
-      moveSpot(spots[i], m.x, m.z, 0.34, TOP[i], m.y);
-      let size = 0;
-      if (m.emojiT > 0 && m.emoji) size = 0.36 * Math.min(1, (2.6 - m.emojiT) * 6) * Math.min(1, m.emojiT * 5);
-      bubbles.set(i, m.x, m.y + TOP[i] + 0.04, m.z, size, m.emoji ? emojiCell(m.emoji) : 0);
+    const d = o.still ? 0 : Math.min(dt, 0.1);
+    t += d;
+    if (d > 0) play.step(d, viewer, world.about);
+    play.beasts.forEach((m, i) => {
+      if (o.still && selves[i].emojiT > 0) selves[i].emojiT -= dt;
+      move(m, i, d, viewer);
     });
-    ball.setMatrixAt(0, M.compose(at.set(b.x, b.y, b.z), b.q, sz.set(1, 1, 1)));
-    ball.instanceMatrix.needsUpdate = true;
+    const b = play.ball;
+    rig.at(BALL).compose(at.set(b.x, b.y, b.z), Q.set(...b.q), ONE);
+    bound(3, b.x, b.y, b.z, BALL_R * 1.1);
     world.shadow(FIRST_SHADOW + 3, b.x, b.z, 0.5, (b.y - BALL_R) * 1.5);
   };
 
@@ -244,179 +342,30 @@ export function makeMons(world: World, tex: Textures, o: { still: boolean; twin:
     spots,
     update,
     react(kind: Reaction) {
-      mons.forEach((m, i) => {
-        m.emoji = kind;
-        m.emojiT = 2.6 - i * 0.15;
-        if (!o.still && kind !== "sleep" && !m.y) m.vy = 1.9;
+      selves.forEach((s, i) => {
+        s.emoji = kind;
+        s.emojiT = 2.6 - i * 0.15;
+        if (o.still) return;
+        if (kind === "sleep") {
+          s.nap = 2.8;
+          play.rest(i, 2.8);
+        } else play.hop(i, 1.9);
       });
     },
     poke(i: number) {
-      const m = mons[i];
-      if (!m) return;
-      m.emoji = "heart";
-      m.emojiT = 2.6;
-      if (!o.still && !m.y) m.vy = 2.1;
+      const s = selves[i];
+      if (!s) return;
+      s.emoji = "heart";
+      s.emojiT = 2.6;
+      s.nap = 0;
+      if (o.still) return;
+      s.glad = 1.6;
+      play.hop(i, 2.1);
     },
     dispose() {
       bubbles.dispose();
     },
+    /** for the checks: the game underneath */
+    play,
   };
-}
-
-/** legs swing about their own hips; everything else stays */
-function legShader(s: { vertexShader: string; fragmentShader: string }) {
-  s.vertexShader = s.vertexShader
-    .replace("#include <common>", "#include <common>\nattribute vec4 aSwing;\nattribute vec2 aPivot;")
-    .replace(
-      "#include <begin_vertex>",
-      /* glsl */ `#include <begin_vertex>
-      if (aPart > 0.5) {
-        float a = aPart < 1.5 ? aSwing.x : aPart < 2.5 ? aSwing.y : aPart < 3.5 ? aSwing.z : aSwing.w;
-        vec2 d = transformed.yz - aPivot;
-        transformed.yz = aPivot + vec2(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a));
-      }`,
-    );
-}
-
-/* ── the animals: facing +z, standing on y 0 ──────────────────────────────────────────── */
-
-/** no lamps: these are lit live */
-const bench = () => new Builder({ lamps: [], up: "#ffffff", under: "#ffffff", ambient: 1 });
-type Paint = string | V3;
-
-function tag(b: Builder, part: number, py = 0, pz = 0): BufferGeometry {
-  const g = b.geometry("gloss")!;
-  const n = g.getAttribute("position").count;
-  const pivot = new Float32Array(n * 2);
-  for (let i = 0; i < n; i++) pivot.set([py, pz], i * 2);
-  g.setAttribute("aOwn", new BufferAttribute(new Float32Array(n).fill(1), 1));
-  g.setAttribute("aPart", new BufferAttribute(new Float32Array(n).fill(part), 1));
-  g.setAttribute("aPivot", new BufferAttribute(pivot, 2));
-  // join() wants one kind of index
-  g.setIndex([...(g.index!.array as Uint16Array)]);
-  return g;
-}
-/** four legs at ±x, front and back: front left, front right, back left, back right */
-function legs(x: number, zf: number, zb: number, top: number, r: number, leg: Paint, paw: Paint): BufferGeometry[] {
-  return [[x, zf], [-x, zf], [x, zb], [-x, zb]].map(([lx, lz], i) => {
-    const b = bench();
-    b.capsule(r, top - r, leg, { bucket: "gloss", at: [lx, top / 2 + 0.02, lz] }, 10);
-    b.ball(r * 1.18, paw, { bucket: "gloss", at: [lx, r * 0.72, lz + r * 0.35], scale: [1, 0.72, 1.25] }, 10);
-    return tag(b, i + 1, top, lz);
-  });
-}
-/** half-lidded, unimpressed: a white ball, a dark pupil, a lid in the fur's colour */
-function sleepyEye(b: Builder, x: number, y: number, z: number, r: number, lid: Paint, out: number) {
-  b.within({ at: [x, y, z], rot: [0, out, 0] }, () => {
-    b.ball(r, "#fff8f0", { bucket: "gloss", scale: [1, 1, 0.62] }, 16);
-    b.ball(r * 0.42, "#180b26", { bucket: "gloss", at: [0, -r * 0.18, r * 0.42], scale: [1, 1, 0.6] }, 12);
-    b.ball(r * 0.13, "#ffffff", { bucket: "gloss", at: [r * 0.14, -r * 0.04, r * 0.68] }, 6);
-    b.within({ rot: [0.16, 0, 0] }, () => b.lathe([[r * 1.1, 0], [r * 1.02, r * 0.42], [r * 0.72, r * 0.84], [0, r * 1.1]], lid, { bucket: "gloss", scale: [1, 1, 0.7], at: [0, r * 0.05, 0] }, 16));
-  });
-}
-function lips(b: Builder, y: number, z: number, w: number, color: Paint) {
-  b.capsule(0.03, w, color, { bucket: "gloss", at: [0, y, z], rot: [0, 0, Math.PI / 2], scale: [1, 1, 0.8] }, 10);
-  b.capsule(0.033, w * 0.82, color, { bucket: "gloss", at: [0, y - 0.045, z - 0.006], rot: [0, 0, Math.PI / 2], scale: [1, 1, 0.8] }, 10);
-}
-
-function chog(): BufferGeometry {
-  const b = bench();
-  const fur = "#3a2377";
-  const furHi = "#5a3bb0";
-  const leaf = (a: number, len: number, z: number, back: number, color: Paint, w = 1) =>
-    b.within({ at: [0, 0.42, z], rot: [back, 0, 0] }, () =>
-      b.within({ rot: [0, 0, -a] }, () => b.lathe([[0.02, 0.06], [0.082 * w, 0.17], [0.07 * w, 0.25], [0.034 * w, 0.25 + len * 0.5], [0, 0.24 + len]], color, { bucket: "gloss", scale: [1, 1, 0.42] }, 8)),
-    );
-  // the mane: a star of leaves round the face, and a shorter one behind it
-  for (let i = 0; i < 11; i++) leaf((i / 11) * Math.PI * 2, 0.12 + (i % 2 ? 0 : 0.045), 0.02, -0.18, fur);
-  for (let i = 0; i < 9; i++) leaf(((i + 0.5) / 9) * Math.PI * 2, 0.06, -0.07, -0.42, furHi, 1.1);
-  b.ball(0.24, fur, { bucket: "gloss", at: [0, 0.41, -0.05], scale: [1, 1, 0.8] }, 18);
-  b.ball(0.17, fur, { bucket: "gloss", at: [0, 0.27, -0.17], scale: [0.95, 0.85, 1.25] }, 16);
-  // the face
-  b.ball(0.205, "#fbe9cf", { bucket: "gloss", at: [0, 0.4, 0.075], scale: [1.04, 0.94, 0.62] }, 22);
-  for (const k of [-1, 0, 1]) b.lathe([[0.03, 0], [0.024, 0.04], [0, 0.085]], "#fff6e2", { bucket: "gloss", at: [k * 0.035, 0.575, 0.12], rot: [0.25, 0, -k * 0.45], scale: [1, 1, 0.6] }, 8);
-  for (const s of [-1, 1]) {
-    b.ball(0.056, "#150a22", { bucket: "gloss", at: [s * 0.084, 0.425, 0.185], scale: [0.86, 1.18, 0.5], rot: [0, s * 0.35, 0] }, 14);
-    b.ball(0.015, "#ffffff", { bucket: "gloss", at: [s * 0.084 + 0.016, 0.452, 0.213] }, 6);
-    b.ball(0.036, "#ff8fc0", { bucket: "gloss", at: [s * 0.142, 0.345, 0.158], scale: [1.15, 0.72, 0.35], rot: [0, s * 0.62, 0] }, 10);
-  }
-  b.ball(0.02, "#ff7ab0", { bucket: "gloss", at: [0, 0.373, 0.205], scale: [1.2, 0.8, 0.6] }, 8);
-  b.ring(0.03, 0.0065, "#4a1c3a", { bucket: "gloss", at: [0, 0.306, 0.196], rot: [-0.15, 0, 0.5] }, 10, 5, 2.14);
-  return join([tag(b, 0), ...legs(0.1, 0.02, -0.26, 0.17, 0.052, fur, "#ff9cc8")]);
-}
-
-function molandak(): BufferGeometry {
-  const b = bench();
-  const fur = "#8f6fd0";
-  const dark = "#3b2560";
-  b.ball(0.27, fur, { bucket: "gloss", at: [0, 0.31, -0.03], scale: [1, 0.86, 1.18] }, 22);
-  // quills over the back, in rings, longer toward the tail
-  const n = 116;
-  for (let i = 0; i < n; i++) {
-    const y = 1 - ((i + 0.5) / n) * 1.02;
-    const a = i * 2.39996;
-    const r = Math.sqrt(Math.max(0, 1 - y * y));
-    const d: V3 = [Math.cos(a) * r, y, Math.sin(a) * r];
-    if (d[2] > 0.5 - y * 0.42) continue; // not on the face
-    const len = 0.085 + Math.max(0, -d[2]) * 0.05;
-    b.within({ at: [d[0] * 0.262, 0.31 + d[1] * 0.225, -0.03 + d[2] * 0.31], rot: [0, Math.atan2(d[0], d[2]), 0] }, () =>
-      b.within({ rot: [Math.acos(Math.max(-1, Math.min(1, d[1]))) + 0.22, 0, 0] }, () => b.cyl(0, 0.024, len, i % 3 ? dark : "#54378a", { bucket: "gloss", at: [0, len / 2 - 0.012, 0] }, 5, true)),
-    );
-  }
-  for (const s of [-1, 1]) {
-    sleepyEye(b, s * 0.092, 0.385, 0.262, 0.068, "#a98be6", s * 0.28);
-    b.ball(0.05, fur, { bucket: "gloss", at: [s * 0.2, 0.5, 0.06], scale: [1, 1, 0.6] }, 10);
-    b.ball(0.03, "#d8a4e8", { bucket: "gloss", at: [s * 0.202, 0.502, 0.082], scale: [1, 1, 0.5] }, 8);
-  }
-  b.ball(0.026, "#2a1538", { bucket: "gloss", at: [0, 0.325, 0.305], scale: [1.25, 0.8, 0.7] }, 10);
-  lips(b, 0.262, 0.29, 0.13, "#c9713a");
-  return join([tag(b, 0), ...legs(0.13, 0.13, -0.2, 0.17, 0.056, "#7d5cc0", dark)]);
-}
-
-function moyaki(): BufferGeometry {
-  const b = bench();
-  const fur = "#7a4fd6";
-  const hi = "#9b74ee";
-  b.ball(0.24, fur, { bucket: "gloss", at: [0, 0.34, 0], scale: [0.9, 0.94, 1.36] }, 24);
-  b.ball(0.19, hi, { bucket: "gloss", at: [0, 0.27, 0.06], scale: [0.86, 0.8, 1.3] }, 18);
-  // three slanting stripes a side, laid on the skin
-  for (const s of [-1, 1])
-    for (let i = 0; i < 3; i++)
-      b.within({ at: [0, 0.34, -0.02 - i * 0.1], rot: [0.42, 0, 0] }, () => b.ring([0.222, 0.204, 0.172][i], 0.017, i % 2 ? "#ff8ee4" : "#e0329c", { bucket: "gloss", scale: [0.92, 0.97, 1], rot: [0, 0, s > 0 ? -0.75 : Math.PI - 0.75] }, 16, 6, 1.5));
-  // cat ears
-  for (const s of [-1, 1]) {
-    b.within({ at: [s * 0.125, 0.53, 0.06], rot: [0.05, 0, -s * 0.3] }, () => {
-      b.lathe([[0.075, 0], [0.056, 0.07], [0.02, 0.15], [0, 0.17]], fur, { bucket: "gloss", scale: [1, 1, 0.55] }, 12);
-      b.lathe([[0.046, 0], [0.034, 0.055], [0, 0.12]], "#ff8ec6", { bucket: "gloss", at: [0, 0.012, 0.022], scale: [1, 1, 0.5] }, 10);
-    });
-    sleepyEye(b, s * 0.092, 0.41, 0.258, 0.066, "#9b74ee", s * 0.3);
-    // side fins
-    b.within({ at: [s * 0.21, 0.29, 0.03], rot: [0.5, 0, s * 2.1] }, () => b.lathe([[0.012, 0], [0.05, 0.06], [0.04, 0.12], [0, 0.17]], "#ff5fb8", { bucket: "gloss", scale: [1, 1, 0.24] }, 8));
-  }
-  lips(b, 0.292, 0.31, 0.12, "#c9713a");
-  // the tail, two lobes, and the ridge on top
-  for (const s of [-1, 1]) b.within({ at: [0, 0.34, -0.29], rot: [-Math.PI / 2 + s * 0.62, 0, 0] }, () => b.lathe([[0.03, 0], [0.085, 0.09], [0.075, 0.17], [0, 0.27]], s > 0 ? "#ff5fb8" : fur, { bucket: "gloss", scale: [0.3, 1, 1] }, 10));
-  b.within({ at: [0, 0.54, -0.06], rot: [-0.7, 0, 0] }, () => b.lathe([[0.02, 0], [0.07, 0.05], [0.045, 0.12], [0, 0.17]], "#ff5fb8", { bucket: "gloss", scale: [0.26, 1, 1] }, 8));
-  return join([tag(b, 0), ...legs(0.105, 0.14, -0.15, 0.17, 0.05, fur, "#5f38b8")]);
-}
-
-/** pink and cream, in eight panels */
-function ballGeometry(): BufferGeometry {
-  const g = new SphereGeometry(BALL_R, 24, 16);
-  const pos = g.getAttribute("position");
-  const n = pos.count;
-  const col = new Float32Array(n * 3);
-  const pink = lin("#ff4fb0");
-  const cream = lin("#fff1dc");
-  for (let i = 0; i < n; i++) {
-    const a = Math.atan2(pos.getZ(i), pos.getX(i)) / (Math.PI / 4) + 8.01;
-    col.set(Math.abs(pos.getY(i)) > BALL_R * 0.9 || Math.floor(a) % 2 ? cream : pink, i * 3);
-  }
-  g.setAttribute("color", new BufferAttribute(col, 3));
-  g.setAttribute("aOwn", new BufferAttribute(new Float32Array(n).fill(1), 1));
-  g.setAttribute("aPart", new BufferAttribute(new Float32Array(n), 1));
-  g.setAttribute("aPivot", new BufferAttribute(new Float32Array(n * 2), 2));
-  g.setAttribute("aSwing", new InstancedBufferAttribute(new Float32Array(4), 4));
-  g.deleteAttribute("uv");
-  return g;
 }

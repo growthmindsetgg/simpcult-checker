@@ -34,9 +34,10 @@ import {
 } from "three";
 import { AT, HALL, MUSEUM, MUSEUM_WAY, OBSTACLES, OFFICE, OFFICE_WAY, PLINTHS, STREET_DOOR, WINDOW, plinth, roomAt } from "../plan";
 import type { OfficeMode } from "../hours";
-import { ROULETTE_TURN, WHEEL, buildHall, buildMuseum, buildOffice, buildStreet, hallLight } from "./build";
+import { ROULETTE_TURN, WHEEL, buildHall, buildMuseum, buildOffice, hallLight } from "./build";
 import { BUCKETS, type Builder, baker, roundedRect } from "./kit";
 import { makeEnv, makeMaterials } from "./materials";
+import { buildStreet } from "./street";
 import { CARD_ASPECT, CARD_COLS, CARD_ROWS, type Textures, signUv } from "./textures";
 
 export type WorldOptions = {
@@ -233,6 +234,8 @@ export function makeWorld(gl: WebGLRenderer, tex: Textures, o: WorldOptions) {
   };
 
   return {
+    /** everyone walking the floor, for the animals to keep out from under (people.ts fills it) */
+    about: [] as { x: number; z: number }[],
     root,
     mat,
     env: env.texture,
@@ -395,9 +398,13 @@ function skyMaterial(): ShaderMaterial {
         vec3 m = normalize(vec3(0.12, 0.62, 0.78));
         float d = distance(vP, m);
         c += vec3(1.0, 0.94, 0.86) * smoothstep(0.052, 0.047, d) * 1.4 + vec3(0.42, 0.34, 0.8) * exp(-d * 7.0) * 0.55;
-        vec2 g = floor(vec2(atan(vP.x, vP.z), vP.y) * 150.0);
-        float s = step(0.9965, h(g)) * smoothstep(0.15, 0.4, y);
-        c += vec3(0.9, 0.88, 1.0) * s * 0.7;
+        // stars: one small round point in a few of the cells, and none near the roofs
+        vec2 q = vec2(atan(vP.x, vP.z), vP.y) * 58.0;
+        vec2 g = floor(q);
+        float r = h(g);
+        vec2 at = vec2(0.3) + 0.4 * vec2(h(g + 7.1), h(g + 3.7));
+        float s = step(0.965, r) * smoothstep(0.085, 0.02, distance(fract(q), at)) * smoothstep(0.16, 0.4, y);
+        c += vec3(0.9, 0.88, 1.0) * s * (0.35 + 14.0 * (r - 0.965));
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

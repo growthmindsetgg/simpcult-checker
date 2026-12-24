@@ -115,6 +115,19 @@ test("the shop may say the same payment twice, even at once", async () => {
   assert.equal((await myAds(A)).ads.length, 1);
 });
 
+test("a payment already written down is never written down again, also once its order is forgotten", async () => {
+  const id = await paidAd(1);
+  await refuse(id, "Not this one");
+  await markReturned(id);
+  // 90 days on nobody knows which advert it was for, so the shop asks with none
+  assert.equal(await markPaid("", pay(A, tx(1), NOW)), "paid");
+  assert.equal((await listForReview()).waiting.length, 0);
+  assert.equal(await markPaid(id, pay(B, tx(2), NOW)), "twice");
+  assert.equal(await markPaid("", pay(B, tx(2), NOW)), "twice", "and the answer stays the same");
+  assert.equal(await markPaid("", pay(B, tx(2), NOW, { log: 1 })), "lost", "another payment in the same transaction is its own");
+  assert.equal((await listForReview()).waiting.length, 2);
+});
+
 test("money never disappears: a second payment and one without a draft wait for the admin, who can only send them back", async () => {
   const id = await paidAd(1);
   await markPaid(id, pay(B, tx(2), NOW + 1));

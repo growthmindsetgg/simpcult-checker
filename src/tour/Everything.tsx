@@ -107,7 +107,7 @@ export function Everything({ feed, hours, flat, lost }: { feed: Feed; hours: Hou
           </ul>
         </Room>
 
-        <Room title="The Dirol ATM" text="Swap USDC to MON, or buy sPoints." stop="atm" flat={flat}>
+        <Room title="The Dirol ATM" text="Swap USDC or AUSD to MON right here, or buy sPoints." stop="atm" flat={flat}>
           <div className={s.actions}>
             <button type="button" className="btn btn-primary" onClick={() => tour.set({ open: { kind: "atm" } })}>
               Open the ATM
@@ -115,7 +115,7 @@ export function Everything({ feed, hours, flat, lost }: { feed: Feed; hours: Hou
           </div>
         </Room>
 
-        <Room title="The big screen" text="Today on Monad, and who leads the points board." stop="screen" flat={flat}>
+        <Room title="The big screen" text="This site’s newest build, today on Monad, and who leads on points." stop="screen" flat={flat}>
           <ScreenText feed={feed} />
         </Room>
 

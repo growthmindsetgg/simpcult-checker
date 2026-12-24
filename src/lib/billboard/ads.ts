@@ -117,6 +117,9 @@ export async function markPaid(adId: string, p: Payment): Promise<PaidFor> {
   const paid = { wallet: p.wallet.toLowerCase(), tx: p.tx.toLowerCase(), log: p.log, wei: String(p.wei), at: p.paidAt };
   // named after the transaction and the place in it, so two stray payments can never share a line
   const stray = async (orphan: NonNullable<Ad["orphan"]>, like?: Ad): Promise<PaidFor> => {
+    // the order that said which advert this paid for runs out one day: a payment already written down stays where it is
+    const known = Object.values((await kv().hgetall<Ad>(K.ads)) ?? {}).find((a) => a.paid?.tx === paid.tx && a.paid.log === paid.log);
+    if (known) return known.orphan ?? "paid";
     const id = `x${paid.tx.replace(/^0x/, "")}n${paid.log}`;
     await kv().hsetnx(K.ads, id, { id, wallet: paid.wallet, text: like?.text ?? "", link: like?.link ?? "", state: "paid", createdAt: p.paidAt, updatedAt: p.paidAt, paid, orphan } satisfies Ad);
     return orphan;

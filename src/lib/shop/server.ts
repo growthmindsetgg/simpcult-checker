@@ -12,7 +12,7 @@ import { store } from "@/lib/points/store";
 import { publicClient } from "@/lib/server/chain";
 import { currentLaunch } from "@/lib/server/treasury";
 import { PRODUCT_ID, productOf, shopAbi, shopAddress, type ShopProduct } from "./contract";
-import { discountFor, isPackSize, MAX_MON, MIN_MON, NO_PERKS, priceOf, toMon, worth, type Perks, type Worth } from "./prices";
+import { discountFor, isPackSize, MAX_MON, MIN_MON, NO_PERKS, priceOf, toMon, toWei, worth, type Perks, type Worth } from "./prices";
 
 /* ─────────────────────────────── is it open? ─────────────────────────────── */
 
@@ -41,12 +41,12 @@ export const SHUT_NOTE = "Sales open once the Simp treasury is live on Monad.";
 export const PAUSED_NOTE = "Sales are paused for now.";
 const unread = () => new HttpError(503, "Couldn’t read Monad just now. Try again in a minute.", "chain_unavailable");
 
-export async function shopState(): Promise<{ open: boolean; note: string }> {
+export async function shopState(): Promise<{ open: boolean; note: string; paysTo?: Shop }> {
   const shop = await currentShop().catch(() => {
     throw unread();
   });
   if (!shop) return { open: false, note: SHUT_NOTE };
-  return paused() ? { open: false, note: PAUSED_NOTE } : { open: true, note: "" };
+  return paused() ? { open: false, note: PAUSED_NOTE } : { open: true, note: "", paysTo: shop };
 }
 
 /* ─────────────────────────────── what a wallet gets ─────────────────────────────── */
@@ -94,7 +94,7 @@ const ORDER_SEC = 90 * 86_400;
 /** `shop` is the contract the buyer was sent to: a payment to it counts even if the treasury has moved since */
 type Order = { wallet: string; shop: Address; at: number; until: number; perks?: Perks; ad?: string; /** wei, for an advert */ price?: string };
 const orderKey = (ref: string) => `shop:o:${ref}`;
-const AD_PRICE = BigInt(PRICE_MON) * 10n ** 18n;
+const AD_PRICE = toWei(PRICE_MON);
 
 export type Quote = {
   ref: Hex;

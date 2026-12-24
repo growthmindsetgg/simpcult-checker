@@ -1,8 +1,9 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { NewsItem } from "@/lib/news/types";
+import { NEXT, SHIPPED } from "./builds";
 import type { Feed } from "./feed";
-import { sourceLine } from "./slides";
+import { buildDay, sourceLine } from "./slides";
 import s from "./tour.module.css";
 
 /** a line's link: out in a new tab, or a page of this site */
@@ -20,6 +21,23 @@ function To({ item, children }: { item: NewsItem; children: ReactNode }) {
 export function ScreenText({ feed }: { feed: Feed }) {
   return (
     <div className={s.screenText}>
+      <section>
+        <h3>New on this site</h3>
+        <ul>
+          {SHIPPED.slice(0, 2).map((b) => (
+            <li key={b.version}>
+              <span>{b.line}</span>
+              <small>
+                v{b.version}, {buildDay(b)}
+              </small>
+            </li>
+          ))}
+          <li>
+            <span>{NEXT.line}</span>
+            <small>{NEXT.note}</small>
+          </li>
+        </ul>
+      </section>
       <section>
         <h3>Latest from Monad</h3>
         {feed.news.length ? (

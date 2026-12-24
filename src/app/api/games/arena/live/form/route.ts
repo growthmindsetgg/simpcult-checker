@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ code: "bad-request", error: "that round's guide isn't available" }, { status: 400, headers: { "cache-control": "no-store" } });
   try {
     const guide = await live().form(game, slot);
-    // a named round's guide is final; the "current round" form changes every 5 minutes
+    // a named round's guide is final; the "current round" form changes with every cycle
     const cdn = raw === null ? "max-age=5" : "max-age=86400";
     return NextResponse.json(guide, { headers: { "cache-control": raw === null ? "public, max-age=0, must-revalidate" : "public, max-age=600", "vercel-cdn-cache-control": cdn } });
   } catch (e) {

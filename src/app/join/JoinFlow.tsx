@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useAccount, useDisconnect } from "wagmi";
-import { isAddress } from "viem";
+import { getAddress, isAddress, stringToHex } from "viem";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -256,7 +256,7 @@ function SignIn({
   if (!connected || !address) {
     return (
       <div className="space-y-3">
-        <p className="text-[14px] text-dim">Choose your wallet. {CHAIN_LABEL} only, and we never ask for approvals.</p>
+        <p className="text-[14px] text-dim">Choose your wallet. {CHAIN_LABEL} only, and signing in never asks for an approval.</p>
         <WalletList onSendInstead={onSendInstead} showSend={false} />
       </div>
     );
@@ -372,7 +372,12 @@ function SendAndSet({ prefill }: { prefill?: string }) {
   const hash = hashRaw.match(HASH_IN_TEXT)?.[0] ?? "";
 
   const issue = useMutation({
-    mutationFn: () => api<SelfTxChallenge>("/api/auth/nonce", { method: "POST", body: JSON.stringify({ address: addrTrim }) }),
+    mutationFn: async (): Promise<SelfTxChallenge> => {
+      const you = getAddress(addrTrim);
+      const c = await api<SelfTxChallenge>("/api/auth/nonce", { method: "POST", body: JSON.stringify({ address: you }) });
+      // written here, not taken from the answer: the slip can only ever say "to yourself, 0 MON, this code"
+      return { ...c, tx: { ...c.tx, from: you, to: you, value: "0", data: stringToHex(`simpcult:${c.nonce}`) } };
+    },
     onSuccess: (c) => {
       store.set(CHALLENGE_KEY, c);
       setChallenge(c);
@@ -1042,8 +1047,9 @@ function SafetyAccordion() {
           >
             <ul className="glass mt-3 list-disc space-y-2 px-7 py-4 text-[14px] leading-relaxed text-dim marker:text-mute">
               <li>
-                <b className="text-text">No approvals, ever.</b> The only transactions this site asks holders for are DAO votes
-                and proposals, and your own 0 MON check.
+                <b className="text-text">Signing in never asks for an approval.</b> The one place that does is a swap at the
+                Dirol ATM, for exactly the amount you type. The other transactions here are sPoints you buy, DAO votes and
+                proposals, and your own 0 MON check.
               </li>
               <li>
                 <b className="text-text">One chain.</b> Monad ({CHAIN_ID}) only. Nothing here asks you to switch.

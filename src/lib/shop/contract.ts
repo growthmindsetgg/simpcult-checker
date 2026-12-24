@@ -1,17 +1,9 @@
-import { concat, encodeAbiParameters, getContractAddress, keccak256, parseAbi, toHex, zeroHash, type Address, type Hex } from "viem";
+import { concat, encodeAbiParameters, getContractAddress, zeroHash, type Address, type Hex } from "viem";
 import { CREATE2_DEPLOYER } from "@/lib/treasury/launcher";
 import { SHOP_CODE } from "./shop-code";
 
-/** contracts/src/shop/SimpShop.sol */
-export const shopAbi = parseAbi([
-  "function treasury() view returns (address)",
-  "function buy(bytes32 product, bytes32 ref) payable",
-  "event Bought(address indexed buyer, bytes32 indexed product, bytes32 indexed ref, uint256 amount)",
-]);
-
-export type ShopProduct = "spoints" | "billboard";
-export const PRODUCT_ID: Record<ShopProduct, Hex> = { spoints: keccak256(toHex("spoints")), billboard: keccak256(toHex("billboard")) };
-export const productOf = (id: Hex): ShopProduct | null => (Object.keys(PRODUCT_ID) as ShopProduct[]).find((p) => PRODUCT_ID[p] === id) ?? null;
+// the browser only needs these, not the shop's code
+export { PRODUCT_ID, productOf, shopAbi, type ShopProduct } from "./pay";
 
 const creationCode = (treasury: Address): Hex => concat([SHOP_CODE, encodeAbiParameters([{ type: "address" }], [treasury])]);
 

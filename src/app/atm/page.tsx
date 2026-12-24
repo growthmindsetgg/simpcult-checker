@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 export default function AtmPage() {
   return (
     <section className="page max-w-5xl">
-      <PageHeader title="Low on points?" lead="Swap stablecoins to MON on Dirol, then buy sPoints with MON. They play like Points in every game." />
+      <PageHeader title="Low on points?" lead="Swap stablecoins to MON right here through Dirol, then buy sPoints with MON. They play like Points in every game." />
       <div className="mt-8">
         <AtmPanel />
       </div>
