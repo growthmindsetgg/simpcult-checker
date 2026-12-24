@@ -7,6 +7,7 @@ import { explorerAddress } from "@/lib/config";
 import { api } from "@/lib/useSession";
 import type { TreasuryHoldings } from "@/lib/server/treasuryHoldings";
 import { DebankLink } from "./Debank";
+import { NftValue } from "./NftValue";
 
 export type Holds = Extract<TreasuryHoldings, { total: string }>;
 
@@ -89,8 +90,9 @@ export function Worth({ h }: { h: Holds }) {
   const [floor, sales] = [h.nfts.some((n) => n.basis === "floor"), h.nfts.some((n) => n.basis === "sales")];
   const all = dollars(h.total, h);
   return (
-    <>
-      <div className="glass mt-8 rounded-[var(--r-lg)] px-5 py-5 sm:px-6">
+    // on a wide screen the NFT's value stands beside everything; on a phone it comes right after the total
+    <div className="mt-8 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_1fr]">
+      <div className="glass min-w-0 rounded-[var(--r-lg)] px-5 py-5 sm:px-6">
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
           <div className="min-w-0">
             <p className="text-[14px] text-dim">Everything together, about</p>
@@ -104,7 +106,7 @@ export function Worth({ h }: { h: Holds }) {
           <DebankLink wallet={h.treasury} />
         </div>
         {h.split && (
-          <dl className="mt-4 grid gap-x-8 border-t border-line sm:grid-cols-2">
+          <dl className="mt-4 grid gap-x-8 border-t border-line sm:grid-cols-2 lg:grid-cols-1">
             <Part name="MON and coins" wei={h.split.coins} h={h} />
             <Part name="NFTs" wei={h.split.nfts} h={h} />
           </dl>
@@ -113,7 +115,11 @@ export function Worth({ h }: { h: Holds }) {
         {h.unread.length > 0 && <p className="mt-1 text-[14.5px] text-warn">Couldn’t read just now, so not shown: {h.unread.join(", ")}.</p>}
       </div>
 
-      <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
+      <div className="min-w-0 lg:row-span-2 lg:h-full">
+        <NftValue h={h} />
+      </div>
+
+      <div className="grid min-w-0 items-start gap-4">
         <Card title="MON and coins">
           <Row h={h} name="MON" value={h.mon} />
           {h.wmon !== "0" && <Row h={h} name="Wrapped MON" note="Always worth the same as MON" value={h.wmon} />}
@@ -158,9 +164,7 @@ export function Worth({ h }: { h: Holds }) {
           ))}
           {!h.nfts.length && <None>No NFTs right now.</None>}
         </Card>
-      </div>
-
-      <p className="mt-5 max-w-[72ch] text-[14px] leading-relaxed text-mute">
+      <p className="mt-1 max-w-[72ch] text-[14px] leading-relaxed text-mute">
         Estimates: coins at their pool price (<a className="link" href="https://dexscreener.com/monad" target="_blank" rel="noreferrer">DEX Screener</a>), NFTs at{" "}
         {floor && "the cheapest one of their collection for sale on OpenSea"}
         {floor && sales && ", or without one at "}
@@ -168,7 +172,8 @@ export function Worth({ h }: { h: Holds }) {
         {h.dollar && ` 1 MON is ${price(h.dollar.usd)} (${h.dollar.source}).`} Balances from {time(h.at)}{h.pricedAt ? `, prices from ${time(h.pricedAt)}` : ""}. DeBank doesn’t
         count NFTs, so its own total is different.
       </p>
-    </>
+      </div>
+    </div>
   );
 }
 
@@ -179,7 +184,7 @@ const nameOf = (c: { name: string }) => (c.name.startsWith("0x") ? `Coin ${c.nam
 function Part({ name, wei, h }: { name: string; wei: string; h: Holds }) {
   const usd = dollars(wei, h);
   return (
-    <div className="flex items-baseline justify-between gap-4 border-b border-line py-3 last:border-b-0 sm:border-b-0">
+    <div className="flex items-baseline justify-between gap-4 border-b border-line py-3 last:border-b-0 sm:max-lg:border-b-0">
       <dt className="text-[14.5px] text-dim">{name}</dt>
       <dd className="num text-right text-[16px] font-semibold">
         {usd && <>{usd} <span className="font-normal text-mute">·</span> </>}

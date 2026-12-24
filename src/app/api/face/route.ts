@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { parseAbi } from "viem";
 import { publicClient } from "@/lib/server/chain";
 import { NFT_ADDRESS } from "@/lib/config";
+import { detailsOf, isCovered } from "@/lib/nft/details";
+import { NFT_BASE, paths } from "@/lib/nft/media";
 import { clientIp, rateLimit } from "@/lib/server/ratelimit";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +21,8 @@ export const dynamic = "force-dynamic";
  * (ipfs://CID/... or an /ipfs/CID/... gateway URL), and they're refetched only
  * from the fixed gateway list below, without following redirects, with a
  * timeout and a byte cap. Only png / jpeg / webp / gif bodies are passed on
- * (never SVG), with nosniff.
+ * (never SVG), with nosniff. Once the contract points at this site (/nft/<id>),
+ * the answer is a redirect to the picture in public/nft.
  */
 
 const GATEWAYS = ["https://gateway.pinata.cloud/ipfs/", "https://ipfs.filebase.io/ipfs/", "https://ipfs.io/ipfs/"];
@@ -132,6 +135,9 @@ export async function GET(req: Request) {
     } catch {
       return miss(id, 404, "no such token");
     }
+    // the new artwork is on this site: hand over the picture itself
+    if (uri === `${NFT_BASE}${id}` && detailsOf(id))
+      return new NextResponse(null, { status: 307, headers: { location: paths(id, isCovered(id)).still, "cache-control": "public, max-age=3600, s-maxage=3600" } });
     const metaPath = ipfsPath(uri);
     if (!metaPath) return miss(id, 502, "unsupported metadata location");
     const meta = await fromIpfs(metaPath, META_MAX, (t) => t === "application/json" || t === "text/plain" || t === "application/octet-stream");

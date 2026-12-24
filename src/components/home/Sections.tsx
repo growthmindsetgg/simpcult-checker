@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { MONAD_CARD_ENABLED, POINTS_CONFIG, POOLS, seasonBudget, type PoolId } from "@/lib/points/config";
 import { LINKS } from "@/lib/config";
+import { paths } from "@/lib/nft/media";
 import { Heart } from "@/components/Logo";
 import { STOPS, type StopId } from "@/tour/plan";
 import { TourLink } from "@/tour/TourLink";
@@ -255,8 +256,11 @@ export function Lore() {
 
 /* ── the collection: full-bleed wall on a lavender field ──────────── */
 const PORTRAITS = [137, 1, 81, 300, 390, 421];
+/** after the artwork update; #1 stays behind its curtain, so one of the founder-style five stands in */
+const NEW_PORTRAITS = [137, 88, 81, 300, 390, 421];
 
-export function Portraits() {
+/** `fresh`: the NFT contract shows the new artwork */
+export function Portraits({ fresh }: { fresh: boolean }) {
   return (
     <section id="collection" className={`section band-lav on-light ${s.wallSection}`} aria-labelledby="nft-title">
       <div className={`shell ${s.wallHead}`}>
@@ -285,12 +289,12 @@ export function Portraits() {
         </div>
       </div>
       <ul className={s.wall}>
-        {PORTRAITS.map((n) => (
+        {(fresh ? NEW_PORTRAITS : PORTRAITS).map((n) => (
           <li key={n} className={s.cell}>
             <div className={s.brass}>
               <div className={s.mat}>
                 <Image
-                  src={`/media/nft/simp-${n}.webp`}
+                  src={fresh ? paths(n, false).still : `/media/nft/simp-${n}.webp`}
                   alt={`Simp Cult #${n}`}
                   width={480}
                   height={480}
