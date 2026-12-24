@@ -4,10 +4,11 @@ import { freshStores, wallet } from "@/lib/server/__tests__/harness";
 import { decodeName, encodeName, nameStanding, nameTitle, NAMES_FROM, type NameParts, type PublicName } from "@/lib/points/names";
 
 /** whose name stands on the site: the linked Telegram, the verified X, or the wallet address */
-const { telegramStanding, syncPublicName, publicNames, publicNameInfo, setPublicName, removeHandle } = await import("@/lib/points/telegram");
+const { telegramStanding, syncPublicName, publicNames, publicNameInfo, setPublicName, removeHandle, undoRemoveHandle } = await import("@/lib/points/telegram");
 const { declareHandle, removeTelegram } = await import("@/lib/server/telegram");
 const { store } = await import("@/lib/points/store");
 const { kv } = await import("@/lib/server/store");
+const { withoutNames } = await import("@/lib/points/mirror");
 const { K } = await import("@/lib/points/keys");
 const { getAddress } = await import("viem");
 
@@ -144,4 +145,97 @@ describe("the public names hash", () => {
     s.mget = mget;
     assert.deepEqual(await publicNames([a]), [null]);
   });
+
+  test("an admin undo puts the link back as it was: a name never shown is asked about, not published", async () => {
+    for (const forget of [false, true]) {
+      freshStores();
+      const a = wallet(0xa7);
+      await linkTg(a, "early", OLD);
+      await syncPublicName(a);
+      assert.deepEqual(await publicNames([a]), [null]);
+      await removeHandle(a, "admin", "checking");
+      // removals recorded before the date was kept
+      if (forget) await store().set(K.tgRemoved(a), { ...(await store().get<object>(K.tgRemoved(a))), linkedAt: undefined });
+      assert.equal(await undoRemoveHandle(a, "admin"), "restored");
+      assert.deepEqual(await publicNames([a]), [null]);
+      const st = await telegramStanding(a);
+      assert.equal(st.link?.handle, "early");
+      assert.equal(st.askName, true);
+    }
+    // one that showed, shows again
+    freshStores();
+    const b = wallet(0xa8);
+    await linkTg(b, "later");
+    await syncPublicName(b);
+    await removeHandle(b, "admin", "checking");
+    assert.equal(await undoRemoveHandle(b, "admin"), "restored");
+    assert.deepEqual(await publicNames([b]), ["later"]);
+  });
+
+  test("an answer read before the wallet hid its name can't put the name back", async () => {
+    freshStores();
+    const a = wallet(0xa9);
+    await linkTg(a, "teller");
+    const before = await telegramStanding(a);
+    assert.equal(before.publicName?.name, "teller");
+    await setPublicName(a, "wallet");
+    await syncPublicName(a, before);
+    assert.deepEqual(await publicNames([a]), [null]);
+  });
+
+  test("a choice made while a name is being put up still wins", async () => {
+    freshStores();
+    const a = wallet(0xaa);
+    await linkTg(a, "teller");
+    const s = store();
+    const put = s.hsetStr;
+    let raced = false;
+    s.hsetStr = async (...args: Parameters<typeof put>) => {
+      if (!raced && args[0] === K.tgNames()) {
+        raced = true; // the wallet hides its name just as the older request writes it
+        await s.set(K.tgShow(a), { show: false, at: Date.now() });
+      }
+      return put.apply(s, args);
+    };
+    await syncPublicName(a);
+    s.hsetStr = put;
+    assert.equal(raced, true);
+    assert.deepEqual(await publicNames([a]), [null]);
+  });
+
+  test("a Telegram name another wallet holds now never goes up", async () => {
+    freshStores();
+    const a = wallet(0xab), b = wallet(0xac);
+    await linkTg(a, "teller");
+    await kv().set("tg:handle:teller", getAddress(b));
+    await syncPublicName(a);
+    assert.deepEqual(await publicNames([a]), [null]);
+  });
+
+  test("a Telegram that can't be read is not a Telegram that is gone", async () => {
+    freshStores();
+    const a = wallet(0xad);
+    await linkTg(a, "teller");
+    await syncPublicName(a);
+    const s = kv();
+    const get = s.get;
+    s.get = async () => {
+      throw new Error("simulated redis timeout");
+    };
+    const st = await telegramStanding(a);
+    await syncPublicName(a, st);
+    await syncPublicName(a);
+    s.get = get;
+    assert.equal(st.unread, true);
+    assert.deepEqual(await publicNames([a]), ["teller"], "what stands, stands");
+  });
+});
+
+test("the daily copy keeps wallet addresses, never names", () => {
+  const row = { address: "0x1", points: 5, rank: 1 };
+  const named = { ...row, name: "teller", nameVerified: true, nameVia: "x" };
+  assert.deepEqual(
+    withoutNames({ games: { season: 1, board: "games", rows: [named] }, week: { prizes: [3, 2], rows: [named], lastWeek: { week: "w", winners: [named] } }, season: null }),
+    { games: { season: 1, board: "games", rows: [row] }, week: { prizes: [3, 2], rows: [row], lastWeek: { week: "w", winners: [row] } }, season: null },
+  );
 });

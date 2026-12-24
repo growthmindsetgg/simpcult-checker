@@ -12,7 +12,7 @@
  *     typed, and a team name only once an admin confirms it (`showable`).
  */
 
-/** names linked from here on show by default: 2026-12-24 16:00 UTC, once the pages say so */
+/** names linked from here on show by default: once the pages say so (never before the release) */
 export const NAMES_FROM = Date.UTC(2026, 11, 24, 14, 0, 0);
 
 export type NameVia = "telegram" | "x";

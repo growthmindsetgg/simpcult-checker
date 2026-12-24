@@ -15,6 +15,9 @@ import { mirrorRedis } from "@/lib/server/redis";
  *                        points. Never served to visitors; an admin can download the live version
  *                        from the Usage tab.
  *
+ * The public copy holds no names, only wallet addresses: a name its player has since hidden, or an
+ * admin has removed, must not come back from yesterday's copy.
+ *
  * About 25 commands a day on the live database and 2 on the mirror. The mirror is a copy only:
  * nothing is ever paid, checked in or bet from it, so the two can't disagree about points.
  */
@@ -50,6 +53,15 @@ export async function fullCopy(now = Date.now()): Promise<FullCopy> {
   return out;
 }
 
+const NAME_FIELDS = new Set(["name", "nameVerified", "nameVia"]);
+/** the same boards with every row's name taken off (the rows then show the wallet address) */
+export const withoutNames = <T>(v: T): T =>
+  (Array.isArray(v)
+    ? v.map(withoutNames)
+    : v && typeof v === "object"
+      ? Object.fromEntries(Object.entries(v).filter(([k]) => !NAME_FIELDS.has(k)).map(([k, x]) => [k, withoutNames(x)]))
+      : v) as T;
+
 /** make today's copy (the daily cron); says why when there is nowhere to put it */
 export async function mirror(now = Date.now()): Promise<{ ok: boolean; wallets?: number; why?: string }> {
   const m = mirrorRedis();
@@ -62,7 +74,7 @@ export async function mirror(now = Date.now()): Promise<{ ok: boolean; wallets?:
     boardView(season, "week"),
     fullCopy(now),
   ]);
-  const pub: Public = { at: now, season: view, boards: { games, season: seasonBoard, week } };
+  const pub: Public = { at: now, season: view, boards: withoutNames({ games, season: seasonBoard, week }) };
   try {
     await m.set(PUBLIC, JSON.stringify(pub));
     await m.set(full(now), JSON.stringify(copy));
@@ -75,7 +87,9 @@ export async function mirror(now = Date.now()): Promise<{ ok: boolean; wallets?:
 /** the last public copy, or null (no mirror, or it can't answer either) */
 export async function fallback(): Promise<Public | null> {
   try {
-    return (await mirrorRedis()?.get<Public>(PUBLIC)) ?? null;
+    const pub = (await mirrorRedis()?.get<Public>(PUBLIC)) ?? null;
+    // copies made before 2026-12-24 still hold names
+    return pub && { ...pub, boards: withoutNames(pub.boards) };
   } catch {
     return null;
   }

@@ -123,7 +123,7 @@ export function Worth({ h }: { h: Holds }) {
               h={h}
               name={nameOf(c)}
               url={c.url ?? explorerAddress(c.address)}
-              note={`${num(c.amount, c.decimals)} ${c.ticker.startsWith("0x") ? "coins" : c.ticker}${c.price ? ` at ${each(c.price)} MON` : ""}`}
+              note={`${num(c.amount, c.decimals)} ${c.ticker.startsWith("0x") ? "coins" : c.ticker}${c.price ? ` at ${each(c.price)} MON` : ""}${c.capped ? ", counted up to a tenth of the MON in its pool" : ""}`}
               value={c.value}
             />
           ))}

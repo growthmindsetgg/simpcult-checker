@@ -1,6 +1,6 @@
 import "server-only";
 import { getAddress } from "viem";
-import { botConfigured, declareHandle, removeTelegram, telegramLink } from "@/lib/server/telegram";
+import { botConfigured, declareHandle, handleOwner, removeTelegram, telegramLink } from "@/lib/server/telegram";
 import { TEAM } from "@/lib/config";
 import { POINTS_CONFIG } from "./config";
 import { K } from "./keys";
@@ -55,6 +55,8 @@ export type Removed = {
   reason: string;
   at: number;
   by: string;
+  /** when it was linked, put back on undo (missing on removals from before 2026-12-24) */
+  linkedAt?: number;
   /** the admin confirmation it had, put back on undo */
   confirmed?: Confirmed | null;
   /** the wallet has since added another handle: stop showing the notice */
@@ -101,7 +103,7 @@ export type TelegramStanding = {
   pref: ShowPref | null;
   /** the name everyone sees (Telegram or X), or null for the wallet address */
   publicName: PublicName | null;
-  /** the choice couldn't be read, so no name may be shown or stored on this answer (the wallet may have chosen to hide it) */
+  /** the link or the choice couldn't be read, so no name may be shown or stored on this answer (the wallet may have chosen to hide it) */
   unread: boolean;
   /** it has a name linked before names showed by default, and hasn't said whether to show it */
   askName: boolean;
@@ -116,7 +118,10 @@ export async function telegramStanding(address: string): Promise<TelegramStandin
   const live = telegramRuleLive();
   let unread = false;
   const [found, [pref, conf, removed, xh]] = await Promise.all([
-    telegramLink(a).catch(() => null),
+    telegramLink(a).catch(() => {
+      unread = true;
+      return null;
+    }),
     // one command for the four; unreadable counts as not set, as in the single reads
     store()
       .mget<unknown>([K.tgShow(a), K.tgConfirmed(a), K.tgRemoved(a), K.xHandle(a)])
@@ -162,21 +167,45 @@ export async function telegramMultiplierFor(address: string): Promise<number> {
  * Keep the public names hash in step with the wallet's standing. Called on
  * every profile read and payout, and after any Telegram or X change, so a dropped
  * link or a hidden choice leaves the site at once.
+ *
+ * `seen` is a standing the caller already has. It only says whether anything looks
+ * different: before a change the standing is read again, and once more after it, so
+ * a slow request can't put back a name the wallet has hidden or dropped meanwhile.
  */
-export async function syncPublicName(address: string, st?: TelegramStanding): Promise<void> {
+export async function syncPublicName(address: string, seen?: TelegramStanding): Promise<void> {
   const a = address.toLowerCase();
   try {
-    const s = st ?? (await telegramStanding(a));
-    if (s.unread) return; // what stands, stands until the choice can be read again
-    let want = s.publicName ? encodeName(s.publicName) : null;
-    const [cur] = await store().hmgetStr(K.tgNames(), [a]);
-    // an X name goes up only while this wallet still owns it (one X account, one wallet)
-    if (want && cur !== want && s.publicName?.via === "x" && (await store().get<string>(K.xOwner(s.publicName.name))) !== a) want = null;
-    if (want && cur !== want) await store().hsetStr(K.tgNames(), a, want);
-    else if (!want && cur !== null) await store().hdel(K.tgNames(), a);
+    if (seen) {
+      if (seen.unread) return;
+      const [cur] = await store().hmgetStr(K.tgNames(), [a]);
+      if (cur === (seen.publicName ? encodeName(seen.publicName) : null)) return;
+    }
+    let put = false;
+    for (let i = 0; i < 4; i++) {
+      const s = await telegramStanding(a);
+      if (s.unread) {
+        // what stands, stands until it can be read again; a name just put up and not checked doesn't
+        if (put) await store().hdel(K.tgNames(), a);
+        return;
+      }
+      let want = s.publicName ? encodeName(s.publicName) : null;
+      const [cur] = await store().hmgetStr(K.tgNames(), [a]);
+      if (want && cur !== want && !(await ownsName(a, s.publicName!))) want = null;
+      if (cur === want) return;
+      if (want) await store().hsetStr(K.tgNames(), a, want);
+      else await store().hdel(K.tgNames(), a);
+      put = !!want;
+    }
   } catch {
     // display only; the next read fixes it
   }
+}
+
+/** one account, one wallet: a name goes up only while no other wallet holds it */
+async function ownsName(a: string, n: PublicName): Promise<boolean> {
+  if (n.via === "x") return (await store().get<string>(K.xOwner(n.name))) === a;
+  const owner = await handleOwner(n.name);
+  return !owner || owner === a;
 }
 
 /** drop a wallet from the public names at once (handle removed, changed or unlinked) */
@@ -260,7 +289,7 @@ export async function removeHandle(address: string, by: string, reason: string):
   const a = address.toLowerCase();
   const link = await telegramLink(a).catch(() => null);
   if (!link) throw new Error("no_link");
-  const rec: Removed = { handle: link.handle, reason, at: Date.now(), by, confirmed: await readConfirmed(a) };
+  const rec: Removed = { handle: link.handle, reason, at: Date.now(), by, linkedAt: link.at, confirmed: await readConfirmed(a) };
   await store().set(K.tgRemoved(a), rec);
   // the wallet can't simply type the same handle back in; only an admin undo frees it
   await store().hsetStr(K.tgBlocked(a), link.handle.toLowerCase(), String(rec.at));
@@ -287,7 +316,8 @@ export async function undoRemoveHandle(address: string, by: string): Promise<"re
     await store().lpush(K.tgLog(), { action: "unblock", address: a, handle: rec.handle, at: Date.now(), by }, 500);
     return "unblocked";
   }
-  const r = await declareHandle(getAddress(a), rec.handle);
+  // with the date it was first linked: a name from before names showed by default is asked about, not shown
+  const r = await declareHandle(getAddress(a), rec.handle, rec.linkedAt ?? 0);
   if (!r.ok) return "taken";
   if (rec.confirmed && rec.confirmed.handle.toLowerCase() === rec.handle.toLowerCase()) await store().set(K.tgConfirmed(a), rec.confirmed);
   await store().del(K.tgRemoved(a));

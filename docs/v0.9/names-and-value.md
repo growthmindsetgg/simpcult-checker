@@ -23,13 +23,14 @@ On `/treasury` and under "What the treasury holds" on `/dao`: one total in dolla
 
 | | Where the price comes from |
 | --- | --- |
-| Approved coins | their MON pool on DEX Screener, when it is deep enough |
-| Any other coin | the same, with at least 50,000 MON in the pool, and only while the holding is worth no more than a tenth of that MON. Otherwise it is listed without a price |
+| Approved coins | their deepest MON pool on DEX Screener, with at least 50,000 MON in it. Under 200,000 MON, the holding counts for at most a tenth of the MON in the pool |
+| Any other coin | the same, and it always counts for at most a tenth of the MON in its pool. Without such a pool it is listed without a price |
 | NFTs | the collection's floor on OpenSea. Without a key, the middle price of its latest sales, and the page says so |
 | MON in dollars | CoinGecko, then CoinPaprika. If both fail, only MON is shown |
 
 - **A coin's own name is shown only when it is plain and nobody else's.** Anyone can send the treasury a token called "MON"; such a coin goes by its address.
-- **If a source fails,** the rest stands and the page says what is missing.
+- **If a source fails,** the rest stands and the page says what is missing. A coin's last good price is kept for up to 20 minutes.
+- **At most 150 other coins are read,** those on Monad's own list first. When there are more, the page says so.
 - DeBank doesn't count NFTs, so its total is lower.
 - **Code:** `src/lib/server/treasuryHoldings.ts` and, next to it, `treasuryValue.ts`, `otherCoins.ts`, `monPrice.ts`, `nftFloor.ts`; the page parts in `src/components/dao/`.
 

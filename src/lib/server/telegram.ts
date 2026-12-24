@@ -99,6 +99,11 @@ export async function telegramLink(address: string): Promise<TelegramLink | null
   return decl ? { handle: decl.handle, method: "declared", at: decl.at } : null;
 }
 
+/** the wallet (lowercase) that declared this handle, or null (a bot-only link isn't in this index) */
+export async function handleOwner(handle: string): Promise<string | null> {
+  return (await kv().get<string>(K.handle(handle)))?.toLowerCase() ?? null;
+}
+
 export async function isTelegramBound(address: string): Promise<boolean> {
   return (await telegramLink(address)) !== null;
 }
@@ -106,10 +111,13 @@ export async function isTelegramBound(address: string): Promise<boolean> {
 /**
  * Declare (or change) the wallet's handle. The handle index is claimed with an
  * atomic set-if-absent, so two wallets racing for one handle can't both win.
+ * `linkedAt` keeps the date of a link that is being put back (an admin undo), so a name linked
+ * before names showed by default isn't treated as a new one.
  */
 export async function declareHandle(
   address: Address,
   handle: string,
+  linkedAt?: number,
 ): Promise<{ ok: true; link: TelegramLink } | { ok: false; reason: "taken" }> {
   const addr = getAddress(address);
   const mine = (v: string | null) => !!v && v.toLowerCase() === addr.toLowerCase();
@@ -124,7 +132,7 @@ export async function declareHandle(
     if (mine(await kv().get<string>(K.handle(prev.handle)))) await kv().del(K.handle(prev.handle));
     await dropPublicName(addr);
   }
-  const at = prev && prev.handle === handle ? prev.at : Date.now();
+  const at = prev && prev.handle === handle ? prev.at : (linkedAt ?? Date.now());
   await kv().set(K.decl(addr), { handle, at } satisfies Declared);
   return { ok: true, link: (await telegramLink(addr)) ?? { handle, method: "declared", at } };
 }
