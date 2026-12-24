@@ -4,18 +4,17 @@ import { CHAIN } from "@/lib/config";
 import { eligibleMemes, eligibleNfts } from "@/lib/eligible";
 import { background } from "@/lib/points/http";
 import { erc721Abi, publicClient } from "./chain";
-import { kept } from "./kept";
+import { kept, type Kept } from "./kept";
+import { salePrice, type SalePrice } from "./nftSales";
 import { currentLaunch } from "./treasury";
 import { poolPrices, valueOf, WMON, type Coin, type Collection, type Held, type Prices, type Valued } from "./treasuryValue";
 
 /**
  * What the Simp Cult treasury holds and what that is worth in MON, for the DAO page. Balances come
- * from Monad (at most half a minute old), coin prices from DEX Screener (a few minutes old). Only MON
- * and the approved coins and collections (src/lib/eligible.ts) count, so a token somebody sends in to
- * inflate the total does nothing.
- *
- * NFTs have no price yet: no service gave Monad floor prices without an account or a key when this was
- * written (2026-12-24). With one, its floors go into the same map as the coin prices, by contract.
+ * from Monad (at most half a minute old), coin prices from DEX Screener (a few minutes old), NFT prices
+ * from the last sales on Monad (nftSales.ts, at most about an hour old). Only MON and the approved coins
+ * and collections (src/lib/eligible.ts) count, so a token somebody sends in to inflate the total does
+ * nothing.
  */
 export type TreasuryHoldings =
   | { treasury: null }
@@ -118,7 +117,7 @@ async function readHeld(wallet: Address): Promise<{ held: Held; unread: string[]
 }
 
 /** the reader for one treasury; `treasuryOf` says which wallet that is, null while there is none */
-export function holdingsOf(treasuryOf: () => Promise<Address | null>) {
+export function holdingsOf(treasuryOf: () => Promise<Address | null>, priceOfNft: (collection: Address) => Promise<SalePrice | null> = salePrice) {
   const heldNow = kept(
     async () => {
       const treasury = await treasuryOf();
@@ -127,14 +126,24 @@ export function holdingsOf(treasuryOf: () => Promise<Address | null>) {
     { fresh: MIN / 2, stale: 30 * MIN, retry: 5000 },
   );
   const pricesNow = kept(askPrices, { fresh: 3 * MIN, stale: 30 * MIN, retry: MIN });
+  const nftPrices = new Map<Address, () => Promise<Kept<SalePrice | null> | null>>(
+    COLLECTIONS.map(({ address }) => [address, kept(() => priceOfNft(address), { fresh: 10 * MIN, stale: 24 * 60 * MIN, retry: MIN })]),
+  );
 
   return async (): Promise<TreasuryHoldings> => {
     const now = await heldNow();
     if (!now) throw new Error("Monad hasn't answered");
     if (!now.value) return { treasury: null };
     const { treasury, held, unread } = now.value;
-    const prices = held.coins.some((c) => c.amount > 0n) ? await pricesNow() : null;
-    return { treasury, at: now.at, pricedAt: prices?.at ?? null, unread, ...valueOf(held, prices?.value ?? new Map()) };
+    const [prices, sold] = await Promise.all([
+      held.coins.some((c) => c.amount > 0n) ? pricesNow() : null,
+      Promise.all(held.nfts.map(async ({ collection: { address } }) => [address.toLowerCase(), (await nftPrices.get(address)?.())?.value ?? null] as const)),
+    ]);
+    const sales = new Map(sold.flatMap(([address, s]) => (s ? [[address, s] as const] : [])));
+    const all = new Map([...(prices?.value ?? []), ...[...sales].map(([address, s]) => [address, s.price] as const)]);
+    const value = valueOf(held, all);
+    const nfts = value.nfts.map((n) => ({ ...n, soldAt: sales.get(n.address.toLowerCase())?.soldAt }));
+    return { treasury, at: now.at, pricedAt: prices?.at ?? null, unread, ...value, nfts };
   };
 }
 
