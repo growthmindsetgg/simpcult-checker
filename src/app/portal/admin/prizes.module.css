@@ -1,0 +1,20 @@
+/* admin → Prizes: one list per week, a wallet per row with who it met in the live rounds */
+.list { display: grid; gap: 0; margin: 14px 0 0; padding: 0; list-style: none; }
+.wallet { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 8px; padding: 14px 0; border-top: 1px solid var(--d-line); }
+.place { font-size: 17px; font-weight: 700; line-height: 1.4; color: var(--d-gold-hi); font-variant-numeric: tabular-nums; }
+.main { min-width: 0; }
+.main p { margin: 0; }
+.who { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; font-size: 16px; line-height: 1.45; color: var(--d-text); }
+.who b { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.prize { font-weight: 600; color: var(--d-gold-hi); font-variant-numeric: tabular-nums; }
+.wallet[data-skipped="true"] .who b { text-decoration: line-through; }
+.wallet[data-skipped="true"] .place, .wallet[data-skipped="true"] .who, .wallet[data-skipped="true"] .prize { color: var(--d-dim); }
+.facts { font-size: 14px; line-height: 1.5; color: var(--d-dim); font-variant-numeric: tabular-nums; }
+.met { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.5; color: var(--d-dim); font-variant-numeric: tabular-nums; }
+.met b { font-weight: 600; color: var(--d-text); overflow-wrap: anywhere; }
+.met li[data-often="true"] { padding: 10px 12px; color: var(--d-text); border: 1px solid var(--d-bad); border-radius: 8px; }
+.met li[data-often="true"] > span:first-child { margin-right: 8px; }
+.ask { flex: 1 1 100%; margin: 0; font-size: 15px; font-weight: 600; line-height: 1.5; color: var(--d-text); }
+.flag { padding: 2px 9px 3px; font-size: 13px; font-weight: 600; line-height: 1.4; white-space: nowrap; color: var(--d-gold-hi); border: 1px solid currentColor; border-radius: 6px; }
+.flag[data-tone="ok"] { color: var(--d-ok); }
+.flag[data-tone="bad"] { color: var(--d-bad); }

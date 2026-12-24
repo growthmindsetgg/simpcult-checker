@@ -173,7 +173,8 @@ export type WeekBoard = {
   prizes: number[];
   minRounds: number;
   rows: WeekRow[];
-  lastWeek: { week: string; winners: { address: string; net: number; rounds: number; prize: number; name?: string; nameVerified?: boolean }[] } | null;
+  /** `checking`: the list waits for an admin's approval, so it has no winners yet */
+  lastWeek: { week: string; winners: { address: string; net: number; rounds: number; prize: number; name?: string; nameVerified?: boolean }[]; checking?: boolean } | null;
 };
 
 /** production with no storage / session secret yet: show "warming up" */
@@ -233,6 +234,8 @@ export const post = <T,>(url: string, body: unknown) => api<T>(url, { method: "P
 
 const nf = new Intl.NumberFormat("en-US");
 export const fmt = (n: number) => nf.format(Math.round(n));
+/** with its sign: "+1,200", "−300" */
+export const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${fmt(Math.abs(n))}`;
 export const compact = (n: number) =>
   new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 

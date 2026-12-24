@@ -3,7 +3,7 @@ import { POINTS_CONFIG, seasonAt } from "./config";
 import { leaderboard, seasonOverview } from "./season";
 import { publicNameInfo, type PublicName } from "./telegram";
 import { forfeitedSet } from "./forfeit";
-import { previousWeek, weekBoard, weekEndMs, type WeekClose } from "./gameweek";
+import { previousWeek, weekBoard, weekEndMs, weekWaiting, type WeekClose } from "./gameweek";
 import { gameWeekId } from "./ledger";
 import { store } from "./store";
 import { K } from "./keys";
@@ -62,6 +62,8 @@ export async function boardView(season: number, kind: BoardKind) {
         ? {
             week: last,
             winners: winners.map((w, i) => ({ ...w, ...nameOf(names[rows.length + i]) })),
+            // no names before an admin has approved the list: it can still change
+            ...(weekWaiting(plan) ? { checking: true } : {}),
           }
         : null,
     };

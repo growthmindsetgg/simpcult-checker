@@ -1528,7 +1528,7 @@ async function runStore() {
   });
 
   // ── weekly game board, admin forfeit, admin-confirmed Telegram (2026-12-15) ──
-  await scenario("weekly game board: top 5 qualifying by net profit get 100k/50k/25k/10k/10k once; min rounds, ties, eligibility", async () => {
+  await scenario("weekly game board: an admin approves the top 5 qualifying by net profit, who get 100k/50k/25k/10k/10k once; min rounds, ties, eligibility", async () => {
     const gw = await load("lib/points/gameweek.ts");
     const S2 = S1 + 42 * DAY; // season 2 (budget big enough for the prizes; nothing else pays there)
     // a Monday 06:00 UTC inside season 2
@@ -1565,18 +1565,24 @@ async function runStore() {
     assert.equal(board.find((r) => r.address === D).qualifies, false);
     assert.equal(board.find((r) => r.address === D).rounds, 1);
     assert.equal(board.find((r) => r.address === A).net, 5_000);
-    assert.equal(await gw.closeGameWeek(week), null, "a running week doesn't close");
+    assert.equal(await gw.prepareGameWeek(week), null, "a running week doesn't close");
 
     const before = await Promise.all([A, B, C, G, H, F].map((w) => L.getBalance(w)));
     setNow(gw.weekEndMs(week) + 3600_000);
-    const plan = await gw.closeDueGameWeeks();
-    assert.equal(plan.week, week);
+    const waiting = await gw.closeDueGameWeeks();
+    assert.equal(waiting.week, week);
+    assert.equal(waiting.done, false);
+    assert.deepEqual(waiting.candidates.map((c) => c.address), [A, C, B, G, H]);
+    await gw.closeDueGameWeeks();
+    assert.deepEqual(await Promise.all([A, B, C, G, H, F].map((w) => L.getBalance(w))), before, "nothing is paid before an admin approves");
+    const plan = await gw.approveGameWeek(week, [A, C, B, G, H], "harness");
     assert.equal(plan.done, true);
     assert.deepEqual(plan.winners.map((w) => [w.address, w.prize]), [[A, 100_000], [C, 50_000], [B, 25_000], [G, 10_000], [H, 10_000]]);
     const after = await Promise.all([A, B, C, G, H, F].map((w) => L.getBalance(w)));
     assert.deepEqual(after.map((v, i) => v - before[i]), [100_000, 25_000, 50_000, 10_000, 10_000, 0]);
     await gw.closeDueGameWeeks();
-    assert.deepEqual(await Promise.all([A, B, C, G, H].map((w) => L.getBalance(w))), after.slice(0, 5), "a second close pays nothing");
+    await gw.approveGameWeek(week, [A, C, B, G, H], "harness");
+    assert.deepEqual(await Promise.all([A, B, C, G, H].map((w) => L.getBalance(w))), after.slice(0, 5), "a second close or approval pays nothing");
     const entry = (await L.ledger(A))[0];
     assert.deepEqual([entry.reason, entry.bucket, entry.amount], ["game_week", "active", 100_000]);
     assert.equal(await s.zscore(K.lb(2), A), 100_000, "the bonus is earned points (inside the active pool's budget)");

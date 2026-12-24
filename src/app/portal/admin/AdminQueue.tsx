@@ -30,6 +30,7 @@ import {
 import { fixtureSession, useFixture } from "../fixtures";
 import { WarmingUp } from "../parts";
 import s from "../portal.module.css";
+import { PrizesTab, usePrizes } from "./PrizesTab";
 import { UsageAlert, UsageStopped, UsageTab, useUsage } from "./UsageTab";
 import { UsersTab } from "./UsersTab";
 import u from "./usage.module.css";
@@ -74,6 +75,7 @@ type Payout = { credited: number; total: number; done: boolean };
 
 const TABS = [
   { id: "reviews", label: "Reviews" },
+  { id: "prizes", label: "Prizes" },
   { id: "users", label: "Users" },
   { id: "usage", label: "Usage" },
   { id: "wallets", label: "Wallets and bonuses" },
@@ -105,6 +107,8 @@ export function AdminQueue() {
   });
   const [tab, setTab] = useState<Tab>("reviews");
   const usage = useUsage(fx, !!queue.data || isWarming(queue.error));
+  const prizes = usePrizes(fx, !!queue.data);
+  const prizesWaiting = prizes.data?.weeks.filter((w) => w.status === "waiting" || w.status === "paying").length ?? 0;
   const waiting = (queue.data?.pending.length ?? 0) + (queue.data?.legacy?.length ?? 0);
   const forbidden = queue.error instanceof ApiError && (queue.error.status === 403 || queue.error.status === 401);
 
@@ -113,7 +117,7 @@ export function AdminQueue() {
       <header className={s.mast}>
         <div>
           <h1 className={s.mastTitle}>Admin</h1>
-          <p className={s.mastLead}>Reviews, users, bonuses, database usage and season close.</p>
+          <p className={s.mastLead}>Reviews, weekly prizes, users, bonuses, database usage and season close.</p>
         </div>
         <span style={{ display: "inline-flex", flexWrap: "wrap", gap: 12 }}>
           {queue.data?.via === "password" && !forbidden && (
@@ -166,6 +170,7 @@ export function AdminQueue() {
               >
                 {t.label}
                 {t.id === "reviews" && waiting > 0 ? <i>{waiting}</i> : null}
+                {t.id === "prizes" && prizesWaiting > 0 ? <i>{prizesWaiting}</i> : null}
               </button>
             ))}
           </div>
@@ -177,6 +182,7 @@ export function AdminQueue() {
                 <Reviewed rows={queue.data.reviewed} />
               </>
             )}
+            {tab === "prizes" && <PrizesTab q={prizes} />}
             {tab === "users" && <UsersTab fx={fx} />}
             {tab === "usage" && <UsageTab q={usage} />}
             {tab === "wallets" && (

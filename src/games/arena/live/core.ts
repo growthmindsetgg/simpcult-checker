@@ -152,7 +152,7 @@ const cancelPending = () => new LiveBetError(503, { code: "pending", error: "can
 
 /** a stake's hash field: `<address>#<n>`; a record from before v4 sits under the bare address (stake 0) */
 const fieldOf = (addr: string, n: number) => `${addr}#${n}`;
-function parseField(f: string): { addr: string; n: number } {
+export function parseField(f: string): { addr: string; n: number } {
   const i = f.indexOf("#");
   return i < 0 ? { addr: f, n: 0 } : { addr: f.slice(0, i), n: Number(f.slice(i + 1)) };
 }
@@ -169,6 +169,9 @@ type Done = { slot: number; game: LiveGame; hash: string; winner: number; at: nu
 type MineRef = { game: LiveGame; slot: number };
 
 const FINAL = new Set(["void", "settled", "refunded", "cancelled"]);
+export const FINAL_STAKES: ReadonlySet<string> = FINAL;
+/** a round's stakes, for the weekly count of shared rounds (sharedRounds.ts), which only reads them */
+export const liveBetsKey = K.bets;
 
 export function liveArena(d: LiveDeps) {
   const rounds = new Map<string, Promise<Round>>();

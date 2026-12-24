@@ -177,8 +177,9 @@ export const POINTS_CONFIG = {
 
   /**
    * Weekly game leaderboard (2026-12-15): weeks run Monday 00:00 UTC to the
-   * next Monday. At the close the top 5 by net game profit get these bonus
-   * points, paid automatically, once per week (refId gweek:<week>:<address>),
+   * next Monday. At the close the top 5 by net game profit are listed for
+   * these bonus points; an admin checks the list and approves it (Admin →
+   * Prizes), then they're paid, once per week (refId gweek:<week>:<address>),
    * from the active pool's instant budget, so it stays inside the season
    * budget. To place: net profit > 0, at least `minRounds` rounds played that
    * week, an eligible wallet (holder, card, active Monad user or community
