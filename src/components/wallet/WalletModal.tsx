@@ -189,7 +189,8 @@ export function WalletList({
       try {
         await connectAsync({ connector: c, chainId: CHAIN_ID });
         wcDirty = false;
-        toast.ok("Wallet connected", "Sign the message to finish.");
+        // the treasury setup only needs the connection: there is no message to sign there
+        toast.ok("Wallet connected", path === "/treasury/setup" ? undefined : "Sign the message to finish.");
       } catch (e) {
         const msg = humanError(e);
         if (/cancelled|closed|rejected|request reset/i.test(msg)) return; // they shut the QR modal
