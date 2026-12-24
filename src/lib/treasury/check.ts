@@ -4,8 +4,10 @@ import { clean } from "@/lib/text";
 import { guardAbi, moverAbi, safeAbi } from "./abi";
 import type { Call } from "./safe";
 
-/** Monad refuses a payment that leaves a normal wallet with less than this */
+/** Monad refuses a payment that leaves less than this in a wallet, except as `mustKeep` says */
 export const RESERVE = parseEther("10");
+const POOR = "This wallet does not have enough MON for it.";
+const BUSY = "Couldn't check this on Monad just now. Try again.";
 
 const ABI = [...guardAbi, ...moverAbi, ...safeAbi, ...simpDaoAbi].filter((x) => x.type === "error");
 
@@ -77,9 +79,9 @@ export function whyNot(e: unknown): string {
   const all = `${text} ${String((e as { details?: string })?.details ?? "")}`;
   const gs = Object.keys(SAFE).find((k) => all.includes(k));
   if (gs) return SAFE[gs];
-  if (/insufficient (funds|balance)|exceeds.*balance|reserve balance/i.test(all)) return "This wallet does not have enough MON for it.";
+  if (/insufficient (funds|balance)|exceeds.*balance|reserve balance/i.test(all)) return POOR;
   if (/revert/i.test(all)) return "The contract would refuse this.";
-  return "Couldn't check this on Monad just now. Try again.";
+  return BUSY;
 }
 
 const NO_PAYMENT = "The token refuses this payment. Is the amount more than the wallet holds?";
@@ -88,7 +90,29 @@ const isPayment = (data: Hex) => data.startsWith("0xa9059cbb");
 const saidNo = (data: Hex, answer: Hex | undefined) => isPayment(data) && !!answer && answer !== "0x" && BigInt(answer) !== 1n;
 
 export type Tx = { to: Address; data: Hex; value?: bigint };
-export type Checked = { ok: true; gas: bigint; fee: bigint } | { ok: false; why: string };
+/** `later` when it isn't the contract that says no: too little MON for it, or Monad didn't answer */
+export type Checked = { ok: true; gas: bigint; fee: bigint } | { ok: false; why: string; later?: boolean };
+
+/** a wallet that runs a smart account's code (EIP-7702), or is a contract */
+export const isSmart = async (client: PublicClient, wallet: Address, blockNumber?: bigint) =>
+  ((await client.getCode({ address: wallet, blockNumber })) ?? "0x") !== "0x";
+
+/**
+ * Why 10 MON have to stay in this wallet; null when it may be emptied. Monad lets a plain wallet go
+ * below that, if it has sent nothing and has not changed its kind of account in the last three
+ * blocks (docs.monad.xyz/developer-essentials/reserve-balance).
+ */
+async function mustKeep(client: PublicClient, wallet: Address): Promise<string | null> {
+  const before = (await client.getBlockNumber({ cacheTime: 0 })) - 4n;
+  const [smart, wasSmart, sent, hadSent] = await Promise.all([
+    isSmart(client, wallet),
+    isSmart(client, wallet, before),
+    client.getTransactionCount({ address: wallet }),
+    client.getTransactionCount({ address: wallet, blockNumber: before }),
+  ]);
+  if (smart) return "Monad wants 10 MON to stay in a wallet with a smart account switched on.";
+  return wasSmart || sent !== hadSent ? "This wallet has just sent something, and Monad wants a short break before the last 10 MON may go. Try again in a few seconds." : null;
+}
 
 /**
  * Try a transaction on the live chain without sending it. Monad charges for the gas *limit*, not for
@@ -106,13 +130,14 @@ export async function checkTx(client: PublicClient, from: Address, tx: Tx): Prom
     ]);
     const limit = (gas * 115n) / 100n;
     const fee = limit * price;
-    if (balance < value + fee) return { ok: false, why: `This wallet needs about ${mon(value + fee)} MON for it and has ${mon(balance)}.` };
-    if (value > 0n && balance - value - fee < RESERVE) {
-      return { ok: false, why: `Monad wants 10 MON to stay in a wallet. This would leave ${mon(balance - value - fee)}.` };
-    }
+    if (balance < value + fee) return { ok: false, later: true, why: `This wallet needs about ${mon(value + fee)} MON for it and has ${mon(balance)}.` };
+    const left = balance - value - fee;
+    const keep = value > 0n && left < RESERVE ? await mustKeep(client, from) : null;
+    if (keep) return { ok: false, later: true, why: `${keep} This would leave ${mon(left)}.` };
     return { ok: true, gas: limit, fee };
   } catch (e) {
-    return { ok: false, why: whyNot(e) };
+    const why = whyNot(e);
+    return { ok: false, later: why === BUSY || (why === POOR && value > 0n), why };
   }
 }
 

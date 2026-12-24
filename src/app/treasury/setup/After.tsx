@@ -1,20 +1,25 @@
 "use client";
 
 import { useState } from "react";
-import { encodeFunctionData, formatUnits, isAddressEqual, parseEther, type Address } from "viem";
+import { encodeFunctionData, formatUnits, isAddressEqual, type Address } from "viem";
 import Link from "next/link";
+import { useAccount } from "wagmi";
 import { Addr, Copy, Fact, Note, roleOf } from "@/components/treasury/Bits";
 import { Confirm, type Ask } from "@/components/treasury/Confirm";
 import { WaitingList } from "@/components/treasury/Waiting";
 import { NFT_ADDRESS } from "@/lib/config";
 import { moverAbi, nftAbi } from "@/lib/treasury/abi";
-import { isTest, parseAddress, parseAmount, sendMon, sendToken, testCall } from "@/lib/treasury/actions";
+import { isTest, testCall } from "@/lib/treasury/actions";
 import { mon, RESERVE } from "@/lib/treasury/check";
-import { useBalances, useNfts, type Held } from "@/lib/treasury/holdings";
+import { useBalances, useNfts, type FewMover, type Held } from "@/lib/treasury/holdings";
 import { nextNonce, useWaiting } from "@/lib/treasury/hooks";
 import { toSafeTx } from "@/lib/treasury/safe";
 import type { Launch, TreasuryState } from "@/lib/treasury/state";
 import { NeedWallet } from "./Before";
+import { Other } from "./Other";
+import { Part } from "./Part";
+import { FEW } from "./step";
+import { Trial } from "./Trial";
 
 type Asking = { ask: (a: Ask) => void };
 
@@ -32,7 +37,8 @@ export function Tests({ launch, state }: { launch: Launch; state: TreasuryState 
   return (
     <>
       <p className="text-[14.5px] text-dim">
-        Before anything valuable goes in, every key signs a test that moves nothing. The NFT mover refuses to work until all of them have.
+        Before anything valuable goes in, every key signs a test that moves nothing. The NFT mover refuses to work until all of them have. Signing is free,
+        so the second and the backup key need no MON. Only Send costs a small fee, and the main wallet pays that.
       </p>
       <ul className="space-y-2">
         {state.owners.map((o) => (
@@ -119,127 +125,98 @@ export function Ownership({ launch, state, main, ask }: { launch: Launch; state:
   );
 }
 
-const LEAVE = "12";
-
-export function Funds({ launch, main, ask, done }: { launch: Launch; main: Address; done: () => void } & Asking) {
-  const [leave, setLeave] = useState(LEAVE);
-  const [text, setText] = useState("");
-  const [extra, setExtra] = useState<Address[]>([]);
-  const { data, error } = useBalances(main, extra);
-  const { data: there } = useBalances(launch.treasury, extra);
-  const keep = parseAmount(leave, 18);
-  const tooLittle = keep === null || keep < RESERVE + parseEther("1");
-  const amount = data && keep !== null ? data.mon - keep : 0n;
-  const token = parseAddress(text);
-  const send = (what: string, tx: ReturnType<typeof sendMon>, toName: string, line: string) =>
-    ask({
-      kind: "send",
-      title: `Move ${what}`,
-      lines: [
-        { tone: "plain", text: line },
-        { tone: "plain", text: "Getting it out again takes two signatures." },
-      ],
-      toName,
-      tx,
-      from: main,
-      done: `${what} moved`,
-    });
+export function Funds({ launch, state, main, held, ask, done }: { launch: Launch; state: TreasuryState; main: Address; held?: Held; done: () => void } & Asking) {
+  const { address } = useAccount();
+  // the small trial is for the wallets that sign; anyone else is here to move their own wallet's money
+  const signs = !!address && state.owners.some((o) => isAddressEqual(o, address));
   return (
     <>
-      <NeedWallet who={main} />
-      {error && <Note tone="bad">Couldn&apos;t read the balances. Trying again by itself.</Note>}
-      <div className="rounded-[var(--r-lg)] border border-line p-4">
-        <p className="t-caps">MON</p>
-        <p className="mt-1 text-[14.5px] text-dim">
-          Main wallet: <span className="num text-text">{data ? mon(data.mon) : "…"}</span> · Treasury: <span className="num text-text">{there ? mon(there.mon) : "…"}</span>
+      <p className="text-[14.5px] text-dim">
+        The MON and the tokens in the main wallet are yours and stay there. Only its Simp Cult NFTs go to the treasury, in the next step.
+      </p>
+      {signs && <Trial launch={launch} state={state} main={main} held={held} ask={ask} />}
+      <div className="space-y-3 rounded-[var(--r-lg)] border border-line p-4">
+        <h3 className="text-[15.5px] font-semibold">Move everything from another wallet</h3>
+        <p className="text-[14.5px] text-dim">
+          Connect the wallet whose money belongs to the treasury. You see all it holds on Monad, and it goes to the treasury: MON, tokens and Simp Cult NFTs.
         </p>
-        <label className="mt-3 block text-[14px] text-dim">
-          Leave in the main wallet
-          <input className="input mt-1.5 max-w-40" inputMode="decimal" value={leave} onChange={(e) => setLeave(e.target.value)} aria-invalid={tooLittle} />
-        </label>
-        <p className={`mt-1.5 text-[13px] ${tooLittle ? "text-bad" : "text-mute"}`}>
-          Monad wants 10 MON to stay in a wallet, and the next steps cost a little. {tooLittle && "Leave at least 11."}
-        </p>
-        <button
-          type="button"
-          className="btn btn-primary mt-3"
-          disabled={tooLittle || amount <= 0n}
-          onClick={() => send(`${mon(amount)} MON`, sendMon(launch.treasury, amount), "The treasury", `Sends ${mon(amount)} MON from the main wallet to the treasury. ${mon(keep!)} MON stay, minus the fee.`)}
-        >
-          {amount > 0n ? `Check and move ${mon(amount)} MON` : "Nothing more to move"}
-        </button>
+        <Other launch={launch} state={state} main={main} />
       </div>
-      {data?.tokens.map(({ token: t, amount: n }) => (
-        <div key={t.address} className="flex flex-wrap items-end justify-between gap-3 rounded-[var(--r-lg)] border border-line p-4">
-          <div className="min-w-0">
-            <p className="t-caps">{t.symbol}</p>
-            <p className="num mt-1 text-[14.5px] [overflow-wrap:anywhere]">{formatUnits(n, t.decimals)}</p>
-            <p className="mono mt-1 break-all text-[12px] text-mute">{t.address}</p>
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() =>
-              send(`${t.symbol}`, sendToken(t.address, launch.treasury, n), `The ${t.symbol} token`, `Sends all ${formatUnits(n, t.decimals)} ${t.symbol} from the main wallet to the treasury ${launch.treasury}.`)
-            }
-          >
-            Check and move all
-          </button>
-        </div>
-      ))}
-      <form
-        className="space-y-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (token && !extra.includes(token)) setExtra([...extra, token]);
-          setText("");
-        }}
-      >
-        <label className="block text-[14px] text-dim">
-          Another token? Paste its address
-          <input className="input mono mt-1.5 text-[13px]" value={text} onChange={(e) => setText(e.target.value)} placeholder="0x…" spellCheck={false} autoComplete="off" aria-invalid={!!text && !token} />
-        </label>
-        <button className="btn btn-ghost btn-sm" disabled={!token}>Look it up</button>
-        {extra.length > 0 && <p className="text-[13px] text-mute">Tokens this wallet holds none of are not shown.</p>}
-      </form>
-      <p className="text-[14px] text-mute">Other NFT collections aren&apos;t part of this page. You can send those to the treasury address from your wallet like any NFT.</p>
-      <button type="button" className="btn btn-primary" onClick={done}>Done with the funds</button>
+      <button type="button" className="btn btn-ghost" onClick={done}>Done here, go on to the NFTs</button>
     </>
   );
 }
 
-export function Nfts({ launch, main, held, ask }: { launch: Launch; main: Address; held: Held } & Asking) {
-  const keep = Number(launch.settings.keep);
+export function Nfts({
+  launch,
+  main,
+  held,
+  few,
+  keep,
+  choose,
+  ask,
+}: { launch: Launch; main: Address; held: Held; few: FewMover; keep: number; choose: (few: boolean) => void } & Asking) {
   const [picked, setPicked] = useState<ReadonlySet<number>>(() => new Set(held.ids.slice(0, keep)));
   const [pictures, setPictures] = useState(false);
+  const usual = Number(launch.settings.keep);
+  const small = keep !== usual;
+  const mover = small ? few.address : launch.mover;
+  const allowed = small ? few.approved : held.approved;
   const stay = held.ids.filter((id) => picked.has(id));
   const go = held.ids.filter((id) => !picked.has(id));
   const moved = held.ids.length <= keep;
   const right = stay.length === keep;
-  const approval = (on: boolean) =>
+  const approval = (who: Address, on: boolean) =>
     ask({
       kind: "send",
       title: on ? "Allow the mover" : "Take the permission back",
       lines: on
         ? [
-            { tone: "plain", text: "Lets the mover contract take Simp Cult NFTs out of the main wallet." },
+            { tone: "plain", text: `Lets the mover contract ${who} take Simp Cult NFTs out of the main wallet.` },
             { tone: "plain", text: `It can only send them to the treasury, only when the main wallet asks, and never leaves fewer than ${keep}.` },
             { tone: "plain", text: "You take this permission back in the last part." },
           ]
-        : [{ tone: "plain", text: "The mover contract can't touch any NFT of the main wallet after this." }],
+        : [{ tone: "plain", text: `The mover contract ${who} can't touch any NFT of the main wallet after this.` }],
       toName: "The Simp Cult NFT contract",
-      tx: { to: NFT_ADDRESS, data: encodeFunctionData({ abi: nftAbi, functionName: "setApprovalForAll", args: [launch.mover, on] }) },
+      tx: { to: NFT_ADDRESS, data: encodeFunctionData({ abi: nftAbi, functionName: "setApprovalForAll", args: [who, on] }) },
       from: main,
       done: on ? "The mover may move them" : "Permission taken back",
     });
+  const back = [...(held.approved ? [launch.mover] : []), ...(few.approved ? [few.address] : [])];
+  const first = small ? 2 : 1;
 
   return (
     <>
       <NeedWallet who={main} />
+      {held.ids.length > FEW && (
+        <fieldset className="rounded-[var(--r-lg)] border border-line p-4" disabled={few.approved}>
+          <legend className="t-caps px-1">How many stay in the main wallet</legend>
+          <div className="flex flex-wrap gap-x-6 gap-y-1">
+            {[usual, FEW].map((n) => (
+              <label key={n} className="tap inline-flex min-h-11 cursor-pointer items-center gap-2.5 text-[14.5px]">
+                <input type="radio" name="stay" checked={keep === n} onChange={() => choose(n === FEW)} />
+                <span>
+                  <span className="num">{n}</span> stay, <span className="num">{Math.max(0, held.ids.length - n)}</span> {held.ids.length > n ? "go" : "more go"} to the treasury
+                </span>
+              </label>
+            ))}
+          </div>
+          {small && (
+            <p className="mt-1.5 text-[13.5px] text-mute">
+              The treasury&apos;s own mover never leaves fewer than {usual}. So this takes one more transaction first, which creates a second mover: the same
+              contract, with {FEW} instead of {usual}.
+            </p>
+          )}
+        </fieldset>
+      )}
       {moved ? (
         <>
-          <p className="text-[14.5px] text-dim">The NFTs have moved, and {held.ids.length} are left in the main wallet. One thing is left: take the mover&apos;s permission back.</p>
-          <button type="button" className="btn btn-primary" onClick={() => approval(false)}>Check and take it back</button>
+          <p className="text-[14.5px] text-dim">
+            {held.ids.length} NFTs are in the main wallet, so nothing more has to move. {back.length > 0 && "One thing is left: take the mover's permission back."}
+          </p>
+          {back.map((m) => (
+            <button key={m} type="button" className="btn btn-primary" onClick={() => approval(m, false)}>Check and take it back</button>
+          ))}
         </>
       ) : (
         <>
@@ -281,10 +258,34 @@ export function Nfts({ launch, main, held, ask }: { launch: Launch; main: Addres
             {stay.length} of {keep} marked to stay. {!right && (stay.length > keep ? `Unmark ${stay.length - keep}.` : `Mark ${keep - stay.length} more.`)}
           </p>
           <ol className="space-y-3 text-[14.5px] text-dim">
-            <Part n={1} done={held.approved} text="Allow the mover contract to move them.">
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => approval(true)}>Check and allow</button>
+            {small && (
+              <Part n={1} done={few.made} text={`Create the second mover, the one that leaves ${FEW}.`}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() =>
+                    ask({
+                      kind: "send",
+                      title: "Create the second mover",
+                      lines: [
+                        { tone: "plain", text: `Puts a small contract on Monad, at ${few.address}. No NFT and no MON moves, apart from the fee.` },
+                        { tone: "plain", text: `It is the treasury's own mover again, but it lets all NFTs except ${FEW} go to the treasury.` },
+                      ],
+                      toName: "The public contract that creates others",
+                      tx: few.create,
+                      from: main,
+                      done: "The second mover is there",
+                    })
+                  }
+                >
+                  Check and create it
+                </button>
+              </Part>
+            )}
+            <Part n={first} done={allowed} text="Allow the mover contract to move them." off={small && !few.made}>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => approval(mover, true)}>Check and allow</button>
             </Part>
-            <Part n={2} text={`Move ${go.length} NFTs in one transaction.`} off={!held.approved}>
+            <Part n={first + 1} text={`Move ${go.length} NFTs in one transaction.`} off={!allowed}>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
@@ -299,7 +300,7 @@ export function Nfts({ launch, main, held, ask }: { launch: Launch; main: Addres
                       { tone: "plain", text: `Going: ${go.map((x) => `#${x}`).join(", ")}` },
                     ],
                     toName: "The NFT mover",
-                    tx: { to: launch.mover, data: encodeFunctionData({ abi: moverAbi, functionName: "moveToTreasury", args: [go.map(BigInt), launch.settings.keep] }) },
+                    tx: { to: mover, data: encodeFunctionData({ abi: moverAbi, functionName: "moveToTreasury", args: [go.map(BigInt), BigInt(keep)] }) },
                     from: main,
                     done: `${go.length} NFTs are in the treasury`,
                   })
@@ -308,7 +309,7 @@ export function Nfts({ launch, main, held, ask }: { launch: Launch; main: Addres
                 Check and move
               </button>
             </Part>
-            <Part n={3} text="Take the permission back." off />
+            <Part n={first + 2} text="Take the permission back." off />
           </ol>
         </>
       )}
@@ -330,34 +331,31 @@ function Picture({ id }: { id: number }) {
   );
 }
 
-function Part({ n, text, done, off, children }: { n: number; text: string; done?: boolean; off?: boolean; children?: React.ReactNode }) {
-  return (
-    <li className={off ? "text-mute" : ""}>
-      <span className="num">{n}.</span> {text} {done && <span className="text-ok">Done.</span>}
-      {!done && !off && children && <div className="mt-2">{children}</div>}
-    </li>
-  );
-}
-
 export function Finish({
   launch,
   state,
   main,
   held,
+  few,
+  keep,
   rights,
   back,
+  more,
 }: {
   launch: Launch;
   state: TreasuryState;
   main: Address;
   held?: Held;
+  few?: FewMover;
+  keep: number;
   rights?: { treasury: boolean; main: boolean };
   back: () => void;
+  more: () => void;
 }) {
   const { data: there } = useNfts(launch.treasury);
   const { data: money } = useBalances(launch.treasury);
   const { data: left } = useBalances(main);
-  const keep = Number(launch.settings.keep);
+  const spare = (held?.ids.length ?? 0) - FEW;
   return (
     <>
       <p className="text-[14.5px] text-dim">All read from the chain just now.</p>
@@ -370,11 +368,11 @@ export function Finish({
         <Fact ok={held && held.ids.length === keep}>
           {held?.ids.length ?? "…"} NFTs are in the main wallet{held && held.ids.length !== keep ? ` (the plan was ${keep})` : ", kept for KOLs"}.
         </Fact>
-        <Fact ok={held && !held.approved}>The mover&apos;s permission is gone.</Fact>
-        <Fact ok={money && money.mon > 0n}>
+        <Fact ok={held && few && !held.approved && !few.approved}>No mover has permission any more.</Fact>
+        <Fact ok={money && true}>
           The treasury holds {money ? [`${mon(money.mon)} MON`, ...money.tokens.map((t) => `${formatUnits(t.amount, t.token.decimals)} ${t.token.symbol}`)].join(", ") : "…"}.
         </Fact>
-        <Fact ok={left && left.mon >= RESERVE}>The main wallet keeps {left ? mon(left.mon) : "…"} MON for fees.</Fact>
+        <Fact ok={left && left.mon >= RESERVE}>The main wallet still has {left ? mon(left.mon) : "…"} MON of its own.</Fact>
       </ul>
       <Addr a={launch.treasury} name="The treasury" />
       <Addr a={launch.guard} name="The agent" />
@@ -382,9 +380,12 @@ export function Finish({
       <div className="flex flex-wrap gap-3">
         <Link className="btn btn-primary" href="/treasury">Open the treasury</Link>
         <Link className="btn btn-ghost" href="/dao">Open the DAO</Link>
-        <button type="button" className="btn btn-ghost" onClick={back}>Move more funds</button>
+        <button type="button" className="btn btn-ghost" onClick={back}>Move from another wallet</button>
+        {keep !== FEW && spare > 0 && (
+          <button type="button" className="btn btn-ghost" onClick={more}>Send {spare} more NFTs, keep {FEW}</button>
+        )}
       </div>
-      <p className="text-[14px] text-mute">Later: the {keep} kept NFTs go to KOLs, and new images for all NFTs come with v0.8.5.</p>
+      <p className="text-[14px] text-mute">Later: the NFTs in the main wallet go to KOLs, and new images for all NFTs come with v0.8.5.</p>
     </>
   );
 }

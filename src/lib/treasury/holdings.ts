@@ -1,12 +1,13 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { encodeFunctionData, isAddressEqual, type Address } from "viem";
+import { encodeFunctionData, isAddressEqual, type Address, type Hex } from "viem";
 import { NFT_ADDRESS } from "@/lib/config";
 import { clean } from "@/lib/text";
 import { nftAbi, tokenAbi } from "./abi";
 import { useMonad } from "./hooks";
 import type { Launch } from "./state";
+import { findTokens, readTokens, type Holding } from "./sweep";
 import { TOKENS, type Token } from "./tokens";
 
 const SUPPLY = 421;
@@ -90,6 +91,62 @@ export function useRights(launch: Launch | null, ownsNft?: boolean) {
         );
       const [treasury, main] = await Promise.all([can(launch!.treasury), can(launch!.settings.mainWallet)]);
       return { treasury, main };
+    },
+  });
+}
+
+/** the second mover, the one that leaves only a few NFTs: whether it exists, and whether it may move them */
+export type FewMover = { address: Address; create: { to: Address; data: Hex }; made: boolean; approved: boolean };
+export function useFewMover(launch: Launch | null) {
+  const client = useMonad();
+  return useQuery({
+    queryKey: ["holdings", "fewMover", launch?.treasury],
+    enabled: !!launch,
+    refetchInterval: 30_000,
+    queryFn: async (): Promise<FewMover> => {
+      // the contract's code is only needed in the setup, so it is only loaded there
+      const { fewMover, fewMoverTx } = await import("./mover");
+      const address = fewMover(launch!);
+      const [code, approved] = await Promise.all([
+        client.getCode({ address }),
+        client.readContract({ address: NFT_ADDRESS, abi: nftAbi, functionName: "isApprovedForAll", args: [launch!.settings.mainWallet, address] }),
+      ]);
+      return { address, create: fewMoverTx(launch!), made: (code ?? "0x") !== "0x", approved };
+    },
+  });
+}
+
+export type Everything = {
+  mon: bigint;
+  tokens: Holding[];
+  /** false when tokens may be missing, because Monad's list of them didn't answer */
+  all: boolean;
+  /** what kind of wallet it is: `smart` ones have to keep 10 MON, a `contract` can't be emptied from here */
+  kind: "plain" | "smart" | "contract";
+};
+
+/** MON and every token a wallet holds, wherever they come from */
+export function useEverything(wallet: Address, extra: Address[]) {
+  const client = useMonad();
+  const { data: list } = useQuery({
+    queryKey: ["tokensOf", wallet],
+    queryFn: () => findTokens(wallet),
+    staleTime: 60_000,
+    // an incomplete list is asked for a few more times
+    refetchInterval: (q) => (q.state.data?.all === false && q.state.dataUpdateCount < 6 ? 15_000 : false),
+  });
+  return useQuery({
+    queryKey: ["holdings", "everything", wallet, list, extra.join()],
+    enabled: !!list,
+    placeholderData: (prev) => prev,
+    refetchInterval: (q) => (q.state.status === "error" ? 10_000 : false),
+    queryFn: async (): Promise<Everything> => {
+      const [mon, code, tokens] = await Promise.all([
+        client.getBalance({ address: wallet }),
+        client.getCode({ address: wallet }),
+        readTokens(client, wallet, [...new Set([...list!.found, ...extra])]),
+      ]);
+      return { mon, tokens, all: list!.all, kind: !code || code === "0x" ? "plain" : code.startsWith("0xef0100") ? "smart" : "contract" };
     },
   });
 }

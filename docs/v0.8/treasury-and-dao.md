@@ -138,10 +138,12 @@ site only ever sees addresses and signatures.
 1. **Connect the main wallet.** The page knows which one it is: the current owner of the NFT contract.
 2. **Add the second key and a backup key.** Make each in a wallet app on another device, with its **own secret phrase** (not a second account of the same phrase). Open the link the page shows on that device and sign there. This costs nothing and proves that the key works.
 3. **Create the treasury.** One transaction, about 0.6 MON.
-4. **Try every key.** The treasury sends itself nothing, once with each key. Nothing else unlocks until all of them worked.
+4. **Try every key.** The treasury sends itself nothing, once with each key. Nothing else unlocks until all of them worked. Signing is free, so the second and the backup key never need MON. The main wallet sends, and pays the small fee.
 5. **Move the NFT contract.** Its one owner holds the metadata and image rights too, so this moves all of it. This contract changes owner in a single step, there is no "accept" on the other side. That is why every key is tried first.
-6. **Move the funds.** MON and tokens. Leave at least 11 MON: Monad refuses transactions that take a wallet under 10.
-7. **Move the NFTs, keep 50.** Pick the 50 that stay, allow the mover, move the rest in one transaction (about 0.4 MON), take the permission back.
+6. **Bring in the money from another wallet.** The main wallet's own MON and tokens stay with its owner; the page never offers to move them. Connect the other wallet and the page lists all it holds: MON, tokens, Simp Cult NFTs. The wallet is asked once for each, MON last, because everything else needs it for fees. What a token's own contract refuses is skipped. Tokens that are not on Monad's list start unticked. **NFTs of other collections are never sent.** Whoever wants to can first send 1 MON and one NFT in from the main wallet, and take them out again with two signatures.
+   - Monad lets a plain wallet go to almost zero, if it has sent nothing in the last three blocks. The page waits for that. A wallet with a smart account switched on (EIP-7702) has to keep 10 MON.
+   - Which tokens a wallet has comes from Monad's public server `rpc2.monad.xyz`. It is only a hint where to look: the balances are read from the chain, and a missing token can be added by its address.
+7. **Move the NFTs, keep 50 or 5.** Pick the ones that stay, allow the mover, move the rest in one transaction, take the permission back. The treasury's own mover has the 50 built in. To keep only 5, the main wallet first creates a second mover, the same contract with 5 instead of 50 (`src/lib/treasury/mover.ts`). This also works later, when 80 have already moved.
 8. **Final check.** Everything is read from the chain again.
 
 Afterwards:
@@ -181,19 +183,22 @@ both as "no treasury right now" and never fall back to a fixed address.
 | What | Address |
 | --- | --- |
 | NFT contract | `0xd8830709f8527033e03f44217ad093624997e60f` |
-| Main wallet (its owner today) | `0xbb4d7477A43E26328cF4Cb811dCD6d03e6965786` |
+| Main wallet (its owner until 2026-12-24) | `0xbb4d7477A43E26328cF4Cb811dCD6d03e6965786` |
 | Safe v1.4.1 L2 (official) | `0x29fcB43b46531BcA003ddC8FCB67FFE91900C762` |
 | Safe proxy factory (official) | `0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67` |
 | MultiSendCallOnly (official) | `0x9641d764fc13c8B624c04430C7356C1C7C8102e2` |
 | CREATE2 deployer | `0x4e59b44847b379578588920cA78FbF26c0B4956C` |
-| Treasury, agent, DAO, mover, launcher | **not created yet** |
+| **Treasury** (owns the NFT contract since 2026-12-24) | `0xc77B48977f90BffF1dd2Be4Daab4bff2C0A0aCf9` |
+| Agent (guard) | `0x3F3B4489Fef8378d02E4D3dFEC28C9d777Eab61A` |
+| DAO | `0x66d1ABE82501C7C1d07D51D4E490bb56587ffd80` |
+| NFT mover | `0x78AAD2D8EAb2E995D3cc56601024d3f211EE3083` |
+| Launcher | `0xc448B7eEc8448837F47aa251deb14e3Cf6E1D8C9` |
 
-The last five exist once the main wallet has signed step 3. Their addresses
-follow from the settings chosen there, so they can't be written down before.
-Afterwards the final check and `/treasury` ("The contracts") show them. The site
-needs no setting for it: it reads the NFT contract's owner, and from there the
-agent, the launcher and the DAO. The DAO page opens when the treasury owns the
-NFT contract.
+The last five were made by one transaction of the main wallet on 2026-12-24. All
+three keys signed a test there before the NFT contract moved in. The final check
+and `/treasury` ("The contracts") show the same addresses. The site needs no
+setting for them: it reads the NFT contract's owner, and from there the agent,
+the launcher and the DAO.
 
 ## Later, not in this version
 

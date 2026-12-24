@@ -53,7 +53,8 @@ function Item({ w, launch, state, tokens, rivals, ask }: { w: Waiting; launch: L
   const votes = useVoteLines(w.tx, about);
   const lines = [...describe(w.tx, about), ...votes.lines];
   const next = w.tx.nonce === state.nonce;
-  const mine = !!address && !has(address) && (isAddressEqual(address, state.mainWallet) || able.some((a) => isAddressEqual(a, address)));
+  const isMain = !!address && isAddressEqual(address, state.mainWallet);
+  const mine = !!address && !has(address) && (isMain || able.some((a) => isAddressEqual(a, address)));
   const isSigner = !!address && state.owners.some((o) => isAddressEqual(o, address));
   const test = isTest(w.tx, launch.treasury);
 
@@ -128,6 +129,10 @@ function Item({ w, launch, state, tokens, rivals, ask }: { w: Waiting; launch: L
           </button>
         )}
       </div>
+      {mine && !isMain && <p className="mt-2 text-[13px] text-mute">Signing is free. This wallet needs no MON.</p>}
+      {sigs && next && (
+        <p className="mt-2 text-[13px] text-mute">Send costs a small fee, paid by the wallet that presses it. {isSigner && !isMain && "Leave it to the main wallet, then this key needs no MON."}</p>
+      )}
       {sigs && !next && <p className="mt-2 text-[13px] text-mute">Fully signed. It can be sent once #{String(w.tx.nonce - 1n)} is done.</p>}
     </li>
   );

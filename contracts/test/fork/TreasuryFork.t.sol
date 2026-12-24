@@ -39,18 +39,26 @@ contract TreasuryForkTest is TreasuryBase {
         }
     }
 
+    function _handOver(address from) private {
+        uint256[] memory ids = _holdings(from);
+        vm.startPrank(from);
+        for (uint256 i; i < ids.length; ++i) {
+            nft.transferFrom(from, main, ids[i]);
+        }
+        vm.stopPrank();
+    }
+
     /// @dev Test wallet "main" takes the real main wallet's place, then opens the treasury.
     function _open() private returns (uint256[] memory ids) {
         nft = MockSimpNft(LIVE);
-        assertEq(ILiveNft(LIVE).owner(), LIVE_MAIN);
-        ids = _holdings(LIVE_MAIN);
-        assertGt(ids.length, 50);
-        vm.startPrank(LIVE_MAIN);
+        // The live treasury owns the contract since 2026-12-24 and holds what has moved there.
+        address owner = ILiveNft(LIVE).owner();
+        _handOver(LIVE_MAIN);
+        if (owner != LIVE_MAIN) _handOver(owner);
+        vm.prank(owner);
         ILiveNft(LIVE).transferOwnership(main);
-        for (uint256 i; i < ids.length; ++i) {
-            nft.transferFrom(LIVE_MAIN, main, ids[i]);
-        }
-        vm.stopPrank();
+        ids = _holdings(main);
+        assertGt(ids.length, 50);
         launch(backup, 50);
         exec(MAIN, SECOND, address(safe), 0, ""); // the two test transactions
         exec(MAIN, BACKUP, address(safe), 0, "");
