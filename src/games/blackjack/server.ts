@@ -76,11 +76,12 @@ const norm = (a: string) => a.toLowerCase();
 export const handIdFor = (hash: string) => `bj-${hash.slice(0, 32)}`;
 
 export class TableError extends Error {
-  constructor(
-    public status: number,
-    public body: BlackjackError,
-  ) {
+  status: number;
+  body: BlackjackError;
+  constructor(status: number, body: BlackjackError) {
     super(body.error);
+    this.status = status;
+    this.body = body;
   }
 }
 
@@ -198,6 +199,7 @@ async function ensureOpened(address: string, addr: string, live: Live): Promise<
 async function settle(address: string, addr: string, live: Live, round: Round): Promise<Settled> {
   const handId = handIdFor(live.commit.hash);
   let creditPending = false;
+  let creditFinal = false;
   const results = round.results ?? [];
   for (let i = 0; i < results.length; i++) {
     const { outcome, payout } = results[i];
@@ -211,6 +213,8 @@ async function settle(address: string, addr: string, live: Live, round: Round): 
         await points.credit(address, payout, reason, ref);
       } catch (e) {
         creditPending = true;
+        // a refusal by the ledger itself won't change on a retry: don't hold the player's table for it
+        if (e instanceof points.PointsError) creditFinal = true;
         console.error("[blackjack] credit failed", ref, e);
         await kv()
           .set(K.pending(ref), { address, amount: payout, reason, at: Date.now() })
@@ -230,6 +234,12 @@ async function settle(address: string, addr: string, live: Live, round: Round): 
     actions: [...round.actions],
     ...(creditPending ? { creditPending } : {}),
   };
+
+  // a payout isn't paid yet: keep the live hand (no done record), so the next request or state
+  // load replays it, finds it over and settles it again, retrying the credits (idempotent per
+  // refId). Marking it done here would leave the payout unpaid for good: nothing reads the
+  // pending record. A new hand can't be dealt while this one is on the table.
+  if (creditPending && !creditFinal) return settled;
 
   // points have moved: bookkeeping must never fail the hand
   try {

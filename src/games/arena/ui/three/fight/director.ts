@@ -113,8 +113,11 @@ function cutsOf(p: FightPlan): Cut[] {
     } else if (e.k === "down") {
       const last = c[c.length - 1];
       // the fall's shot carries on through the count (one shot, no cut)
-      if (last && last.kind === "down" && last.focus === e.by && last.end >= e.start) last.end = e.end - 300;
-      else c.push({ kind: "down", focus: e.by, start: e.start, end: e.end - 300 });
+      // it ends before the get-up: the rise (and the other fighter walking back from the neutral
+      // corner) plays in the wide shot, so nobody is out of frame when the fighter is back up
+      const cutAt = e.end - DOWN_COUNT.riseMs - 250;
+      if (last && last.kind === "down" && last.focus === e.by && last.end >= e.start) last.end = Math.max(last.start + 400, cutAt);
+      else c.push({ kind: "down", focus: e.by, start: e.start, end: Math.max(e.start + 400, cutAt) });
       free = e.end + 1800;
     } else if (e.k === "clinch" && e.d >= 1900) {
       c.push({ kind: "two", focus: -1, start: e.start + 200, end: e.end - 100 });
@@ -128,8 +131,10 @@ function cutsOf(p: FightPlan): Cut[] {
 export function shotAt(p: FightPlan, f: FightFrame, ms: number, winner: number): Shot {
   if (f.phase === "intro") return { kind: "open", focus: -1, since: ms, side: 1, key: 0 };
   if (f.phase === "break") {
-    const into = f.breakT * FIGHT.breakMs;
-    if (f.cardT > 0) return { kind: "wide", focus: -1, since: into - (FIGHT.breakMs - FIGHT.cardMs), side: f.round % 2 ? 1 : -1, key: 100 + f.round * 2 + 1 };
+    // this break's own length (Chog v3 breaks run 5-8 s; every v2 break is FIGHT.breakMs)
+    const len = f.breakMs || FIGHT.breakMs;
+    const into = f.breakT * len;
+    if (f.cardT > 0) return { kind: "wide", focus: -1, since: into - (len - FIGHT.cardMs), side: f.round % 2 ? 1 : -1, key: 100 + f.round * 2 + 1 };
     return { kind: "corner", focus: f.round % 2 ? 0 : 1, since: into, side: 1, key: 100 + f.round * 2 };
   }
   if (f.phase === "ko") {

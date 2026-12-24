@@ -1,10 +1,10 @@
 /** Arena self-test: lineups, winner sampling, scripts, verify. node src/games/arena/sim/run.mjs --test */
 import { webcrypto } from "node:crypto";
 import assert from "node:assert/strict";
-import { ARENA_GAME_IDS, ARENA_GAMES } from "../config";
-import { FIGHT_FORMAT, RACE_FORMAT, fightScript, fightScriptV1, lineupFor, raceScript, raceScriptV1, settle, winnerFromDigest, type FightScript } from "../engine";
+import { ARENA_GAME_IDS, ARENA_GAMES, EXACT_PAYOUT_AT } from "../config";
+import { FIGHT_FORMAT, RACE_FORMAT, fightScript, fightScriptV1, lineupFor, raceScript, raceScriptV1, settle, winOf, winnerFromDigest, type FightScript } from "../engine";
 import { randomHex, scriptFor, scriptVersionOf, sha256Hex, verifyRound, winnerFor } from "../fair";
-import { FIGHT, RACE, fightFrame, fightPlan, raceFrame, showDuration, skipTo } from "../ui/timeline";
+import { FIGHT, RACE, fightFrame, fightOf, fightPlan, raceFrame, showDuration, skipTo } from "../ui/timeline";
 
 if (!globalThis.crypto) (globalThis as unknown as { crypto: Crypto }).crypto = webcrypto as unknown as Crypto;
 
@@ -39,7 +39,10 @@ for (const game of ARENA_GAME_IDS) {
 
 {
   const L = lineupFor("chog-fight", randomHex(32));
-  assert.equal(settle(L, 0, 100, 0).win, Math.floor(100 * L.entrants[0].multiplier));
+  // floor(stake × multiplier), by the payout rule of the round's time (engine.winOf: exact integer maths from config.EXACT_PAYOUT_AT)
+  assert.equal(settle(L, 0, 100, 0).win, winOf(100, L.entrants[0].multiplier));
+  assert.equal(settle(L, 0, 100, 0, EXACT_PAYOUT_AT).win, (100 * Math.round(L.entrants[0].multiplier * 100) - ((100 * Math.round(L.entrants[0].multiplier * 100)) % 100)) / 100);
+  assert.equal(settle(L, 0, 100, 0, EXACT_PAYOUT_AT - 1).win, Math.floor(100 * L.entrants[0].multiplier));
   assert.equal(settle(L, 1, 100, 0).win, 0);
   assert.throws(() => settle(L, 2, 100, 0));
   ok("settle pays stake × multiplier on a win, 0 on a loss, refuses bad picks");
@@ -101,7 +104,7 @@ for (let i = 0; i < 2000; i++) {
   assert.equal(p.koStart, FIGHT.introMs + f.rounds.reduce((a, r) => a + r.ms, 0) + (FIGHT.rounds - 1) * FIGHT.breakMs);
   if (i < 60) {
     let prev = fightFrame(f, 0);
-    const order = { intro: 0, fight: 1, break: 1, ko: 2 } as const;
+    const order = { intro: 0, fight: 1, break: 1, ko: 2, outro: 2 } as const;
     for (let ms = 0; ms <= total + 500; ms += 97) {
       const fr = fightFrame(f, ms);
       assert.ok(order[fr.phase] >= order[prev.phase], "phases in order");
@@ -182,11 +185,41 @@ for (const game of ARENA_GAME_IDS) {
   assert.equal(bad.outcomeOk, false);
   const sc = await scriptFor(game, L, w, seed, "client-seed-1", 7);
   assert.equal(sc.kind, ARENA_GAMES[game].kind);
-  assert.equal(scriptVersionOf(sc), 2);
+  assert.equal(scriptVersionOf(sc), sc.kind === "race" ? 3 : 2, "new races are v3; a v3 fight is the v2 fight");
+  if (sc.kind === "race") assert.equal(scriptVersionOf(await scriptFor(game, L, w, seed, "client-seed-1", 7, 2)), 2, "v2 races re-derive");
   assert.deepEqual(await scriptFor(game, L, w, seed, "client-seed-1", 7), sc, "the script is a pure function of the round");
   const old = await scriptFor(game, L, w, seed, "client-seed-1", 7, 1);
   assert.equal(scriptVersionOf(old), 1, "v1 re-derives");
   if (sc.kind === "fight") assert.equal((sc as FightScript).rounds.length, 3);
+  if (sc.kind === "fight") {
+    // version 5 is Chog Fight v3 for Chog alone (live rounds from LIVE.chogV3.at); Moncock stays v2
+    const v5 = await scriptFor(game, L, w, seed, "client-seed-1", 7, 5);
+    assert.equal(scriptVersionOf(v5), game === "chog-fight" ? 5 : 2);
+    assert.ok(showDuration(v5) <= 110_200, "a v3 show fits the fight's live window");
+    assert.deepEqual(fightFrame(fightOf(v5)!, showDuration(v5)).end, fightPlan(fightOf(v5)!).end, "the end is known by the end");
+    // version 6 is Chog Fight v6 for Chog alone (live rounds from LIVE.chogV6.at): the specialties
+    // shape the show, the winner is the round's; Moncock stays v2
+    const v6 = await scriptFor(game, L, w, seed, "client-seed-1", 7, 6);
+    assert.equal(scriptVersionOf(v6), game === "chog-fight" ? 6 : 2);
+    if (game !== "chog-fight") assert.deepEqual(v6, sc, "Moncock's version 6 is its v2 fight");
+    assert.ok(showDuration(v6) <= 110_200, "a v6 show fits the fight's live window");
+    assert.deepEqual(fightFrame(fightOf(v6)!, showDuration(v6)).end, fightPlan(fightOf(v6)!).end, "the end is known by the end");
+    assert.deepEqual(await scriptFor(game, L, w, seed, "client-seed-1", 7, 6), v6, "the v6 script is a pure function of the round");
+    if (game === "chog-fight") {
+      // over many rounds: never longer than v5's longest possible show (109.2 s), every round to its bell exactly 24 s
+      let worst = 0;
+      for (let i = 0; i < 400; i++) {
+        const s6 = randomHex(32);
+        const L6 = lineupFor(game, await sha256Hex(s6));
+        const w6 = await winnerFor(game, L6, s6, "client-seed-1", i);
+        const f6 = await scriptFor(game, L6, w6, s6, "client-seed-1", i, 6);
+        worst = Math.max(worst, showDuration(f6));
+        const fp = fightPlan(fightOf(f6)!);
+        assert.ok(fp.v6 && fp.spec, "a v6 fight carries its specialties");
+      }
+      assert.ok(worst <= 109_200, `a v6 show of ${worst} ms`);
+    }
+  }
   ok(`${game}: verifyRound accepts the real round, rejects a forged winner`);
 }
 

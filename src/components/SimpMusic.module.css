@@ -1,0 +1,102 @@
+/* simp radio: a small brass-edged pill, bottom left (toasts own the bottom right) */
+.btn {
+  position: fixed;
+  left: max(16px, env(safe-area-inset-left));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: rgba(18, 5, 47, 0.82);
+  backdrop-filter: blur(8px);
+  color: var(--gold-hi);
+  font: 600 13px/1 var(--font-ui), system-ui, sans-serif;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  transition: border-color 0.2s, color 0.2s;
+}
+/* the live stage's theatre view (LiveArena sets html[data-theatre]): step aside so the commentary strip is clear */
+:global(html[data-theatre="on"]) .btn {
+  display: none;
+}
+/* a live game's page: clear of the stage's sound button, bottom left */
+.btn[data-side="right"] {
+  left: auto;
+  right: max(16px, env(safe-area-inset-right));
+}
+.btn:hover {
+  border-color: var(--gold);
+}
+.btn:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 3px;
+}
+.btn[data-on="true"] {
+  color: var(--neon-hot);
+  border-color: rgba(255, 63, 174, 0.55);
+}
+
+.heart {
+  font-size: 15px;
+  color: var(--neon);
+}
+.btn[data-on="true"] .heart {
+  animation: beat 0.857s ease-in-out infinite; /* one beat at 70 bpm */
+}
+
+.bars {
+  display: none;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+.btn[data-on="true"] .bars {
+  display: inline-flex;
+}
+.bars i {
+  width: 3px;
+  height: 100%;
+  border-radius: 1px;
+  background: currentColor;
+  transform-origin: bottom;
+  animation: bar 0.9s ease-in-out infinite;
+}
+.bars i:nth-child(2) {
+  animation-delay: -0.3s;
+}
+.bars i:nth-child(3) {
+  animation-delay: -0.6s;
+}
+
+@keyframes beat {
+  0%, 100% { transform: scale(1); }
+  15% { transform: scale(1.25); }
+  30% { transform: scale(1); }
+  45% { transform: scale(1.15); }
+}
+@keyframes bar {
+  0%, 100% { transform: scaleY(0.3); }
+  50% { transform: scaleY(1); }
+}
+
+@media (max-width: 520px) {
+  .label {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn[data-on="true"] .heart,
+  .bars i {
+    animation: none;
+  }
+}
+
+/* the mobile menu is open (Nav sets html[data-menu]): stand down */
+:global(html[data-menu="open"]) .btn {
+  display: none;
+}

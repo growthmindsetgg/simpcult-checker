@@ -1,6 +1,6 @@
 /**
  * The table in metres. Y is up, the felt is at y = 0, the dealer stands at −Z
- * and you sit at +Z. Cards and chips are drawn over life size (×2 / ×1.7),
+ * and you sit at +Z. Cards and chips are drawn over life size (×2.45 / ×1.7),
  * as card-room games do, so a face reads on a phone across the whole table.
  */
 
@@ -9,15 +9,21 @@ export const FELT = { a: 0.95, b: 1.12, z0: -0.5 } as const;
 /** the padded rail runs just outside the felt arc */
 export const RAIL = { a: 1.0, b: 1.175, r: 0.05, y: 0.032 } as const;
 
-export const CARD = { w: 0.063 * 2, h: 0.088 * 2, r: 0.0085 } as const;
+export const CARD = { w: 0.063 * 2.45, h: 0.088 * 2.45, r: 0.011 } as const;
 export const CHIP = { r: 0.0195 * 1.7, h: 0.0034 * 1.7 } as const;
 
-export const SHOE_POS = [0.6, 0, -0.3] as const;
+/**
+ * v0.6: the shoe and the discard holder sit a little nearer the middle and the dealer's edge than
+ * before (0.6, −0.3), within the dealer's reach: she draws every card from the shoe's mouth with her
+ * left hand and sweeps the discards with her right. Only where a card's flight starts moved; the
+ * deal order and every timing are the scene's, unchanged.
+ */
+export const SHOE_POS = [0.47, 0, -0.39] as const;
 /** yaw of the shoe: its low mouth points to the middle of the table, a little toward you */
 export const SHOE_YAW = 2.1;
-/** where a card leaves the shoe (its mouth), slightly raised */
-export const SHOE_MOUTH = [0.51, 0.05, -0.245] as const;
-export const DISCARD_POS = [-0.6, 0, -0.3] as const;
+/** where a card leaves the shoe (its mouth), slightly raised: the shoe's position + (−0.09, 0.05, +0.055) */
+export const SHOE_MOUTH = [0.38, 0.05, -0.335] as const;
+export const DISCARD_POS = [-0.47, 0, -0.39] as const;
 export const TRAY = { x: 0, z: -0.44, w: 0.6, d: 0.1 } as const;
 
 export const DEALER_Z = -0.2;
@@ -35,11 +41,12 @@ export function slotFor(owner: "dealer" | 0 | 1, index: number, hands: number, s
     const x = index < 2 ? (index === 0 ? -0.56 : 0.56) * CARD.w : (0.56 + (index - 1) * 0.62) * CARD.w;
     return { x, y: 0.0012 + index * 0.0007, z: DEALER_Z, yaw: 0 };
   }
-  const x = handX(owner, hands) + index * 0.038;
+  // each later card leaves the one under it its corner: the rank and the suit stay in view
+  const x = handX(owner, hands) + index * (hands === 1 ? 0.046 : 0.038);
   return {
     x: x + (sideways ? 0.02 : 0),
     y: 0.0012 + index * 0.0007,
-    z: HAND_Z - index * 0.046 - (sideways ? 0.015 : 0),
+    z: HAND_Z - index * 0.042 - (sideways ? 0.015 : 0),
     yaw: sideways ? Math.PI / 2 : 0,
   };
 }

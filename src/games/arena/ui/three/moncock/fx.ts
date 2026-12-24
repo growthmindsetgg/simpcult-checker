@@ -5,12 +5,18 @@
  *  - the impact star: a cartoon flash at the point of contact that briefly crosses the bloom
  *    threshold;
  *  - gold confetti when the player's pick wins, glinting over the bloom threshold as each
- *    piece turns, then lying still on the sand.
+ *    piece turns, then lying still on the sand;
+ *  - spray on a landed blow: sweat drops and, on the heavy ones, hot sparks, scaled by power;
+ *  - a sand-dust puff where a bird hits the floor (a knockdown, the KO);
+ *  - the anticipation glint: a sharp four-point sparkle on the glove (or spur) loading a power
+ *    blow, driven per frame by the scene.
  */
 import {
   AdditiveBlending,
   Color,
   DoubleSide,
+  IcosahedronGeometry,
+  InstancedBufferAttribute,
   InstancedMesh,
   Mesh,
   MeshBasicMaterial,
@@ -27,6 +33,8 @@ import {
 import { Bag, rng } from "./util";
 
 type Feather = { t0: number; o: Vector3; v: Vector3; spin: Vector3; ph: number; color: Color; size: number };
+type Drop = { t0: number; o: Vector3; v: Vector3; size: number; life: number; color: Color };
+type Puff = { t0: number; o: Vector3; v: Vector3; size: number; life: number };
 type Bit = { o: Vector3; v: Vector3; spin: number; axis: Vector3; ph: number; hue: number };
 
 const G_FEATHER = 2.6;
@@ -114,6 +122,113 @@ export function buildFx(bag: Bag, opts: { quality: "high" | "mid"; constrained: 
     starMat.uniforms.uSpin.value = (t0 * 0.37) % 6.28;
   }
 
+  // ── the anticipation glint (one at a time; level set per frame) ─────────────────────
+  const glintMat = bag.add(
+    new ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      blending: AdditiveBlending,
+      uniforms: { uK: { value: 0 }, uSpin: { value: 0 } },
+      vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+      fragmentShader: /* glsl */ `
+        uniform float uK; uniform float uSpin; varying vec2 vUv;
+        void main(){
+          vec2 p = vUv * 2.0 - 1.0;
+          float c = cos(uSpin), s = sin(uSpin);
+          p = mat2(c, -s, s, c) * p;
+          float r = length(p);
+          float rays = max(1.0 - smoothstep(0.0, 0.06, abs(p.x)) , 1.0 - smoothstep(0.0, 0.06, abs(p.y))) * (1.0 - smoothstep(0.2, 1.0, r));
+          float core = 1.0 - smoothstep(0.0, 0.22, r);
+          vec3 col = vec3(1.0, 0.93, 0.78) * (rays * 2.6 + core * 3.0);
+          gl_FragColor = vec4(col * uK, 1.0);
+        }`,
+    }),
+  );
+  const glint = new Mesh(bag.add(new PlaneGeometry(1, 1)), glintMat);
+  glint.visible = false;
+  glint.renderOrder = 11;
+  glint.frustumCulled = false;
+  /** level 0..1 (0 hides); spin from the show clock */
+  function setGlint(level: number, at: Vector3, camera: Camera, showMs: number) {
+    glint.visible = level > 0.01;
+    if (!glint.visible) return;
+    glint.position.copy(at);
+    glint.quaternion.copy(camera.quaternion);
+    glint.scale.setScalar(0.16 + 0.36 * level);
+    glintMat.uniforms.uK.value = level;
+    glintMat.uniforms.uSpin.value = showMs * 0.004;
+  }
+
+  // ── spray: sweat and sparks ────────────────────────────────────────────────────────
+  const DN = high ? 72 : 40;
+  const dropMat = bag.add(new MeshBasicMaterial({ color: "#ffffff", fog: false, toneMapped: false }));
+  const drops = new InstancedMesh(bag.add(new IcosahedronGeometry(1, 0)), dropMat, DN);
+  drops.count = 0;
+  drops.frustumCulled = false;
+  bag.add({ dispose: () => drops.dispose() });
+  const dpool: Drop[] = [];
+  let dnext = 0;
+  const sweat = new Color().setRGB(0.85, 0.95, 1.15);
+  const spark = new Color().setRGB(3.2, 1.9, 0.6);
+  /** a burst of `n` drops from `at`, away along `dir` (±1 on x); sparks on the heavy ones (power 0..1) */
+  function spawnSpray(seed: number, t0: number, at: Vector3, dir: number, power: number) {
+    const r = rng(seed);
+    const n = Math.round(4 + 14 * power);
+    for (let i = 0; i < n; i++) {
+      const hot = power > 0.55 && r() < 0.45;
+      const d: Drop = {
+        t0,
+        o: at.clone().add(new Vector3((r() - 0.5) * 0.08, (r() - 0.5) * 0.1, (r() - 0.5) * 0.1)),
+        v: new Vector3(dir * (0.8 + r() * 2.4) * (0.6 + power), 0.6 + r() * 2.2, (r() - 0.35) * 1.8),
+        size: hot ? 0.008 + r() * 0.006 : 0.01 + r() * 0.012,
+        life: hot ? 260 + r() * 240 : 520 + r() * 420,
+        color: hot ? spark : sweat,
+      };
+      if (dpool.length < DN) dpool.push(d);
+      else dpool[dnext] = d;
+      dnext = (dnext + 1) % DN;
+    }
+  }
+
+  // ── dust ───────────────────────────────────────────────────────────────────────────
+  const PN = high ? 28 : 16;
+  const puffGeo = bag.add(new PlaneGeometry(1, 1));
+  const puffAlpha = new InstancedBufferAttribute(new Float32Array(PN), 1);
+  puffGeo.setAttribute("aAlpha", puffAlpha);
+  const puffMat = bag.add(
+    new ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { uColor: { value: new Color("#7a5c44") } },
+      vertexShader: /* glsl */ `attribute float aAlpha; varying vec2 vUv; varying float vA;
+        void main(){ vUv = uv; vA = aAlpha; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position,1.0); }`,
+      fragmentShader: /* glsl */ `uniform vec3 uColor; varying vec2 vUv; varying float vA;
+        void main(){ float r = length(vUv * 2.0 - 1.0); float a = (1.0 - smoothstep(0.15, 1.0, r)) * vA; if (a < 0.003) discard; gl_FragColor = vec4(uColor, a); }`,
+    }),
+  );
+  const puffs = new InstancedMesh(puffGeo, puffMat, PN);
+  puffs.count = 0;
+  puffs.frustumCulled = false;
+  puffs.renderOrder = 3;
+  bag.add({ dispose: () => puffs.dispose() });
+  const ppool: Puff[] = [];
+  let pnext = 0;
+  /** a ring of dust rolling out over the sand from `at` (on the floor); power 0..1 */
+  function spawnDust(seed: number, t0: number, at: Vector3, power: number) {
+    const r = rng(seed);
+    const n = Math.round(6 + 6 * power);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + r() * 0.5;
+      const sp = 0.45 + r() * 0.6 * (0.6 + power);
+      // a low ring rolling out from under the bird, not a cloud over it
+      const u: Puff = { t0: t0 + r() * 60, o: at.clone().add(new Vector3(Math.cos(a) * 0.3, 0.04, Math.sin(a) * 0.24)), v: new Vector3(Math.cos(a) * sp, 0.05 + r() * 0.08, Math.sin(a) * sp * 0.8), size: 0.1 + r() * 0.08 * (0.6 + power), life: 900 + r() * 500 };
+      if (ppool.length < PN) ppool.push(u);
+      else ppool[pnext] = u;
+      pnext = (pnext + 1) % PN;
+    }
+  }
+
   // ── confetti ─────────────────────────────────────────────────────────────────────
   const CN = high ? 180 : opts.constrained ? 70 : 110;
   const confettiMat = bag.add(new MeshBasicMaterial({ color: "#ffffff", side: DoubleSide, fog: false }));
@@ -159,8 +274,51 @@ export function buildFx(bag: Bag, opts: { quality: "high" | "mid"; constrained: 
       bits.length = 0;
       confT0 = -1;
       starT0 = -1e9;
+      drops.count = 0;
+      dpool.length = 0;
+      dnext = 0;
+      puffs.count = 0;
+      ppool.length = 0;
+      pnext = 0;
+      glint.visible = false;
       return;
     }
+    // spray: ballistic with a little drag, shrinking out over its life
+    drops.count = dpool.length;
+    for (let i = 0; i < dpool.length; i++) {
+      const d = dpool[i];
+      const age = showMs - d.t0;
+      const t = Math.max(0, age / 1000);
+      const K = 2.2;
+      const e = (1 - Math.exp(-K * t)) / K;
+      p.set(d.o.x + d.v.x * e, d.o.y + d.v.y * e - 4.2 * t * t, d.o.z + d.v.z * e);
+      const alive = age >= 0 && age < d.life && p.y > 0.01;
+      dummy.position.copy(p);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(d.size, d.size * 1.6, d.size).multiplyScalar(alive ? 1 - (age / d.life) ** 2 : 0);
+      dummy.updateMatrix();
+      drops.setMatrixAt(i, dummy.matrix);
+      drops.setColorAt(i, d.color);
+    }
+    drops.instanceMatrix.needsUpdate = true;
+    if (drops.instanceColor) drops.instanceColor.needsUpdate = true;
+    // dust: billboards growing and fading as they roll out
+    puffs.count = ppool.length;
+    for (let i = 0; i < ppool.length; i++) {
+      const u = ppool[i];
+      const age = showMs - u.t0;
+      const k = Math.max(0, Math.min(1, age / u.life));
+      const t = Math.max(0, age / 1000);
+      const e = (1 - Math.exp(-2.5 * t)) / 2.5;
+      dummy.position.set(u.o.x + u.v.x * e, u.o.y + u.v.y * e, u.o.z + u.v.z * e);
+      dummy.quaternion.copy(camera.quaternion);
+      dummy.scale.setScalar(u.size * (0.5 + 1.6 * Math.sqrt(k)));
+      dummy.updateMatrix();
+      puffs.setMatrixAt(i, dummy.matrix);
+      puffAlpha.setX(i, age < 0 || k >= 1 ? 0 : 0.4 * Math.min(1, age / 90) * (1 - k) ** 1.5 * (reduced ? 0.6 : 1));
+    }
+    puffs.instanceMatrix.needsUpdate = true;
+    puffAlpha.needsUpdate = true;
     // feathers
     feathers.count = fpool.length;
     for (let i = 0; i < fpool.length; i++) {
@@ -236,6 +394,7 @@ export function buildFx(bag: Bag, opts: { quality: "high" | "mid"; constrained: 
   // pre-create instance colour buffers so the first burst doesn't recompile the programs
   feathers.setColorAt(0, new Color("#ffffff"));
   confetti.setColorAt(0, new Color("#ffffff"));
+  drops.setColorAt(0, new Color("#ffffff"));
 
-  return { objects: [feathers, star, confetti], spawnFeathers, spawnStar, spawnConfetti, update };
+  return { objects: [feathers, star, confetti, drops, puffs, glint], spawnFeathers, spawnStar, spawnConfetti, spawnSpray, spawnDust, setGlint, update };
 }

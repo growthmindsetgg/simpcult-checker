@@ -6,10 +6,14 @@
  *  - numerals: the rotor's number ring and pocket floors, one 4096 × 256 strip. Band A (top) is
  *    the lacquered number ring, band B the pocket floors. u runs around the wheel, segment k
  *    (WHEEL_ORDER[k]) spans u ∈ [k/37, (k+1)/37]; the glyph's top faces the rim, as on a real wheel.
- *  - wood: mahogany with long figured grain and pores, tiling around the bowl.
- *  - felt: plum velvet noise, a small tile.
+ *  - wood: violet-stained veneer with long figured grain and pores, tiling around the bowl.
+ *  - hub: the turning cone and the cap on the turret: the mon animals and Monad's logomark.
+ *  - felt: Monad-purple twill with a quiet all-over of logomarks and hearts, a small tile.
+ *  - inlay: the printed ring on the felt around the wheel, with the animals set into it.
  *  - sign: "roulette" in neon script, for an additive plane whose tube cores sit above bloom.
  */
+import { HEART_PATH, drawMonadGlyph } from "@/lib/brand/marks";
+import { drawMon, type Mon } from "@/casino/character/monArt";
 import { POCKETS, WHEEL_ORDER, colorOf } from "../../config";
 
 export const NUM_W = 4096;
@@ -27,9 +31,12 @@ export async function loadDisplayFont(timeoutMs = 2000): Promise<string> {
   if (displayFamily) return displayFamily;
   const v = getComputedStyle(document.documentElement).getPropertyValue("--font-bodoni").trim();
   const family = v ? `${v}, Didot, Georgia, serif` : "Didot, Georgia, serif";
+  // only the face itself: next/font's stand-in after it is local("Arial"), and where that isn't
+  // installed (most Android phones) it fails the whole load
+  const face = family.split(",")[0];
   try {
     await Promise.race([
-      Promise.all([document.fonts.load(`700 120px ${family}`), document.fonts.load(`italic 600 120px ${family}`)]),
+      Promise.all([document.fonts.load(`700 120px ${face}`), document.fonts.load(`italic 600 120px ${face}`)]),
       new Promise((r) => setTimeout(r, timeoutMs)),
     ]);
   } catch {}
@@ -104,13 +111,13 @@ export function paintNumerals(family: string): HTMLCanvasElement {
   return c;
 }
 
-export function paintWood(seed = 7, w = 1024, h = 512, tone: "mahogany" | "light" = "mahogany"): HTMLCanvasElement {
+export function paintWood(seed = 7, w = 1024, h = 512, tone: "dark" | "light" = "dark"): HTMLCanvasElement {
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
   const g = c.getContext("2d")!;
   const rnd = rng(seed);
-  const base = tone === "mahogany" ? ["#3b1209", "#5a1f0e", "#4a170b"] : ["#7a3a18", "#9a5226", "#86431c"];
+  const base = tone === "dark" ? ["#1f0d4a", "#341a72", "#29135c"] : ["#4a34a6", "#6250c4", "#5440b2"];
   const grad = g.createLinearGradient(0, 0, 0, h);
   grad.addColorStop(0, base[0]);
   grad.addColorStop(0.5, base[1]);
@@ -121,7 +128,7 @@ export function paintWood(seed = 7, w = 1024, h = 512, tone: "mahogany" | "light
   for (let i = 0; i < 26; i++) {
     const y = rnd() * h;
     const bh = 10 + rnd() * 60;
-    g.fillStyle = rnd() > 0.5 ? `rgba(120, 45, 20, ${0.08 + rnd() * 0.12})` : `rgba(20, 5, 2, ${0.1 + rnd() * 0.15})`;
+    g.fillStyle = rnd() > 0.5 ? `rgba(120, 88, 255, ${0.08 + rnd() * 0.12})` : `rgba(8, 2, 28, ${0.1 + rnd() * 0.15})`;
     g.beginPath();
     g.moveTo(0, y);
     for (let x = 0; x <= w; x += 64) g.lineTo(x, y + Math.sin(x * 0.006 + i) * 6 + (rnd() - 0.5) * 3);
@@ -137,7 +144,7 @@ export function paintWood(seed = 7, w = 1024, h = 512, tone: "mahogany" | "light
     const amp = 1 + rnd() * 4;
     const freq = (Math.PI * 2 * (1 + Math.floor(rnd() * 3))) / w;
     const ph = rnd() * Math.PI * 2;
-    g.strokeStyle = rnd() > 0.35 ? `rgba(18, 4, 1, ${0.12 + rnd() * 0.3})` : `rgba(150, 70, 35, ${0.08 + rnd() * 0.16})`;
+    g.strokeStyle = rnd() > 0.35 ? `rgba(8, 2, 30, ${0.12 + rnd() * 0.3})` : `rgba(150, 125, 255, ${0.08 + rnd() * 0.16})`;
     g.lineWidth = 0.6 + rnd() * 1.6;
     g.beginPath();
     for (let x = 0; x <= w; x += 16) {
@@ -148,26 +155,211 @@ export function paintWood(seed = 7, w = 1024, h = 512, tone: "mahogany" | "light
     g.stroke();
   }
   // pores
-  g.fillStyle = "rgba(10, 2, 0, 0.35)";
+  g.fillStyle = "rgba(6, 1, 22, 0.35)";
   for (let i = 0; i < 2600; i++) g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2.5, 0.8);
   return c;
 }
 
-export function paintFelt(size = 256): HTMLCanvasElement {
+const GOLD = "#f0c667";
+
+/** the house heart, `w` wide, centred on (cx, cy) */
+function heart(g: CanvasRenderingContext2D, cx: number, cy: number, w: number, fill: string) {
+  g.save();
+  g.translate(cx - w / 2, cy - w * 0.44);
+  g.scale(w / 16, w / 16);
+  g.fillStyle = fill;
+  g.fill(new Path2D(HEART_PATH));
+  g.restore();
+}
+/** the logomark, `w` across, centred */
+const glyph = (g: CanvasRenderingContext2D, cx: number, cy: number, w: number, color: string) => drawMonadGlyph(g, cx - w / 2, cy - w / 2, w, w, color);
+
+const square = (size: number): [HTMLCanvasElement, CanvasRenderingContext2D] => {
   const c = document.createElement("canvas");
   c.width = c.height = size;
-  const g = c.getContext("2d")!;
-  const img = g.createImageData(size, size);
+  return [c, c.getContext("2d")!];
+};
+
+/** one tile of the cloth: every motif sits inside it or is drawn on both sides of the seam */
+export function paintFelt(size = 512): HTMLCanvasElement {
+  const [c, g] = square(size);
+  g.fillStyle = "#4a2fb0";
+  g.fillRect(0, 0, size, size);
+  // twill: diagonal ribs, light on one side and dark on the other
+  const rib = size / 64;
+  g.lineWidth = rib * 0.6;
+  for (let k = -size; k < size * 2; k += rib * 2) {
+    for (const [off, style] of [
+      [0, "rgba(255, 255, 255, 0.05)"],
+      [rib, "rgba(8, 2, 40, 0.14)"],
+    ] as const) {
+      g.strokeStyle = style;
+      g.beginPath();
+      g.moveTo(k + off, size + 2);
+      g.lineTo(k + off + size + 4, -2);
+      g.stroke();
+    }
+  }
+  // logomarks and hearts on a half-drop repeat, two to a tile each way
+  const step = size / 2;
+  g.globalAlpha = 0.3;
+  for (let r = 0; r <= 4; r++)
+    for (let k = 0; k <= 2; k++) {
+      const x = k * step + (r % 2 ? step / 2 : 0);
+      const y = (r * step) / 2;
+      if (r % 2) heart(g, x, y, step * 0.13, "#ff9ad0");
+      else glyph(g, x, y, step * 0.2, "#a493ff");
+    }
+  g.globalAlpha = 1;
+  // fibres
+  const img = g.getImageData(0, 0, size, size);
   const rnd = rng(11);
-  for (let i = 0; i < size * size; i++) {
-    const v = rnd();
-    const k = 0.82 + v * 0.36;
-    img.data[i * 4] = Math.min(255, 70 * k);
-    img.data[i * 4 + 1] = Math.min(255, 34 * k);
-    img.data[i * 4 + 2] = Math.min(255, 92 * k);
-    img.data[i * 4 + 3] = 255;
+  for (let i = 0; i < img.data.length; i += 4) {
+    const k = 0.86 + rnd() * 0.28;
+    img.data[i] *= k;
+    img.data[i + 1] *= k;
+    img.data[i + 2] *= k;
   }
   g.putImageData(img, 0, 0);
+  return c;
+}
+
+/** an animal (or the logomark) on a lighter disc in a double gold ring, `d` across */
+function medallion(g: CanvasRenderingContext2D, k: Mon | "monad", x: number, y: number, d: number, flip = false) {
+  g.save();
+  const disc = g.createRadialGradient(x, y, 0, x, y, d / 2);
+  const pale = k !== "monad"; // the animals are violet and plum: they need a light ground
+  disc.addColorStop(0, pale ? "#ddd4ff" : "#8f7cff");
+  disc.addColorStop(0.55, pale ? "#b5a4ff" : "#7460f0");
+  disc.addColorStop(1, pale ? "#7e68f2" : "#5a45d6");
+  g.fillStyle = disc;
+  g.beginPath();
+  g.arc(x, y, d / 2, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = GOLD;
+  g.lineWidth = d * 0.045;
+  g.stroke();
+  g.lineWidth = d * 0.014;
+  g.beginPath();
+  g.arc(x, y, d * 0.44, 0, Math.PI * 2);
+  g.stroke();
+  // no picture yet: the logomark stands in
+  if (k === "monad" || !drawMon(g, k, x, y, d * 0.78, flip)) glyph(g, x, y, d * 0.5, "#ffffff");
+  g.restore();
+}
+
+/** the cap's artwork fills the sheet's middle (under the turret's foot, where the cone never shows) */
+export const HUB_CAP = 0.27;
+/**
+ * The turning cone from straight above, edge to edge: three animals and the logomark in the four
+ * gaps between the spokes, heads toward the hub, so the one nearest you is the right way up.
+ */
+export function paintHub(size = 1024): HTMLCanvasElement {
+  const [c, g] = square(size);
+  const R = size / 2;
+  const base = g.createRadialGradient(R, R, R * 0.3, R, R, R);
+  base.addColorStop(0, "#3a22a0");
+  base.addColorStop(0.75, "#2a1580");
+  base.addColorStop(1, "#1a0b58");
+  g.fillStyle = base;
+  g.fillRect(0, 0, size, size);
+  g.translate(R, R);
+  // fine rays, like a turned rosewood marquetry
+  for (let i = 0; i < 48; i++) {
+    g.rotate((Math.PI * 2) / 48);
+    g.fillStyle = i % 2 ? "rgba(150, 130, 255, 0.1)" : "rgba(8, 2, 40, 0.12)";
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.arc(0, 0, R, 0, (Math.PI * 2) / 48);
+    g.fill();
+  }
+  g.strokeStyle = GOLD;
+  for (const [r, w] of [
+    [0.965, 0.012],
+    [0.93, 0.005],
+    [0.37, 0.01],
+  ]) {
+    g.lineWidth = R * w;
+    g.beginPath();
+    g.arc(0, 0, R * r, 0, Math.PI * 2);
+    g.stroke();
+  }
+  // under each spoke, a line of hearts running out
+  (["chog", "molandak", "moyaki", "monad"] as const).forEach((k) => {
+    medallion(g, k, 0, R * 0.655, R * 0.52);
+    g.rotate(Math.PI / 4);
+    heart(g, 0, R * 0.86, R * 0.08, "#ff7cc0");
+    g.rotate(Math.PI / 4);
+  });
+  // the cap
+  const cap = g.createRadialGradient(0, 0, 0, 0, 0, R * HUB_CAP);
+  cap.addColorStop(0, "#7d67ff");
+  cap.addColorStop(1, "#4a34d0");
+  g.fillStyle = cap;
+  g.beginPath();
+  g.arc(0, 0, R * HUB_CAP, 0, Math.PI * 2);
+  g.fill();
+  glyph(g, 0, 0, R * HUB_CAP * 1.16, "#ffffff");
+  return c;
+}
+
+/** the printed ring's sheet: this many metres across, the wheel's axis in the middle */
+export const INLAY_M = 1.8;
+/**
+ * The printing on the felt around the wheel, on a clear sheet: a deeper band between gold lines,
+ * logomarks and hearts running round it, and four medallions where the camera looks. `edge` (the
+ * croupier's side) stops the printing short of the table's rail.
+ */
+export function paintInlay(size: number, edge: { phi: number; c: number } | null): HTMLCanvasElement {
+  const [c, g] = square(size);
+  const m = size / INLAY_M;
+  g.translate(size / 2, size / 2);
+  if (edge) {
+    // the sheet's x is the world's x, its y the world's z
+    g.beginPath();
+    const a = Math.atan2(Math.cos(edge.phi), Math.sin(edge.phi));
+    g.rotate(a);
+    g.rect(-size, -size, size + (edge.c - 0.045) * m, size * 2);
+    g.rotate(-a);
+    g.clip();
+  }
+  const IN = 0.565;
+  const OUT = 0.675;
+  g.beginPath();
+  g.arc(0, 0, OUT * m, 0, Math.PI * 2);
+  g.arc(0, 0, IN * m, 0, Math.PI * 2, true);
+  g.fillStyle = "rgba(24, 10, 88, 0.72)";
+  g.fill();
+  g.strokeStyle = GOLD;
+  for (const [r, w] of [
+    [IN, 0.0045],
+    [OUT, 0.0045],
+    [OUT + 0.012, 0.0016],
+  ]) {
+    g.lineWidth = w * m;
+    g.beginPath();
+    g.arc(0, 0, r * m, 0, Math.PI * 2);
+    g.stroke();
+  }
+  const mid = ((IN + OUT) / 2) * m;
+  const N = 40;
+  for (let i = 0; i < N; i++) {
+    g.save();
+    g.rotate((i / N) * Math.PI * 2);
+    if (i % 2) heart(g, 0, mid, 0.034 * m, "#ff5fae");
+    else glyph(g, 0, mid, 0.042 * m, "#b7a9ff");
+    g.restore();
+  }
+  // by azimuth from the front: always the right way up to the player
+  for (const [k, deg, flip] of [
+    ["chog", -40, false],
+    ["moyaki", 40, true],
+    ["molandak", -92, false],
+    ["monad", 84, false],
+  ] as const) {
+    const phi = (deg * Math.PI) / 180;
+    medallion(g, k, Math.sin(phi) * 0.665 * m, Math.cos(phi) * 0.665 * m, 0.2 * m, flip);
+  }
   return c;
 }
 
@@ -204,14 +396,21 @@ export function paintSign(family: string): HTMLCanvasElement {
   g.shadowBlur = 24;
   g.strokeStyle = "rgba(150, 130, 255, 0.95)";
   g.lineWidth = 6;
-  g.beginPath();
-  g.moveTo(250, 262);
-  g.lineTo(774, 262);
-  g.stroke();
+  // ... broken in the middle by the logomark, bent from the same tube
+  const tube = () => {
+    g.beginPath();
+    g.moveTo(250, 262);
+    g.lineTo(466, 262);
+    g.moveTo(558, 262);
+    g.lineTo(774, 262);
+    g.stroke();
+  };
+  tube();
+  glyph(g, x, 262, 62, "rgba(165, 146, 255, 0.95)");
   g.shadowBlur = 0;
   g.strokeStyle = "rgba(235, 230, 255, 1)";
   g.lineWidth = 2;
-  g.stroke();
+  tube();
   return c;
 }
 

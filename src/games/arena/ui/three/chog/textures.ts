@@ -5,6 +5,7 @@
  */
 import { CanvasTexture, ClampToEdgeWrapping, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping, SRGBColorSpace, type Texture } from "three";
 import { BLUSH, CHOG, EYE, FACE, HEAD, MOUTH } from "./palette";
+import { brandLockupAspect, drawBrandLockup, drawSimpEyes } from "../../../../../lib/brand/marks";
 
 /** small deterministic PRNG (mulberry32), so every paint is the same on every load */
 export function rng(seed: number) {
@@ -39,8 +40,8 @@ function tex(c: HTMLCanvasElement, color: boolean, anisotropy = 4): CanvasTextur
 
 /* ── the face ─────────────────────────────────────────────────────────────────────────────── */
 
-export type Expression = 0 | 1 | 2 | 3; // happy, hurt, ko, grin
-export const EXPR = { happy: 0, hurt: 1, ko: 2, grin: 3 } as const;
+export type Expression = 0 | 1 | 2 | 3 | 4; // happy, hurt, ko, grin, focus (the intent before a blow)
+export const EXPR = { happy: 0, hurt: 1, ko: 2, grin: 3, focus: 4 } as const;
 
 const FN = 512;
 /** canvas position of a point on the head given (phi from straight ahead, theta from the crown) */
@@ -154,22 +155,68 @@ function paintFace(expr: Expression): HTMLCanvasElement {
   for (const s of [-1, 1]) {
     const bx = fx(s * BLUSH.phi);
     const by = fy(BLUSH.theta);
-    const rx = 0.05 * kx(BLUSH.theta);
-    const ry = 0.04 * ky;
+    const rx = 0.058 * kx(BLUSH.theta);
+    const ry = 0.03 * ky;
     g.save();
     g.filter = "blur(1.5px)";
     g.fillStyle = CHOG.blush;
     g.beginPath();
-    g.ellipse(bx, by, rx, ry, s * 0.25, 0, Math.PI * 2);
+    g.ellipse(bx, by, rx, ry, s * 0.12, 0, Math.PI * 2);
     g.fill();
+    // the bag's lower crease, so it reads as a puffy pouch under the eye, not a cheek blush
+    g.strokeStyle = "rgba(120,30,70,0.45)";
+    g.lineWidth = 4;
+    g.beginPath();
+    g.ellipse(bx, by + ry * 0.2, rx * 0.92, ry * 0.85, s * 0.12, 0.15 * Math.PI, 0.85 * Math.PI);
+    g.stroke();
     g.filter = "none";
     g.restore();
-    softEllipse(g, bx - s * rx * 0.25, by - ry * 0.3, rx * 0.5, ry * 0.4, "#f17aac", 0.6);
+    softEllipse(g, bx, by - ry * 0.35, rx * 0.55, ry * 0.35, "#f17aac", 0.6);
   }
 
   const mx = cx;
   const my = fy(MOUTH.theta);
-  if (expr === EXPR.happy) mouthD(g, mx, my - 18, 44, 46);
+  // the muzzle: a soft shade under the nose and two creases out to the mouth corners, so the
+  // lower face reads as a snout with some bone in it rather than a flat round baby face
+  softEllipse(g, mx, my - 46, 86, 30, "rgba(255,252,236,1)", 0.5);
+  g.save();
+  g.filter = "blur(2.5px)";
+  g.strokeStyle = "rgba(150,110,80,0.38)";
+  g.lineWidth = 6;
+  g.lineCap = "round";
+  for (const s of [-1, 1]) {
+    g.beginPath();
+    g.moveTo(mx + s * 22, my - 74);
+    g.quadraticCurveTo(mx + s * 70, my - 52, mx + s * 66, my - 8);
+    g.stroke();
+  }
+  // the chin: a shade under the mouth
+  softEllipse(g, mx, my + 38, 54, 16, "rgba(170,130,95,1)", 0.22);
+  g.filter = "none";
+  g.restore();
+  if (expr === EXPR.focus) {
+    // intent: lips pressed into a hard flat line (the 3D brows carry the glare)
+    g.lineCap = "round";
+    g.strokeStyle = CHOG.mouthLine;
+    g.lineWidth = 9;
+    g.beginPath();
+    g.moveTo(mx - 34, my - 4);
+    g.quadraticCurveTo(mx, my - 12, mx + 34, my - 4);
+    g.stroke();
+  } else if (expr === EXPR.happy) {
+    // the resting face: the community Chog's small, wavering deadpan mouth (unimpressed, a little
+    // weary), the corners turned down
+    g.strokeStyle = CHOG.mouthLine;
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    g.lineWidth = 8;
+    g.beginPath();
+    g.moveTo(mx - 38, my + 4);
+    g.quadraticCurveTo(mx - 26, my - 8, mx - 12, my - 4);
+    g.quadraticCurveTo(mx, my - 1, mx + 12, my - 5);
+    g.quadraticCurveTo(mx + 26, my - 9, mx + 38, my + 4);
+    g.stroke();
+  }
   else if (expr === EXPR.grin) mouthD(g, mx, my - 24, 64, 66);
   else if (expr === EXPR.hurt) {
     // the grimace: clenched teeth
@@ -232,7 +279,7 @@ function paintFace(expr: Expression): HTMLCanvasElement {
 }
 
 export function faceTextures(): CanvasTexture[] {
-  return ([0, 1, 2, 3] as Expression[]).map((e) => {
+  return ([0, 1, 2, 3, 4] as Expression[]).map((e) => {
     const t = tex(paintFace(e), true, 8);
     t.wrapS = t.wrapT = ClampToEdgeWrapping;
     return t;
@@ -288,11 +335,53 @@ export function furNormal(): CanvasTexture {
   return t;
 }
 
+/**
+ * The fighters' cloth in the normals: one small tile of ribbed knit (V-stitches in columns), used
+ * at the jersey's scale and, finer, at the shorts' (one image, two repeats).
+ */
+export function weaveNormals(): { knit: CanvasTexture; satin: CanvasTexture } {
+  const N = 128;
+  const { c, g } = canvas(N, N);
+  const cells = 8;
+  const S = N / cells;
+  // the height of a V-stitch column at (x, y): two strands leaning in to the middle, wrapped every cell
+  const h = (x: number, y: number) => {
+    const u = ((((x % S) + S) % S) / S) * 2 - 1;
+    const v = ((((y + Math.abs(u) * S * 0.55) % S) + S) % S) / S;
+    return Math.sqrt(Math.max(0, 1 - (Math.abs(u) - 0.5) ** 2 * 3.4)) * (0.55 + 0.45 * Math.sin(v * Math.PI));
+  };
+  const img = g.createImageData(N, N);
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const dx = (h(x + 1, y) - h(x - 1, y)) * 1.6;
+      const dy = (h(x, y + 1) - h(x, y - 1)) * 1.6;
+      const l = Math.hypot(dx, dy, 1);
+      const i = (y * N + x) * 4;
+      img.data[i] = ((-dx / l) * 0.5 + 0.5) * 255;
+      img.data[i + 1] = ((dy / l) * 0.5 + 0.5) * 255;
+      img.data[i + 2] = ((1 / l) * 0.5 + 0.5) * 255;
+      img.data[i + 3] = 255;
+    }
+  g.putImageData(img, 0, 0);
+  const knit = tex(c, false, 4);
+  knit.wrapS = knit.wrapT = RepeatWrapping;
+  // a stitch is about 4.5 mm on the jersey, 3 mm on the shorts
+  knit.repeat.set(36, 20);
+  const satin = knit.clone();
+  satin.repeat.set(56, 15);
+  return { knit, satin };
+}
+
 /* ── the ring canvas ──────────────────────────────────────────────────────────────────────── */
 
-export function matTexture(): CanvasTexture {
+/** v0.6: the canvas's "MONAD × SIMPCULT" lockups (matTexture): centres (v down the canvas, 0 the back), height px, widest fraction */
+export const MAT_BRAND = { at: [0.15, 0.85], h: 64, maxW: 0.6 } as const;
+
+/** `size`: the texture's px (laid out in 1024 units, so every size paints the same canvas) */
+export function matTexture(size = 1024): CanvasTexture {
   const N = 1024;
-  const { c, g } = canvas(N, N);
+  const { c, g } = canvas(size, size);
+  g.scale(size / N, size / N);
   const r = rng(3);
   g.fillStyle = "#56406e";
   g.fillRect(0, 0, N, N);
@@ -343,10 +432,20 @@ export function matTexture(): CanvasTexture {
   g.fillStyle = gold;
   g.textAlign = "center";
   g.textBaseline = "middle";
-  g.font = 'italic 700 92px "Bodoni 72", "Didot", "Bodoni MT", Georgia, serif';
-  g.fillText("Simp", N / 2, N / 2 - 30);
-  g.font = '600 38px "Bodoni 72", "Didot", "Bodoni MT", Georgia, serif';
-  g.fillText("A  R  E  N  A", N / 2, N / 2 + 52);
+  g.font = 'italic 700 104px "Bodoni 72", "Didot", "Bodoni MT", Georgia, serif';
+  g.fillText("Simp", N / 2, N / 2 + 42);
+  g.font = '600 40px "Bodoni 72", "Didot", "Bodoni MT", Georgia, serif';
+  g.fillText("A  R  E  N  A", N / 2, N / 2 + 126);
+  // the his & hers eyes logo, over the name
+  g.globalAlpha = 1;
+  drawSimpEyes(g, N / 2 - 135, N / 2 - 200, 270, 180);
+  // v0.6: "MONAD × SIMPCULT" painted on the canvas behind the fighters and in front of them (upright
+  // for the main camera: the canvas's top is the ring's back). MAT_BRAND: centres as a fraction of
+  // the canvas, the height in px (1024 px ≈ 3.1 m, so 64 px ≈ 0.19 m)
+  g.globalAlpha = 0.82;
+  for (const y of MAT_BRAND.at) {
+    drawBrandLockup(g, N / 2, y * N, Math.min(MAT_BRAND.h, (N * MAT_BRAND.maxW) / brandLockupAspect(g)), { color: "#f6eefc" });
+  }
   g.globalAlpha = 1;
   return tex(c, true, 8);
 }

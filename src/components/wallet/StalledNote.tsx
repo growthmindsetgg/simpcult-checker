@@ -7,7 +7,7 @@ export const STALLED_COPY = "Still waiting? If you closed your wallet or this ta
 
 export function WalletWaiting({ className = "" }: { className?: string }) {
   return (
-    <p className={`text-[13px] leading-relaxed text-dim ${className}`} role="status" aria-live="polite">
+    <p className={`text-[14px] leading-relaxed text-dim ${className}`} role="status" aria-live="polite">
       {WAITING_COPY}
     </p>
   );
@@ -32,7 +32,7 @@ export function StalledNote({
   retryLabel?: string;
 }) {
   return (
-    <div role="alert" className="rounded-md border border-warn/40 bg-warn/10 px-3.5 py-3 text-[13px] leading-relaxed text-text">
+    <div role="alert" className="rounded-md border border-warn/40 bg-warn/10 px-3.5 py-3 text-[14px] leading-relaxed text-text">
       {children}
       <div className="mt-3 flex flex-wrap gap-2">
         {onStartOver && (

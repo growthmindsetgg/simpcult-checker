@@ -1,6 +1,8 @@
 "use client";
 
+import { sentence } from "@/lib/sentence";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { PLAY } from "@/lib/server/playrules";
 import Link from "next/link";
 import { createPortal } from "react-dom";
 import { BET_STEPS } from "../config";
@@ -8,7 +10,12 @@ import { CasinoLazy } from "@/casino/CasinoLazy";
 import { setDowngradeHold, useQuality } from "@/casino/quality";
 import { ThreeDToggle } from "@/casino/ThreeDToggle";
 import { useDialog } from "@/components/motion";
+import { RulesGate } from "@/components/RulesGate";
 import { RoundResult } from "../../shared/RoundResult";
+import { BigWin } from "../../shared/BigWin";
+import { liveBus, music } from "./sound";
+import { GuestBadge, GuestOffer, GuestUsed, guestBetNote } from "../../shared/GuestTrial";
+import { NoPointsNote, cantCoverMin } from "../../shared/NoPoints";
 import { DomMachine } from "./DomMachine";
 import { Paytable } from "./Paytable";
 import { Fairness } from "./Fairness";
@@ -46,6 +53,12 @@ export function SlotGame() {
   const { controls, introDone } = useCasino();
   const clock = useCabinetClock();
 
+  // a stage whose GPU context is lost would leave blank reels: fall back to the DOM machine
+  useEffect(() => {
+    const lost = () => setForceDom(true);
+    window.addEventListener("simp:stage-lost", lost);
+    return () => window.removeEventListener("simp:stage-lost", lost);
+  }, []);
   // a stage that never shows up must not lock the machine: fall back to the DOM reels
   useEffect(() => {
     if (!stageExpected || controls) return;
@@ -116,13 +129,14 @@ export function SlotGame() {
 
   return (
     <div className={styles.room} data-mode={stageExpected ? "stage" : "dom"}>
+      <BigWin sound={liveBus} />
       <div className={styles.stage} ref={stageEl}>
         {stageExpected ? <CasinoLazy mode="play" fallback={dom} className={styles.canvas} /> : <div className={styles.domWrap}>{dom}</div>}
       </div>
 
       <Hud game={game} stage={stageExpected} onOpen={setDrawer} on3D={on3D} />
 
-      <Sheet open={drawer === "paytable"} title="The pay card" onClose={() => setDrawer(null)}>
+      <Sheet open={drawer === "paytable"} title="Payouts" onClose={() => setDrawer(null)}>
         <Paytable art={game.art} bet={game.bet} />
       </Sheet>
       <Sheet open={drawer === "fairness"} title="Check every spin" onClose={() => setDrawer(null)}>
@@ -140,7 +154,7 @@ export function SlotGame() {
       </Sheet>
 
       <p className={styles.credits}>
-        {game.credits.length > 0 && <>Art: {game.credits.join(". ")}. </>}
+        {game.credits.length > 0 && <>Art: {sentence(game.credits.join(". "))}. </>}
         Not affiliated with Monad or the Monad Foundation.
       </p>
     </div>
@@ -160,9 +174,19 @@ function Hud({
   onOpen: (d: Drawer) => void;
   on3D: (on: boolean) => void;
 }) {
-  const { status, spinning, bet, canSpin, canAfford, stageReady, controls } = game;
-  const signedOut = status === "signedOut";
+  const { status, spinning, bet, canSpin, canAfford, stageReady, controls, guest } = game;
   const ready = status === "ready";
+  // the guest try (games/shared/guest.ts), for a signed-out visitor or one playing as a guest here:
+  // its card, once every try is used and this page's own spin has had its moment on screen
+  const guestSide = status === "signedOut" || guest.mode;
+  const guestCard =
+    guestSide && guest.session && (guest.phase === "locked" || (guest.phase === "settled" && !guest.showing)) ? (
+      <GuestUsed game="slot" session={guest.session} tone="paper" />
+    ) : null;
+  // no seat: signed out (the offer), or a guest whose tries are used (its card)
+  const signedOut = status === "signedOut" || !!guestCard;
+  // signed in with less than the smallest bet (and no spin out): the reason and the way to the portal, no dead keys
+  const broke = ready && !signedOut && !guest.mode && !spinning && cantCoverMin(game.serverBalance, BET_STEPS[0]);
   const intro = stage && !stageReady;
   // which gate opened the machine: the stage's intro finishing, or the grace timer (a stage that stalled)
   const unlock = !stage ? "dom" : !stageReady ? "locked" : game.introDone ? "intro" : "grace";
@@ -173,12 +197,12 @@ function Hud({
       <div className={styles.voiceSlot} data-stage={stage || undefined}>
         {stage && (
           <p className={styles.hudVoice} role="status" aria-live="polite" data-quiet={!!game.banner || undefined}>
-            {game.say}
+            {sentence(game.say)}
           </p>
         )}
         {game.banner && (
           <div className={styles.banner} key={`banner-${game.banner.key}`} data-testid="slot-banner" data-tier={game.banner.tier}>
-            <span className={styles.bannerTitle}>{game.banner.tier === "mega" ? "mega simp" : "the machine bows"}</span>
+            <span className={styles.bannerTitle}>{game.banner.tier === "mega" ? "Mega win" : "Big win"}</span>
             <span className={styles.bannerAmount}>+{fmt(game.banner.amount)}</span>
           </div>
         )}
@@ -186,40 +210,26 @@ function Hud({
 
       <div className={styles.hudRow} data-seated={!(signedOut || status === "error") || undefined}>
         {/* left: the brass plaque once you're seated; until then the ticket that says why not stands in its place */}
-        {signedOut ? (
-          <Slip
-            stamp="Members only"
-            title="Take a seat, simp."
-            stack
-            action={
-              <>
-                <Link href="/join" className="btn btn-primary">
-                  Sign in
-                </Link>
-                <Link href="/#earn" className="btn btn-ghost btn-on-paper">
-                  How to earn points
-                </Link>
-              </>
-            }
-          >
-            Sign in to play. Spins use SIMP Points you earn by checking in and posting.
-          </Slip>
+        {guestCard ? (
+          guestCard
+        ) : signedOut ? (
+          <GuestOffer game="slot" tone="paper" title="Take a seat" />
         ) : status === "error" ? (
           <Slip
             stamp="Back soon"
-            title="The machine is warming up."
+            title="The Simp Machine isn’t available right now"
             action={
               <button type="button" className="btn btn-ghost btn-on-paper btn-sm" onClick={game.retry}>
                 Try again
               </button>
             }
           >
-            The lights are on, the ledger isn’t answering yet. Give it a minute.
+            We couldn’t load your points. Please try again in a minute.
           </Slip>
         ) : (
           <div className={styles.plaque}>
             <div className={styles.plaqueCell}>
-              <span className={`t-caps ${styles.engraved}`}>Your points</span>
+              <span className={`t-caps ${styles.engraved}`}>{guest.mode ? "Pretend points" : "Your points"}</span>
               <span className={styles.balance} data-testid="slot-balance">
                 {ready ? fmt(game.balance) : "—"}
               </span>
@@ -237,15 +247,15 @@ function Hud({
 
         {/* centre: bet + the one neon button (only once you're seated) */}
         <div className={styles.console}>
-          {signedOut || status === "error" ? null : (
+          {signedOut || status === "error" || broke ? null : (
             <>
-              <div className={styles.bet} role="group" aria-label="points per spin">
+              <div className={styles.bet} role="group" aria-label="Points per spin">
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm btn-icon"
                   onClick={() => game.changeBet(-1)}
                   disabled={spinning || bet === BET_STEPS[0]}
-                  aria-label="fewer points per spin"
+                  aria-label="Fewer points per spin"
                 >
                   <BetGlyph />
                 </button>
@@ -258,7 +268,7 @@ function Hud({
                   className="btn btn-ghost btn-sm btn-icon"
                   onClick={() => game.changeBet(1)}
                   disabled={spinning || bet === BET_STEPS[BET_STEPS.length - 1]}
-                  aria-label="more points per spin"
+                  aria-label="More points per spin"
                 >
                   <BetGlyph plus />
                 </button>
@@ -279,8 +289,10 @@ function Hud({
         </div>
 
         <div className={styles.side}>
+          {/* v0.6: the rules popup, open on its own the first time (components/RulesGate.tsx) */}
+          <RulesGate game="slot" />
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpen("paytable")}>
-            Pay card
+            Payouts
           </button>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpen("fairness")}>
             Fairness
@@ -292,22 +304,26 @@ function Hud({
             className="btn btn-ghost btn-sm btn-icon"
             onClick={game.toggleMute}
             aria-pressed={game.muted}
-            aria-label={game.muted ? "turn sound on" : "mute sound"}
+            aria-label={game.muted ? "Turn sound on" : "Mute sound"}
           >
             <SpeakerIcon muted={game.muted} />
           </button>
+          <MusicKey />
         </div>
       </div>
 
+      {/* a guest's one spin: its result is the reels, the counter and then the locked card (pretend, never "again") */}
       <RoundResult
         unit="spin"
-        net={!spinning && game.lastSpin ? game.lastSpin.totalWin - game.lastSpin.bet : null}
+        net={!guest.mode && !spinning && game.lastSpin ? game.lastSpin.totalWin - game.lastSpin.bet : null}
         balance={game.lastSpin?.balance ?? (ready ? game.serverBalance : null)}
         roundKey={game.lastSpin?.spinId}
         againLabel={`Spin again · ${fmt(bet)}`}
         onAgain={() => void game.spin()}
         againDisabled={!canSpin}
-        idle={signedOut || status === "error" ? "" : undefined}
+        againLink={broke ? { href: "/portal", label: "Earn points on the portal" } : null}
+        idle={signedOut || status === "error" || guest.mode ? "" : undefined}
+        offOnPhone={!broke}
       />
 
       <p className={styles.hint}>
@@ -323,6 +339,14 @@ function Hud({
           </>
         ) : status === "loading" ? (
           "Opening the room…"
+        ) : guest.mode && guest.session && !signedOut ? (
+          // a guest at the machine: the badge, and what pretend points mean, where they spin
+          <span data-guest-note>
+            <GuestBadge session={guest.session} />{" "}
+            {canAfford ? guestBetNote(guest.session) : `That's more than your ${fmt(game.serverBalance)} pretend points: lower the bet.`}
+          </span>
+        ) : broke ? (
+          <NoPointsNote balance={game.serverBalance} minStake={BET_STEPS[0]} />
         ) : ready && !canAfford ? (
           <>
             Not enough points for this spin. Lower it, or earn more in the{" "}
@@ -332,7 +356,10 @@ function Hud({
             .
           </>
         ) : ready ? (
-          <span data-howto>{stage ? "Pull the lever, or press Space." : "Spin when ready. Space works too."}</span>
+          <>
+            <span data-howto>{stage ? "Pull the lever, or press Space. " : "Spin when ready. Space works too. "}</span>
+            <SpinsLeftNote left={game.spinsLeft} />
+          </>
         ) : signedOut || status === "error" ? null : (
           "Spins use SIMP Points only. Every outcome is decided on the server, and you can check it."
         )}
@@ -391,7 +418,7 @@ function Sheet({ open, title, onClose, children }: { open: boolean; title: strin
       <div ref={ref} className={styles.sheet} data-open={open} role="dialog" aria-modal="true" aria-label={title} inert={!open}>
         <div className={styles.sheetHead}>
           <h2 className={styles.sheetTitle}>{title}</h2>
-          <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={onClose} aria-label="close">
+          <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={onClose} aria-label="Close">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
               <path d="M6 6l12 12M18 6L6 18" />
             </svg>
@@ -404,12 +431,27 @@ function Sheet({ open, title, onClose, children }: { open: boolean; title: strin
   );
 }
 
-/** − / + drawn, not typed: the display face's italic minus and plus sit off-centre in a square key */
+/** − / + drawn, not typed: a typed minus and plus sit off-centre in a square key */
 function BetGlyph({ plus = false }: { plus?: boolean }) {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
       <path d={plus ? "M6 12h12M12 6v12" : "M6 12h12"} />
     </svg>
+  );
+}
+
+/** the lounge loop behind the spins, on or off (the speaker key still mutes everything) */
+function MusicKey() {
+  const on = useSyncExternalStore(music.subscribe, music.on, () => true);
+  return (
+    <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={music.toggle} aria-pressed={!on} aria-label={on ? "Turn music off" : "Turn music on"}>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M9 17.5V6l10-2v11.5" />
+        <circle cx="6.5" cy="17.5" r="2.5" />
+        <circle cx="16.5" cy="15.5" r="2.5" />
+        {!on && <path d="M3.5 3.5l17 17" />}
+      </svg>
+    </button>
   );
 }
 
@@ -436,5 +478,21 @@ function SpeakerIcon({ muted }: { muted: boolean }) {
         </>
       )}
     </svg>
+  );
+}
+
+/** the slot's limits: the rule before the first spin, then what's left, then where to play on */
+function SpinsLeftNote({ left }: { left: { hour: number; day: number } | null }) {
+  if (!left) return <span>{`${PLAY.spins.hour} spins an hour, ${PLAY.spins.day} a day.`}</span>;
+  if (Math.min(left.hour, left.day) > 0)
+    return <span>{left.day <= left.hour ? `${left.day} spin${left.day === 1 ? "" : "s"} left today.` : `${left.hour} spin${left.hour === 1 ? "" : "s"} left this hour, ${left.day} today.`}</span>;
+  return (
+    <span>
+      No spins left for now.{" "}
+      <Link href="/games/live" className="tap">
+        Play the live arena
+      </Link>
+      , it has no limit.
+    </span>
   );
 }

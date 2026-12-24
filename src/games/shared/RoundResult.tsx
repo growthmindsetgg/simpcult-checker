@@ -7,6 +7,7 @@
  * win effects stay visible. Before the first round it holds its place with the way back only, so
  * nothing jumps when the first result lands.
  */
+import { sentence } from "@/lib/sentence";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import s from "./RoundResult.module.css";
@@ -33,13 +34,18 @@ export type RoundResultProps = {
   note?: string | null;
   /** pretend points (dev/preview demo) */
   demo?: boolean;
-  /** what the slip says before the first result ("" for nothing, e.g. signed out) */
+  /** what the slip says before the first result ("" for nothing, e.g. signed out: then only the way back shows, with no slip around it) */
   idle?: string;
   /** phones: leave it out (the game's pinned HUD already shows the result and the play key) */
   offOnPhone?: boolean;
+  /**
+   * in place of "play again": a link (a signed-in wallet that can't cover the smallest stake gets
+   * the way to the portal instead of a dead key; games/shared/NoPoints.tsx)
+   */
+  againLink?: { href: string; label: string } | null;
 };
 
-export function RoundResult({ net, balance, unit, roundKey, againLabel, onAgain, againDisabled, primary, focusOnResult, note, demo, idle, offOnPhone }: RoundResultProps) {
+export function RoundResult({ net, balance, unit, roundKey, againLabel, onAgain, againDisabled, primary, focusOnResult, note, demo, idle, offOnPhone, againLink }: RoundResultProps) {
   const againRef = useRef<HTMLButtonElement>(null);
   const slipRef = useRef<HTMLElement>(null);
   const done = net !== null;
@@ -60,31 +66,35 @@ export function RoundResult({ net, balance, unit, roundKey, againLabel, onAgain,
   }, [done, focusOnResult, roundKey]);
 
   return (
-    <section ref={slipRef} className={s.slip} data-tone={tone} data-phone-off={offOnPhone || undefined} aria-label={`last ${unit}`}>
+    <section ref={slipRef} className={s.slip} data-tone={tone} data-phone-off={offOnPhone || undefined} data-bare={(!done && idle === "") || undefined} aria-label={`Last ${unit}`}>
       <div className={s.readout} key={roundKey ?? "idle"} role="status" aria-live="polite" aria-atomic>
         {done ? (
           <>
-            <span className={s.label}>last {unit}</span>
+            <span className={s.label}>Last {unit}</span>
             <strong className={s.net}>
               {net > 0 ? "+" : net < 0 ? "−" : "±"}
               {fmt(net)}
               <small> {demo ? "pretend points" : "points"}</small>
             </strong>
-            <span className={s.balance}>{balance === null ? "balance updating…" : `balance ${fmt(balance)}`}</span>
-            {note ? <span className={s.note}>{note}</span> : null}
+            <span className={s.balance}>{balance === null ? "Balance updating…" : `Balance: ${fmt(balance)}`}</span>
+            {note ? <span className={s.note}>{sentence(note)}</span> : null}
           </>
         ) : (
-          <span className={s.label}>{idle ?? `your result shows here after each ${unit}`}</span>
+          <span className={s.label}>{idle ?? `Your result appears here after each ${unit}.`}</span>
         )}
       </div>
       <div className={s.keys}>
-        {done ? (
+        {done && againLink ? (
+          <Link href={againLink.href} className={`btn ${primary ? "btn-primary" : "btn-ghost"} ${s.key}`}>
+            {againLink.label}
+          </Link>
+        ) : done ? (
           <button ref={againRef} type="button" className={`btn ${primary ? "btn-primary" : "btn-ghost"} ${s.key}`} onClick={onAgain} disabled={againDisabled}>
             {againLabel}
           </button>
         ) : null}
         <Link href="/games" className={`btn btn-ghost ${s.key}`}>
-          <span aria-hidden>←</span> All games
+          All games
         </Link>
       </div>
     </section>

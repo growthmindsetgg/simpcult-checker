@@ -26,6 +26,7 @@ import {
   type Atlas,
 } from "./textures";
 import { C } from "@/casino/scene/palette";
+import { monArtReady } from "@/casino/character/monArt";
 
 export const DENOMS = [1000, 500, 100, 50, 10] as const;
 export type Denom = (typeof DENOMS)[number];
@@ -153,8 +154,10 @@ export function* buildKit(gl: THREE.WebGLRenderer, tier: KitTier, out: { kit: Ki
   const env = buildTableEnv(gl);
   yield;
 
-  // 2. fonts (async; the stage awaits a yielded promise without blocking)
+  // 2. fonts and the mon animals (async; the stage awaits a yielded promise without blocking)
+  const mons = monArtReady();
   yield fontsReady();
+  yield mons.then(() => {});
 
   // 3. felt
   const felt = paintFelt(tier.constrained ? 1536 : 2048);
@@ -207,13 +210,13 @@ export function* buildKit(gl: THREE.WebGLRenderer, tier: KitTier, out: { kit: Ki
         metalnessMap: feltOrm,
         roughness: 1,
         metalness: 1,
-        sheen: 0.7,
+        sheen: 0.4,
         sheenColor: new THREE.Color("#a99bff"),
-        sheenRoughness: 0.55,
+        sheenRoughness: 0.7,
       }),
-      0.55,
+      0.4,
     ),
-    0.6,
+    0.3,
   );
   const leather = capSpecular(
     withEnv(
@@ -230,19 +233,19 @@ export function* buildKit(gl: THREE.WebGLRenderer, tier: KitTier, out: { kit: Ki
   );
   const brass = capSpecular(withEnv(new THREE.MeshStandardMaterial({ color: F0(0.89, 0.7, 0.33), metalness: 1, roughness: 0.16 }), 1.0));
   const brassSoft = capSpecular(withEnv(new THREE.MeshStandardMaterial({ color: F0(0.78, 0.6, 0.28), metalness: 1, roughness: 0.32 }), 0.9));
-  const woodMat = capSpecular(withEnv(new THREE.MeshPhysicalMaterial({ map: wood, roughness: 0.55, clearcoat: 1, clearcoatRoughness: 0.05 }), 0.85));
-  const lacquer = capSpecular(withEnv(new THREE.MeshPhysicalMaterial({ color: "#3d0b26", roughness: 0.4, clearcoat: 1, clearcoatRoughness: 0.05 }), 0.75));
-  const card = capSpecular(
-    withEnv(new THREE.MeshPhysicalMaterial({ map: atlasTex, roughness: 0.5, clearcoat: 0.35, clearcoatRoughness: 0.3 }), 0.35),
-    0.45,
-  );
+  const woodMat = capSpecular(withEnv(new THREE.MeshPhysicalMaterial({ map: wood, roughness: 0.55, clearcoat: 0.7, clearcoatRoughness: 0.22 }), 0.6), 0.45);
+  const lacquer = capSpecular(withEnv(new THREE.MeshPhysicalMaterial({ color: "#3d0b26", roughness: 0.4, clearcoat: 0.7, clearcoatRoughness: 0.22 }), 0.55), 0.45);
+  // matte stock. Under the lamp plain cream paper alone came out brighter than the bloom threshold, so
+  // every face glowed and washed its own print out: the tint keeps lit paper near 0.75, and there is
+  // no coat to catch the lamp
+  const card = capSpecular(withEnv(new THREE.MeshPhysicalMaterial({ map: atlasTex, color: "#ced0da", roughness: 0.95 }), 0.12), 0.04);
   const chip = {} as Record<Denom, THREE.Material[]>;
   const roll = {} as Record<Denom, THREE.MeshPhysicalMaterial>;
   for (const d of DENOMS) {
-    const side = capSpecular(withEnv(new THREE.MeshPhysicalMaterial({ map: chipSide[d], roughness: 0.55, clearcoat: 0.25, clearcoatRoughness: 0.4 }), 0.5), 0.5);
-    const top = capSpecular(withEnv(new THREE.MeshPhysicalMaterial({ map: chipTop[d], roughness: 0.55, clearcoat: 0.25, clearcoatRoughness: 0.4 }), 0.5), 0.5);
+    const side = capSpecular(withEnv(new THREE.MeshPhysicalMaterial({ map: chipSide[d], roughness: 0.6, clearcoat: 0.2, clearcoatRoughness: 0.45 }), 0.4), 0.3);
+    const top = capSpecular(withEnv(new THREE.MeshPhysicalMaterial({ map: chipTop[d], roughness: 0.6, clearcoat: 0.2, clearcoatRoughness: 0.45 }), 0.4), 0.3);
     chip[d] = [side, top, top];
-    roll[d] = capSpecular(withEnv(new THREE.MeshPhysicalMaterial({ map: rollSide[d], roughness: 0.55, clearcoat: 0.25, clearcoatRoughness: 0.4 }), 0.5), 0.5);
+    roll[d] = capSpecular(withEnv(new THREE.MeshPhysicalMaterial({ map: rollSide[d], roughness: 0.6, clearcoat: 0.2, clearcoatRoughness: 0.45 }), 0.4), 0.3);
   }
   const blobMat = new THREE.MeshBasicMaterial({ map: blob, transparent: true, depthWrite: false, toneMapped: true });
   // the neon's white core lands ~2.5x over the bloom threshold (1.1), its painted spill under it

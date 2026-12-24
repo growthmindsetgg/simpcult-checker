@@ -16,7 +16,7 @@ src/app/            pages + API routes (app router)
 src/components/     nav, footer, wallet modal, dao cards, Toast, GlobalRipple
 src/lib/            config, wagmi, dao hooks, session hooks
 src/lib/server/     chain client, kv store, sessions, telegram bot (server only)
-contracts/          Foundry project — SimpDAO.sol + tests + deploy script
+contracts/          Foundry project: SimpDAO, the treasury's agent and launcher, staking + tests
 ```
 
 ## the gateway (`/join`)
@@ -65,7 +65,7 @@ Public (safe, build-time baked):
 - `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_SITE_DOMAIN`
 - `NEXT_PUBLIC_MONAD_RPC`
 - `NEXT_PUBLIC_NFT_ADDRESS` (ERC-721, Monad Simp Cult)
-- `NEXT_PUBLIC_DAO_ADDRESS` (after `forge script` deploy)
+- `NEXT_PUBLIC_DAO_ADDRESS` (optional: the site finds the DAO through the NFT contract's owner; this overrides it)
 - `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` (optional — enables QR / mobile)
 - `NEXT_PUBLIC_TELEGRAM_BOT` (bot username without `@`)
 
@@ -73,10 +73,13 @@ Server-only (secrets):
 
 - `SESSION_SECRET` — `openssl rand -hex 32` (≥32 chars; required in prod)
 - `MONAD_RPC` — private RPC for server reads (optional)
-- `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` — **required in prod**;
+- `POINTS_DB_URL` + `POINTS_DB_TOKEN`: our own database on Cloudflare (`cloudflare/points-db`), used first when set;
+- `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` — **required in prod** without it;
   storage for the self-tx challenges and telegram link codes
 - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_GROUP_ID`, `TELEGRAM_WEBHOOK_SECRET`
 - `CRON_SECRET` — matches `vercel.json`'s daily cron auth
+- `POINTS_ADMINS`: admin wallets, comma separated. `ADMIN_PASSWORD` (optional): opens `/portal/admin` without a
+  wallet for 12 hours; use a long one. Changing it signs everyone out, deleting it turns it off
 
 ## 2b. run on Monad testnet (chain 10143)
 
@@ -86,8 +89,8 @@ explorer `testnet.monadexplorer.com`). Unset, it stays on mainnet (143).
 
 A testnet deploy needs:
 
-- its own Upstash database: never point it at production's, or testnet
-  rounds would move real points
+- its own points database (`POINTS_DB_URL` or Upstash): never point it at
+  production's, or testnet rounds would move real points
 - `NEXT_PUBLIC_NFT_ADDRESS` set to a testnet copy of the collection (there
   is no default on testnet)
 - `MONAD_RPC` either unset or set to a testnet RPC
@@ -97,23 +100,30 @@ because previews share production's points database.
 
 Still mainnet-only for now: staking addresses (`src/lib/staking/config.ts`),
 the Monad card and "50+ Monad txs" eligibility checks (`src/lib/points/`),
-and `contracts/foundry.toml`.
+`contracts/foundry.toml`, and the treasury's token list. The treasury setup and
+the DAO have not been tried on testnet.
 
-## 3. deploy the DAO contract (Monad mainnet, chain 143)
+## 3. create the treasury and the DAO (Monad mainnet, chain 143)
+
+Nothing is deployed from the command line. The owner of the NFT contract opens
+`/treasury/setup`, connects that wallet and follows the steps. One transaction
+creates the treasury (an official Safe), the agent that makes the main wallet's
+signature necessary, the DAO and the NFT mover. No private key is ever pasted
+anywhere. How it works, who can do what, and what was tested:
+[`docs/v0.8/treasury-and-dao.md`](docs/v0.8/treasury-and-dao.md) and
+[`docs/v0.8/audit.md`](docs/v0.8/audit.md).
+
+After changing a contract, test it and write the new code into the site:
 
 ```bash
 cd contracts
 forge install foundry-rs/forge-std OpenZeppelin/openzeppelin-contracts --no-git
-forge test                     # 12 tests
-
-NFT=0xd8830709f8527033e03f44217ad093624997e60f \
-OWNER=<your wallet or multisig> QUORUM=20 PERIOD=259200 COOLDOWN=86400 \
-forge script script/Deploy.s.sol --rpc-url https://rpc.monad.xyz --broadcast --private-key $PK
+forge test --no-match-path "test/fork/*"
+cd .. && node contracts/export-site.mjs    # after `forge build --root contracts`
 ```
 
-Paste the printed address into `NEXT_PUBLIC_DAO_ADDRESS` and verify the source
-on monadvision/monadscan. 1 NFT = 1 vote, cast **per tokenId**; a token can't
-vote twice on the same proposal even if sold mid-vote.
+Never change the exported launcher (`src/lib/treasury/launcher-code.ts`) once a
+treasury is live: the site recognises the treasury by that exact code.
 
 ## 4. deploy the site on Vercel
 
@@ -158,7 +168,7 @@ vote twice on the same proposal even if sold mid-vote.
 
 ## 7. content you maintain
 
-- `data/archive-proposals.json` — pre-DAO votes shown under DAO → archive.
+- `data/archive-proposals.json`: the 12 Telegram votes from before the DAO, newest first, shown under DAO → Voting history.
 - `src/lib/config.ts` — links, team credits, addresses (env overrides).
 - `public/media/` — `Homepage.mp4` (home background), `story-image.jpg`.
 

@@ -12,7 +12,9 @@ import type { Address } from "viem";
  *   1,000,000,000 points, fixed. Three pools:
  *     active    69%  — Simp Cult holders, earned through activities
  *     holding   21%  — Simp Cult holders, one season-end drop by NFT-days
- *     community 10%  — 9% Monad card holders + 1% active Monad users
+ *     community 10%  — 9% Monad card holders + 1% active Monad users (and,
+ *                      since 2026-12-20, holders of a listed NFT / memecoin
+ *                      other than Simp Cult: src/lib/eligible.ts)
  *   Seasons are 6 weeks. Each pool releases half of its allocation in S1,
  *   then halves every season forever: S1 = 500M, S2 = 250M, S3 = 125M …
  *   The sum converges to the cap and never exceeds it.
@@ -37,7 +39,9 @@ export const COMMUNITY: PoolId = "monad";
  * split into its two sub-pools so each gets its own caps and season-end
  * share. Bucket ids are also Redis key segments.
  *   card — Monad card holders (90% of the community pool = 9% overall)
- *   amu  — active Monad users (10% of it = 1% overall)
+ *   amu  — active Monad users (10% of it = 1% overall), shared since
+ *          2026-12-20 with "partner" wallets (a listed NFT / memecoin other
+ *          than Simp Cult; eligibility.ts). No budget or split change.
  */
 export type BucketId = "active" | "holding" | "card" | "amu";
 export const BUCKETS: BucketId[] = ["active", "holding", "card", "amu"];
@@ -91,10 +95,23 @@ export const POINTS_CONFIG = {
     minReward: 1,
     checkin: {
       base: 1_000,
+      /**
+       * Simp Cult holders: every daily check-in counts this many times, applied on the check-in
+       * itself, no post needed (owner, 2026-12-22). A simp day is the same 2×, not another one: the
+       * larger of the two applies. Streak and Telegram bonuses multiply with it as before. Weight
+       * only, so it stays inside the holders' pool, its daily pot and the per-wallet cap.
+       */
+      holderMultiplier: 2,
       /** +10% per consecutive day … */
       streakBonusPerDay: 0.1,
       /** … capped at +100% (a 2× check-in from day 11) */
       maxStreakBonus: 1.0,
+      /**
+       * UTC days the site itself was down (its database refused every request, so nobody could
+       * check in): a streak passes over them unbroken. They add no day and pay nothing.
+       *   2026-12-22: the database's monthly command limit, from about 00:12 UTC.
+       */
+      closedDays: ["2026-12-22"] as readonly string[],
     },
     /** X post about Simp Cult (holders → active pool) */
     xPost: { reward: 5_000, dailyCap: 3, maxAgeDays: 7 },
@@ -130,13 +147,46 @@ export const POINTS_CONFIG = {
   telegramShowCooldownHours: 24,
 
   /**
+   * Simp day, the daily 2× (owner, 2026-12-20). The first verified X post that
+   * says "simp" on a UTC day switches it on for that wallet: a holder's X post
+   * about Simp Cult (which must say simp) or a community simp post, checked
+   * and paid on the spot (`triggers`). From then until 00:00 UTC everything
+   * the wallet earns from ACTIVITIES (check-ins, X posts, alpha) counts
+   * `multiplier`×, the post that switched it on included (the day flag is set
+   * just before that post is paid). Resets at 00:00 UTC; every wallet can earn
+   * without it, just at 1×.
+   * Applied in payActivity to activity weight, the same place as the Telegram
+   * factor and multiplied with it (3× Telegram on a simp day = 6×), so the
+   * instant slice, day shares and season-end shares all follow, inside the
+   * same pool budgets and the 5% wallet cap. Never applied to game stakes or
+   * payouts or the weekly game board (doubling winnings would make backing
+   * both sides a sure profit), the welcome bonus, admin grants or the holding
+   * drop: none of them go through payActivity.
+   *   samePostDay: the post itself must be from that UTC day (its status id
+   *     says when), so last week's posts can't be saved up to switch later
+   *     days on; an older post inside the age window still pays, at 1×.
+   * Never switched on by an admin-approved legacy slip or the claim post.
+   * Store: one key per wallet per day (K.simpDay, ~50 h TTL).
+   */
+  simpDaily: {
+    enabled: true,
+    multiplier: 2,
+    triggers: ["x_post", "simp_post"] as readonly string[],
+    samePostDay: true,
+  },
+
+  /**
    * Weekly game leaderboard (2026-12-15): weeks run Monday 00:00 UTC to the
    * next Monday. At the close the top 5 by net game profit get these bonus
    * points, paid automatically, once per week (refId gweek:<week>:<address>),
    * from the active pool's instant budget, so it stays inside the season
-   * budget. To place: net profit > 0, at least `minRounds` bets that week,
-   * an eligible wallet (holder, card or active Monad user), not forfeited.
-   * Ties: more rounds first, then the lower address.
+   * budget. To place: net profit > 0, at least `minRounds` rounds played that
+   * week, an eligible wallet (holder, card, active Monad user or community
+   * holder of a listed NFT / memecoin), not forfeited.
+   * Ties: more rounds first, then the lower address. A round played: a solo
+   * game's bet; a live arena round (locking from LIVE.roundsCountAt) once it
+   * settles with one of the wallet's stakes run to the result, so a round
+   * whose stakes were all cancelled, voided or refunded doesn't count.
    */
   gameWeek: {
     prizes: [100_000, 50_000, 25_000, 10_000, 10_000],
@@ -164,12 +214,16 @@ export const POINTS_CONFIG = {
     snapshots: 5,
   },
 
-  /** one-time welcome bonus, flat (never season-scaled, never 3x) */
+  /** one-time welcome bonus, flat (never season-scaled, never 3x, never simp-day 2x) */
   welcome: {
     holder: 1_000,
     /** how long the wallet must have held a Simp Cult NFT */
     holdMinutes: 69,
-    /** Monad card holders and active Monad users */
+    /**
+     * Monad card holders and active Monad users. Never partner wallets (a listed
+     * NFT / memecoin other than Simp Cult): one token can be passed from fresh
+     * wallet to fresh wallet, and each would collect it (welcome.ts).
+     */
     community: 100,
     /** welcome payouts may use at most this share of a sub-pool's season instant budget; the rest wait for next season */
     maxShareOfInstant: 0.2,
@@ -187,12 +241,18 @@ export const POINTS_CONFIG = {
    *          the reward table). Expected units = yesterday's units in this
    *          season (day 1: `priorUnits`), never below `minUnits`, both
    *          quoted at season-1 value and halved each season.
-   *   Once instant payouts reach instantFraction of the allowance, actions
-   *   pay 1 point instantly; their weight still counts for the close.
+   *   Once instant payouts reach instantFraction of the allowance, actions pay
+   *   `slowShare` of that for the rest of the day; their full weight still
+   *   counts for the close.
    */
   pace: {
     instantFraction: 0.25,
-    /** no wallet's day total (instant + day share) may exceed this share of the day's allowance; the excess rolls forward */
+    /** past instantFraction of the day's allowance, an action pays this share of its usual instant amount (it was a flat 1 point until 2026-12-23) */
+    slowShare: 0.25,
+    /**
+     * the day share tops no wallet up past this share of the day's allowance (instant payouts included); the excess
+     * rolls forward. Instant payouts themselves are never cut by it (2026-12-23: they were, down to 1 point an action)
+     */
     walletCapShare: 0.05,
     priorUnits: { active: 5_000_000, card: 700_000, amu: 700_000 } as Record<string, number>,
     minUnits: { active: 60_000, card: 35_000, amu: 35_000 } as Record<string, number>,
@@ -335,6 +395,18 @@ export function utcDay(ts: number = Date.now()): string {
 
 export function previousUtcDay(day: string): string {
   return utcDay(Date.parse(`${day}T00:00:00Z`) - DAY_MS);
+}
+
+/** the last day a check-in was possible before `day`: yesterday, or earlier past days the site was down */
+export function previousCheckinDay(day: string, closed: readonly string[] = POINTS_CONFIG.rewards.checkin.closedDays): string {
+  let d = previousUtcDay(day);
+  while (closed.includes(d)) d = previousUtcDay(d);
+  return d;
+}
+
+/** does a streak last kept on `last` still stand on `day`? (a day the site was down never breaks it) */
+export function streakStands(last: string, day: string, closed?: readonly string[]): boolean {
+  return last < day && last >= previousCheckinDay(day, closed);
 }
 
 /** next UTC midnight after `ts` */

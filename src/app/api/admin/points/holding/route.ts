@@ -1,4 +1,6 @@
 import { lastHoldingRun, runHoldingAccrual } from "@/lib/points/holding";
+import { mirror } from "@/lib/points/mirror";
+import { saveUsageConfig } from "@/lib/server/usage";
 import { assertSameOrigin, handle, isCron, ok, requireAdmin } from "@/lib/points/http";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +18,13 @@ export const GET = handle(async (req: Request) => {
     await requireAdmin();
     return ok({ last: await lastHoldingRun() });
   }
-  return ok(await runHoldingAccrual());
+  const run = await runHoldingAccrual();
+  // then the day's backup copy; a failed copy never fails the count
+  const copy = await mirror().catch((e) => ({ ok: false, why: (e as Error).message.slice(0, 160) }));
+  // the Usage tab shows when the last copy was made, or why it wasn't
+  await saveUsageConfig({ copy: { at: Date.now(), ok: copy.ok, ...(copy.why ? { why: copy.why } : {}) } }).catch(() => {});
+  if (!copy.ok) console.error("[mirror] no copy today:", copy.why);
+  return ok({ ...run, copy });
 });
 
 export const POST = handle(async (req: Request) => {

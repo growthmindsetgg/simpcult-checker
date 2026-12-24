@@ -24,6 +24,11 @@
  *     lb, so a spin landing mid-run can't be lost or counted twice (the deployed
  *     code moves bal and gnet together from then on). Setting absolute values
  *     makes reruns harmless.
+ *   - The weekly board's rounds use the board's own rule (src/lib/points/rounds.ts):
+ *     a solo game's bet is a round; a live arena round counts once, and only if
+ *     one of its stakes wasn't cancelled, voided or refunded. Each live round it
+ *     counts is also marked counted (the ref the live core counts it under at
+ *     settlement), so settling it later doesn't count it twice.
  *
  * Needs UPSTASH_REDIS_REST_URL / _TOKEN in the environment (e.g. via
  * `vercel env run -e production -- node …`). Never prints them.
@@ -60,6 +65,7 @@ const jiti = createJiti(path.join(ROOT, "scripts", "points-backfill-game-boards.
 const config = await jiti.import(path.join(SRC, "lib/points/config.ts"));
 const { K } = await jiti.import(path.join(SRC, "lib/points/keys.ts"));
 const { P } = await jiti.import(path.join(SRC, "lib/points/store.ts"));
+const { roundsPlayed, liveRoundsPlayed } = await jiti.import(path.join(SRC, "lib/points/rounds.ts"));
 const { Redis } = require("@upstash/redis");
 const r = new Redis({ url: URL_ENV, token: TOKEN_ENV });
 
@@ -131,16 +137,16 @@ for (const a of wallets) {
   // weekly board: game entries since Monday, if the kept ledger reaches back that far
   const weekCovered = complete || (entries.length > 0 && Number(entries[entries.length - 1].ts) < weekStart);
   let weekNet = 0;
-  let weekRounds = 0;
   for (const e of entries) {
     if (Number(e.ts) < weekStart || !String(e.reason).startsWith("game:")) continue;
     weekNet += e.amount;
-    if (e.amount < 0 && String(e.reason).endsWith(":bet")) weekRounds++;
   }
+  const weekRounds = roundsPlayed(entries, weekStart);
+  const weekLive = liveRoundsPlayed(entries, weekStart);
   const adjust = complete ? identity - fromLedger : 0;
   const value = identity - adjust;
   if (complete && adjust !== 0) mismatches++;
-  rows.push({ a, bal, lb, identity, fromLedger, complete, adjust, otherHouse, olderSeasons, value, weekCovered, weekNet, weekRounds });
+  rows.push({ a, bal, lb, identity, fromLedger, complete, adjust, otherHouse, olderSeasons, value, weekCovered, weekNet, weekRounds, weekLive });
 }
 
 const played = rows.filter((x) => x.value !== 0);
@@ -184,6 +190,8 @@ for (const x of weekRows) {
   try {
     await r.zadd(K.gameWeek(week), { score: x.weekNet, member: x.a });
     await r.zadd(K.gameWeekRounds(week), { score: x.weekRounds, member: x.a });
+    // the live rounds counted here: marked as the live core's settlement count marks them (ledger.countGameRound)
+    for (const id of x.weekLive) await r.set(K.ref("n", x.a, id), "1", { nx: true, ex: 60 * 60 * 24 * 30 });
     wk++;
   } catch (e) {
     console.error(`  week board failed for ${short(x.a)}: ${redact(e).split("\n")[0]}`);

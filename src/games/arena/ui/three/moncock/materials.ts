@@ -8,7 +8,7 @@
  *  - optionally a fresnel rim (the gold "you backed this one" edge) and a flat flash (the
  *    white pop on a hit), both uniforms shared by every material of one fighter.
  */
-import { Color, LinearSRGBColorSpace, MeshPhysicalMaterial, MeshStandardMaterial } from "three";
+import { Color, LinearSRGBColorSpace, SRGBColorSpace, MeshPhysicalMaterial, MeshStandardMaterial } from "three";
 
 export type FighterFx = { uRim: { value: Color }; uFlash: { value: number } };
 export const fighterFx = (): FighterFx => ({ uRim: { value: new Color(0, 0, 0) }, uFlash: { value: 0 } });
@@ -57,4 +57,13 @@ export function neonColor(hex: string, power: number) {
 /** shift a colour toward another in linear space */
 export function mix(a: string | Color, b: string | Color, t: number) {
   return new Color(a).lerp(new Color(b), t);
+}
+
+const HSL = { h: 0, s: 0, l: 0 };
+/** shift a colour in HSL (a look's plumage shift): hue in degrees, a lightness delta, a saturation multiplier */
+export function shiftHsl(c: Color, { hue, light, sat }: { hue: number; light: number; sat: number }) {
+  // in sRGB, so a lightness step looks the same on a dark bird as on a light one
+  c.getHSL(HSL, SRGBColorSpace);
+  c.setHSL((HSL.h + hue / 360 + 1) % 1, Math.min(1, HSL.s * sat), Math.min(0.85, Math.max(0.1, HSL.l + light)), SRGBColorSpace);
+  return c;
 }

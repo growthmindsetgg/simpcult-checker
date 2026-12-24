@@ -4,7 +4,13 @@
  * a pink neon ring at the pit's foot, a wine velvet curtain all round with a violet neon line,
  * brass sconces, and one hanging brass lamp throwing a soft cone of light into the pit.
  *
- * Instanced wherever things repeat (straw, studs, posts, finials, sconce bulbs).
+ * v0.6, the ring reads MONAD x SIMPCULT (BRANDING below): padded vinyl sleeves on the top rail of
+ * every side (the ropes), printed both ways so they read from in and out of the pit; a banner along
+ * each wall panel's inner face (the apron: the far side is behind the fighters in every main shot)
+ * and the outer face of the camera-side panels; and padded covers on the corner posts, alternating
+ * the Monad mark and the Simp heart. Three draw calls, two shared textures.
+ *
+ * Instanced wherever things repeat (straw, studs, posts, finials, sconce bulbs, sleeves).
  */
 import {
   AdditiveBlending,
@@ -29,9 +35,12 @@ import {
   BoxGeometry,
   CircleGeometry,
   BufferAttribute,
+  LatheGeometry,
+  BufferGeometry,
   type Texture,
 } from "three";
-import { brass, neonColor } from "./materials";
+import { Crowd, arcSeats } from "../crowd/crowd";
+import { brass, neonColor, shine } from "./materials";
 import { Bag, merge, place, rng } from "./util";
 
 export const PIT_R = 2.25; // corner radius of the octagon
@@ -41,7 +50,142 @@ const SIDES = 8;
 /** rotate the octagon so a flat side faces the camera */
 const ROT = Math.PI / SIDES;
 
-export type PitTextures = { sandMap: Texture; sandBump: Texture; tuft: Texture; carpet: Texture };
+/**
+ * The crowd stands: a packed standing room right up against the rail on the far side and the
+ * flanks (the camera's side stays open), the back rows on stepped wooden risers. Angles as
+ * atan2(x, z).
+ */
+export const TERRACE = { rows: 6, r0: 2.62, dr: 0.46, rise: 0.26, flat: 2, from: Math.PI * 0.55, to: Math.PI * 1.45, scale: 1.12 } as const;
+
+export type PitTextures = { sandMap: Texture; sandBump: Texture; tuft: Texture; carpet: Texture; /** MONAD x SIMPCULT, upright over turned (textures.ts lockupTexture) */ lockup: Texture; /** the corner pads' two marks (textures.ts padTexture) */ pads: Texture };
+
+/**
+ * The ring's branding (v0.6), in metres:
+ *  - sleeve: on the top rail, centred on each side (sides are ~1.79 between corners): its length,
+ *    its padded radius, and the radius it tapers to at each end (the brass tube is 0.026)
+ *  - banner: on each wall panel (0.4 high, ~1.72 wide), centred at `y`: its size (8:1, the lockup
+ *    row's aspect) and how far it stands off the velvet; the studs move out to flank it
+ *  - pad: round each corner post between the cap rail (0.415) and the top rail (0.66)
+ */
+export const BRANDING = {
+  sleeve: { len: 1.2, r: 0.04, rEnd: 0.029, taper: 0.03 },
+  banner: { w: 1.36, h: 0.17, y: 0.2, off: 0.004 },
+  pad: { r: 0.062, y0: 0.455, y1: 0.625 },
+} as const;
+
+/**
+ * A padded rail sleeve along local x (centred), local y up, local z out of the pit. u runs along
+ * the straight part (0 → 1, the tapered ends hold the edge), v = 1 − ψ / 2π round the tube from
+ * the top (ψ = 0 up, π/2 out of the pit, 3π/2 into it): the texture's upright top half faces out,
+ * its turned bottom half faces in.
+ */
+function sleeveGeometry(): BufferGeometry {
+  const { len, r, rEnd, taper } = BRANDING.sleeve;
+  const M = 40;
+  const along: [number, number, number][] = [
+    [-len / 2, rEnd, 0],
+    [-len / 2 + taper * 0.5, (r + rEnd) / 2 + 0.004, 0],
+    [-len / 2 + taper, r, 0],
+    [len / 2 - taper, r, 1],
+    [len / 2 - taper * 0.5, (r + rEnd) / 2 + 0.004, 1],
+    [len / 2, rEnd, 1],
+  ];
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  along.forEach(([x, rr, u]) => {
+    for (let j = 0; j <= M; j++) {
+      const psi = (j / M) * Math.PI * 2;
+      pos.push(x, rr * Math.cos(psi), rr * Math.sin(psi));
+      uv.push(u, 1 - j / M);
+    }
+  });
+  for (let i = 0; i < along.length - 1; i++)
+    for (let j = 0; j < M; j++) {
+      const a = i * (M + 1) + j;
+      const b = a + M + 1;
+      idx.push(a, a + 1, b, b, a + 1, b + 1);
+    }
+  const g = new BufferGeometry();
+  g.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute("uv", new BufferAttribute(new Float32Array(uv), 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * The wall banners, one merged mesh: on every panel's inner face (facing the pit, read from inside)
+ * and on the outer face of the camera-side panels (read from the camera). The lockup's top half.
+ */
+function bannerGeometry(apothem: number, thick: number): BufferGeometry {
+  const { w, h, y, off } = BRANDING.banner;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const nrm: number[] = [];
+  const idx: number[] = [];
+  const quad = (a: number, d: number, facing: 1 | -1) => {
+    // the panel's frame: along (cos a, −sin a), out (sin a, cos a); `d` the distance from the centre
+    const ax = Math.cos(a);
+    const az = -Math.sin(a);
+    const ox = Math.sin(a);
+    const oz = Math.cos(a);
+    const base = pos.length / 3;
+    // read left → right from the side it faces: along +x seen from outside, along −x from inside
+    for (const [k, v] of [
+      [-1, 0],
+      [1, 0],
+      [-1, 1],
+      [1, 1],
+    ] as const) {
+      const t = (k * facing * w) / 2;
+      pos.push(ox * d + ax * t, y + (v - 0.5) * h, oz * d + az * t);
+      uv.push((k + 1) / 2, 0.5 + 0.5 * v);
+      nrm.push(ox * facing, 0, oz * facing);
+    }
+    idx.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
+  };
+  for (let i = 0; i < SIDES; i++) {
+    const a = (i / SIDES) * Math.PI * 2;
+    quad(a, apothem - off, -1);
+    // the camera's side (+z): the outer faces it sees over the near rail
+    if (Math.cos(a) > 0.5) quad(a, apothem + thick + off, 1);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute("normal", new BufferAttribute(new Float32Array(nrm), 3));
+  g.setAttribute("uv", new BufferAttribute(new Float32Array(uv), 2));
+  g.setIndex(idx);
+  return g;
+}
+
+/**
+ * The corner pads, one merged mesh: a padded cylinder round each post, its mark (u = 0.5 of
+ * its cell) turned to face the pit; even corners carry the Monad mark (cell 0), odd the heart.
+ */
+function padGeometry(cornerR: number): BufferGeometry {
+  const { r, y0, y1 } = BRANDING.pad;
+  const parts: BufferGeometry[] = [];
+  for (let i = 0; i < SIDES; i++) {
+    const R = 28;
+    const g = new CylinderGeometry(r, r, y1 - y0, R, 1, false, -Math.PI, Math.PI * 2);
+    const cell = i % 2;
+    // the wall takes its cell; the caps (closing the pad round the post) take the plain ground
+    const uvA = g.attributes.uv as BufferAttribute;
+    const wall = (R + 1) * 2;
+    for (let k = 0; k < uvA.count; k++) {
+      if (k < wall) uvA.setX(k, (cell + uvA.getX(k)) / 2);
+      else uvA.setXY(k, (cell + 0.25) / 2, 0.5);
+    }
+    const c = corner(i, cornerR);
+    // local +z (u = 0.5) toward the pit's centre
+    g.rotateY(Math.atan2(c.x, c.z) + Math.PI);
+    g.translate(c.x, (y0 + y1) / 2, c.z);
+    parts.push(g);
+  }
+  const g = merge(parts);
+  return g;
+}
 
 const corner = (i: number, r: number) => {
   const a = ROT + (i / SIDES) * Math.PI * 2;
@@ -128,16 +272,13 @@ export function buildPit(tx: PitTextures, bag: Bag, opts: { quality: "high" | "m
     const az = Math.cos(a);
     const T = 0.16;
     panels.push(place(new BoxGeometry(side + 0.02, WALL_H, T, 1, 1, 1), [ax * (apothem + T / 2), WALL_H / 2, az * (apothem + T / 2)], [0, a, 0]));
-    // studs on the tuft buttons (3 across, lattice centres and corners on the inner face)
-    for (let k = 0; k < 3; k++) {
-      for (const [fx, fy] of [
-        [(k + 0.5) / 3, 0.5],
-      ]) {
-        const lx = (fx - 0.5) * side;
-        const ly = fy * WALL_H;
-        // the inner face faces the pit centre
-        studs.push(new Vector3(ax * (apothem - 0.005) + Math.cos(a) * lx, ly, az * (apothem - 0.005) - Math.sin(a) * lx));
-      }
+    // studs on the tuft buttons at mid-height on the inner face: since v0.6 two per panel, flanking
+    // the MONAD x SIMPCULT banner (they were three across; the middle one sat behind it)
+    for (const k of [-1, 1]) {
+      const lx = k * (BRANDING.banner.w / 2 + (side - BRANDING.banner.w) / 4);
+      const ly = 0.5 * WALL_H;
+      // the inner face faces the pit centre
+      studs.push(new Vector3(ax * (apothem - 0.005) + Math.cos(a) * lx, ly, az * (apothem - 0.005) - Math.sin(a) * lx));
     }
   }
   const wallGeo = bag.add(merge(panels));
@@ -185,6 +326,33 @@ export function buildPit(tx: PitTextures, bag: Bag, opts: { quality: "high" | "m
   }
   group.add(posts, finials);
   bag.add({ dispose: () => (posts.dispose(), finials.dispose()) });
+
+  // ── v0.6 branding: MONAD x SIMPCULT on the ropes (rail sleeves), the apron (wall banners) and the
+  // corner pads. Padded vinyl, the lockup and pad prints shared, lit like the rest of the pit, the
+  // prints glowing a little of their own colour (the warm lamp alone drowns Monad's purple) ──
+  const glow = (print: Texture) => ({ emissive: new Color("#ffffff"), emissiveMap: print, emissiveIntensity: 0.24 });
+  const sleeveMat = bag.add(shine(new MeshPhysicalMaterial({ map: tx.lockup, roughness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.25, ...glow(tx.lockup) }), 0.7));
+  const sleeves = new InstancedMesh(bag.add(sleeveGeometry()), sleeveMat, SIDES);
+  for (let i = 0; i < SIDES; i++) {
+    const a = (i / SIDES) * Math.PI * 2;
+    dummy.position.set(Math.sin(a) * railR, RAIL_H, Math.cos(a) * railR);
+    dummy.rotation.set(0, a, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    sleeves.setMatrixAt(i, dummy.matrix);
+  }
+  sleeves.castShadow = false;
+  sleeves.receiveShadow = high;
+  group.add(sleeves);
+  bag.add({ dispose: () => sleeves.dispose() });
+  const bannerMat = bag.add(shine(new MeshPhysicalMaterial({ map: tx.lockup, roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.3, ...glow(tx.lockup) }), 0.6));
+  const banners = new Mesh(bag.add(bannerGeometry(apothem, 0.16)), bannerMat);
+  banners.receiveShadow = high;
+  group.add(banners);
+  const padMat = bag.add(shine(new MeshPhysicalMaterial({ map: tx.pads, roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.25, ...glow(tx.pads) }), 0.7));
+  const pads = new Mesh(bag.add(padGeometry(railR / Math.cos(Math.PI / SIDES))), padMat);
+  pads.receiveShadow = high;
+  group.add(pads);
 
   // ── neon: a pink ring at the foot of the wall, outside ──────────────────────────────
   const neonPink = bag.add(new MeshBasicMaterial({ color: neonColor("#ff3fae", 5.5), fog: false }));
@@ -258,6 +426,37 @@ export function buildPit(tx: PitTextures, bag: Bag, opts: { quality: "high" | "m
   group.add(plate, bulbs);
   bag.add({ dispose: () => (plate.dispose(), bulbs.dispose()) });
 
+  // ── the crowd: standing room at the rail, risers behind ───────────────────────────
+  const T = TERRACE;
+  const tr = (k: number) => T.r0 + k * T.dr;
+  const ty = (k: number) => Math.max(0, k - T.flat + 1) * T.rise;
+  const prof: Vector2[] = [new Vector2(tr(T.flat - 1) + 0.25, 0)];
+  for (let k = T.flat - 1; k < T.rows; k++) {
+    const y = ty(k + 1 < T.rows ? k + 1 : k);
+    if (k + 1 < T.rows) prof.push(new Vector2(tr(k) + 0.25, y), new Vector2(tr(k + 1) + 0.25, y));
+  }
+  const topY = ty(T.rows - 1);
+  prof.push(new Vector2(tr(T.rows - 1) + 0.35, topY), new Vector2(tr(T.rows - 1) + 0.35, topY + 0.85), new Vector2(tr(T.rows - 1) + 0.45, topY + 0.85), new Vector2(tr(T.rows - 1) + 0.45, 0));
+  const riserMat = bag.add(new MeshStandardMaterial({ color: "#160c12", roughness: 0.78, metalness: 0.05, side: DoubleSide }));
+  const risers = new Mesh(bag.add(new LatheGeometry(prof, 64, T.from - 0.05, T.to - T.from + 0.1)), riserMat);
+  group.add(risers);
+  const keep = high ? 1 : opts.constrained ? 0.5 : 0.75;
+  const seats = arcSeats({ rows: Array.from({ length: T.rows }, (_, k) => ({ r: tr(k), y: ty(k) })), from: T.from, to: T.to, spacing: 0.4, scale: T.scale, seed: 6113, keep, jitter: 0.6 });
+  const crowd = bag.add(
+    new Crowd({
+      seats,
+      seed: 3301,
+      mix: [0.15, 0.65, 0.2],
+      standing: true,
+      spill: { pos: [0, 2.4, 0], color: "#ffcf9a", intensity: 1.1, reach: 2.8 },
+      ambient: ["#3b2246", 0.24],
+      rim: ["#9b7bff", 0.4],
+      flags: 0.04,
+      phones: 0.25,
+    }),
+  );
+  group.add(crowd.mesh);
+
   // ── the hanging lamp and its light cone ───────────────────────────────────────────
   const LAMP_Y = 3.3;
   const shadeMat = bag.add(brass(0.22, 0.9));
@@ -304,7 +503,7 @@ export function buildPit(tx: PitTextures, bag: Bag, opts: { quality: "high" | "m
   beam.position.y = LAMP_Y / 2;
   group.add(beam);
 
-  return { group, lampY: LAMP_Y };
+  return { group, lampY: LAMP_Y, crowd };
 }
 
 /** the floor ring under each fighter: HP as a lit arc (centred on the front), the pick as a gold band */

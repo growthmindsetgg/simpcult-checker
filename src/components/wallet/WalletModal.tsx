@@ -72,7 +72,7 @@ function connectorLabel(id: string, name: string, type?: string) {
 function StepIndicator({ step }: { step: 1 | 2 | 3 }) {
   const labels = ["Choose wallet", "Sign (free)"];
   return (
-    <ol className="mb-6 flex items-center gap-2 font-serif text-[15px] italic text-mute" aria-label="Progress">
+    <ol className="mb-6 flex items-center gap-2 text-[14px] font-medium text-mute" aria-label="Progress">
       {labels.map((label, i) => {
         const idx = (i + 1) as 1 | 2;
         const active = step === idx;
@@ -80,7 +80,7 @@ function StepIndicator({ step }: { step: 1 | 2 | 3 }) {
         return (
           <li key={label} className="flex items-center gap-2" aria-current={active ? "step" : undefined}>
             <span
-              className={`mono grid h-6 w-6 shrink-0 place-items-center rounded-full not-italic !text-[12px] font-semibold transition-colors ${
+              className={`mono grid h-6 w-6 shrink-0 place-items-center rounded-full !text-[13px] font-semibold transition-colors ${
                 done ? "bg-ok/15 text-ok ring-1 ring-ok/40" : active ? "bg-gold text-ink" : "text-mute ring-1 ring-line-strong"
               }`}
               aria-hidden
@@ -140,7 +140,7 @@ function walletLinks(path: string) {
  *  - a phone browser with no wallet: open this page in a wallet app, WalletConnect, or a 0 MON check
  *  - a desktop with no extension: says so, then WalletConnect / 0 MON check
  * `onSendInstead` replaces the link to /join?via=send; `showSend={false}` drops that row where the
- * page already offers the 0 MON check beside the list (/join).
+ * page already offers the 0 MON check beside the list (/join), or where only a real wallet will do (/treasury).
  */
 export function WalletList({
   onClose,
@@ -264,8 +264,8 @@ export function WalletList({
         <Icon name="chip" className="h-5 w-5 text-gold" />
       </span>
       <span className="flex-1">
-        <span className="block text-[15px] font-medium text-text">Send a transaction instead</span>
-        <span className="block text-[13px] text-mute">Works with any wallet. Send 0 MON to yourself, nothing to connect.</span>
+        <span className="block text-[16px] font-medium text-text">Send a transaction instead</span>
+        <span className="block text-[14px] text-mute">Works with any wallet. Send 0 MON to yourself; there is nothing to connect.</span>
       </span>
     </>
   );
@@ -274,8 +274,9 @@ export function WalletList({
     <>
       <div className="space-y-2.5">
         {noWallet && !coarse && (
-          <p className="text-[13px] text-dim">
-            No wallet extension found in this browser.{!showSend && " Install one, or send the 0 MON check instead."}
+          <p className="text-[14px] text-dim">
+            No wallet extension found in this browser.
+            {!showSend && (onSendInstead ? " Install one, or send the 0 MON check instead." : " Open this page in a browser that has your wallet.")}
           </p>
         )}
         {noWallet && coarse && (
@@ -285,8 +286,8 @@ export function WalletList({
                 <Icon name="external" className="h-5 w-5 text-gold" />
               </span>
               <span className="flex-1">
-                <span className="block text-[15px] font-medium text-text">Open in my wallet app</span>
-                <span className="block text-[13px] text-mute">This page opens in the wallet’s own browser. Sign in there.</span>
+                <span className="block text-[16px] font-medium text-text">Open in my wallet app</span>
+                <span className="block text-[14px] text-mute">This page opens in the wallet’s own browser. Sign in there.</span>
               </span>
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2">
@@ -309,7 +310,7 @@ export function WalletList({
                 <Icon name="wallet" className="h-5 w-5 text-gold" />
               </span>
             )}
-            <span className="flex-1 text-[15px] font-medium text-text">{connectorLabel(c.id, c.name, c.type)}</span>
+            <span className="flex-1 text-[16px] font-medium text-text">{connectorLabel(c.id, c.name, c.type)}</span>
             {pendingOn(c) && <Icon name="spinner" className="h-4 w-4 text-gold" />}
           </button>
         ))}
@@ -319,8 +320,8 @@ export function WalletList({
               <Icon name="wallet" className="h-5 w-5 text-gold" />
             </span>
             <span className="flex-1">
-              <span className="block text-[15px] font-medium text-text">Use a wallet app (WalletConnect)</span>
-              <span className="block text-[13px] text-mute">{coarse ? "Pick your wallet app from a list." : "Scan a QR code with your phone."}</span>
+              <span className="block text-[16px] font-medium text-text">Use a wallet app (WalletConnect)</span>
+              <span className="block text-[14px] text-mute">{coarse ? "Pick your wallet app from a list." : "Scan a QR code with your phone."}</span>
             </span>
             {pendingOn(wc) && <Icon name="spinner" className="h-4 w-4 text-gold" />}
           </button>
@@ -338,7 +339,7 @@ export function WalletList({
       </div>
       {locked && <WalletWaiting className="mt-3" />}
       {err && (
-        <p role="alert" className="mt-3 text-[13px] text-bad">
+        <p role="alert" className="mt-3 text-[14px] text-bad">
           {err}
         </p>
       )}
@@ -346,7 +347,7 @@ export function WalletList({
         <div className="mt-4">
           <StalledNote onRetry={() => void connect(blocked)} onStartOver={() => void startOver()}>
             <p>{PENDING_REQUEST_MSG}</p>
-            <p className="mt-1 text-[12px] text-mute">If you approve it instead, this page carries on by itself.</p>
+            <p className="mt-1 text-[13px] text-mute">If you approve it instead, this page carries on by itself.</p>
           </StalledNote>
         </div>
       )}
@@ -383,7 +384,7 @@ function WrongChain() {
         </button>
       </div>
       {error && (
-        <p role="alert" className="mt-3 text-[13px] text-bad">
+        <p role="alert" className="mt-3 text-[14px] text-bad">
           {humanError(error)}
         </p>
       )}
@@ -497,7 +498,7 @@ function Verify({
               Telegram 3×
             </Link>
           </div>
-          <div className="flex justify-between text-[13px] text-mute">
+          <div className="flex justify-between text-[14px] text-mute">
             <button
               type="button"
               className="-mx-2 inline-flex min-h-11 items-center gap-2 px-2 hover:text-white disabled:cursor-wait disabled:opacity-60"
@@ -579,11 +580,11 @@ function Verify({
             </StalledNote>
           )}
           {err && (
-            <p role="alert" className="text-[13px] text-bad">
+            <p role="alert" className="text-[14px] text-bad">
               {err}
             </p>
           )}
-          <button type="button" className="min-h-11 w-full text-center text-[13px] text-mute hover:text-white" onClick={() => disconnect()}>
+          <button type="button" className="min-h-11 w-full text-center text-[14px] text-mute hover:text-white" onClick={() => disconnect()}>
             Disconnect
           </button>
           <SafetyToggle />
@@ -625,7 +626,7 @@ export function SignInStatus({
               : null;
   // the live region stays mounted so each new line is announced
   return (
-    <p className={`text-[13px] leading-relaxed text-dim empty:hidden ${className}`} role="status" aria-live="polite">
+    <p className={`text-[14px] leading-relaxed text-dim empty:hidden ${className}`} role="status" aria-live="polite">
       {line}
     </p>
   );
@@ -635,15 +636,15 @@ function Header({ title, sub }: { title: string; sub: React.ReactNode }) {
   return (
     <div>
       {/* pr: clear of the dialog's close button in the corner */}
-      <h2 className="t-h2 pr-11 text-[30px]">{title}</h2>
-      <div className="mt-2 text-[13px] text-dim">{sub}</div>
+      <h2 className="t-h2 pr-11 text-[28px]">{title}</h2>
+      <div className="mt-2 text-[14px] text-dim">{sub}</div>
     </div>
   );
 }
 /** right above every sign button: what a signature is, in one line */
 export function FreeNote({ className = "" }: { className?: string }) {
   return (
-    <p className={`flex items-start gap-2 text-[13px] leading-snug text-text ${className}`}>
+    <p className={`flex items-start gap-2 text-[14px] leading-snug text-text ${className}`}>
       <Icon name="shield" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gold" />
       <span>Free signature, not a transaction. No gas, nothing moves.</span>
     </p>
@@ -658,7 +659,7 @@ export function SafetyToggle() {
     <div className="mt-5">
       <button
         type="button"
-        className="-mx-1 inline-flex min-h-11 items-center gap-2 px-1 text-[13px] text-dim hover:text-text"
+        className="-mx-1 inline-flex min-h-11 items-center gap-2 px-1 text-[14px] text-dim hover:text-text"
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen((o) => !o)}
@@ -669,7 +670,7 @@ export function SafetyToggle() {
           +
         </span>
       </button>
-      <p id={id} hidden={!open} className="mt-1 text-[13px] leading-relaxed text-mute">
+      <p id={id} hidden={!open} className="mt-1 text-[14px] leading-relaxed text-mute">
         We never ask for approvals. If a prompt asks to approve tokens or switch networks, reject it.
       </p>
     </div>

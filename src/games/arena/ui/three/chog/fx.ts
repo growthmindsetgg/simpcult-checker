@@ -344,3 +344,98 @@ export class Dust {
     this.points.material.dispose();
   }
 }
+
+/* ── impact spray: sweat and spit off a landed blow, canvas dust off a knockdown ─────────── */
+
+/**
+ * A burst of droplets, a pure function of (origin, age, power, seed): the same blow sprays the
+ * same way on every screen and in the replay. `dir` is the way the blow travels (+1 / -1 on x).
+ */
+export class Spray {
+  points: Points<BufferGeometry, ShaderMaterial>;
+  private n: number;
+  constructor(count: number) {
+    this.n = count;
+    const r = rng(23);
+    const pos = new Float32Array(count * 3);
+    const seed = new Float32Array(count * 4);
+    for (let i = 0; i < count; i++) {
+      seed[i * 4] = r();
+      seed[i * 4 + 1] = r();
+      seed[i * 4 + 2] = r();
+      seed[i * 4 + 3] = r();
+    }
+    const g = new BufferGeometry();
+    g.setAttribute("position", new BufferAttribute(pos, 3));
+    g.setAttribute("seed", new BufferAttribute(seed, 4));
+    const mat = new ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      fog: false,
+      uniforms: {
+        uOrigin: { value: new Vector3() },
+        uAge: { value: -1 },
+        uPow: { value: 1 },
+        uDir: { value: 1 },
+        uSeed: { value: 0 },
+        uScale: { value: 300 },
+        uDust: { value: 0 },
+        uColor: { value: new Color(0.85, 0.93, 1.0) },
+      },
+      vertexShader: /* glsl */ `
+        attribute vec4 seed; uniform vec3 uOrigin; uniform float uAge, uPow, uDir, uSeed, uScale, uDust; varying float vA;
+        void main() {
+          vec4 s = fract(seed + uSeed * vec4(0.137, 0.271, 0.413, 0.619));
+          // a cone along the blow's direction (sweat), or a flat ring on the canvas (dust)
+          float a = (s.x - 0.5) * mix(1.9, 6.283, uDust);
+          float e = mix((s.y - 0.25) * 1.6, 0.08 + 0.25 * s.y, uDust);
+          float sp = (0.9 + 1.9 * s.z) * mix(uPow, 0.55, uDust);
+          vec3 v = mix(vec3(uDir * cos(a) * cos(e), sin(e), sin(a) * cos(e)), vec3(cos(a) * cos(e), sin(e), sin(a) * cos(e)), uDust) * sp;
+          float t = max(uAge, 0.0);
+          float drag = mix(1.0, 3.5, uDust);
+          vec3 p = uOrigin + v * (1.0 - exp(-drag * t)) / drag + vec3(0.0, -mix(4.2, 0.2, uDust) * t * t, 0.0);
+          p.y = max(p.y, 0.02);
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * mv;
+          float life = mix(0.55, 1.3, uDust) * (0.6 + 0.4 * s.w);
+          vA = uAge < 0.0 ? 0.0 : (1.0 - smoothstep(0.0, life, t)) * step(s.w, mix(0.45 + 0.55 * min(uPow, 1.0), 1.0, uDust));
+          gl_PointSize = uScale * mix(0.011 + 0.012 * s.z, 0.03 + 0.04 * s.z * (1.0 + t), uDust) / -mv.z;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uColor; uniform float uDust; varying float vA;
+        void main() {
+          float d = length(gl_PointCoord - 0.5);
+          float a = smoothstep(0.5, mix(0.15, 0.0, uDust), d) * vA;
+          gl_FragColor = vec4(uColor * a * mix(1.4, 0.35, uDust), 1.0);
+        }`,
+    });
+    this.points = new Points(g, mat);
+    this.points.frustumCulled = false;
+    this.points.renderOrder = 11;
+  }
+  /** `age` s since the contact (negative hides it) */
+  show(origin: Vector3, age: number, power: number, dir: number, seed: number, dust: boolean, bufferHeight: number) {
+    const u = this.points.material.uniforms;
+    const life = dust ? 1.4 : 0.6;
+    const on = age >= 0 && age < life;
+    this.points.visible = on;
+    if (!on) return;
+    u.uOrigin.value.copy(origin);
+    u.uAge.value = age;
+    u.uPow.value = power;
+    u.uDir.value = dir;
+    u.uSeed.value = seed;
+    u.uDust.value = dust ? 1 : 0;
+    u.uScale.value = bufferHeight * 1.1;
+    if (dust) u.uColor.value.setRGB(0.75, 0.58, 0.72);
+    else u.uColor.value.setRGB(0.85, 0.93, 1.0);
+  }
+  get count() {
+    return this.n;
+  }
+  dispose() {
+    this.points.geometry.dispose();
+    this.points.material.dispose();
+  }
+}

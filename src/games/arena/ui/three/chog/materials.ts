@@ -5,7 +5,7 @@
  * black with a clear coat that mirrors the room. Direct specular is capped under the bloom
  * threshold (as the room's brass does), so only the neon, the hit flashes and the win sparkle bloom.
  */
-import { Color, DoubleSide, LinearSRGBColorSpace, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, Vector2, type Texture } from "three";
+import { Color, DoubleSide, LinearSRGBColorSpace, SRGBColorSpace, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, Vector2, type Texture } from "three";
 import { CHOG, CHOG_VIOLET } from "./palette";
 
 /**
@@ -48,35 +48,47 @@ export function gearColor(hex: string, out = new Color()): Color {
 }
 
 /**
- * Chog's skin: the official violet under a glossy clear coat (the "shiny Chog" of the vinyl-toy
- * renders), over a faint fibre normal and a magenta velvet sheen at grazing angles, so it reads
- * soft in the key light and lacquered in the rim.
+ * Chog's coat: the official violet as short dense fur, not vinyl. A strong fibre normal and a
+ * magenta velvet sheen at grazing angles carry it; only a thin, rough clear coat is left, so the
+ * rim still catches the light without the toy gloss.
  */
 export function furMaterial(normalMap: Texture) {
   const m = new MeshPhysicalMaterial({
     color: CHOG_VIOLET,
     vertexColors: true,
-    roughness: 0.5,
+    roughness: 0.62,
     metalness: 0,
-    sheen: 0.8,
-    sheenRoughness: 0.38,
+    sheen: 1,
+    sheenRoughness: 0.42,
     sheenColor: new Color("#c46bff"),
-    clearcoat: 0.75,
-    clearcoatRoughness: 0.2,
+    clearcoat: 0.22,
+    clearcoatRoughness: 0.38,
     normalMap,
-    normalScale: new Vector2(0.16, 0.16),
+    normalScale: new Vector2(0.42, 0.42),
   });
   return envLevel(capSpec(m, 1.2), 0.42);
 }
 
 /**
- * The fur colour from a fighter's `colors.body`: always Chog's own violet, nudged toward the
- * fighter's shade (so a pair is told apart by its gear, and both are unmistakably Chog).
+ * The fur colour from a fighter's `colors.body` and its look: always Chog's own violet, nudged
+ * toward the fighter's shade, then shifted by the look's hue / lightness / saturation so two chogs
+ * on stage are told apart at a glance and both are still unmistakably Chog.
  */
-export function tintFur(m: MeshPhysicalMaterial, body: string) {
-  m.color.set(CHOG_VIOLET).lerp(new Color(body), 0.28);
+export function tintFur(m: MeshPhysicalMaterial, body: string, shift?: { hue: number; light: number; sat: number }) {
+  m.color.set(CHOG_VIOLET).lerp(new Color(body), 0.35);
+  if (shift) shiftHsl(m.color, shift);
   // the art's violet runs from a light magenta rim to deep blue-violet: lift the sheen toward magenta
   m.sheenColor.set(body).lerp(new Color("#e07bff"), 0.65);
+  if (shift) shiftHsl(m.sheenColor, { hue: shift.hue, light: shift.light * 0.6, sat: shift.sat });
+}
+
+const HSL = { h: 0, s: 0, l: 0 };
+/** shift a colour in HSL: hue in degrees, a lightness delta, a saturation multiplier */
+export function shiftHsl(c: Color, { hue, light, sat }: { hue: number; light: number; sat: number }) {
+  // in sRGB, so a lightness step looks the same on a dark bird as on a light one
+  c.getHSL(HSL, SRGBColorSpace);
+  c.setHSL((HSL.h + hue / 360 + 1) % 1, Math.min(1, HSL.s * sat), Math.min(0.9, Math.max(0.12, HSL.l + light)), SRGBColorSpace);
+  return c;
 }
 
 export const pinkMaterial = () =>
@@ -85,6 +97,16 @@ export const pinkMaterial = () =>
     0.9,
   ), 0.4);
 
+/** the cream of the face mask, for the 3D lids over the eyes (matches the painted mask) */
+export const creamMaterial = () =>
+  envLevel(new MeshPhysicalMaterial({ color: CHOG.cream, roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.3, sheen: 0.5, sheenRoughness: 0.5, sheenColor: new Color("#fff4dc") }), 0.3);
+
+/** the white of the eye: glossy, a touch warm, clear-coated so it mirrors the room like the pupil */
+export const scleraMaterial = () => envLevel(capSpec(new MeshPhysicalMaterial({ color: "#f3efe6", roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05 }), 1.2), 0.6);
+
+/** waxed cotton laces on the gloves */
+export const laceMaterial = () => envLevel(new MeshPhysicalMaterial({ color: "#f4efe6", roughness: 0.7, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new Color("#ffffff") }), 0.3);
+
 export const glossPinkMaterial = () => envLevel(capSpec(new MeshPhysicalMaterial({ color: CHOG.pink, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.08 }), 1.4), 0.7);
 
 export const lacquerMaterial = (color = "#f472b6") =>
@@ -92,6 +114,29 @@ export const lacquerMaterial = (color = "#f472b6") =>
 
 export const satinMaterial = (color = "#f472b6") =>
   envLevel(capSpec(new MeshPhysicalMaterial({ color, roughness: 0.36, clearcoat: 0.7, clearcoatRoughness: 0.18, sheen: 0.6, sheenRoughness: 0.3, sheenColor: new Color("#ffffff") }), 1.1), 0.6);
+
+/**
+ * A fighter's printed cloth (rig.ts makes both as satin): the jersey is a matte performance knit, the
+ * shorts a softer satin. No lacquer coat on either (it drew a hard white streak down the prints and is
+ * a pass of shading saved), and a fine weave in the normals (`knit`, `satin`: textures.ts weaveNormals).
+ */
+export function clothFinish(jersey: MeshPhysicalMaterial, shorts: MeshPhysicalMaterial, weave: { knit: Texture; satin: Texture } | null) {
+  for (const [m, rough, sheen, env, map, bump] of [
+    [jersey, 0.66, 0.35, 0.3, weave?.knit, 0.5],
+    [shorts, 0.46, 0.6, 0.42, weave?.satin, 0.3],
+  ] as const) {
+    m.clearcoat = 0;
+    m.roughness = rough;
+    m.sheen = sheen;
+    m.sheenRoughness = 0.45;
+    if (map) {
+      m.normalMap = map;
+      m.normalScale.set(bump, bump);
+    }
+    envLevel(m, env);
+    m.needsUpdate = true;
+  }
+}
 
 /** glossy black eye: the clear coat mirrors the room's studio, the cap keeps the key glint under bloom */
 export const eyeMaterial = () => envLevel(capSpec(new MeshPhysicalMaterial({ color: CHOG.eye, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.02, ior: 1.45 }), 2.2), 1.1);

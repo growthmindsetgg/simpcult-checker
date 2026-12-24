@@ -111,10 +111,12 @@ Two custody-only staking contracts let holders lock real assets so the website c
 **Tests:**
 - `test/SimpNftStaking.t.sol` and `test/SimpTokenStaking.t.sol` use their own mocks: fee-on-transfer, no-return, return-false, ERC-777-style hooks, and reentrant receivers. They include seeded stateful-fuzz accounting checks, including `entrySeconds` checked against an independently integrated model.
 - `test/*StakingRegression.t.sol` turn the adversarial review's findings into tests. `test_Regression_*` prove a fix; `test_KnownLimitation_*` pin the documented behaviour with unsupported tokens.
-- `lib/` (OpenZeppelin, forge-std) is not vendored, so `SimpDAO.sol` and the deploy script don't compile. Run the self-contained suites with:
+- The treasury and the DAO have their own tests, design and audit notes: see `docs/v0.8`.
+- `lib/` (OpenZeppelin, forge-std) is not vendored; the root README has the command that fetches it. Then:
 
 ```shell
-forge test --skip SimpDAO --skip script -vv
+forge test --no-match-path "test/fork/*"
+forge test --match-path "test/fork/TreasuryFork*" --fork-url https://rpc.monad.xyz -vv
 ```
 
 **Status: nothing has been deployed and nothing has been audited.** Get an independent external audit before these contracts hold real assets.

@@ -3,6 +3,7 @@ import { isAddress } from "viem";
 import { BUCKET_POOL, POINTS_CONFIG, instantCap, seasonAt, type BucketId, type PoolId } from "./config";
 import { store, type ApplyResult } from "./store";
 import { K } from "./keys";
+import { markLater } from "./users";
 
 /**
  * The points ledger. Server-authoritative; nothing here is reachable from
@@ -63,12 +64,12 @@ export type PointsErrorCode =
   | "forfeited";
 
 export class PointsError extends Error {
-  constructor(
-    public code: PointsErrorCode,
-    message: string,
-    public balance?: number,
-  ) {
+  code: PointsErrorCode;
+  balance?: number;
+  constructor(code: PointsErrorCode, message: string, balance?: number) {
     super(message);
+    this.code = code;
+    this.balance = balance;
     this.name = "PointsError";
   }
 }
@@ -117,6 +118,8 @@ type ApplyOpts = {
   season?: number;
   /** season-end payout: counted against the end pot, not on the boards */
   end?: { cap: number };
+  /** false: a game bet that doesn't count a played round (the game counts it later: countGameRound) */
+  countRound?: boolean;
 };
 
 /**
@@ -153,7 +156,8 @@ async function apply(o: ApplyOpts): Promise<Receipt> {
                 gameKey: K.gameNet(season),
                 weekKey: K.gameWeek(gameWeekId()),
                 weekRoundsKey: K.gameWeekRounds(gameWeekId()),
-                countRound: o.delta < 0 && o.reason.endsWith(":bet"),
+                // a round played: a game's bet debit, unless the game counts its rounds itself
+                countRound: o.delta < 0 && o.reason.endsWith(":bet") && o.countRound !== false,
               }
             : {}),
           totalKey: K.lbTotal(season),
@@ -187,6 +191,8 @@ async function apply(o: ApplyOpts): Promise<Receipt> {
 
   switch (res.status) {
     case "ok":
+      // the person did something today (a bet or a check-in), as opposed to being paid something
+      if (o.dir === "d" || o.reason === "checkin") markLater(o.address, "active");
       return { balance: res.balance, entry, duplicate: false };
     case "duplicate":
       return { balance: res.balance, entry: JSON.parse(res.entry) as LedgerEntry, duplicate: true };
@@ -239,13 +245,33 @@ export async function credit(addr: string, amount: number, reason: string, refId
  * Remove points (bets, spends). Atomic: throws `PointsError` with code
  * `insufficient_balance` (and `.balance`) when the balance can't cover it —
  * nothing is deducted in that case. Idempotent per (address, refId).
+ * A game bet (reason `game:<id>:bet`) counts one round played on the weekly
+ * game board; `{ countRound: false }` leaves that to the game, which counts the
+ * round with `countGameRound` once it really was played (the live arena: at
+ * settlement, so a bet that is cancelled or voided counts nothing).
  */
-export async function debit(addr: string, amount: number, reason: string, refId: string): Promise<Receipt> {
+export async function debit(addr: string, amount: number, reason: string, refId: string, opts?: { countRound?: boolean }): Promise<Receipt> {
   const address = normAddr(addr);
   checkAmount(amount);
   checkReason(reason);
   checkRef(refId);
-  return apply({ dir: "d", address, delta: -amount, reason, refId, bucket: null });
+  return apply({ dir: "d", address, delta: -amount, reason, refId, bucket: null, ...(opts?.countRound === false ? { countRound: false } : {}) });
+}
+
+/** the weekly board's zset TTL (60 days, as the ledger's own writes keep it) */
+const WEEK_BOARD_TTL_SEC = 5_184_000;
+
+/**
+ * Count one round played on the weekly game board (POINTS_CONFIG.gameWeek:
+ * the minimum and the rounds tie-break), once per (address, refId): a repeat
+ * changes nothing. `at` picks the UTC week (default: now). For games whose bet
+ * debits pass `{ countRound: false }`. True when this call counted it.
+ */
+export async function countGameRound(addr: string, refId: string, at = Date.now()): Promise<boolean> {
+  const address = normAddr(addr);
+  checkRef(refId);
+  if (!Number.isFinite(at)) throw new PointsError("invalid_ref", "bad round time");
+  return store().countOnce({ refKey: K.ref("n", address, refId), refTtl: HOUSE_REF_TTL_SEC, zkey: K.gameWeekRounds(gameWeekId(at)), member: address, zTtl: WEEK_BOARD_TTL_SEC });
 }
 
 /** most recent entries first */

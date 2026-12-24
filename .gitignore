@@ -50,7 +50,9 @@ contracts/lib/
 # local scratch
 /Claude outputs/
 /screenshots/
-/.claude/
+# local Claude settings stay out; the project's skills (e.g. live-commentary) are versioned
+/.claude/*
+!/.claude/skills/
 
 .vercel
 .env*
@@ -61,3 +63,8 @@ contracts/lib/
 
 # local build folders
 /.next-*/
+
+# the points database: exports hold players' data, the rest is local state
+*.rdb
+.wrangler/
+.dev.vars

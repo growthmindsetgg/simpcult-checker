@@ -8,21 +8,24 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { startTransition, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ARENA_GAMES, BET_STEPS, TARGET_RTP, type ArenaGameId } from "../config";
-import type { Lineup } from "../engine";
+import { settle, type Lineup } from "../engine";
 import type { ArenaRound } from "../types";
 import { RoundResult } from "../../shared/RoundResult";
 import { useRouletteTier } from "@/games/roulette/ui/tier";
+import { SimpEyes } from "@/components/brand/SimpEyes";
 import { demoSnapshot } from "./demo";
 import { FlatShow } from "./FlatShow";
+import { LiveBanner } from "./LiveBanner";
 import { arenaStage } from "./showStore";
 import { fmt, useArenaGame } from "./useArenaGame";
+import { cornerName, cornerOf } from "@/lib/rules/corners";
 import s from "./arena.module.css";
 
 const loadStage = () => import("./three/ArenaStage");
-const ArenaStage = dynamic(loadStage, { ssr: false });
+export const ArenaStage = dynamic(loadStage, { ssr: false });
 
 const reduceQuery = "(prefers-reduced-motion: reduce)";
-function useReducedMotion(): boolean {
+export function useReducedMotion(): boolean {
   return useSyncExternalStore(
     (cb) => {
       const m = window.matchMedia(reduceQuery);
@@ -35,7 +38,7 @@ function useReducedMotion(): boolean {
 }
 
 /** the 3D chunk loads after the page has loaded and gone idle */
-function useIdleGate(enabled: boolean): boolean {
+export function useIdleGate(enabled: boolean): boolean {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!enabled || open) return;
@@ -52,10 +55,10 @@ function useIdleGate(enabled: boolean): boolean {
   return open;
 }
 
-const VERBS: Record<ArenaGameId, { pick: string; won: string; lost: string }> = {
-  "chog-fight": { pick: "back a fighter", won: "your chog took it", lost: "your chog hit the mat" },
-  "moncock-fight": { pick: "back a fighter", won: "your bird took it", lost: "your bird hit the dirt" },
-  "molandak-race": { pick: "back a racer", won: "your racer crossed first", lost: "not this race" },
+export const VERBS: Record<ArenaGameId, { pick: string; won: string; lost: string }> = {
+  "chog-fight": { pick: "Pick a fighter", won: "Your fighter won.", lost: "Your fighter lost." },
+  "moncock-fight": { pick: "Pick a fighter", won: "Your fighter won.", lost: "Your fighter lost." },
+  "molandak-race": { pick: "Pick a runner", won: "Your runner won.", lost: "Your runner didn’t win." },
 };
 
 /** a contestant's fighting/running style: flavour only (it never touches the odds) */
@@ -75,7 +78,7 @@ const styleOf = (id: string, kind: "fight" | "race") => {
  * lineup's weight compares with the rating alone: the same numbers the odds come from) and,
  * from your own recent rounds, how often you've seen it win.
  */
-function details(game: ArenaGameId, lineup: Lineup, recent: ArenaRound[]) {
+export function details(game: ArenaGameId, lineup: Lineup, recent: ArenaRound[]) {
   const roster = ARENA_GAMES[game].roster;
   const rating = (id: string) => roster.find((c) => c.id === id)?.rating ?? 50;
   const sumRating = lineup.entrants.reduce((a, e) => a + rating(e.id), 0) || 1;
@@ -94,7 +97,7 @@ function details(game: ArenaGameId, lineup: Lineup, recent: ArenaRound[]) {
   });
 }
 
-const buzz = () => {
+export const buzz = () => {
   try {
     navigator.vibrate?.(12);
   } catch {}
@@ -125,8 +128,10 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
 
   return (
     <div className={s.wrap}>
+      <LiveBanner />
       <header className={s.head}>
         <div>
+          <SimpEyes className={s.eyes} />
           <p className={s.kicker}>simp arena</p>
           <h1 className={s.title}>{cfg.name}</h1>
         </div>
@@ -142,6 +147,15 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
           <img className={s.still} src={`/games/${game}/stage.webp`} alt="" width={1600} height={800} fetchPriority="high" decoding="async" data-dim={g.lineup ? "1" : undefined} />
           <FlatShow />
         </div>
+        <button
+          type="button"
+          className={`btn btn-ghost btn-sm ${s.mute}`}
+          onClick={g.toggleMute}
+          aria-pressed={g.muted}
+          aria-label={g.muted ? "turn sound on" : "mute sound"}
+        >
+          <SpeakerIcon muted={g.muted} />
+        </button>
         {g.phase === "showing" ? (
           <button type="button" className={`btn btn-ghost btn-sm ${s.skip}`} onClick={g.skip}>
             Skip to the finish
@@ -180,13 +194,15 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
         <div className={s.panel}>
           <div className={s.lineupHead}>
             <h2>{g.phase === "betting" ? verbs.pick : "the lineup"}</h2>
-            <span className={s.hint}>odds are set before you bet · every pick returns {Math.round(TARGET_RTP * 1000) / 10}%</span>
+            <span className={s.hint}>odds are set before you bet · every pick returns {Math.round(TARGET_RTP * 1000) / 10}% (paid in whole points, rounded down)</span>
           </div>
           <div className={s.lineup} data-kind={cfg.kind} role="radiogroup" aria-label="Contestants">
             {(g.lineup?.entrants ?? []).map((e, i) => {
               const chance = g.lineup ? Math.round((e.weight / g.lineup.total) * 1000) / 10 : 0;
               const won = g.phase === "result" && g.last?.winner === i;
               const d = info?.[i];
+              // v0.6: a fight's sides are RED (entrant 0) and BLUE (entrant 1), as in the live room and the 3D ring
+              const corner = cfg.kind === "fight" ? cornerOf(i) : null;
               return (
                 <button
                   key={e.id}
@@ -194,6 +210,7 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
                   role="radio"
                   aria-checked={g.pick === i}
                   className={s.entrant}
+                  data-corner={corner ? i : undefined}
                   data-picked={g.pick === i ? "1" : undefined}
                   data-won={won ? "1" : undefined}
                   disabled={locked}
@@ -202,6 +219,7 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
                     g.setPick(i);
                   }}
                 >
+                  {corner ? <span className={s.cornerTag}>{corner.name}</span> : null}
                   <span className={s.swatch} style={{
                       // fighters share the mascot's fur and differ by their gear, so the gear colour leads
                       background:
@@ -251,8 +269,14 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
                   {cfg.kind === "race" ? "they’re off…" : "fight on…"}
                 </button>
               ) : (
-                <button type="button" className="btn btn-primary btn-lg" disabled={g.pick < 0 || !g.commit || (g.balance ?? 0) < g.stake} onClick={playNow}>
-                  {g.pick < 0 ? verbs.pick : `${cfg.playUnit}: ${fmt(g.stake)} on ${g.lineup?.entrants[g.pick]?.name ?? ""}`}
+                <button
+                  type="button"
+                  className={`btn btn-primary btn-lg ${s.betKey}`}
+                  data-corner={cfg.kind === "fight" && g.pick >= 0 ? g.pick : undefined}
+                  disabled={g.pick < 0 || !g.commit || (g.balance ?? 0) < g.stake}
+                  onClick={playNow}
+                >
+                  {g.pick < 0 ? (cfg.kind === "fight" ? "pick red or blue" : verbs.pick) : `${cfg.playUnit}: ${fmt(g.stake)} on ${cornerName(g.pick, g.lineup?.entrants[g.pick]?.name ?? "", cfg.kind === "fight")}`}
                 </button>
               )}
             </div>
@@ -265,7 +289,7 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
                 : `${verbs.lost}. ${g.last.lineup.entrants[g.last.winner]?.name} won.`
               : g.phase === "showing"
                 ? "no more bets."
-                : (g.message ?? (g.pick >= 0 && g.lineup ? `a win pays ${fmt(Math.floor(g.stake * g.lineup.entrants[g.pick].multiplier))}.` : "pick who you back, then your stake."))}
+                : (g.message ?? (g.pick >= 0 && g.lineup ? `a win pays ${fmt(settle(g.lineup, g.pick, g.stake, g.pick).win)}.` : "pick who you back, then your stake."))}
           </p>
 
           <details className={s.fold} open={showFair} onToggle={(e) => setShowFair((e.target as HTMLDetailsElement).open)}>
@@ -311,5 +335,21 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
         </div>
       )}
     </div>
+  );
+}
+
+export function SpeakerIcon({ muted }: { muted: boolean }) {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" />
+      {muted ? (
+        <path d="M16 9.5l5 5M21 9.5l-5 5" />
+      ) : (
+        <>
+          <path d="M15.5 9a4 4 0 0 1 0 6" />
+          <path d="M18 6.5a7.5 7.5 0 0 1 0 11" />
+        </>
+      )}
+    </svg>
   );
 }

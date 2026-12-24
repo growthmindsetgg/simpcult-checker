@@ -1,0 +1,827 @@
+/* the live room's form guide */
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid rgb(217 168 69 / 0.5);
+  border-radius: 999px;
+  background: rgb(217 168 69 / 0.1);
+  color: var(--gold, #d9a845);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.toggle:hover {
+  background: rgb(217 168 69 / 0.18);
+}
+.toggle[aria-expanded="true"] {
+  background: var(--gold, #d9a845);
+  color: #1c0a24;
+}
+
+.panel {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid rgb(217 168 69 / 0.25);
+  border-radius: 14px;
+  background: rgb(18 6 28 / 0.65);
+  font-size: var(--fs-sm);
+}
+.dim {
+  color: var(--dim);
+}
+.retry {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--gold, #d9a845);
+  text-decoration: underline;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* fights: tale of the tape */
+.tape {
+  display: grid;
+  gap: 2px;
+}
+.tapeHead {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+  font-family: var(--display);
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  font-size: 1.15rem;
+}
+.tapeHead > span:first-child {
+  text-align: right;
+}
+.tapeHead > span:not(.vs) {
+  color: color-mix(in oklab, var(--c, #fff) 70%, white);
+}
+.vs {
+  color: var(--mute, #9a8aa8);
+  font-size: var(--fs-xs);
+}
+.group {
+  margin: 10px 0 4px;
+  color: var(--gold, #d9a845);
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+.row {
+  display: grid;
+  grid-template-columns: 1fr minmax(96px, auto) 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  border-top: 1px solid rgb(255 255 255 / 0.06);
+}
+.label {
+  color: var(--mute, #9a8aa8);
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+.val {
+  font-variant-numeric: tabular-nums;
+}
+.row > .val:first-child {
+  text-align: right;
+}
+.row > .val:first-child .chips {
+  justify-content: flex-end;
+}
+.val[data-best="1"] {
+  color: #7ff0b8;
+  font-weight: 700;
+}
+.h2h {
+  margin-top: 12px;
+}
+
+.chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.chip {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.08);
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.chip[data-won="1"] {
+  background: rgb(127 240 184 / 0.2);
+  color: #7ff0b8;
+}
+.chip[data-place="2"],
+.chip[data-place="3"] {
+  background: rgb(217 168 69 / 0.16);
+  color: #f3d38c;
+}
+
+/* the Derby: form table */
+.scroll {
+  overflow-x: auto;
+  margin: 0 -14px;
+  /* no left padding: the sticky runner column sits flush, so nothing scrolls past its left edge */
+  padding: 0 14px 0 0;
+}
+.table {
+  width: 100%;
+  min-width: 780px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.table th,
+.table td {
+  padding: 7px 8px;
+  border-top: 1px solid rgb(255 255 255 / 0.07);
+  text-align: left;
+  white-space: nowrap;
+}
+.table thead th {
+  border-top: 0;
+  color: var(--mute, #9a8aa8);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+.table tbody th,
+.table thead th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  padding-left: 14px;
+  background: rgb(24 8 36);
+}
+.table tbody th {
+  font-weight: 700;
+}
+.table td[data-cond="up"] {
+  color: #7ff0b8;
+}
+.table td[data-cond="down"] {
+  color: #ff9db5;
+}
+.lane {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--c, #888);
+  color: #1c0a24;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+.rest {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.08);
+  font-size: 13px;
+}
+.rest[data-rest="fresh"] {
+  background: rgb(127 240 184 / 0.18);
+  color: #7ff0b8;
+}
+.rest[data-rest="back-to-back"] {
+  background: rgb(255 157 181 / 0.16);
+  color: #ffb8c9;
+}
+.legend {
+  margin-top: 8px;
+  color: var(--mute, #9a8aa8);
+  font-size: var(--fs-xs);
+}
+.note {
+  margin-top: 12px;
+  color: var(--mute, #9a8aa8);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
+/* the one-liner on each contestant card */
+.cardRest {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.08);
+}
+.cardRest[data-rest="fresh"] {
+  background: rgb(127 240 184 / 0.16);
+  color: #7ff0b8;
+}
+.cardRest[data-rest="back-to-back"] {
+  background: rgb(255 157 181 / 0.14);
+  color: #ffb8c9;
+}
+
+@media (max-width: 560px) {
+  .row {
+    grid-template-columns: 1fr 84px 1fr;
+    gap: 6px;
+  }
+  .tapeHead {
+    font-size: 1rem;
+  }
+}
+.table .chips {
+  flex-wrap: nowrap;
+}
+
+/* -- shared by the Chog card and the Derby guide -- */
+.bar {
+  display: flex;
+  flex: 1;
+  min-width: 24px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.07);
+}
+.bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--gold, #d9a845);
+}
+.bar[data-side="a"] {
+  justify-content: flex-end;
+}
+.oddsLine {
+  margin-top: 12px;
+  padding: 8px 10px;
+  border: 1px dashed rgb(217 168 69 / 0.35);
+  border-radius: 8px;
+  color: var(--dim);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+.blurb {
+  margin: 6px 0 0;
+  color: var(--dim);
+  line-height: 1.5;
+}
+.styleTag {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.08);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.styleTag[data-style="front"] {
+  background: rgb(248 113 113 / 0.16);
+  color: #fca5a5;
+}
+.styleTag[data-style="stalker"] {
+  background: rgb(147 197 253 / 0.16);
+  color: #bfdbfe;
+}
+.styleTag[data-style="closer"] {
+  background: rgb(127 240 184 / 0.16);
+  color: #7ff0b8;
+}
+
+/* -- Chog Fight: the fight-week card -- */
+.fc {
+  display: grid;
+  gap: 2px;
+}
+.bill {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 10px;
+  border: 1px solid rgb(217 168 69 / 0.3);
+  border-radius: 12px;
+  background:
+    linear-gradient(90deg, color-mix(in oklab, var(--ca, #888) 26%, transparent), transparent 42%, transparent 58%, color-mix(in oklab, var(--cb, #888) 26%, transparent)),
+    rgb(12 4 20 / 0.6);
+}
+.corner {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  text-align: center;
+}
+.fighterName {
+  color: color-mix(in oklab, var(--c, #fff) 70%, white);
+  font-family: var(--display);
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  font-size: 1.55rem;
+  line-height: 1.05;
+}
+.nick {
+  color: var(--gold, #d9a845);
+  font-size: var(--fs-xs);
+}
+.sub {
+  color: var(--mute, #9a8aa8);
+  font-size: 13px;
+}
+.vsBig {
+  color: var(--gold, #d9a845);
+  font-family: var(--display);
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  font-size: 1.3rem;
+}
+.oddsBar {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  margin-top: 12px;
+  overflow: hidden;
+  border-radius: 999px;
+}
+.oddsBar > i {
+  display: block;
+  height: 100%;
+}
+.oddsLegend {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 4px;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.oddsLegend > span:last-child {
+  text-align: right;
+}
+.decides {
+  margin: 10px 0 2px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--gold, #d9a845);
+  border-radius: 8px;
+  background: rgb(217 168 69 / 0.08);
+  line-height: 1.5;
+}
+.decides strong {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--gold, #d9a845);
+  font-size: var(--fs-xs);
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.bio,
+.log {
+  padding: 10px 12px;
+  border: 1px solid rgb(255 255 255 / 0.08);
+  border-top: 3px solid var(--c, var(--gold, #d9a845));
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.03);
+}
+.bioHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: var(--fs-xs);
+}
+.bioHead strong,
+.logHead {
+  color: color-mix(in oklab, var(--c, #fff) 70%, white);
+  font-family: var(--display);
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  font-size: 1.05rem;
+}
+.traits {
+  display: grid;
+  gap: 3px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  line-height: 1.4;
+}
+.traits li {
+  position: relative;
+  padding-left: 18px;
+}
+.traits li::before {
+  position: absolute;
+  left: 2px;
+  font-weight: 800;
+}
+.traits li[data-t="plus"]::before {
+  content: "+";
+  color: #7ff0b8;
+}
+.traits li[data-t="minus"]::before {
+  content: "\2212";
+  color: #ff9db5;
+}
+.duel {
+  display: grid;
+  grid-template-columns: 1fr minmax(96px, auto) 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  border-top: 1px solid rgb(255 255 255 / 0.06);
+}
+.duelSide {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.duelVal {
+  min-width: 2.8em;
+}
+.duelSide:first-child .duelVal {
+  text-align: left;
+}
+.duelSide:last-child .duelVal {
+  text-align: right;
+}
+.duelSide[data-best="1"] .duelVal {
+  color: #7ff0b8;
+  font-weight: 700;
+}
+.logList {
+  display: grid;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.logList li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 0;
+  border-top: 1px solid rgb(255 255 255 / 0.05);
+}
+.logList li:first-child {
+  border-top: 0;
+}
+.logText {
+  display: grid;
+  gap: 1px;
+  line-height: 1.35;
+}
+.logText > span:last-child {
+  font-size: 13px;
+}
+.notes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.notes li {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.04);
+  line-height: 1.5;
+}
+.notes strong {
+  margin-right: 4px;
+  color: var(--gold, #d9a845);
+}
+
+/* -- the Derby: race preview, rich table, runner cards -- */
+.preview {
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid rgb(217 168 69 / 0.25);
+  border-radius: 12px;
+  background: rgb(217 168 69 / 0.05);
+}
+.previewHead {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  color: var(--gold, #d9a845);
+  font-size: var(--fs-xs);
+}
+.previewList {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+.previewList > div {
+  display: grid;
+  grid-template-columns: 104px 1fr;
+  gap: 10px;
+}
+.previewList dt {
+  padding-top: 2px;
+  color: var(--mute, #9a8aa8);
+  font-size: var(--fs-xs);
+}
+.previewList dd {
+  margin: 0;
+  line-height: 1.5;
+}
+.styleRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 6px;
+}
+.styleGroup {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.styleChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+.styleChip b {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--c, #888);
+  color: #1c0a24;
+  font-size: 13px;
+}
+.grip {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid rgb(217 168 69 / 0.5);
+  border-radius: 999px;
+  color: var(--gold, #d9a845);
+  font-size: 13px;
+}
+.grip[data-grip="odds-on"] {
+  background: var(--gold, #d9a845);
+  color: #1c0a24;
+}
+.grip[data-grip="vulnerable"] {
+  border-color: rgb(255 157 181 / 0.5);
+  color: #ffb8c9;
+}
+.grip[data-grip="open"] {
+  border-color: rgb(255 255 255 / 0.2);
+  color: var(--dim);
+}
+.scroll {
+  /* the runner card measures itself against the visible width (100cqi), not the table's */
+  container-type: inline-size;
+}
+.table[data-rich="1"] {
+  min-width: 1080px;
+}
+.runnerBtn {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.runnerBtn:focus-visible {
+  outline: 2px solid var(--gold, #d9a845);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.runnerName {
+  text-decoration: underline dotted rgb(255 255 255 / 0.3);
+  text-underline-offset: 3px;
+}
+.favTag {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgb(217 168 69 / 0.2);
+  color: var(--gold, #d9a845);
+  font-size: 13px;
+}
+.chev {
+  margin-left: 6px;
+  color: var(--mute, #9a8aa8);
+  font-size: 0.7rem;
+  transition: transform 0.15s;
+}
+.table tr[data-open="1"] .chev {
+  transform: rotate(180deg);
+}
+.table tr[data-open="1"] > td {
+  background: rgb(217 168 69 / 0.06);
+}
+.table tbody tr[data-open="1"] > th {
+  background: rgb(36 16 44);
+}
+.chanceCell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.chanceCell .bar {
+  flex: none;
+  width: 40px;
+}
+.table .cardRow > td {
+  padding: 0;
+  border-top: 0;
+  white-space: normal;
+}
+.runnerCard {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  width: calc(100vw - 56px);
+  max-width: 100%;
+  width: 100cqi;
+  padding: 10px 14px 14px;
+  border-bottom: 1px solid rgb(217 168 69 / 0.2);
+  background: rgb(28 10 40);
+  font-size: var(--fs-sm);
+}
+.runnerCard p {
+  margin: 0 0 4px;
+  line-height: 1.45;
+}
+.rcRaces {
+  font-weight: 600;
+}
+.rcGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px 18px;
+  margin-top: 10px;
+}
+.rcHead {
+  margin-bottom: 4px;
+  color: var(--gold, #d9a845);
+  font-size: var(--fs-xs);
+}
+.mini {
+  display: grid;
+  grid-template-columns: 1fr 64px 52px;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+.mini .label {
+  text-align: left;
+}
+.miniVal {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.runs {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.runs li {
+  display: grid;
+  grid-template-columns: 24px auto auto 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 13px;
+}
+.runs li > span:last-child {
+  text-align: right;
+}
+.photo {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgb(217 168 69 / 0.2);
+  color: #f3d38c;
+  font-size: 13px;
+  font-style: normal;
+}
+
+@media (max-width: 560px) {
+  .pair {
+    grid-template-columns: 1fr;
+  }
+  .fighterName {
+    font-size: 1.15rem;
+  }
+  .duel {
+    grid-template-columns: 1fr 84px 1fr;
+    gap: 6px;
+  }
+  .previewList > div {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}
+
+/* -- Chog Fight v6: the specialties -- */
+.spec {
+  margin-top: 4px;
+  padding: 2px 9px;
+  border: 1px solid color-mix(in oklab, var(--gold, #d9a845) 60%, transparent);
+  border-radius: 999px;
+  background: rgb(217 168 69 / 0.14);
+  color: #f3d38c;
+  font-size: 13px;
+  font-weight: 800;
+}
+.specCard {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid rgb(255 255 255 / 0.08);
+  border-left: 3px solid var(--c, var(--gold, #d9a845));
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.04);
+}
+.specHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+.specName {
+  color: color-mix(in oklab, var(--c, #fff) 70%, white);
+  font-family: var(--display);
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  font-size: 1rem;
+}
+.specLabel {
+  color: var(--gold, #d9a845);
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+.specLine {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.specBar {
+  display: flex;
+  gap: 2px;
+  height: 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.06);
+}
+.specBar > i {
+  display: block;
+  height: 100%;
+}
+.specBar > i[data-k="ko"] {
+  background: #ff9db5;
+}
+.specBar > i[data-k="pin"] {
+  background: #9fd2ff;
+}
+.specBar > i[data-k="decision"] {
+  background: #f3d38c;
+}
+.specWins {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  color: var(--mute, #9a8aa8);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.specWins b {
+  color: var(--ink, #fff);
+}
+.specWins > span[data-k="ko"] b {
+  color: #ff9db5;
+}
+.specWins > span[data-k="pin"] b {
+  color: #9fd2ff;
+}
+.specWins > span[data-k="decision"] b {
+  color: #f3d38c;
+}
+.specNote {
+  margin: 4px 0 2px;
+  color: var(--mute, #9a8aa8);
+  font-size: var(--fs-xs);
+}

@@ -15,11 +15,11 @@ function subscribeScroll(cb: () => void) {
 }
 
 export const NAV_ITEMS = [
-  { href: "/games", match: "/games", label: "Machine", note: "Six tables: slot, roulette, 21, fights, derby" },
-  { href: "/portal", match: "/portal", label: "Earn", note: "Check in, post, bring alpha" },
-  { href: "/portal#leaderboard", match: "#leaderboard", label: "Leaderboard", note: "Who’s on top this season" },
-  { href: "/dao", match: "/dao", label: "DAO", note: "One NFT, one vote" },
-  { href: "/join", match: "/join", label: "Join", note: "Start earning" },
+  { href: "/games", match: "/games", label: "Games", note: "Slot, roulette, 21 and the live arena" },
+  { href: "/portal", match: "/portal", label: "Earn", note: "Check in, post, share alpha" },
+  { href: "/portal#leaderboard", match: "#leaderboard", label: "Leaderboard", note: "This season’s top simps" },
+  { href: "/dao", match: "/dao", label: "DAO", note: "One wallet, one vote" },
+  { href: "/join", match: "/join", label: "Join", note: "Verify your wallet" },
 ];
 
 const isActive = (path: string, match: string) => path === match || path.startsWith(`${match}/`);
@@ -81,11 +81,11 @@ export function Nav() {
   return (
     <header className={s.nav} data-clear={clear} data-open={open}>
       <div className={s.bar}>
-        <Link href="/" className={s.brand} aria-label="simp machine, home">
+        <Link href="/" className={s.brand} aria-label="Simp Machine, home">
           <Logo />
         </Link>
 
-        <nav aria-label="main" className={s.links}>
+        <nav aria-label="Main" className={s.links}>
           {NAV_ITEMS.map((i) => (
             <Link
               key={i.href}
@@ -114,14 +114,14 @@ export function Nav() {
             <span>Menu</span>
             <span>Close</span>
           </span>
-          <span className="sr-only">{open ? "close menu" : "open menu"}</span>
+          <span className="sr-only">{open ? "Close menu" : "Open menu"}</span>
         </button>
       </div>
 
       {/* the mobile menu: a drinks card, not a drawer */}
       <div id="site-menu" ref={menu} className={s.menu} data-open={open} inert={!open}>
         <div className={s.menuCard}>
-          <p className={s.menuKicker}>Served all night</p>
+          <p className={s.menuKicker}>Menu</p>
           <ul className={s.menuList}>
             {NAV_ITEMS.map((i, n) => (
               <li key={i.href} style={{ "--i": n } as React.CSSProperties}>
@@ -144,7 +144,7 @@ export function Nav() {
           </div>
           <p className={s.menuSmall}>
             <a href={LINKS.x} target="_blank" rel="noreferrer" className="link">@monadsimpcult</a>
-            <a href={LINKS.opensea} target="_blank" rel="noreferrer" className="link">The collection</a>
+            <a href={LINKS.opensea} target="_blank" rel="noreferrer" className="link">View the collection</a>
           </p>
         </div>
       </div>

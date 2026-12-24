@@ -23,7 +23,7 @@ const pct = (p: PoolId) => POINTS_CONFIG.poolBps[p] / 100;
 const shares = (weight: number) => whole.format(Math.round(weight / R.checkin.base));
 const plural = (weight: number) => (Math.round(weight / R.checkin.base) === 1 ? "share" : "shares");
 
-/* ── how a simp earns: three slips of different stock ─────────────── */
+/* ── how to earn: three slips of different stock ─────────────── */
 export function Earn() {
   const cap = 1 + R.checkin.maxStreakBonus;
   const capDay = Math.round(R.checkin.maxStreakBonus / R.checkin.streakBonusPerDay) + 1;
@@ -31,13 +31,14 @@ export function Earn() {
     <section id="earn" className={`section ${s.earn}`} aria-labelledby="earn-title">
       <div className="shell">
         <header className={s.earnHead}>
-          <h2 id="earn-title" className={`t-caps ${s.label}`}>
-            How a simp earns
+          <h2 id="earn-title" className={s.sectionTitle}>
+            How to earn SIMP&nbsp;Points
           </h2>
           <p className={s.earnLead}>
-            Three habits. Each day’s pot is split by shares among everyone who shows up. Quiet days pay more per share.
+            Three things earn points. Each day’s pot is split by shares among everyone who takes part, so quiet days pay more per
+            share.
           </p>
-          <p className={s.earnNote}>Add your Telegram for 3× shares on every check-in and post.</p>
+          <p className={s.earnNote}>Add your Telegram to earn 3× shares on every check-in and post.</p>
           <Link href="/portal" className={`link tap ${s.earnLink}`}>
             Open the portal
           </Link>
@@ -54,7 +55,7 @@ export function Earn() {
                 </h3>
                 <dl className={s.ledger}>
                   <div>
-                    <dt>Check in</dt>
+                    <dt>Check-in</dt>
                     <dd>
                       {shares(R.checkin.base)} {plural(R.checkin.base)}
                     </dd>
@@ -64,7 +65,7 @@ export function Earn() {
                     <dd>+{Math.round(R.checkin.streakBonusPerDay * 100)}% a day</dd>
                   </div>
                   <div>
-                    <dt>Ceiling</dt>
+                    <dt>Maximum</dt>
                     <dd>
                       {cap}× from day {capDay}
                     </dd>
@@ -76,7 +77,7 @@ export function Earn() {
               </div>
               <span className={s.stamp} aria-hidden>
                 <Heart className={s.stampHeart} />
-                daily
+                Daily
               </span>
             </div>
           </article>
@@ -90,8 +91,8 @@ export function Earn() {
                   Post on X
                 </h3>
                 <p className={s.ticketNote}>
-                  Post about Simp Cult, drop the link in the portal. The bot reads it, pays a slice now and the rest from
-                  today’s pot (paid at midnight UTC).
+                  Post about Simp Cult, then submit the link in the portal. The bot checks it, pays a slice now and the rest
+                  from today’s pot (paid at midnight UTC).
                 </p>
                 <p className={s.ticketBig}>
                   {shares(R.xPost.reward)}
@@ -105,10 +106,10 @@ export function Earn() {
           <article className={s.plaque} aria-labelledby="t-alpha">
             <p className={s.plaqueKicker}>Reviewed weekly by the team</p>
             <h3 id="t-alpha" className={s.plaqueTitle}>
-              Bring alpha
+              Share alpha
             </h3>
             <p className={s.plaqueNote}>
-              A thread, a tool, a find worth reading. Up to <b>{shares(R.alpha.max)} shares</b> of today’s pot.
+              A thread, a tool or a find worth reading. Earns up to <b>{shares(R.alpha.max)} shares</b> of today’s pot.
             </p>
           </article>
         </Dealt>
@@ -117,21 +118,21 @@ export function Earn() {
   );
 }
 
-/* ── the house rules: one printed pay table ───────────────────────── */
+/* ── where the points go: one printed pay table ───────────────────────── */
 const POOL_COPY: Record<PoolId, { name: string; body: string }> = {
   active: {
     name: "Active simps",
-    body: "Holders who show up: check-ins, posts, alpha. 10% goes into today’s pot (paid at midnight UTC). 90% is the season-end bonus, shared by holders who make a claim post in the last 48 hours.",
+    body: "Holders who take part: check-ins, posts and alpha. 10% goes into the daily pot (paid at midnight UTC). 90% is the season-end bonus, shared by holders who make a claim post in the last 48 hours.",
   },
   holding: {
     name: "Loyal holders",
-    body: "Just hold. Counted in days you’ve held each NFT, paid once at season end. Hold through 5 surprise snapshots.",
+    body: "For holding. Counted in days you’ve held each NFT and paid once, at season end. Hold through 5 surprise snapshots.",
   },
   monad: {
     name: "Community",
     body: MONAD_CARD_ENABLED
-      ? "Monad Card holders (9%) and active Monad users with 50+ transactions (1%). Say “simp” on X and submit the post. Same split: today’s pot and a season-end bonus."
-      : "Active Monad users with 50+ transactions: say “simp” on X and submit the post. Monad Card holders join when the card opens.",
+      ? "Monad Card holders (9%), and active Monad users with 50+ transactions or holders of a listed NFT or memecoin (1%; the list is on the points page). Say “simp” on X and submit the post. Same split: a daily pot and a season-end bonus."
+      : "Active Monad users with 50+ transactions, and holders of a listed NFT or memecoin (the list is on the points page). Say “simp” on X and submit the post. Monad Card holders join when the card opens.",
   },
 };
 
@@ -144,11 +145,11 @@ export function House() {
         <article className={s.card}>
           <header className={s.cardHead}>
             <h2 id="house-title" className={s.cardTitle}>
-              The house rules
+              Where the points go
             </h2>
             <p className={s.cardLead}>
-              <span className={s.cardFigure}>{whole.format(POINTS_CONFIG.supply)}</span> SIMP&nbsp;Points, ever. Here is where
-              they go, season by season.
+              <span className={s.cardFigure}>{whole.format(POINTS_CONFIG.supply)}</span> SIMP&nbsp;Points in total, ever, shared
+              between three groups and paid out season by season.
             </p>
           </header>
 
@@ -173,10 +174,10 @@ export function House() {
             </div>
 
             <div className={s.seasonsCol}>
-              <h3 className={`t-caps ${s.cardLabel}`}>Season by season</h3>
+              <h3 className={`t-caps ${s.cardLabel}`}>What each season pays</h3>
               <p className={s.seasonCopy}>
-                Season one pays out {compact.format(seasons[0].budget)}. Every {weeks} weeks the next season pays half the last. It
-                never runs dry and it never goes over.
+                Season 1 pays out {compact.format(seasons[0].budget)} points. Each season lasts {weeks} weeks, and the next one pays
+                half as much. The points never run dry and never go over the total.
               </p>
               <figure className={s.chips}>
                 <div className={s.chipRow}>
@@ -197,7 +198,7 @@ export function House() {
                   <div className={s.chipCol} aria-hidden>
                     <div className={s.stackGhost} />
                     <span className={s.chipVal}>…</span>
-                    {/* "Forever" no longer fits a seventh column at a readable 12px */}
+                    {/* "Forever" doesn't fit a seventh column at a readable size */}
                     <span className={s.chipSeason}>S7+</span>
                   </div>
                 </div>
@@ -209,7 +210,7 @@ export function House() {
             </div>
           </div>
 
-          <p className={s.wink}>Points for the record. Nothing more, nothing less.</p>
+          <p className={s.wink}>SIMP Points are points. Nothing more, nothing less.</p>
         </article>
       </div>
     </section>
@@ -218,10 +219,10 @@ export function House() {
 
 /* ── lore: one strip of dates on Monad purple ─────────────────────── */
 const YEARS = [
-  { y: "1903", t: "A simp is a simpleton. We’re carrying on the family business." },
-  { y: "1980s", t: "West Coast rap makes it mean soft-hearted. Guilty." },
-  { y: "2020", t: "“Ok simp.” Crypto Twitter learns the word in about an hour." },
-  { y: "2025", t: "421 simps deploy on Monad’s mainnet day. The word becomes a vow." },
+  { y: "1903", t: "A simp is a simpleton. We kept the name anyway." },
+  { y: "1980s", t: "West Coast rap makes it a word for the soft-hearted." },
+  { y: "2020", t: "“Ok simp.” Crypto Twitter picks up the word." },
+  { y: "2025", t: "421 simps go live on Monad’s mainnet day. The word becomes a vow." },
 ];
 
 export function Lore() {
@@ -229,11 +230,11 @@ export function Lore() {
     <section id="lore" className={`band-monad ${s.lore}`} aria-labelledby="lore-title">
       <div className={`shell ${s.loreGrid}`}>
         <div className={s.loreHead}>
-          <h2 id="lore-title" className={`t-caps ${s.loreLabel}`}>
+          <h2 id="lore-title" className={`${s.sectionTitle} ${s.loreTitle}`}>
             Once an insult, now a vow
           </h2>
           <p className={s.loreLead}>
-            A simp shows up every day for the thing they believe in, long before it’s cool. The machine just keeps score.
+            A simp shows up every day for what they believe in, long before it is popular. The machine keeps score.
           </p>
         </div>
         <ol className={s.years}>
@@ -257,10 +258,10 @@ export function Portraits() {
     <section id="collection" className={`section band-lav on-light ${s.wallSection}`} aria-labelledby="nft-title">
       <div className={`shell ${s.wallHead}`}>
         <h2 id="nft-title" className={s.wallTitle}>
-          421 simps hang on this wall.
+          421 simps, one collection
         </h2>
         <div className={s.wallSide}>
-          <p className={s.wallLead}>Holding one puts you in two of the three point pools, the holders’ chat and the DAO.</p>
+          <p className={s.wallLead}>Holding one gets you into two of the three point pools, the holders’ chat and the DAO.</p>
           <ul className={s.doors}>
             <li>
               <Link href="/join" className="link tap">
@@ -269,12 +270,12 @@ export function Portraits() {
             </li>
             <li>
               <Link href="/dao" className="link tap">
-                Vote in the Simp DAO
+                Visit the Simp DAO
               </Link>
             </li>
             <li>
               <a href={LINKS.opensea} target="_blank" rel="noreferrer" className="link tap">
-                Browse the collection
+                View the collection on OpenSea
               </a>
             </li>
           </ul>

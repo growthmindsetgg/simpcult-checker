@@ -1,0 +1,57 @@
+/* The HD voice's switch, under the commentary's voice button (the same pill, quieter until it's on). */
+.controls {
+  position: relative;
+  z-index: 1;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.hd {
+  position: relative;
+  overflow: hidden;
+  padding: 4px 9px;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.25);
+  color: var(--text-2, #d9cff5);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.hd:hover {
+  background: rgb(255 255 255 / 0.08);
+}
+.hd:focus-visible {
+  outline: 2px solid var(--gold-hi, #f6dc95);
+  outline-offset: 2px;
+}
+.hd[aria-pressed="true"] {
+  color: var(--gold-hi, #f6dc95);
+  border-color: rgb(var(--gold-rgb, 217 168 69) / 0.45);
+}
+.hd > span {
+  position: relative;
+}
+.bar {
+  position: absolute;
+  inset: 0;
+  transform-origin: left;
+  background: rgb(var(--gold-rgb, 217 168 69) / 0.28);
+}
+.why {
+  max-width: 150px;
+  font-size: 11px;
+  line-height: 14px;
+  text-align: right;
+  color: var(--text-2, #d9cff5);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bar {
+    transition: transform 0.25s linear;
+  }
+}

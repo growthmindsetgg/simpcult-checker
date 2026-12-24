@@ -1,0 +1,546 @@
+/* The commentary ticker under the stage: a broadcast lower third. The line on air now, bright and
+   sliding in; the one or two before it smaller and fading above; the booth's tag with its energy
+   meter and the voice switch at the side.
+
+   Delivery by intensity (Commentary.tsx sets data-intensity on the ticker and each line; the booth's
+   colours come from data-booth, tuned with ui/delivery.ts):
+     0 steady  calm: the plain text colour, the usual slide-in
+     1 lifted  warmer, a touch quicker in
+     2 surge   the booth's hot colour, heavier, a pop in, a sweep of light across the ticker
+     3 peak    bigger (desktop), a glow, a flash, a brief shake, the ticker's edge lit
+   No movement with reduced motion (colour and glow only).
+
+   Fixed height: the ticker is tall enough for two earlier lines and a two-line call at the peak size
+   (desktop), or one earlier line and a two-line call (phones), so nothing below it jumps as lines
+   change; a three-line call hides the earlier lines instead (data-tight). The arithmetic is next to
+   each height; line heights are set explicitly so it holds (the page's border-box sizing assumed). */
+
+.ticker {
+  /* 10 + 2 × 15.6 + 2 + 3 + 2 × 22.1 + 12 = 102.4 (padding, two earlier lines and their gap, the gap, a two-line peak call) */
+  --tk-h: 104px;
+  --peak-fs: 17px;
+  --hot: #ffd166;
+  --hot-rgb: 255 209 102;
+  --peak: #fff4c2;
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: end;
+  gap: 12px;
+  width: min(100%, calc((100svh - 96px) * 2));
+  min-height: var(--tk-h);
+  margin: 10px auto 0;
+  padding: 10px 12px 12px 14px;
+  border-radius: 14px;
+  background:
+    linear-gradient(90deg, rgb(var(--gold-rgb, 217 168 69) / 0.16), transparent 38%),
+    linear-gradient(180deg, rgb(30 10 70 / 0.92), rgb(18 5 46 / 0.96));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    inset 3px 0 0 var(--gold, #d9a845),
+    0 8px 24px -14px rgb(0 0 0 / 0.7);
+  overflow: hidden;
+  transition: box-shadow 0.35s var(--ease-out, ease-out);
+}
+
+/* the booths: the race caller's gold, fight night's fire, the boxing booth's ice */
+.ticker[data-booth="fightNight"] {
+  --hot: #ff7a45;
+  --hot-rgb: 255 122 69;
+  --peak: #fff1e8;
+}
+.ticker[data-booth="boxing"] {
+  --hot: #7fd6ff;
+  --hot-rgb: 127 214 255;
+  --peak: #f4fbff;
+}
+
+/* the ticker's edge follows the call */
+.ticker[data-intensity="1"] {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    inset 3px 0 0 var(--gold-hi, #f6dc95),
+    0 8px 24px -14px rgb(0 0 0 / 0.7);
+}
+.ticker[data-intensity="2"] {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.08),
+    inset 4px 0 0 var(--hot),
+    0 8px 24px -14px rgb(0 0 0 / 0.7),
+    0 0 22px -10px rgb(var(--hot-rgb) / 0.55);
+}
+.ticker[data-intensity="3"] {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.1),
+    inset 5px 0 0 var(--hot),
+    inset 0 0 0 1px rgb(var(--hot-rgb) / 0.5),
+    0 8px 24px -14px rgb(0 0 0 / 0.7),
+    0 0 34px -8px rgb(var(--hot-rgb) / 0.7);
+}
+
+/* everything but the flash sits above it */
+.tag,
+.lines,
+.voice {
+  position: relative;
+  z-index: 1;
+}
+
+.tag {
+  align-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.35);
+  color: var(--gold-hi, #f6dc95);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff3b4a;
+  box-shadow: 0 0 0 0 rgb(255 59 74 / 0.6);
+  animation: pulse 1.6s ease-out infinite;
+}
+
+.ticker[data-empty] .dot {
+  background: var(--text-3, #b8aae6);
+  animation: none;
+}
+.ticker[data-intensity="2"] .dot {
+  animation-duration: 1s;
+}
+.ticker[data-intensity="3"] .dot {
+  animation-duration: 0.55s;
+}
+
+/* the energy meter: one bar steady, two lifted, three a surge, all four lit at a peak */
+.meter {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 10px;
+  margin-left: 1px;
+}
+.meter i {
+  display: block;
+  width: 3px;
+  border-radius: 1px;
+  background: rgb(255 255 255 / 0.16);
+  transform-origin: 50% 100%;
+  transition:
+    background 0.18s,
+    box-shadow 0.18s;
+}
+.meter i:nth-child(1) {
+  height: 4px;
+}
+.meter i:nth-child(2) {
+  height: 6px;
+}
+.meter i:nth-child(3) {
+  height: 8px;
+}
+.meter i:nth-child(4) {
+  height: 10px;
+}
+.ticker[data-intensity] .meter i:nth-child(1) {
+  background: var(--text-2, #d9cff5);
+}
+.ticker[data-intensity="1"] .meter i:nth-child(-n + 2) {
+  background: var(--gold-hi, #f6dc95);
+}
+.ticker[data-intensity="2"] .meter i:nth-child(-n + 3) {
+  background: var(--hot);
+  box-shadow: 0 0 5px rgb(var(--hot-rgb) / 0.6);
+}
+.ticker[data-intensity="3"] .meter i {
+  background: var(--peak);
+  box-shadow: 0 0 7px rgb(var(--hot-rgb) / 0.9);
+  animation: kick 0.45s var(--ease-out, ease-out);
+}
+
+.lines {
+  min-width: 0;
+  display: grid;
+  align-content: end;
+  gap: 3px;
+}
+
+.earlier {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+}
+
+.earlier li {
+  color: var(--text-3, #b8aae6);
+  font-size: var(--fs-xs, 12px);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.8;
+  transition: opacity 0.3s var(--ease-out, ease-out);
+}
+
+/* a big call keeps a trace of its colour as it moves up */
+.earlier li[data-intensity="2"],
+.earlier li[data-intensity="3"] {
+  color: rgb(var(--hot-rgb) / 0.78);
+}
+
+.earlier li[data-age="2"] {
+  opacity: 0.45;
+}
+
+/* a call that runs to a third line (Commentary.tsx measures it): the earlier lines make way, so the
+   ticker keeps its height (phones: 9 + 26 + 6 + 3 × 18.85 + 11 = 108.6 ≤ 110) */
+.ticker[data-tight] .earlier {
+  display: none;
+}
+
+.now {
+  margin: 0;
+  /* two lines at the peak size: a peak call never makes the ticker grow */
+  min-height: calc(2 * 1.3 * var(--peak-fs));
+  display: flex;
+  align-items: flex-end;
+  color: var(--text, #f7f3ff);
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.line {
+  display: block;
+  transform-origin: 0 100%;
+  animation: enter 0.38s var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) both;
+  text-wrap: balance;
+}
+
+/* lifted: warmer, a touch quicker in */
+.line[data-intensity="1"] {
+  color: #fbeccd;
+  color: color-mix(in srgb, var(--text, #f7f3ff) 72%, var(--gold-hi, #f6dc95));
+  animation-duration: 0.3s;
+}
+
+/* a takeover: the booth's hot colour, heavier, a pop */
+.line[data-intensity="2"] {
+  color: var(--hot);
+  font-weight: 700;
+  text-shadow: 0 0 16px rgb(var(--hot-rgb) / 0.4);
+  animation: surge 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+
+/* the peak: bigger, glowing, slammed in with a shake */
+.line[data-intensity="3"] {
+  color: var(--peak);
+  font-size: var(--peak-fs);
+  font-weight: 800;
+  text-shadow:
+    0 0 10px rgb(var(--hot-rgb) / 0.75),
+    0 0 26px rgb(var(--hot-rgb) / 0.45);
+  animation:
+    peak 0.75s cubic-bezier(0.2, 0.9, 0.3, 1) both,
+    glow 1.6s ease-out both;
+}
+
+/* who's talking (commentary/booth.ts): the play-by-play in the booth's hot colour, the analyst in
+   a cool contrast; small, fixed size and a line height of 1, so the ticker's height arithmetic
+   above holds at any intensity */
+.who {
+  display: inline-block;
+  margin-right: 7px;
+  padding: 2px 6px 2px;
+  border-radius: 999px;
+  vertical-align: 0.14em;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+  text-shadow: none;
+  color: var(--hot);
+  background: rgb(var(--hot-rgb) / 0.16);
+  box-shadow: inset 0 0 0 1px rgb(var(--hot-rgb) / 0.32);
+}
+.who[data-voice="colour"] {
+  color: #d8ccff;
+  background: rgb(190 170 255 / 0.14);
+  box-shadow: inset 0 0 0 1px rgb(190 170 255 / 0.3);
+}
+.whoEarlier {
+  margin-right: 5px;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+.idle {
+  color: var(--text-3, #b8aae6);
+  font-size: var(--fs-sm, 13.5px);
+  font-weight: 500;
+}
+
+/* the light under a big call: a sweep across the ticker for a takeover, a burst for a peak */
+.flash {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 25%, rgb(var(--hot-rgb) / 0.2) 50%, transparent 75%);
+  animation: sweep 0.75s var(--ease-out, ease-out) both;
+}
+.flash[data-intensity="3"] {
+  background: radial-gradient(130% 170% at 16% 100%, rgb(var(--hot-rgb) / 0.42), rgb(var(--hot-rgb) / 0.12) 45%, transparent 72%);
+  animation: burst 1.1s ease-out both;
+}
+
+.voice {
+  align-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.25);
+  color: var(--text-2, #d9cff5);
+  font: inherit;
+  font-size: 13px;
+  line-height: 16px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.voice:hover {
+  background: rgb(255 255 255 / 0.08);
+}
+
+.voice:focus-visible {
+  outline: 2px solid var(--gold-hi, #f6dc95);
+  outline-offset: 2px;
+}
+
+.voice[aria-pressed="true"] {
+  color: var(--gold-hi, #f6dc95);
+  border-color: rgb(var(--gold-rgb, 217 168 69) / 0.45);
+}
+
+/* a phone: the tag above the lines, the voice switch as an icon only, one earlier line, and the
+   peak call at the base size (its glow, weight and shake carry it: a bigger font would wrap) */
+@media (max-width: 560px) {
+  .ticker {
+    /* 9 + 26 (the voice switch) + 6 + 15.6 + 3 + 2 × 18.85 + 11 = 108.3 */
+    --tk-h: 110px;
+    --peak-fs: 14.5px;
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "tag voice"
+      "lines lines";
+    align-items: start;
+    gap: 6px 8px;
+    padding: 9px 10px 11px 12px;
+    border-radius: 12px;
+  }
+  .tag {
+    grid-area: tag;
+    justify-self: start;
+  }
+  .voice {
+    grid-area: voice;
+  }
+  .voice span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .lines {
+    grid-area: lines;
+  }
+  .earlier li[data-age="2"] {
+    display: none;
+  }
+  .now {
+    font-size: 14.5px;
+  }
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+    clip-path: inset(0 100% 0 0);
+  }
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes surge {
+  from {
+    opacity: 0;
+    transform: translateX(-8px) scale(1.08);
+    clip-path: inset(0 100% 0 0);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.03);
+    clip-path: inset(0 0 0 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes peak {
+  0% {
+    opacity: 0;
+    transform: scale(1.24);
+  }
+  22% {
+    opacity: 1;
+    transform: scale(0.97);
+  }
+  34% {
+    transform: scale(1.03) translateX(-3px);
+  }
+  46% {
+    transform: scale(1.01) translateX(3px);
+  }
+  58% {
+    transform: translateX(-2px);
+  }
+  70% {
+    transform: translateX(1.5px);
+  }
+  82% {
+    transform: translateX(-0.5px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes glow {
+  0% {
+    text-shadow:
+      0 0 18px rgb(var(--hot-rgb) / 1),
+      0 0 44px rgb(var(--hot-rgb) / 0.8);
+  }
+  100% {
+    text-shadow:
+      0 0 10px rgb(var(--hot-rgb) / 0.75),
+      0 0 26px rgb(var(--hot-rgb) / 0.45);
+  }
+}
+
+@keyframes sweep {
+  from {
+    opacity: 1;
+    transform: translateX(-100%);
+  }
+  to {
+    opacity: 0.3;
+    transform: translateX(100%);
+  }
+}
+
+@keyframes burst {
+  0% {
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes kick {
+  0% {
+    transform: scaleY(0.3);
+  }
+  60% {
+    transform: scaleY(1.25);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgb(255 59 74 / 0.55);
+  }
+  70% {
+    box-shadow: 0 0 0 7px rgb(255 59 74 / 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgb(255 59 74 / 0);
+  }
+}
+
+/* reduced motion: nothing moves or shakes; the colour, the weight, the glow and a soft fade of
+   light still tell a big call from a quiet one */
+@media (prefers-reduced-motion: reduce) {
+  .line,
+  .line[data-intensity] {
+    animation: fade 0.2s linear both;
+  }
+  .flash,
+  .flash[data-intensity] {
+    animation: fade-out 0.9s linear both;
+  }
+  .ticker[data-intensity] .dot,
+  .dot {
+    animation: none;
+  }
+  .ticker[data-intensity="3"] .meter i {
+    animation: none;
+  }
+  .ticker {
+    transition: none;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes fade-out {
+  from {
+    opacity: 0.7;
+  }
+  to {
+    opacity: 0;
+  }
+}
