@@ -239,12 +239,12 @@ export const COMMENTARY = {
   race: {
     /**
      * The whole race (all laps) in lengths, for gaps and margins: the Molandak oval is 3 laps of
-     * about 142.4 m (2.4 × the v3 oval's 59.4 m) and a Molandak is 0.66 m nose to tail
-     * (molandak/layout.ts: (S_END − S_START) / LENGTH_M ≈ 647.7). The ticker passes the scene's own
+     * about 133.6 m (2.25 × the v3 oval's 59.4 m) and a Molandak is 0.66 m nose to tail
+     * (molandak/layout.ts: (S_END − S_START) / LENGTH_M ≈ 607.6). The ticker passes the scene's own
      * figure per show (`lengthsPerRace`), so the HUD board, the winner card and the commentary
      * always agree; this default only matters to callers that don't.
      */
-    lengthsPerRace: 647.7,
+    lengthsPerRace: 607.6,
     /** the race length (lengths) the move, closing and surge thresholds in race.ts were tuned on; they scale with lengthsPerRace / tunedLengths */
     tunedLengths: 270,
     /** the top two this far apart (lengths) or more get the ".wide" lines (nobody "poised" or "stalking" twenty lengths back) */

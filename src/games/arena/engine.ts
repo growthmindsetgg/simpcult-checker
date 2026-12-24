@@ -1864,7 +1864,7 @@ export const raceScriptV4 = (bytes: Uint8Array, winner: number, field: number, s
 
 /**
  * a Derby v5 race (script version 8; 5–7 are Chog's): Derby rounds from LIVE.derbyV5.at. v4's race
- * on an oval 1.6 × as long, the leads and gaps scaled so the pack runs as close as it did
+ * on an oval 1.5 × as long, the leads and gaps scaled so the pack runs as close as it did
  */
 export const raceScriptV5 = (bytes: Uint8Array, winner: number, field: number, styles: readonly RunStyle[]): RaceScript =>
   stableRace(bytes, winner, field, styles, RACE_V5);

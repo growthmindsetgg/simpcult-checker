@@ -315,10 +315,10 @@ describe("the two-person booth: the two take turns", () => {
     assert.ok(over.length <= Math.max(2, runs * 0.01), `${over.length} of ${runs} runs over the cap: ${over.slice(0, 5).join("; ")}`);
   });
 
-  it("never has the analyst speak twice running in the Derby, or say the race's finish", () => {
+  it("never has the analyst take two turns running in the Derby (a gasp and the thought after it are one turn)", () => {
     for (const sh of of("race")) {
       sh.calls.forEach((c, i) => {
-        if (i && c.voice === "colour") assert.notEqual(sh.calls[i - 1].voice, "colour", `${sh.tag}: the analyst twice`);
+        if (i && c.voice === "colour" && sh.calls[i - 1].pool !== "colour.gasp") assert.notEqual(sh.calls[i - 1].voice, "colour", `${sh.tag}: the analyst twice`);
       });
     }
   });

@@ -535,28 +535,29 @@ export const DERBY_V4 = {
 } as const;
 
 /**
- * Tunables for Derby v5 (live Derby rounds from LIVE.derbyV5.at): the oval is 1.6 × as long, so the
- * race lasts longer. The stable, the field, the odds and the winner's draw stay DERBY_V4 and
+ * Tunables for Derby v5 (live Derby rounds from LIVE.derbyV5.at): the oval is 1.5 × as long, so the
+ * race lasts longer at the same pace. The stable, the field, the odds and the winner's draw stay DERBY_V4 and
  * DERBY_FIELD5; only how the race is run changes. Part of how a round is derived: change it only
  * behind a new cutover.
  */
 export const DERBY_V5 = {
   /**
-   * a race's run (the winner's three laps) on the v5 oval, in ms: about 1.4 × v4's 49.5 s over
-   * 1.6 × the ground, so they go a little quicker too. This is about as long as the five-minute
-   * timetable holds next to two fights and a look at each result (see LIVE.derbyV5)
+   * a race's run (the winner's three laps) on the v5 oval, in ms: 1.45 × v4's 49.5 s over 1.5 × the
+   * ground, so they run at v4's pace (3% quicker, too little to see). This is as long as the
+   * five-minute timetable holds next to two fights (see LIVE.derbyV5): keep the run and the oval
+   * in step, or the runners speed up
    */
-  runMs: 68_000,
-  /** the last runner home is at most this far behind the winner (in units of runMs): about 3 s, or 28 lengths */
-  maxSpread: 0.044,
+  runMs: 72_000,
+  /** the last runner home is at most this far behind the winner (in units of runMs): about 2.9 s, or 24 lengths */
+  maxSpread: 0.04,
   /**
-   * leads and gaps are fractions of the run, and the run is 1.6 × as far, so each is scaled down to
-   * stay about as many lengths as before (1 / 1.6 = 0.625 would be exactly as many)
+   * leads and gaps are fractions of the run, and the run is 1.5 × as far, so each is scaled down to
+   * stay about as many lengths as before (1 / 1.5 = 0.667 would be exactly as many)
    */
-  leads: 0.68,
-  gaps: 0.7,
+  leads: 0.72,
+  gaps: 0.74,
   /** a photo stays the same nose or short head on the line */
-  nose: 0.625,
+  nose: 0.667,
 } as const;
 
 /**

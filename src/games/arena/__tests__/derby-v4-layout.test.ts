@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
-import { DERBY_V5 } from "../config";
+import { DERBY_V4, DERBY_V5 } from "../config";
 import { lineupForDerbyV4, raceScriptV4, raceScriptV5, winnerFromDigest, type RaceScript } from "../engine";
-import { RACE, showDuration } from "../ui/timeline";
+import { showDuration } from "../ui/timeline";
 import { OUT, RAIL, SEP_L, SEP_W, lateralOf } from "../ui/three/molandak/lateral";
-import { LAP, MAX_FIELD, STALL_W, TRACK_SCALE, TRACK_W, V3_LAP, distancesAt, focusS, gateD, planOf, stallEdge } from "../ui/three/molandak/layout";
+import { LAP, MAX_FIELD, OVAL_GROWTH, STALL_W, TRACK_SCALE, TRACK_W, V3_LAP, distancesAt, focusS, gateD, planOf, stallEdge } from "../ui/three/molandak/layout";
 import { PHOTO, photoAt, photoPlanOf } from "../ui/three/molandak/photo";
 
 /**
  * The Derby track in 3D (ui/three/molandak), for v4 and v5 races (both are shown on the v5 oval,
- * 1.6 × v4's): the oval's size, a gate and lanes for any field from 2 to 10, runners that never run through each other, and a photo-finish moment that fits the show.
+ * 1.5 × v4's): the oval's size, a gate and lanes for any field from 2 to 10, runners that never run through each other, and a photo-finish moment that fits the show.
  * Pure geometry and the cached lateral sim, so no WebGL is needed.
  */
 const bytes = (s: string) => new Uint8Array(createHash("sha256").update(s).digest());
@@ -40,11 +40,11 @@ const byField = new Map([...v4.byField].map(([n, s]) => [n, [...s, ...(v5.byFiel
 const photos = [...v4.photos, ...v5.photos];
 
 describe("Derby track: size", () => {
-  it("one lap is 2.4× the v3 lap (1.6× v4's), run a little faster than v3's, never a sprint", () => {
+  it("one lap is 2.25× the v3 lap (1.5× v4's), run at v4's pace: the race lasts longer, the runners don't speed up", () => {
     assert.ok(Math.abs(LAP / V3_LAP - TRACK_SCALE) < 0.02, `lap ${LAP.toFixed(2)} m vs v3 ${V3_LAP.toFixed(2)} m`);
-    assert.ok(Math.abs(TRACK_SCALE - 1.5 * 1.6) < 1e-9);
-    const pace = LAP / DERBY_V5.runMs / (V3_LAP / RACE.runMs);
-    assert.ok(pace > 1.1 && pace < 1.2, `v5 pace is ${pace.toFixed(3)}× v3`);
+    assert.ok(Math.abs(TRACK_SCALE - 1.5 * 1.5) < 1e-9);
+    const pace = LAP / DERBY_V5.runMs / ((LAP / OVAL_GROWTH) / DERBY_V4.runMs);
+    assert.ok(pace > 0.95 && pace < 1.05, `v5 pace is ${pace.toFixed(3)}× v4`);
   });
 
   it("ten runners fit abreast between the rails, and the gate's stalls are a body wide", () => {
