@@ -8,7 +8,7 @@ import { mon as inMon } from "@/lib/treasury/check";
 import { api, humanError, useSession } from "@/lib/useSession";
 import type { Purse } from "@/games/shared/purse";
 import { NO_PERKS, toMon, type Perks, type Worth } from "./prices";
-import { collect, forget, remember, unclaimed, type ClaimAnswer, type Done } from "./settle";
+import { collect, forget, remember, unclaimed, type ClaimAnswer, type Done, type Unclaimed } from "./settle";
 
 /**
  * Paying in MON, from the browser. One hook says whether the shop is open, the other runs a purchase:
@@ -67,9 +67,10 @@ export type Buy = {
   error: string | null;
   tx: Hex | null;
   got: Done | null;
-  buy(order: BuyOrder): Promise<boolean>;
+  /** what it brought, or null when it didn't work out (yet) */
+  buy(order: BuyOrder): Promise<Done | null>;
   /** collect a payment by its transaction hash, for one this browser doesn't know about */
-  claim(tx: Hex): Promise<boolean>;
+  claim(tx: Hex): Promise<Done | null>;
   reset(): void;
 };
 
@@ -83,18 +84,18 @@ export function useBuy(): Buy {
   const [state, setState] = useState<Pick<Buy, "step" | "error" | "tx" | "got">>({ step: "idle", error: null, tx: null, got: null });
   const to = (step: BuyStep) => setState((s) => ({ ...s, step }));
 
-  const run = async (work: () => Promise<Done | null>): Promise<boolean> => {
-    if (busy.current) return false;
+  const run = async (work: () => Promise<Done | null>): Promise<Done | null> => {
+    if (busy.current) return null;
     busy.current = true;
     setState({ step: "quoting", error: null, tx: null, got: null });
     try {
       const got = await work();
       setState((s) => (got ? { ...s, step: "done", got } : { ...s, step: "error", error: LATE }));
       if (got) void refresh();
-      return !!got;
+      return got;
     } catch (e) {
       setState((s) => ({ ...s, step: "error", error: humanError(e) }));
-      return false;
+      return null;
     } finally {
       busy.current = false;
     }
@@ -137,7 +138,7 @@ export function useBuy(): Buy {
             // a sped-up payment gets a new number, and the old one will never arrive
             if (hash) forget(hash);
             hash = h;
-            remember(h, wallet);
+            remember(h, wallet, Date.now(), order.product === "billboard" ? order.ref : undefined);
             setState((s) => ({ ...s, step: "confirming", tx: h }));
           });
         } catch (e) {
@@ -161,11 +162,21 @@ export function useBuy(): Buy {
   };
 }
 
+export type Leftovers = {
+  /** payments of this wallet that the shop hasn't handed over yet */
+  left: Unclaimed[];
+  /** still asking about them */
+  checking: boolean;
+  again(): void;
+};
+
 /** Collect what this wallet paid for on an earlier visit and never got. `onGot` hears about each one. */
-export function useLeftovers(onGot: (got: Done) => void) {
+export function useLeftovers(onGot: (got: Done) => void): Leftovers {
   const { session } = useSession();
   const refresh = useRefresh();
   const wallet = session?.address.toLowerCase();
+  const [round, setRound] = useState(0);
+  const [state, setState] = useState<{ wallet: string; left: Unclaimed[]; checking: boolean } | null>(null);
   const tell = useRef({ onGot, refresh });
   useEffect(() => {
     tell.current = { onGot, refresh };
@@ -173,18 +184,26 @@ export function useLeftovers(onGot: (got: Done) => void) {
   useEffect(() => {
     if (!wallet) return;
     let gone = false;
+    const mine = () => unclaimed().filter((u) => u.wallet === wallet && !running.has(u.tx));
+    const show = (checking: boolean) => !gone && setState({ wallet, left: mine(), checking });
     void (async () => {
-      for (const u of unclaimed()) {
-        if (gone || u.wallet !== wallet || running.has(u.tx)) continue;
+      const list = mine();
+      show(list.length > 0);
+      for (const u of list) {
+        if (gone) return;
         const got = await collect(u.tx, { ask, wait, tries: 5 }).catch(() => null);
         if (got && !gone) {
           tell.current.onGot(got);
           void tell.current.refresh();
+          show(true);
         }
       }
+      show(false);
     })();
     return () => {
       gone = true;
     };
-  }, [wallet]);
+  }, [wallet, round]);
+  const now = state?.wallet === wallet ? state : null;
+  return { left: now?.left ?? [], checking: now?.checking ?? false, again: () => setRound((n) => n + 1) };
 }

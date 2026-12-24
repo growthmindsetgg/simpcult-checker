@@ -29,7 +29,7 @@
   position: absolute;
   inset: -11px 0;
 }
-.key:hover:not(:disabled) {
+.key:hover:not(:disabled, [aria-pressed="true"]) {
   color: var(--text);
 }
 .key[aria-pressed="true"] {

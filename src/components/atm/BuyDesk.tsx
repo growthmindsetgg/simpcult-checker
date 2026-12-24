@@ -183,7 +183,7 @@ export function BuyDesk({ onNeedMon }: { onNeedMon: () => void }) {
           </p>
         )}
         <div className={s.rules}>
-          <p>Play any game with sPoints, one for one like Points. What a winning sPoints bet pays comes back as real Points.</p>
+          <p>Play any game with sPoints, one for one like Points. What a winning sPoints bet pays comes back as real Points, and those can be played again like any others.</p>
           <p>Buying or playing sPoints never moves you up a leaderboard. A payment is final: sPoints can’t be turned back into MON.</p>
         </div>
         {signedIn && (

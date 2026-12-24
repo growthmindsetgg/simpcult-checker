@@ -6,7 +6,7 @@ import type { Hex } from "viem";
  * over: a closed tab, a lost connection or a slow chain can delay a purchase and never lose it.
  */
 const KEY = "simp:shop:paid:v1";
-export type Unclaimed = { tx: Hex; wallet: string; at: number };
+export type Unclaimed = { tx: Hex; wallet: string; at: number; /** the advert it was for */ ref?: string };
 
 const isUnclaimed = (v: unknown): v is Unclaimed => {
   const u = v as Unclaimed;
@@ -28,15 +28,17 @@ const write = (list: Unclaimed[]) => {
     // private window: the hash is still on the screen, and in the wallet's own history
   }
 };
-export const remember = (tx: Hex, wallet: string, at = Date.now()) => write([...unclaimed().filter((u) => u.tx !== tx), { tx, wallet: wallet.toLowerCase(), at }]);
+export const remember = (tx: Hex, wallet: string, at = Date.now(), ref?: string) => write([...unclaimed().filter((u) => u.tx !== tx), { tx, wallet: wallet.toLowerCase(), at, ...(ref ? { ref } : {}) }]);
 export const forget = (tx: Hex) => write(unclaimed().filter((u) => u.tx !== tx));
 
-export type Item = { product: "spoints" | "billboard"; mon: number; sPoints?: number };
+export type Item = { product: "spoints" | "billboard"; mon: number; sPoints?: number; /** whether the advert has its payment, or why the MON goes back (ads.ts, PaidFor) */ advert?: "paid" | "twice" | "lost" | "short" | "small" };
+/** a payment that arrived and bought no advert */
+export const strayAdvert = (got: { items: Item[] }) => got.items.find((i) => i.product === "billboard" && i.advert !== "paid");
 export type ClaimAnswer = { status: "pending" } | { status: "done"; items: Item[]; purse: { balance: number; sPoints: number } };
 export type Done = Extract<ClaimAnswer, { status: "done" }>;
 
-/** these answers never change, so there is nothing left to collect */
-const FINAL = new Set([400, 404, 422]);
+/** these answers never change, so there is nothing left to collect; any other no may be the site's own trouble */
+const FINAL = new Set(["not_a_purchase", "failed_tx"]);
 /** the server or the line is down, or too busy: the payment is fine, ask again */
 const passing = (status: number) => status === 0 || status === 429 || status >= 500;
 
@@ -57,9 +59,9 @@ export async function collect(
         return got;
       }
     } catch (e) {
-      const status = (e as { status?: number }).status ?? 0;
+      const { status = 0, code = "" } = e as { status?: number; code?: string };
       if (passing(status)) continue;
-      if (FINAL.has(status)) forget(tx);
+      if (FINAL.has(code)) forget(tx);
       throw e;
     }
   }

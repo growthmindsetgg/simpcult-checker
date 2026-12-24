@@ -108,6 +108,7 @@ export function MonDesk({ onHaveMon }: { onHaveMon: () => void }) {
             .
           </li>
         </ol>
+        <p className={s.small}>Keep a little MON for network fees. By its own terms Dirol is for adults, works on a computer, and isn’t open in every country.</p>
       </div>
     </div>
   );

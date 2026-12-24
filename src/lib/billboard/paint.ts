@@ -96,7 +96,8 @@ export function paintFace(ctx: CanvasRenderingContext2D, face: Face, item: Pick<
   ctx.fillStyle = item.kind === "ad" ? LED.gold : item.kind === "house" ? LED.house : LED.source;
   const room = w - L.pad - sx;
   let source = item.source;
-  while (source.length > 4 && ctx.measureText(source).width > room) source = `${source.slice(0, -2).trimEnd()}…`;
+  // an advert's source is its site, and the end of a site's name says whose it is
+  while (source.length > 4 && ctx.measureText(source).width > room) source = item.kind === "ad" ? `…${source.slice(2)}` : `${source.slice(0, -2).trimEnd()}…`;
   ctx.fillText(source, sx, L.labelY + 1);
   // the line itself, as big as it goes
   const at = (size: number) => calloutFont(size);

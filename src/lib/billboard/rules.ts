@@ -29,8 +29,11 @@ export type Ad = {
   state: AdState;
   createdAt: number;
   updatedAt: number;
-  /** who paid, which may be another wallet than the writer's: a refund goes back here */
-  paid?: { wallet: string; tx: string; at: number };
+  /**
+   * The payment, as Monad recorded it. A refund is this many wei, to this wallet, which may be another
+   * one than the writer's. A transaction can hold several payments: `log` is this one's place in it.
+   */
+  paid?: { wallet: string; tx: string; log: number; wei: string; at: number };
   startsAt?: number;
   endsAt?: number;
   /** when an admin decided, and why it was refused */
@@ -38,15 +41,15 @@ export type Ad = {
   reason?: string;
   /** the MON of a refused advert was sent back by hand */
   returnedAt?: number;
-  /** a payment with nothing to show for it: "twice" for an advert already paid, "lost" when the draft is gone */
-  orphan?: "twice" | "lost";
+  /** a payment with nothing to show for it: "twice" for an advert already paid, "lost" when the draft is gone, "short" for less than the price */
+  orphan?: "twice" | "lost" | "short";
 };
 
 /** what the board and the news feed need, and nothing about who paid */
 export type LiveAd = { id: string; text: string; link: string; startsAt: number; endsAt: number };
 
-/** ours are 18 long; a stray payment's line is named after its transaction (ads.ts, markPaid) */
-export const isAdId = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9]{10,65}$/.test(v);
+/** ours are 18 long; a stray payment's line is named after its transaction and its place in it (ads.ts, markPaid) */
+export const isAdId = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9]{10,72}$/.test(v);
 
 export type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
 const no = (error: string) => ({ ok: false, error }) as const;
@@ -60,7 +63,10 @@ export function checkText(raw: unknown): Checked<string> {
   if (!text) return no("Write the line for the board.");
   if (/[\r\n\u2028\u2029]/.test(text)) return no("Keep it to one line.");
   // everything that isn't a letter, mark, number, sign or plain space: control, invisible and direction-changing characters
-  if (/[^\p{L}\p{M}\p{N}\p{P}\p{S} ]/u.test(text)) return no("Some characters in the line are invisible. Type it out again.");
+  const unseen = "Some characters in the line are invisible. Type it out again.";
+  if (/[^\p{L}\p{M}\p{N}\p{P}\p{S} ]/u.test(text)) return no(unseen);
+  // letters and signs that draw nothing (fillers, blank braille); U+FE0F stays, emoji such as ♥️ are written with it
+  if (/(?!\uFE0F)\p{Default_Ignorable_Code_Point}|\u2800/u.test(text)) return no(unseen);
   if (/<\/?[a-z!]/i.test(text)) return no("Plain text only, no HTML.");
   // stacked accents climb out of the line and over the board
   if (/\p{M}{3,}/u.test(text)) return no("Too many accents on one letter.");
@@ -117,7 +123,7 @@ export const pay = (ad: Ad, paid: NonNullable<Ad["paid"]>): Ad => ({ ...ad, stat
 
 /** The week runs from the approval, not the payment, so nobody loses days to the queue. */
 export function approved(ad: Ad, now: number): Checked<Ad> {
-  if (ad.orphan) return no(ad.orphan === "twice" ? "This advert was paid for twice. Refuse this one and send its MON back." : "The text of this advert is gone. Refuse it and send the MON back.");
+  if (ad.orphan) return no(`${{ twice: "This advert was paid for twice.", lost: "The text of this advert is gone.", short: "This payment is less than the price." }[ad.orphan]} Refuse it and send the MON back.`);
   if (ad.state !== "paid") return no(ad.state === "refused" ? "This advert was already refused." : "This advert isn't waiting for review.");
   // written under older rules, or by hand: what goes up is checked again
   const text = checkText(ad.text);

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/components/Toast";
@@ -8,7 +9,9 @@ import { BOARD_DAYS, DRAFTS_MAX, PRICE_MON, SPOTS, TEXT_MAX, checkLink, checkTex
 import type { Spots } from "@/lib/billboard/ads";
 import { explorerTx } from "@/lib/config";
 import { useNews } from "@/lib/news/client";
-import { useBuy, useShop, type BuyStep, type ShopState } from "@/lib/shop/client";
+import { gotLine } from "@/components/atm/words";
+import { useBuy, useLeftovers, useShop, type BuyStep, type ShopState } from "@/lib/shop/client";
+import { strayAdvert, type Done } from "@/lib/shop/settle";
 import { useMounted } from "@/lib/useMounted";
 import { api, humanError, useSession } from "@/lib/useSession";
 import { BoardPreview } from "./BoardPreview";
@@ -204,8 +207,14 @@ export function BillboardDesk() {
   );
 }
 
+/** a payment this old that Monad still doesn't know is not coming */
+const LOST_MS = 60 * 60_000;
+
 function MyAds({ shop, mine, error, editing, onEdit, onGone, onChanged, onRetry }: { shop: ShopState; mine?: Mine; error: string | null; editing: string | null; onEdit(ad: Ad): void; onGone(id: string): void; onChanged(): Promise<void>; onRetry(): void }) {
   const { step, error: buyError, tx, buy, reset } = useBuy();
+  const arrived = (got: Done, title: string) => (strayAdvert(got) ? toast.bad("Your payment arrived", gotLine(got)) : toast.ok(title, "Your advert is waiting for review."));
+  /** a payment from an earlier visit, or one that Monad is slow about: paying for the same advert again would only come back */
+  const leftovers = useLeftovers((got) => arrived(got, "Your earlier payment arrived"));
   /** the draft the current (or last) payment is for */
   const [paying, setPaying] = useState<string | null>(null);
   const why = useId();
@@ -222,10 +231,11 @@ function MyAds({ shop, mine, error, editing, onEdit, onGone, onChanged, onRetry 
   const pay = async (ad: Ad) => {
     reset();
     setPaying(ad.id);
-    if (await buy({ product: "billboard", mon: PRICE_MON, ref: ad.id })) {
-      toast.ok("Paid", "Your advert is waiting for review.");
-      onGone(ad.id);
-    }
+    const got = await buy({ product: "billboard", mon: PRICE_MON, ref: ad.id });
+    if (got) {
+      arrived(got, "Paid");
+      if (!strayAdvert(got)) onGone(ad.id);
+    } else leftovers.again();
     await onChanged();
   };
 
@@ -265,10 +275,20 @@ function MyAds({ shop, mine, error, editing, onEdit, onGone, onChanged, onRetry 
               {closed}
             </p>
           )}
+          {drafts > 0 && !closed && (
+            <p className={s.hint}>
+              Paid for one, but it still says draft? Give the{" "}
+              <Link className="link" href="/atm">
+                Simp ATM
+              </Link>{" "}
+              the transaction, under “Paid, but nothing arrived?”.
+            </p>
+          )}
           <ul className={s.ads}>
             {mine.ads.map((ad) => {
               const st = standing(ad, now);
               const mineNow = paying === ad.id;
+              const sent = ad.state === "draft" && !(mineNow && busy) ? leftovers.left.find((u) => u.ref === ad.id && now - u.at < LOST_MS) : undefined;
               return (
                 <li key={ad.id} className={`glass ${s.ad}`}>
                   <div className={s.adText}>
@@ -285,7 +305,7 @@ function MyAds({ shop, mine, error, editing, onEdit, onGone, onChanged, onRetry 
                         </a>
                       )}
                     </p>
-                    {mineNow && (busy || buyError) && (
+                    {mineNow && (busy || buyError) && !sent && (
                       <p className={buyError ? s.error : s.hint} role={buyError ? "alert" : "status"}>
                         {buyError ?? STEP[step]}{" "}
                         {tx && (
@@ -295,16 +315,27 @@ function MyAds({ shop, mine, error, editing, onEdit, onGone, onChanged, onRetry 
                         )}
                       </p>
                     )}
+                    {sent && (
+                      <p className={s.hint} role="status">
+                        You already sent a payment for this advert, and Monad hasn’t confirmed it yet. Don’t pay again.{" "}
+                        <a className="link" href={explorerTx(sent.tx)} target="_blank" rel="noopener noreferrer">
+                          See the payment
+                        </a>{" "}
+                        <button type="button" className={s.again} disabled={leftovers.checking} onClick={leftovers.again}>
+                          {leftovers.checking ? "Checking…" : "Check again"}
+                        </button>
+                      </p>
+                    )}
                   </div>
                   {ad.state === "draft" && (
                     <div className={s.actions}>
-                      <button type="button" className="btn btn-primary" disabled={!!closed || busy} aria-describedby={closed ? why : undefined} onClick={() => pay(ad)}>
+                      <button type="button" className="btn btn-primary" disabled={!!closed || busy || !!sent} aria-describedby={closed ? why : undefined} onClick={() => pay(ad)}>
                         Pay {PRICE}
                       </button>
                       <button type="button" className="btn btn-ghost" disabled={busy || editing === ad.id} onClick={() => onEdit(ad)} aria-label={`Change: ${ad.text}`}>
                         Change
                       </button>
-                      <button type="button" className="btn btn-ghost" disabled={busy || remove.isPending} onClick={() => remove.mutate(ad.id)} aria-label={`Remove: ${ad.text}`}>
+                      <button type="button" className="btn btn-ghost" disabled={busy || remove.isPending || !!sent} onClick={() => remove.mutate(ad.id)} aria-label={`Remove: ${ad.text}`}>
                         Remove
                       </button>
                     </div>

@@ -966,6 +966,89 @@
   outline-offset: -1px;
 }
 
+/* ═══ tour: one wide picture of the 3D casino, fading into the night under it ═══ */
+.tour {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding-bottom: clamp(48px, 5vw, 80px);
+  background: #1a0850;
+}
+.tourPic {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1000 / 710;
+  object-fit: cover;
+  -webkit-mask: linear-gradient(#000 62%, #0000);
+  mask: linear-gradient(#000 62%, #0000);
+}
+.tourBody {
+  position: relative;
+  display: grid;
+  gap: 28px;
+  margin-top: -28px;
+}
+.tourLead {
+  max-width: 44ch;
+  margin-top: 14px;
+  font-size: 17px;
+  line-height: 1.6;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+.tourGo {
+  margin-top: 22px;
+}
+.tourRooms {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 20px;
+  align-content: end;
+}
+.tourRoom {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  border-top: 1px solid rgb(217 168 69 / 0.32);
+  font-family: var(--display);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--gold-hi);
+  transition:
+    color 0.2s ease,
+    border-color 0.2s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .tourRoom:hover {
+    border-color: var(--gold-hi);
+    color: #fffaf0;
+  }
+}
+@media (min-width: 700px) {
+  .tourPic {
+    aspect-ratio: auto;
+    height: clamp(300px, 40vw, 600px);
+    object-position: 50% 55%;
+  }
+}
+@media (min-width: 900px) {
+  .tourBody {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    align-items: end;
+    gap: 56px;
+    margin-top: -64px;
+  }
+  .tourRooms {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 28px;
+  }
+  .tourRoom {
+    min-height: 60px;
+    font-size: 18px;
+  }
+}
+
 @media (max-width: 639px) {
   /* seven columns at phone width: the figures close up a little, never lose a letter */
   .chipVal {
@@ -975,13 +1058,14 @@
 
 /* ═══ below the fold: not laid out or painted until it nears the viewport ═══
    The first layout on a phone shapes every line of text on the page with fonts still arriving;
-   skipping the four sections under the hero leaves it the hero alone. The sizes are phone-width
+   skipping the five sections under the hero leaves it the hero alone. The sizes are phone-width
    estimates (only used until a section has rendered once: "auto" remembers the real height).
    Paint containment clips at the section box: the slips deal from 24px down inside its padding. */
 .earn,
 .house,
 .lore,
-.wallSection {
+.wallSection,
+.tour {
   content-visibility: auto;
 }
 .earn {
@@ -996,6 +1080,9 @@
 .wallSection {
   contain-intrinsic-size: auto 720px;
 }
+.tour {
+  contain-intrinsic-size: auto 760px;
+}
 @media (min-width: 900px) {
   .earn {
     contain-intrinsic-size: auto 720px;
@@ -1008,5 +1095,8 @@
   }
   .wallSection {
     contain-intrinsic-size: auto 640px;
+  }
+  .tour {
+    contain-intrinsic-size: auto 780px;
   }
 }

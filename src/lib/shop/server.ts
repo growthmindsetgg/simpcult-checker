@@ -1,7 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { encodeFunctionData, getAddress, isAddressEqual, parseAbi, parseEventLogs, toHex, type Address, type Hex, type TransactionReceipt } from "viem";
-import { markPaid, whyNotForSale } from "@/lib/billboard/ads";
+import { markPaid, whyNotForSale, type PaidFor } from "@/lib/billboard/ads";
 import { PRICE_MON } from "@/lib/billboard/rules";
 import { creditSPoints, getPurse } from "@/lib/points";
 import { tokensOf } from "@/lib/points/chain";
@@ -12,7 +12,7 @@ import { store } from "@/lib/points/store";
 import { publicClient } from "@/lib/server/chain";
 import { currentLaunch } from "@/lib/server/treasury";
 import { PRODUCT_ID, productOf, shopAbi, shopAddress, type ShopProduct } from "./contract";
-import { discountFor, isPackSize, MAX_MON, MIN_MON, priceOf, toMon, worth, type Perks, type Worth } from "./prices";
+import { discountFor, isPackSize, MAX_MON, MIN_MON, NO_PERKS, priceOf, toMon, worth, type Perks, type Worth } from "./prices";
 
 /* ─────────────────────────────── is it open? ─────────────────────────────── */
 
@@ -86,11 +86,15 @@ export async function perksOf(wallet: string): Promise<Perks> {
 
 /** the price shown is the price paid, for a payment that lands within this long */
 export const QUOTE_MS = 30 * 60_000;
-/** a payment can be claimed under its own order for this long; later it is worked out afresh */
+/** a payment that lands later than that, but within this long, still gets the bonuses it was quoted with */
+const LATE_MS = 24 * 3_600_000;
+/** a payment can be claimed under its own order for this long; later it gets the plain rate */
 const ORDER_SEC = 90 * 86_400;
 
-type Order = { wallet: string; at: number; until: number; perks?: Perks; ad?: string };
+/** `shop` is the contract the buyer was sent to: a payment to it counts even if the treasury has moved since */
+type Order = { wallet: string; shop: Address; at: number; until: number; perks?: Perks; ad?: string; /** wei, for an advert */ price?: string };
 const orderKey = (ref: string) => `shop:o:${ref}`;
+const AD_PRICE = BigInt(PRICE_MON) * 10n ** 18n;
 
 export type Quote = {
   ref: Hex;
@@ -112,7 +116,7 @@ export async function quote(wallet: string, ask: { product?: unknown; mon?: unkn
   if (!shop) throw new HttpError(409, SHUT_NOTE, "shop_closed");
   if (paused()) throw new HttpError(409, PAUSED_NOTE, "shop_closed");
 
-  const order: Order = { wallet: wallet.toLowerCase(), at: now, until: now + QUOTE_MS };
+  const order: Order = { wallet: wallet.toLowerCase(), shop: shop.address, at: now, until: now + QUOTE_MS };
   let value: bigint;
   let gives: Worth | undefined;
   if (product === "spoints") {
@@ -125,7 +129,8 @@ export async function quote(wallet: string, ask: { product?: unknown; mon?: unkn
     const no = await whyNotForSale(ad, now);
     if (no) throw new HttpError(409, no, "not_for_sale");
     order.ad = ad;
-    value = BigInt(PRICE_MON) * 10n ** 18n;
+    value = AD_PRICE;
+    order.price = String(value);
   }
   const ref = toHex(randomBytes(32));
   await store().set(orderKey(ref), order, { ex: ORDER_SEC });
@@ -147,8 +152,8 @@ export type Chain = {
   receipt(tx: Hex): Promise<TransactionReceipt | null>;
   /** the last block that can't be undone */
   finalized(): Promise<bigint>;
-  /** a block's time, ms */
-  time(block: bigint): Promise<number>;
+  /** the block that stands at this height, and its time in ms */
+  block(height: bigint): Promise<{ hash: Hex; time: number }>;
 };
 
 const monad: Chain = {
@@ -158,17 +163,20 @@ const monad: Chain = {
       throw e;
     }),
   finalized: async () => (await publicClient.getBlock({ blockTag: "finalized" })).number,
-  time: async (blockNumber) => Number((await publicClient.getBlock({ blockNumber })).timestamp) * 1000,
+  block: async (blockNumber) => {
+    const b = await publicClient.getBlock({ blockNumber });
+    return { hash: b.hash, time: Number(b.timestamp) * 1000 };
+  },
 };
 
-export type Delivered = { product: ShopProduct; mon: number; sPoints?: number };
+export type Delivered = { product: ShopProduct; mon: number; sPoints?: number; /** an advert has its payment, or why the MON goes back */ advert?: PaidFor };
 export type Claim = { status: "pending" } | { status: "done"; items: Delivered[]; purse: { balance: number; sPoints: number } };
 
 /**
  * Hand over what a transaction paid for. Everything is read from the chain, so the browser's word
  * counts for nothing: the receipt must be final, come from our shop, and name the signed-in wallet as
- * the buyer. Safe to call again and again: sPoints are added once per receipt line for good, and an
- * advert takes one payment.
+ * the buyer. "Our shop" is the one open now, or the one a saved order sent the buyer to. Safe to call
+ * again and again: sPoints are added once per receipt line for good, and an advert takes one payment.
  */
 export async function claim(wallet: string, tx: Hex, from: { shop?: Shop | null; chain?: Chain } = {}): Promise<Claim> {
   const chain = from.chain ?? monad;
@@ -180,37 +188,44 @@ export async function claim(wallet: string, tx: Hex, from: { shop?: Shop | null;
   } catch {
     throw unread();
   }
-  if (!shop) throw new HttpError(409, SHUT_NOTE, "shop_closed");
   if (!receipt || receipt.blockNumber > final) return { status: "pending" };
-  if (receipt.status !== "success") throw new HttpError(422, "That transaction failed on Monad, so nothing was paid.", "failed_tx");
-
-  const address = shop.address;
-  const bought = parseEventLogs({ abi: shopAbi, eventName: "Bought", logs: receipt.logs }).filter((l) => isAddressEqual(l.address, address));
-  if (bought.length === 0) throw new HttpError(404, "That transaction isn’t a payment to the Simp shop.", "not_a_purchase");
-  const mine = bought.filter((l) => l.args.buyer.toLowerCase() === wallet.toLowerCase());
-  if (mine.length === 0) throw new HttpError(403, "Another wallet made that payment. Sign in with the wallet that paid.", "other_wallet");
-
-  const paidAt = await chain.time(receipt.blockNumber).catch(() => {
+  const block = await chain.block(receipt.blockNumber).catch(() => {
     throw unread();
   });
+  // a node can answer with a receipt from a block that lost its place: wait until it names the one that stands
+  if (receipt.blockHash !== block.hash) return { status: "pending" };
+  if (receipt.status !== "success") throw new HttpError(422, "That transaction failed on Monad, so nothing was paid.", "failed_tx");
+
+  // a line's place in its own receipt never changes, unlike its number in the block
+  const lines = receipt.logs.flatMap((log, at) => parseEventLogs({ abi: shopAbi, eventName: "Bought", logs: [log] }).map((l) => ({ ...l.args, at, shop: l.address })));
+  const orders = await Promise.all(lines.map((l) => store().get<Order>(orderKey(l.ref))));
+  const bought = lines
+    .map((l, k) => ({ ...l, order: orders[k] }))
+    .filter((l) => (shop && isAddressEqual(l.shop, shop.address)) || (l.order?.shop && isAddressEqual(l.shop, l.order.shop)));
+  if (bought.length === 0) {
+    // without a shop there is nothing to compare with, so this is not a no for good
+    if (lines.length > 0 && !shop) throw new HttpError(409, SHUT_NOTE, "shop_closed");
+    throw new HttpError(404, "That transaction isn’t a payment to the Simp shop.", "not_a_purchase");
+  }
+  const mine = bought.filter((l) => l.buyer.toLowerCase() === wallet.toLowerCase());
+  if (mine.length === 0) throw new HttpError(403, "Another wallet made that payment. Sign in with the wallet that paid.", "other_wallet");
+
+  const paidAt = block.time;
   const items: Delivered[] = [];
-  for (const log of mine) {
-    const { product: id, ref, amount } = log.args;
+  for (const { product: id, amount, at, order: saved } of mine) {
     const product = productOf(id);
-    const saved = await store().get<Order>(orderKey(ref));
     const order = saved?.wallet === wallet.toLowerCase() ? saved : null;
     if (product === "spoints") {
-      // within the half hour the quote stands, whatever was sold or ended since
-      const quoted = order?.perks && paidAt <= order.until ? order : null;
-      const gives = worth(amount, quoted?.perks ?? (await perksOf(wallet)), quoted ? quoted.at : paidAt);
+      // within the half hour the quote stands, whatever was sold or ended since; a little later the
+      // bonuses still do, and the sale goes by the clock; without an order it is the plain rate
+      const own = order?.perks && paidAt <= order.at + LATE_MS ? order : null;
+      const gives = worth(amount, own?.perks ?? NO_PERKS, own && paidAt <= own.until ? own.at : paidAt);
       if (gives.total < 1) continue;
-      const given = await creditSPoints(wallet, gives.total, `shop:${tx.toLowerCase()}:${log.logIndex}`, { mon: toMon(amount) });
+      const given = await creditSPoints(wallet, gives.total, `shop:${tx.toLowerCase()}:${at}`, { mon: toMon(amount) });
       items.push({ product, mon: toMon(amount), sPoints: given.entry.amount });
     } else if (product === "billboard") {
-      // too little, or no advert named: written down for the admin to send back
-      const enough = amount >= BigInt(PRICE_MON) * 10n ** 18n;
-      await markPaid(enough ? (order?.ad ?? "") : "", { wallet, tx, paidAt });
-      items.push({ product, mon: toMon(amount) });
+      const advert = await markPaid(order?.ad ?? "", { wallet, tx, log: at, wei: amount, price: order?.price ? BigInt(order.price) : AD_PRICE, paidAt });
+      items.push({ product, mon: toMon(amount), advert });
     }
   }
   if (items.length === 0) throw new HttpError(404, "That transaction isn’t a payment for anything we sell.", "not_a_purchase");

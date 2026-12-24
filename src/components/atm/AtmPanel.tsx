@@ -3,6 +3,7 @@
 import { useId, useState, type KeyboardEvent } from "react";
 import { SALE, saleOn } from "@/lib/shop/prices";
 import { useLeftovers } from "@/lib/shop/client";
+import { strayAdvert } from "@/lib/shop/settle";
 import { toast } from "@/components/Toast";
 import { BuyDesk } from "./BuyDesk";
 import { MonDesk } from "./MonDesk";
@@ -23,7 +24,7 @@ export function AtmPanel({ onClose, start = "spoints" }: { onClose?: () => void;
   const id = useId();
   const [tab, setTab] = useState<AtmTab>(start);
   const [sale] = useState(() => saleOn(Date.now()));
-  useLeftovers((got) => toast.ok("Your earlier payment arrived", gotLine(got)));
+  useLeftovers((got) => (strayAdvert(got) ? toast.bad : toast.ok)("Your earlier payment arrived", gotLine(got)));
 
   const arrows = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;

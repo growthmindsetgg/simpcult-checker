@@ -1,6 +1,6 @@
 {
   "name": "simpcult",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -26,6 +26,7 @@
     "postprocessing": "^6.39.6",
     "react": "19.2.8",
     "react-dom": "19.2.8",
+    "sharp": "0.35.5",
     "three": "^0.187.0",
     "viem": "^2.56.9",
     "wagmi": "^3.7.7"

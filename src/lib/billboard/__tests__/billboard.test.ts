@@ -1,5 +1,6 @@
 import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import type { Payment } from "../ads";
 import { BOARD_DAYS, DRAFTS_MAX, SPOTS, TEXT_MAX, checkLink, checkText, hostOf, isPunycode, isShowing, phaseAt, type Ad } from "../rules";
 
 const { MemoryKV } = await import("@/lib/server/store");
@@ -27,10 +28,12 @@ const refusedWith = (re: RegExp, status?: number) => (e: unknown) => {
   if (status) assert.equal((e as { status: number }).status, status);
   return true;
 };
+const MON = 10n ** 18n;
+const pay = (wallet: string, tx: string, paidAt: number, over: Partial<Payment> = {}): Payment => ({ wallet, tx, log: 0, wei: 10_000n * MON, price: 10_000n * MON, paidAt, ...over });
 /** a draft that has been paid for */
 async function paidAd(n = 1, wallet = A) {
   const ad = await saveDraft(wallet, LINE);
-  await markPaid(ad.id, { wallet, tx: tx(n), paidAt: clock });
+  await markPaid(ad.id, pay(wallet, tx(n), clock));
   return ad.id;
 }
 
@@ -103,7 +106,7 @@ test("from draft to paid to live to over: seven days from the approval, to the m
 
 test("the shop may say the same payment twice, even at once", async () => {
   const ad = await saveDraft(A, LINE);
-  const p = { wallet: A, tx: tx(1), paidAt: NOW };
+  const p = pay(A, tx(1), NOW);
   await Promise.all([markPaid(ad.id, p), markPaid(ad.id, p), markPaid(ad.id, { ...p, tx: p.tx.toUpperCase().replace("0X", "0x") })]);
   await approve(ad.id);
   await markPaid(ad.id, p);
@@ -114,10 +117,10 @@ test("the shop may say the same payment twice, even at once", async () => {
 
 test("money never disappears: a second payment and one without a draft wait for the admin, who can only send them back", async () => {
   const id = await paidAd(1);
-  await markPaid(id, { wallet: B, tx: tx(2), paidAt: NOW + 1 });
-  await markPaid(id, { wallet: B, tx: tx(2), paidAt: NOW + 1 });
-  await markPaid("abcdefghijkl", { wallet: B, tx: tx(3), paidAt: NOW + 2 });
-  await markPaid("../../etc", { wallet: B, tx: tx(4), paidAt: NOW + 3 });
+  await markPaid(id, pay(B, tx(2), NOW + 1));
+  await markPaid(id, pay(B, tx(2), NOW + 1));
+  await markPaid("abcdefghijkl", pay(B, tx(3), NOW + 2));
+  await markPaid("../../etc", pay(B, tx(4), NOW + 3));
   const { waiting } = await listForReview();
   assert.deepEqual(waiting.map((a) => a.orphan), [undefined, "twice", "lost", "lost"]);
   assert.ok(waiting.slice(1).every((a) => a.paid!.wallet === B));
@@ -127,9 +130,45 @@ test("money never disappears: a second payment and one without a draft wait for 
   assert.equal((await approve(id)).state, "live", "the first payment still counts");
 });
 
+test("too little buys nothing: a real try is written down to the last digit, dust isn't", async () => {
+  const ad = await saveDraft(A, LINE);
+  const wei = 9_999n * MON + 7n;
+  for (const again of [1, 2]) assert.equal(await markPaid(ad.id, pay(A, tx(1), NOW, { wei })), "short", `time ${again}`);
+  assert.equal(await markPaid(ad.id, pay(A, tx(2), NOW, { wei: 100n * MON - 1n })), "small");
+  const { waiting } = await listForReview();
+  assert.deepEqual(waiting.map((a) => [a.orphan, a.paid!.wei]), [["short", String(wei)]]);
+  await assert.rejects(approve(waiting[0].id), refusedWith(/less than the price/, 409));
+  assert.equal(await markPaid(ad.id, pay(A, tx(3), NOW)), "paid", "the draft can still be paid for");
+});
+
+test("two payments in one transaction are two payments", async () => {
+  const ad = await saveDraft(A, LINE);
+  const both = async () => [await markPaid(ad.id, pay(A, tx(1), NOW)), await markPaid(ad.id, pay(A, tx(1), NOW, { log: 1, wei: 20_000n * MON }))];
+  for (const again of [1, 2]) assert.deepEqual(await both(), ["paid", "twice"], `time ${again}`);
+  const { waiting } = await listForReview();
+  assert.deepEqual(waiting.map((a) => a.paid!.wei).sort(), [String(10_000n * MON), String(20_000n * MON)]);
+  assert.equal((await refuse(waiting.find((a) => a.orphan)!.id, "Paid twice")).state, "refused", "its long id is one the admin's page can name");
+});
+
+test("a line that shows nothing is refused, an emoji isn't", () => {
+  for (const text of ["\u3164\u3164\u3164\u3164", "Hats\u2800\u2800 here", "Hats\u115f for simps", "Hats\u{e0101} for simps"]) {
+    const got = checkText(text);
+    assert.ok(!got.ok && /invisible/.test(got.error), JSON.stringify(text));
+  }
+  assert.ok(checkText("Hats \u2665\ufe0f for simps").ok);
+});
+
+test("money that is owed never falls off the admin's list", async () => {
+  for (let i = 0; i < 70; i++) {
+    await markPaid("abcdefghijkl", pay(B, `0x${String(i).padStart(64, "0")}`, NOW + i));
+  }
+  for (const a of (await listForReview()).waiting) await refuse(a.id, "No advert");
+  assert.equal((await listForReview()).done.length, 70);
+});
+
 test("a payer who isn't the writer is kept for the refund", async () => {
   const ad = await saveDraft(A, LINE);
-  await markPaid(ad.id, { wallet: B, tx: tx(1), paidAt: NOW });
+  await markPaid(ad.id, pay(B, tx(1), NOW));
   const [w] = (await listForReview()).waiting;
   assert.deepEqual([w.wallet, w.paid!.wallet], [A.toLowerCase(), B]);
 });
@@ -172,7 +211,7 @@ test("spots: a full board takes no more money, and the admin hears when the next
   for (let i = 0; i < SPOTS; i++) {
     const ad = await saveDraft(`0x${String(i).repeat(40)}`, LINE);
     assert.equal(await whyNotForSale(ad.id), null);
-    await markPaid(ad.id, { wallet: A, tx: tx(i), paidAt: NOW + i });
+    await markPaid(ad.id, pay(A, tx(i), NOW + i));
     ids.push(ad.id);
   }
   const late = await saveDraft(B, LINE);
@@ -182,7 +221,7 @@ test("spots: a full board takes no more money, and the admin hears when the next
   for (const id of ids) await approve(id);
   const { spots } = await myAds(B);
   assert.deepEqual(spots, { total: SPOTS, free: 0, nextAt: NOW + 7 * DAY });
-  await markPaid(late.id, { wallet: B, tx: tx(99), paidAt: NOW });
+  await markPaid(late.id, pay(B, tx(99), NOW));
   await assert.rejects(approve(late.id), refusedWith(/spots are taken.*2026-12-31 12:00 UTC/, 409));
   clock = NOW + 7 * DAY;
   assert.equal((await approve(late.id)).state, "live");
@@ -218,7 +257,7 @@ test("old rows: a draft expires, and a paid advert under older rules is checked 
   await saveDraft(A, LINE);
   clock += 61 * DAY;
   assert.deepEqual((await myAds(A)).ads, []);
-  const bad: Ad = { id: "oldadvert0001", wallet: B, text: "Old", link: "http://old.xyz", state: "paid", createdAt: 1, updatedAt: 1, paid: { wallet: B, tx: tx(1), at: 1 } };
+  const bad: Ad = { id: "oldadvert0001", wallet: B, text: "Old", link: "http://old.xyz", state: "paid", createdAt: 1, updatedAt: 1, paid: { wallet: B, tx: tx(1), log: 0, wei: "1", at: 1 } };
   await globalThis.__simpKV!.hset("billboard:ads", bad.id, bad);
   await assert.rejects(approve(bad.id), refusedWith(/https/, 409));
 });

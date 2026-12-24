@@ -99,45 +99,52 @@ export async function whyNotForSale(adId: string, now = Date.now()): Promise<str
   return spotsOf(Object.values(all ?? {}), now).free > 0 ? null : "The board is full for now.";
 }
 
+/** one payment on the chain: `log` is its place in the transaction, `price` what the buyer was asked for */
+export type Payment = { wallet: string; tx: string; log: number; wei: bigint; price: bigint; paidAt: number };
+/** what became of a payment: the advert has it, or why it goes back; "small" is not written down at all */
+export type PaidFor = "paid" | NonNullable<Ad["orphan"]> | "small";
+
+/** under a hundredth of the price is no try at paying it: the admin's list would only fill up with dust */
+const DUST = 100n;
+
 /**
  * The shop calls this once it has seen the payment on the chain. Safe to call again with the same
- * payment. The money has moved by then, so whatever is wrong, the payment is written down for the
- * admin rather than refused: a second payment for one advert, or one whose draft is gone, gets a
- * line of its own that can only be refused and sent back.
+ * payment: the answer stays the same. The money has moved by then, so whatever is wrong, the payment
+ * is written down for the admin rather than refused: too little, a second payment for one advert, or
+ * one whose draft is gone, gets a line of its own that can only be refused and sent back.
  */
-export async function markPaid(adId: string, p: { wallet: string; tx: string; paidAt: number }): Promise<void> {
-  const paid = { wallet: p.wallet.toLowerCase(), tx: p.tx.toLowerCase(), at: p.paidAt };
-  // named after the whole transaction, so two stray payments can never share a line
-  const stub = (orphan: NonNullable<Ad["orphan"]>): Ad => ({ id: `x${paid.tx.replace(/^0x/, "").replace(/[^a-z0-9]/g, "").slice(0, 64).padEnd(12, "0")}`, wallet: paid.wallet, text: "", link: "", state: "paid", createdAt: p.paidAt, updatedAt: p.paidAt, paid, orphan });
+export async function markPaid(adId: string, p: Payment): Promise<PaidFor> {
+  const paid = { wallet: p.wallet.toLowerCase(), tx: p.tx.toLowerCase(), log: p.log, wei: String(p.wei), at: p.paidAt };
+  // named after the transaction and the place in it, so two stray payments can never share a line
+  const stray = async (orphan: NonNullable<Ad["orphan"]>, like?: Ad): Promise<PaidFor> => {
+    const id = `x${paid.tx.replace(/^0x/, "")}n${paid.log}`;
+    await kv().hsetnx(K.ads, id, { id, wallet: paid.wallet, text: like?.text ?? "", link: like?.link ?? "", state: "paid", createdAt: p.paidAt, updatedAt: p.paidAt, paid, orphan } satisfies Ad);
+    return orphan;
+  };
+  if (p.wei * DUST < p.price) return "small";
+  if (p.wei < p.price) return stray("short");
 
   const existing = isAdId(adId) ? await kv().hget<Ad>(K.ads, adId) : null;
   if (existing) {
-    if (existing.paid?.tx === paid.tx) {
-      // the first call may have stopped before clearing the draft
-      await kv().hdel(K.mine(existing.wallet), adId);
-      return;
-    }
-    const twice = stub("twice");
-    await kv().hsetnx(K.ads, twice.id, { ...twice, text: existing.text, link: existing.link });
-    return;
+    if (existing.paid?.tx !== paid.tx || existing.paid.log !== paid.log) return stray("twice", existing);
+    // the first call may have stopped before clearing the draft
+    await kv().hdel(K.mine(existing.wallet), adId);
+    return "paid";
   }
   const owner = isAdId(adId) ? await kv().get<string>(K.owner(adId)) : null;
   const draft = owner ? await kv().hget<Ad>(K.mine(owner), adId) : null;
-  if (!owner || !draft) {
-    const lost = stub("lost");
-    await kv().hsetnx(K.ads, lost.id, lost);
-    return;
-  }
+  if (!owner || !draft) return stray("lost");
   if (!(await kv().hsetnx(K.ads, adId, pay(draft, paid)))) {
     // another call got there between the read and the write: sort it out against what it wrote
     return markPaid(adId, p);
   }
   await kv().hdel(K.mine(owner), adId);
+  return "paid";
 }
 
 /* ─────────────────────────────── the admin ─────────────────────────────── */
 
-export type Review = { waiting: Ad[]; live: Ad[]; /** refused adverts whose MON is still here, then the rest, newest first */ done: Ad[]; spots: Spots };
+export type Review = { waiting: Ad[]; live: Ad[]; /** every refused advert whose MON is still here, then the newest of the rest */ done: Ad[]; spots: Spots };
 
 export async function listForReview(now = Date.now()): Promise<Review> {
   const all = Object.values((await kv().hgetall<Ad>(K.ads)) ?? {}).sort(byAge);
@@ -147,7 +154,8 @@ export async function listForReview(now = Date.now()): Promise<Review> {
     // whoever paid first is read first
     waiting: all.filter((a) => a.state === "paid").sort((a, b) => a.paid!.at - b.paid!.at),
     live: all.filter((a) => phaseAt(a, now) === "live"),
-    done: [...done.filter(owed), ...done.filter((a) => !owed(a))].slice(0, 60),
+    // money that is owed is never cut off the list
+    done: [...done.filter(owed), ...done.filter((a) => !owed(a)).slice(0, 60)],
     spots: spotsOf(all, now),
   };
 }

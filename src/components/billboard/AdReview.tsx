@@ -8,7 +8,13 @@ import { REASON_MAX, hostOf, isPunycode, type Ad } from "@/lib/billboard/rules";
 import { explorerAddress, explorerTx, short } from "@/lib/config";
 import { api, humanError } from "@/lib/useSession";
 import s from "./review.module.css";
-import { PRICE, atTime, onDay } from "./words";
+import { PRICE, atTime, exactMon, onDay } from "./words";
+
+const STRAY = {
+  twice: "Second payment for an advert that was already paid for.",
+  lost: "Payment whose advert is gone.",
+  short: `Payment of less than the price (${PRICE}).`,
+};
 
 type Act = { id: string; action: "approve" | "refuse" | "returned"; reason?: string };
 
@@ -25,7 +31,7 @@ export function AdReview({ endpoint = "/api/billboard/admin" }: { endpoint?: str
   const q = useQuery({ queryKey: key, queryFn: () => api<Review>(endpoint), staleTime: 30_000 });
   const act = useMutation({
     mutationFn: (b: Act) => api<{ ad: Ad }>(endpoint, { method: "POST", body: JSON.stringify(b) }),
-    onSuccess: (_, b) => toast.ok(b.action === "approve" ? "It’s on the board" : b.action === "refuse" ? "Refused" : "Noted", b.action === "refuse" ? `Send ${PRICE} back by hand.` : undefined),
+    onSuccess: ({ ad }, b) => toast.ok(b.action === "approve" ? "It’s on the board" : b.action === "refuse" ? "Refused" : "Noted", b.action === "refuse" && ad.paid ? `Send ${exactMon(ad.paid.wei)} back by hand.` : undefined),
     onError: (e) => toast.bad("That didn’t work", humanError(e)),
     // after a failure too: another admin may have decided it first
     onSettled: () => qc.invalidateQueries({ queryKey: key }),
@@ -100,7 +106,7 @@ function Row({ ad, act, busy, canRefuse, children }: { ad: Ad; act(b: Act): void
   return (
     <li className={s.row} data-owed={owed || undefined}>
       <div className={s.what}>
-        {ad.orphan && <p className={s.warn}>{ad.orphan === "twice" ? "Second payment for an advert that was already paid for. Refuse it and send the MON back." : "Payment whose advert is gone. Refuse it and send the MON back."}</p>}
+        {ad.orphan && <p className={s.warn}>{STRAY[ad.orphan]} Refuse it and send the MON back.</p>}
         {ad.text && <p className={s.line}>{ad.text}</p>}
         {ad.link && (
           <p className={s.link}>
@@ -112,7 +118,7 @@ function Row({ ad, act, busy, canRefuse, children }: { ad: Ad; act(b: Act): void
         {ad.link && isPunycode(ad.link) && <p className={s.warn}>The site name uses special letters ({hostOf(ad.link)}). Check that it isn’t copying another site.</p>}
         {ad.paid && (
           <p className={s.small}>
-            {PRICE} from{" "}
+            {exactMon(ad.paid.wei)} from{" "}
             <a className="link" href={explorerAddress(ad.paid.wallet)} target="_blank" rel="noopener noreferrer">
               {short(ad.paid.wallet)}
             </a>{" "}
@@ -132,7 +138,7 @@ function Row({ ad, act, busy, canRefuse, children }: { ad: Ad; act(b: Act): void
             Refused on {onDay(ad.decidedAt!)}: {ad.reason}
           </p>
         )}
-        {owed && ad.paid && <p className={s.warn}>Send {PRICE} back to {ad.paid.wallet}, then mark it here.</p>}
+        {owed && ad.paid && <p className={s.warn}>Send {exactMon(ad.paid.wei)} back to {ad.paid.wallet}, then mark it here.</p>}
         {ad.returnedAt && <p className={s.small}>MON sent back on {onDay(ad.returnedAt)}.</p>}
       </div>
       <div className={s.buttons}>

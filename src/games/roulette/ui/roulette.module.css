@@ -1216,7 +1216,8 @@
 }
 .plaque {
   display: grid;
-  grid-template-columns: 1.25fr 1fr 1fr;
+  /* the first cell takes what it needs: a long balance, or the Points | sPoints switch */
+  grid-template-columns: minmax(max-content, 1.25fr) minmax(0, 1fr) minmax(0, 1fr);
   border-radius: 8px;
   background: var(--noise), linear-gradient(180deg, #42198f, #290d66);
   box-shadow:
