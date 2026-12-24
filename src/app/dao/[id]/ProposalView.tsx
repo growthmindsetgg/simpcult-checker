@@ -6,16 +6,14 @@ import { isAddressEqual, type Address } from "viem";
 import { useAccount } from "wagmi";
 import { ActionDetails } from "@/components/dao/Action";
 import { StatePill, VoteBars } from "@/components/dao/ProposalCard";
-import { WalletButton } from "@/components/wallet/WalletButton";
+import { ONE_VOTE, useStanding, useSteps } from "@/components/dao/voting";
 import { Icon } from "@/components/Icon";
 import { Reveal } from "@/components/motion";
 import { toast } from "@/components/Toast";
-import { explorerAddress, explorerTx, short } from "@/lib/config";
+import { explorerAddress, short } from "@/lib/config";
 import { fmtDate, RULES, STATE, timeLeft, useDaoTx, useMyVote, useProposal, useVoters, whyDefeated, type Proposal } from "@/lib/dao";
 import { KIND } from "@/lib/treasury/actions";
-import { StillGoing } from "@/lib/treasury/hooks";
 import { useMounted } from "@/lib/useMounted";
-import { humanError } from "@/lib/useSession";
 
 /* each choice is an unlit deck key with a coloured legend. the one you picked
    latches: it stays down, backlit in its own colour, even once voting locks. */
@@ -140,66 +138,35 @@ function VotePanel({ dao, p, pending, setPending }: { dao: Address; p: Proposal;
   const { address } = useAccount();
   const { data: me, error } = useMyVote(dao, p);
   const send = useDaoTx(dao);
-  const [hash, setHash] = useState<string | null>(null);
+  const { run, status } = useSteps();
   const [canceling, setCanceling] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
 
   const open = p.state === STATE.active;
   const voted = me?.voted ? me.voted === 2 : null;
   const busy = pending !== null || canceling;
+  const standing = useStanding({ open, me, error, picked: voted === null ? null : voted ? "For" : "Against" });
 
-  async function run(work: () => Promise<unknown>, failed: string) {
-    setErr(null);
-    try {
-      await work();
-    } catch (e) {
-      const why = humanError(e);
-      setErr(why);
-      if (e instanceof StillGoing) toast.info("Not confirmed yet", why);
-      else toast.bad(failed, why);
-    } finally {
-      setPending(null);
-      setCanceling(false);
-      setHash(null);
-    }
-  }
-
-  const vote = (yes: boolean, token: number) => {
+  const vote = async (yes: boolean, token: number) => {
     setPending(yes);
-    return run(async () => {
-      await send("castVote", [BigInt(p.id), yes, BigInt(token)], setHash);
+    await run(async (onHash) => {
+      await send("castVote", [BigInt(p.id), yes, BigInt(token)], onHash);
       toast.ok("Vote counted", `You voted ${yes ? "For" : "Against"} on proposal #${p.id}.`);
     }, "Vote not counted");
+    setPending(null);
   };
-  const cancel = () => {
+  const cancel = async () => {
     setCanceling(true);
-    return run(async () => {
-      await send("cancel", [BigInt(p.id)], setHash);
+    await run(async (onHash) => {
+      await send("cancel", [BigInt(p.id)], onHash);
       toast.ok("Proposal canceled", `Proposal #${p.id} is now closed.`);
     }, "Proposal not canceled");
+    setCanceling(false);
   };
 
   return (
     <div className="glass p-6">
       <h2 className="t-h3 mb-4 text-[17px]">Your vote</h2>
-      {!address ? (
-        open ? (
-          <>
-            <p className="mb-3 text-[14px] text-dim">Connect the wallet that holds your NFT to vote.</p>
-            <WalletButton className="w-full" label="Connect to vote" />
-          </>
-        ) : (
-          <p className="text-[14px] text-dim">Voting is over.</p>
-        )
-      ) : !me ? (
-        <p className="text-[14px] text-dim" role="status">{error ? "Couldn’t look up your NFTs. Reload the page to try again." : "Looking up your NFTs…"}</p>
-      ) : !open ? (
-        <p className="text-[14px] text-dim">Voting is over. {voted === null ? "This wallet didn’t vote." : <>You voted <b className="text-text">{voted ? "For" : "Against"}</b>.</>}</p>
-      ) : voted === null && me.token === null ? (
-        <p className="text-[14px] leading-relaxed text-dim">
-          {me.holds ? "Your NFT arrived after this vote opened, so it counts from the next proposal on." : "This wallet holds no Simp Cult NFT. NFTs that are staked can’t vote."}
-        </p>
-      ) : (
+      {standing ?? (
         <>
           <div className="grid gap-2.5">
             {CHOICES.map((c) => {
@@ -210,7 +177,7 @@ function VotePanel({ dao, p, pending, setPending }: { dao: Address; p: Proposal;
                   key={c.label}
                   type="button"
                   disabled={disabled}
-                  onClick={() => vote(c.yes, me.token!)}
+                  onClick={() => vote(c.yes, me!.token!)}
                   className="btn btn-ghost w-full"
                   style={picked ? latched(c.rgb, c.tone) : disabled ? undefined : ({ "--legend": c.tone } as CSSProperties)}
                   aria-label={`Vote ${c.label.toLowerCase()}`}
@@ -223,19 +190,12 @@ function VotePanel({ dao, p, pending, setPending }: { dao: Address; p: Proposal;
             })}
           </div>
           <p className="mt-3 text-[13px] leading-relaxed text-mute">
-            {voted === null
-              ? "One wallet, one vote, however many NFTs you hold. It can’t be changed later. Your NFT stays where it is, and there is nothing to approve."
-              : `You voted ${voted ? "For" : "Against"}. Votes can’t be changed.`}
+            {voted === null ? ONE_VOTE : `You voted ${voted ? "For" : "Against"}. Votes can’t be changed.`}
           </p>
         </>
       )}
 
-      {hash && (
-        <a className="link mt-3 block text-xs" href={explorerTx(hash)} target="_blank" rel="noreferrer">
-          View transaction
-        </a>
-      )}
-      {err && <p className="mt-3 text-[14px] text-bad" role="alert">{err}</p>}
+      {status}
 
       {address && open && isAddressEqual(address, p.proposer) && p.forVotes + p.againstVotes === 0 && (
         <button type="button" className="btn btn-danger mt-4 w-full" onClick={cancel} disabled={busy}>

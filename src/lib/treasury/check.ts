@@ -1,4 +1,4 @@
-import { decodeErrorResult, formatEther, isAddressEqual, isHex, parseEther, type Address, type Hex, type PublicClient } from "viem";
+import { decodeErrorResult, formatEther, isAddressEqual, isHex, parseAbi, parseEther, type Address, type Hex, type PublicClient } from "viem";
 import { simpDaoAbi } from "@/lib/abi/simpDao";
 import { clean } from "@/lib/text";
 import { guardAbi, moverAbi, safeAbi } from "./abi";
@@ -9,7 +9,9 @@ export const RESERVE = parseEther("10");
 const POOR = "This wallet does not have enough MON for it.";
 const BUSY = "Couldn't check this on Monad just now. Try again.";
 
-const ABI = [...guardAbi, ...moverAbi, ...safeAbi, ...simpDaoAbi].filter((x) => x.type === "error");
+// the polls contract (contracts/src/SimpPolls.sol) shares the DAO's errors and has these two of its own
+const pollsErrors = parseAbi(["error BadOptions()", "error NoSuchOption()"]);
+const ABI = [...guardAbi, ...moverAbi, ...safeAbi, ...simpDaoAbi, ...pollsErrors].filter((x) => x.type === "error");
 
 /** contract errors in plain words */
 const WHY: Record<string, string> = {
@@ -44,6 +46,8 @@ const WHY: Record<string, string> = {
   VotingClosed: "Voting on this proposal is over.",
   AlreadyVoted: "This wallet has already voted.",
   VotingStarted: "Someone has voted already, so it can't be cancelled any more.",
+  BadOptions: "A vote needs 2 to 100 answers, none of them empty or too long.",
+  NoSuchOption: "That answer is not part of this vote.",
   NotPassed: "This proposal has not passed, was already carried out, or ran out of time.",
 };
 

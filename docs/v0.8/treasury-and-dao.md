@@ -50,6 +50,7 @@ losing the second key locks the treasury too, so make one.
 | `SimpTreasuryHandler` | lets the treasury receive NFTs; deliberately cannot approve signatures | none |
 | `SimpTreasurySetup` | installs the agent while the Safe is being born; useless afterwards | none |
 | `SimpDAO` | proposals and votes | none |
+| `SimpPolls` | votes with your own answers (since v0.9.7) | none |
 | `SimpNftMover` | moves the main wallet's NFTs to the treasury and nowhere else, keeps 50 | none |
 | `SimpTreasuryLauncher` | creates all of the above in one transaction and checks the result | none |
 
@@ -116,6 +117,31 @@ treasury page offers that exact action to the signers, who carry it out in one
 batch together with `markExecuted`. If a batch marks a vote and does something
 else than the vote decided, the page says so in red to everyone who signs.
 
+### Votes with your own answers
+
+`SimpDAO` only knows For and Against. `SimpPolls` stands next to it for
+decisions with other answers. It reads the DAO for everything they share.
+
+- Any holder can open one, with 2 to 100 answers of their own, up to 100 bytes each. The number is capped because every answer is stored on Monad and has to be read back in one go.
+- Same voters and same limits as the DAO: one wallet one vote, an NFT held since before the vote opened, 3 days, one opened a day (counted apart from the DAO's own proposals), cancel only while nobody has voted.
+- **Decided** means at least **11 votes** and one answer with more votes than any other. A tie at the top decides nothing.
+- The contract takes any text as an answer. The site always puts the real number in front of it, so answers made to look alike can be told apart.
+- It is a record of what holders want. It holds nothing, can't touch the treasury, and has no payment attached.
+
+It has one possible address per DAO, worked out from its code. Any wallet can put
+it there once, on `/dao/setup`; the site notices by itself. After that
+`contracts/src/SimpPolls.sol` must not change, or the site would look at another
+address (`src/lib/__tests__/polls.test.ts` watches that).
+
+### Who is offered what
+
+The "New proposal" window offers **Send MON, Send a token and Send an NFT** only
+to the treasury's key owners and the site admin. Everyone else can open a
+decision or a change of the artwork. This is a choice of the site, not a rule of
+the DAO contract, which can't be changed: a holder who calls it directly can still
+open a proposal to send something. A vote alone never moves anything. That always
+takes the main wallet and a second key.
+
 ### Known limits
 
 - **Someone with 11 NFTs in 11 wallets can pass a vote alone.** One-wallet-one-vote cannot prevent that without identity checks, and it is true for the 50 kept NFTs as well. The two signatures are what protects the treasury, not the vote.
@@ -170,6 +196,7 @@ about a minute, needs Foundry, and sends nothing to the real chain:
 
 ```
 node --import ./scripts/test-hooks.mjs contracts/test/fork/rehearse.mjs
+node --import ./scripts/test-hooks.mjs contracts/test/fork/rehearse-polls.mjs   # votes with your own answers
 ```
 
 ## For other code: where is the treasury?
@@ -199,6 +226,10 @@ three keys signed a test there before the NFT contract moved in. The final check
 and `/treasury` ("The contracts") show the same addresses. The site needs no
 setting for them: it reads the NFT contract's owner, and from there the agent,
 the launcher and the DAO.
+
+Votes with your own answers have their one possible address at
+`0x4B3cCeF828e0066b59f6fe6E1520df2ec4EfceF9`, worked out from the DAO's.
+`/dao/setup` says whether it is on Monad yet.
 
 ## Later, not in this version
 
