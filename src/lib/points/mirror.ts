@@ -22,7 +22,7 @@ type Public = { at: number; season: unknown; boards: Record<BoardKind, unknown> 
 export type FullCopy = {
   at: number;
   season: number;
-  wallets: { address: string; balance: number; streak: { last: string; count: number } | null; seasonPoints: number; gameNet: number }[];
+  wallets: { address: string; balance: number; sPoints: number; streak: { last: string; count: number } | null; seasonPoints: number; gameNet: number }[];
   pools: Record<string, number>;
 };
 
@@ -35,16 +35,16 @@ export async function fullCopy(now = Date.now()): Promise<FullCopy> {
   const seasons = Array.from({ length: season }, (_, i) => i + 1);
   const db = store();
   const totals = await Promise.all(seasons.map((s) => db.zrevrange(K.lbTotal(s), 0, -1)));
-  const [lb, net] = await Promise.all([db.zrevrange(K.lb(season), 0, -1), db.zrevrange(K.gameNet(season), 0, -1)]);
+  const [lb, net, buyers] = await Promise.all([db.zrevrange(K.lb(season), 0, -1), db.zrevrange(K.gameNet(season), 0, -1), db.zrevrange(K.spBuyers(), 0, -1)]);
   const pts = new Map(lb.map((r) => [r.member, r.score]));
   const games = new Map(net.map((r) => [r.member, r.score]));
-  const wallets = [...new Set([...totals.flat().map((r) => r.member), ...pts.keys(), ...games.keys()])];
+  const wallets = [...new Set([...totals.flat().map((r) => r.member), ...pts.keys(), ...games.keys(), ...buyers.map((r) => r.member)])];
   const out: FullCopy = { at: now, season, wallets: [], pools: await db.hgetall(K.stats(season)) };
   for (let i = 0; i < wallets.length; i += 500) {
     const part = wallets.slice(i, i + 500);
-    const [bal, streaks] = await Promise.all([db.nums(part.map(K.bal)), db.mget<{ last: string; count: number }>(part.map(K.streak))]);
+    const [bal, sbal, streaks] = await Promise.all([db.nums(part.map(K.bal)), db.nums(part.map(K.sbal)), db.mget<{ last: string; count: number }>(part.map(K.streak))]);
     part.forEach((address, j) =>
-      out.wallets.push({ address, balance: bal[j], streak: streaks[j], seasonPoints: pts.get(address) ?? 0, gameNet: games.get(address) ?? 0 }),
+      out.wallets.push({ address, balance: bal[j], sPoints: sbal[j], streak: streaks[j], seasonPoints: pts.get(address) ?? 0, gameNet: games.get(address) ?? 0 }),
     );
   }
   return out;

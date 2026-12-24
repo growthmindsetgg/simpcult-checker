@@ -18,6 +18,8 @@ export type RecentRoulette = {
 export type RouletteState = {
   address: string;
   balance: number;
+  /** bought points, the other balance a stake can come from */
+  sPoints?: number;
   /** sha256 of the server seed your next spin will use (null for a moment while a spin is in flight) */
   serverSeedHash: string | null;
   /** the nonce locked to that commitment */
@@ -43,6 +45,9 @@ export type RouletteSpinResponse = {
   nextNonce: number | null;
   /** null if the balance couldn't be read back; fetch state to refresh */
   balance: number | null;
+  sPoints?: number | null;
+  /** the stake came from sPoints; the win was paid in Points */
+  sp?: true;
   /** true if the win could not be credited yet (it is logged for reconciliation) */
   creditPending?: boolean;
   /** true when this is the stored result of a spin you already made (a retried request) */

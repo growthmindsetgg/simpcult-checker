@@ -10,6 +10,8 @@ import { showDuration, showSpeed, skipTo } from "./timeline";
 import { demoApi, demoOn } from "./demo";
 import { conduct } from "./conductor";
 import { loadMuted, setMuted as persistMuted, sfx, unlock } from "./sound";
+import { usePayWith } from "../../shared/PayWith";
+import { amountIn, answered, purseOf, type Purse } from "../../shared/purse";
 
 /**
  * The arena's money path, with no opinion on how the show is drawn: state, the play request and
@@ -62,7 +64,11 @@ function loadSeed(): string {
 export function useArenaGame(game: ArenaGameId, reducedMotion: boolean) {
   const [status, setStatus] = useState<Status>("loading");
   const [phase, setPhase] = useState<Phase>("betting");
-  const [balance, setBalance] = useState<number | null>(null);
+  /** both balances as the server last said (null until it has) */
+  const [purse, setPurse] = useState<Purse | null>(null);
+  /** Points or sPoints for the next stake (games/shared/PayWith.tsx) */
+  const pay = usePayWith(purse, demoOn());
+  const balance = purse ? amountIn(purse, pay.sp) : null;
   const [lineup, setLineup] = useState<Lineup | null>(null);
   const [commit, setCommit] = useState<{ hash: string; nonce: number | null } | null>(null);
   const [pick, setPickState] = useState(-1);
@@ -124,7 +130,7 @@ export function useArenaGame(game: ArenaGameId, reducedMotion: boolean) {
       return;
     }
     setSeedState((cur) => cur || loadSeed());
-    setBalance(r.data.balance);
+    setPurse(purseOf(r.data));
     setRecent(r.data.recent);
     setCommit(r.data.serverSeedHash ? { hash: r.data.serverSeedHash, nonce: r.data.nonce } : null);
     showLineup(r.data.lineup);
@@ -160,13 +166,14 @@ export function useArenaGame(game: ArenaGameId, reducedMotion: boolean) {
     sfx.bet();
     setMessage(null);
     setVerification("none");
+    const sp = pay.sp;
     let hash = commit.hash;
     let clientSeed = seed;
     let res: ApiResult<ArenaPlayResponse> | null = null;
     for (let attempt = 0; attempt < 4; attempt++) {
       res = await call<ArenaPlayResponse>("play", {
         method: "POST",
-        body: JSON.stringify({ pick, stake, clientSeed, serverSeedHash: hash }),
+        body: JSON.stringify({ pick, stake, clientSeed, serverSeedHash: hash, ...(sp ? { sp: true } : {}) }),
       });
       if (res.ok) break;
       const { err, status: code } = res;
@@ -218,7 +225,7 @@ export function useArenaGame(game: ArenaGameId, reducedMotion: boolean) {
     );
     await untilShowEnds(showDuration(d.script));
     setPhase("result");
-    if (d.balance !== null) setBalance(d.balance);
+    setPurse((p) => (p ? answered(p, d) : p));
     setRecent((r) => [d, ...r.filter((x) => x.roundId !== d.roundId)].slice(0, 20));
     if (d.nextServerSeedHash) setCommit({ hash: d.nextServerSeedHash, nonce: d.nextNonce });
     else setCommit(null);
@@ -230,7 +237,7 @@ export function useArenaGame(game: ArenaGameId, reducedMotion: boolean) {
     // cleared the stage mid-outro
     if (!d.nextServerSeedHash) reloadOnAgain.current = true;
     else setNextLineup(d.nextLineup);
-  }, [commit, lineup, pick, phase, seed, call, stake, game, reducedMotion, setSeed, showLineup]);
+  }, [commit, lineup, pick, phase, seed, call, stake, pay.sp, game, reducedMotion, setSeed, showLineup]);
 
   /** jump to the end of the show: the deciding moment and the outro still play */
   const skip = useCallback(() => {
@@ -260,7 +267,7 @@ export function useArenaGame(game: ArenaGameId, reducedMotion: boolean) {
     setNextLineup(null);
   }, [nextLineup, lineup, last, showLineup, setPick, load]);
 
-  return { status, phase, balance, lineup, commit, pick, setPick, stake, setStake, seed, setSeed, play, again, skip, last, recent, verification, message, muted, toggleMute };
+  return { status, phase, balance, purse, pay, lineup, commit, pick, setPick, stake, setStake, seed, setSeed, play, again, skip, last, recent, verification, message, muted, toggleMute };
 }
 
 export type ArenaGameApi = ReturnType<typeof useArenaGame>;

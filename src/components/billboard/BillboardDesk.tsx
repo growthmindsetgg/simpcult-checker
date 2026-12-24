@@ -1,0 +1,346 @@
+"use client";
+
+import { useId, useRef, useState, type FormEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "@/components/Toast";
+import { WalletButton } from "@/components/wallet/WalletButton";
+import { BOARD_DAYS, DRAFTS_MAX, PRICE_MON, SPOTS, TEXT_MAX, checkLink, checkText, hostOf, isPunycode, textLength, type Ad } from "@/lib/billboard/rules";
+import type { Spots } from "@/lib/billboard/ads";
+import { explorerTx } from "@/lib/config";
+import { useNews } from "@/lib/news/client";
+import { useBuy, useShop, type BuyStep, type ShopState } from "@/lib/shop/client";
+import { useMounted } from "@/lib/useMounted";
+import { api, humanError, useSession } from "@/lib/useSession";
+import { BoardPreview } from "./BoardPreview";
+import s from "./billboard.module.css";
+import { PRICE, atTime, standing } from "./words";
+
+type Mine = { ads: Ad[]; spots: Spots };
+
+const STEP: Partial<Record<BuyStep, string>> = {
+  quoting: "Getting the price…",
+  wallet: "Confirm in your wallet…",
+  confirming: "Waiting for Monad…",
+  delivering: "Recording your payment…",
+};
+
+/** /billboard: write a line, see it on the board, save it, pay for it, follow it. */
+export function BillboardDesk() {
+  const mounted = useMounted();
+  const { session } = useSession();
+  const shop = useShop();
+  const address = mounted ? session?.address : undefined;
+  const qc = useQueryClient();
+  const mineKey = ["billboard", "mine", address];
+  const mine = useQuery({ queryKey: mineKey, queryFn: () => api<Mine>("/api/billboard"), enabled: !!address, staleTime: 60_000 });
+
+  const id = useId();
+  const [text, setText] = useState("");
+  const [link, setLink] = useState("");
+  /** the draft being changed, if any */
+  const [editing, setEditing] = useState<string | null>(null);
+  /** complaints wait until the field was left once, or a save was tried */
+  const [seen, setSeen] = useState({ text: false, link: false });
+  const textBox = useRef<HTMLInputElement>(null);
+  const linkBox = useRef<HTMLInputElement>(null);
+  const okText = checkText(text);
+  const okLink = checkLink(link);
+  const length = textLength(text.trim());
+  const textError = !okText.ok && (seen.text || length > TEXT_MAX) ? okText.error : null;
+  const linkError = !okLink.ok && seen.link ? okLink.error : null;
+
+  const clear = () => {
+    setText("");
+    setLink("");
+    setEditing(null);
+    setSeen({ text: false, link: false });
+  };
+  const refresh = () => qc.invalidateQueries({ queryKey: ["billboard", "mine"] });
+
+  const save = useMutation({
+    mutationFn: (b: { id?: string; text: string; link: string }) => api<{ ad: Ad }>("/api/billboard", { method: "POST", body: JSON.stringify(b) }),
+    onSuccess: () => {
+      toast.ok("Draft saved", "It is under Your adverts.");
+      clear();
+      return refresh();
+    },
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setSeen({ text: true, link: true });
+    if (!okText.ok) return textBox.current?.focus();
+    if (!okLink.ok) return linkBox.current?.focus();
+    if (address && !save.isPending) save.mutate({ ...(editing ? { id: editing } : {}), text: okText.value, link: okLink.value });
+  };
+
+  return (
+    <div className={s.desk}>
+      <BoardPreview line={{ text: text.trim() ? [...text.trim()].slice(0, TEXT_MAX).join("") : "Your line goes here", source: okLink.ok ? hostOf(okLink.value) : "your-site.com" }} />
+
+      <div className={s.columns}>
+        <form className={`glass ${s.card}`} onSubmit={submit} noValidate>
+          <h2 className="t-h2">{editing ? "Change your draft" : "Write your line"}</h2>
+          <div className={s.field}>
+            <div className={s.fieldTop}>
+              <label className="t-label" htmlFor={`${id}-text`}>
+                Your line
+              </label>
+              <span className={s.count} data-over={length > TEXT_MAX || undefined}>
+                {length} / {TEXT_MAX}
+              </span>
+            </div>
+            <input
+              ref={textBox}
+              id={`${id}-text`}
+              className="input"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onBlur={() => text && setSeen((v) => ({ ...v, text: true }))}
+              autoComplete="off"
+              aria-invalid={!!textError}
+              aria-describedby={textError ? `${id}-text-error` : undefined}
+            />
+            {textError && (
+              <p className={s.error} id={`${id}-text-error`} role="alert">
+                {textError}
+              </p>
+            )}
+          </div>
+          <div className={s.field}>
+            <label className="t-label" htmlFor={`${id}-link`}>
+              Link
+            </label>
+            <input
+              ref={linkBox}
+              id={`${id}-link`}
+              className="input"
+              inputMode="url"
+              placeholder="https://"
+              value={link}
+              onChange={(e) => setLink(e.target.value)}
+              onBlur={() => link && setSeen((v) => ({ ...v, link: true }))}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              aria-invalid={!!linkError}
+              aria-describedby={linkError ? `${id}-link-error` : `${id}-link-hint`}
+            />
+            {linkError ? (
+              <p className={s.error} id={`${id}-link-error`} role="alert">
+                {linkError}
+              </p>
+            ) : (
+              <p className={s.hint} id={`${id}-link-hint`}>
+                {okLink.ok && isPunycode(okLink.value) ? `This name uses special letters. The board shows it as ${hostOf(okLink.value)}.` : "The board shows the site’s name beside your line."}
+              </p>
+            )}
+          </div>
+          {save.error && (
+            <p className={s.error} role="alert">
+              {humanError(save.error)}
+            </p>
+          )}
+          <div className={s.actions}>
+            {address ? (
+              <button type="submit" className="btn btn-primary" disabled={save.isPending}>
+                {save.isPending ? "Saving…" : editing ? "Save changes" : "Save draft"}
+              </button>
+            ) : (
+              <WalletButton label="Sign in to save" />
+            )}
+            {editing && (
+              <button type="button" className="btn btn-ghost" onClick={clear}>
+                Cancel
+              </button>
+            )}
+          </div>
+          <p className={s.hint}>
+            Saving is free. You pay from the list of your adverts.{!shop.loading && !shop.open && ` ${shop.note}`}
+          </p>
+        </form>
+
+        <div className={s.facts}>
+          <section>
+            <h2 className="t-h2">What you get</h2>
+            <ul>
+              <li>{BOARD_DAYS} days on the Derby’s boards, taking turns with the news. The days start when your line is approved.</li>
+              <li>The same {BOARD_DAYS} days in the news on the tour’s projector.</li>
+              <li>An “Ad” label, always. Your link is listed on this page while it runs.</li>
+              <li>At most {SPOTS} adverts at a time.</li>
+            </ul>
+          </section>
+          <section>
+            <h2 className="t-h2">Rules</h2>
+            <ul>
+              <li>No scams, no hate, no adult content.</li>
+              <li>No pretending to be someone else.</li>
+              <li>No promises of profit.</li>
+              <li>An admin reads every advert before it shows. If yours is refused, your {PRICE} is sent back by hand from the treasury.</li>
+            </ul>
+          </section>
+        </div>
+      </div>
+
+      {address && (
+        <MyAds
+          shop={shop}
+          mine={mine.data}
+          error={mine.error ? humanError(mine.error) : null}
+          editing={editing}
+          onEdit={(ad) => {
+            setText(ad.text);
+            setLink(ad.link);
+            setEditing(ad.id);
+            save.reset();
+            textBox.current?.focus();
+          }}
+          onGone={(gone) => editing === gone && clear()}
+          onChanged={refresh}
+          onRetry={() => mine.refetch()}
+        />
+      )}
+      <OnNow />
+    </div>
+  );
+}
+
+function MyAds({ shop, mine, error, editing, onEdit, onGone, onChanged, onRetry }: { shop: ShopState; mine?: Mine; error: string | null; editing: string | null; onEdit(ad: Ad): void; onGone(id: string): void; onChanged(): Promise<void>; onRetry(): void }) {
+  const { step, error: buyError, tx, buy, reset } = useBuy();
+  /** the draft the current (or last) payment is for */
+  const [paying, setPaying] = useState<string | null>(null);
+  const why = useId();
+  const [now] = useState(() => Date.now());
+  const busy = !["idle", "done", "error"].includes(step);
+  const remove = useMutation({
+    mutationFn: (id: string) => api("/api/billboard", { method: "DELETE", body: JSON.stringify({ id }) }),
+    onSuccess: (_, id) => {
+      onGone(id);
+      return onChanged();
+    },
+    onError: (e) => toast.bad("Couldn’t remove it", humanError(e)),
+  });
+  const pay = async (ad: Ad) => {
+    reset();
+    setPaying(ad.id);
+    if (await buy({ product: "billboard", mon: PRICE_MON, ref: ad.id })) {
+      toast.ok("Paid", "Your advert is waiting for review.");
+      onGone(ad.id);
+    }
+    await onChanged();
+  };
+
+  const full = mine && mine.spots.free < 1;
+  const closed = shop.loading ? "Checking whether sales are open…" : !shop.open ? shop.note : full ? `The board is full.${mine.spots.nextAt ? ` The next spot opens on ${atTime(mine.spots.nextAt)}.` : " Try again in a few days."}` : null;
+  const drafts = mine?.ads.filter((a) => a.state === "draft").length ?? 0;
+
+  return (
+    <section className={s.section} aria-labelledby={`${why}-h`}>
+      <div className={s.sectionTop}>
+        <h2 className="t-h2" id={`${why}-h`}>
+          Your adverts
+        </h2>
+        {mine && (
+          <p className={s.hint}>
+            {mine.spots.free} of {mine.spots.total} spots free. {drafts} of {DRAFTS_MAX} drafts used.
+          </p>
+        )}
+      </div>
+      {error ? (
+        <p className={s.error} role="alert">
+          {error}{" "}
+          <button type="button" className={s.again} onClick={onRetry}>
+            Try again
+          </button>
+        </p>
+      ) : !mine ? (
+        <p className={s.hint} aria-busy="true">
+          Loading your adverts…
+        </p>
+      ) : !mine.ads.length ? (
+        <p className={s.hint}>Nothing here yet. Write a line above and save it.</p>
+      ) : (
+        <>
+          {drafts > 0 && closed && (
+            <p className={s.closed} id={why}>
+              {closed}
+            </p>
+          )}
+          <ul className={s.ads}>
+            {mine.ads.map((ad) => {
+              const st = standing(ad, now);
+              const mineNow = paying === ad.id;
+              return (
+                <li key={ad.id} className={`glass ${s.ad}`}>
+                  <div className={s.adText}>
+                    <span className={s.state} data-tone={st.tone}>
+                      {st.label}
+                    </span>
+                    {ad.text && <p className={s.line}>{ad.text}</p>}
+                    {ad.link && <p className={s.host}>{hostOf(ad.link)}</p>}
+                    <p className={s.hint}>
+                      {st.note}{" "}
+                      {ad.paid && (
+                        <a className="link" href={explorerTx(ad.paid.tx)} target="_blank" rel="noopener noreferrer">
+                          See the payment
+                        </a>
+                      )}
+                    </p>
+                    {mineNow && (busy || buyError) && (
+                      <p className={buyError ? s.error : s.hint} role={buyError ? "alert" : "status"}>
+                        {buyError ?? STEP[step]}{" "}
+                        {tx && (
+                          <a className="link" href={explorerTx(tx)} target="_blank" rel="noopener noreferrer">
+                            See the payment
+                          </a>
+                        )}
+                      </p>
+                    )}
+                  </div>
+                  {ad.state === "draft" && (
+                    <div className={s.actions}>
+                      <button type="button" className="btn btn-primary" disabled={!!closed || busy} aria-describedby={closed ? why : undefined} onClick={() => pay(ad)}>
+                        Pay {PRICE}
+                      </button>
+                      <button type="button" className="btn btn-ghost" disabled={busy || editing === ad.id} onClick={() => onEdit(ad)} aria-label={`Change: ${ad.text}`}>
+                        Change
+                      </button>
+                      <button type="button" className="btn btn-ghost" disabled={busy || remove.isPending} onClick={() => remove.mutate(ad.id)} aria-label={`Remove: ${ad.text}`}>
+                        Remove
+                      </button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** What the boards are showing, as a plain list: a line on a 3D board can't be clicked or read aloud, so its link lives here. */
+function OnNow() {
+  const items = useNews();
+  if (!items.length) return null;
+  return (
+    <section className={s.section} aria-labelledby="on-now">
+      <h2 className="t-h2" id="on-now">
+        On the boards now
+      </h2>
+      <ul className={s.now}>
+        {items.map((i) => (
+          <li key={i.id}>
+            <a href={i.url} {...(i.url.startsWith("/") ? {} : { target: "_blank", rel: i.kind === "ad" ? "sponsored nofollow noopener noreferrer" : "noopener noreferrer" })}>
+              <span className={s.from}>
+                {i.kind === "ad" && <b>Ad</b>}
+                {i.source}
+              </span>
+              <span>{i.title}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

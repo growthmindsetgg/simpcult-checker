@@ -25,6 +25,12 @@ import { markLater } from "./users";
  *     Settlement never reads them: game payouts are uncapped house credits,
  *     so they must not reach the season XP / merkle total (2026-12-15: game
  *     wins are shown on the board; settlement stays on earned points).
+ *
+ * sPoints (2026-12-24) are bought points: a second balance (`sbal`) that only games spend. A stake
+ * comes wholly from one balance. An sPoints stake that wins is paid in Points; one that is handed
+ * back (a push, a cancelled or voided bet) goes back to sPoints. Neither the purchase, nor the
+ * stake, nor its win moves any board: `sp` on a transfer says so. Both balances share one refId
+ * space, so one bet can never be taken from both.
  */
 
 export type LedgerEntry = {
@@ -42,7 +48,11 @@ export type LedgerEntry = {
   season: number;
   ts: number;
   meta?: Record<string, unknown>;
+  /** sPoints: "stake" moved the sPoints balance; "win" is Points won with an sPoints stake */
+  sp?: SpSide;
 };
+
+export type SpSide = "stake" | "win";
 
 export type Receipt = {
   /** balance after the operation (or current balance on a duplicate) */
@@ -120,6 +130,10 @@ type ApplyOpts = {
   end?: { cap: number };
   /** false: a game bet that doesn't count a played round (the game counts it later: countGameRound) */
   countRound?: boolean;
+  /** an sPoints transfer: "stake" moves the sPoints balance, "win" the Points balance; no board moves */
+  sp?: SpSide;
+  /** the refId never expires (a purchase: the same payment must never be credited twice) */
+  keepRef?: boolean;
 };
 
 /**
@@ -128,6 +142,12 @@ type ApplyOpts = {
  * refs stay forever: a replay there would mint points twice.
  */
 const HOUSE_REF_TTL_SEC = 60 * 60 * 24 * 30;
+
+/** season stats: sPoints sold, staked (net of stakes handed back) and the Points they won */
+function spStat(o: ApplyOpts): string {
+  if (o.sp === "win") return "sp_won";
+  return o.reason.startsWith("game:") ? "sp_staked" : "sp_sold";
+}
 
 async function apply(o: ApplyOpts): Promise<Receipt> {
   const season = o.season ?? seasonAt();
@@ -142,6 +162,7 @@ async function apply(o: ApplyOpts): Promise<Receipt> {
     season,
     ts: Date.now(),
     ...(o.meta ? { meta: o.meta } : {}),
+    ...(o.sp ? { sp: o.sp } : {}),
   };
   const isEmission = o.bucket !== null;
   const b = o.bucket!;
@@ -149,7 +170,7 @@ async function apply(o: ApplyOpts): Promise<Receipt> {
   // instant emissions and games both move the "with games" total board
   const isGame = !isEmission && o.reason.startsWith("game:");
   const boards =
-    isGame || (isEmission && !o.end)
+    !o.sp && (isGame || (isEmission && !o.end))
       ? {
           ...(isGame
             ? {
@@ -163,11 +184,13 @@ async function apply(o: ApplyOpts): Promise<Receipt> {
           totalKey: K.lbTotal(season),
           boardMember: o.address,
         }
-      : {};
+      : o.reason === "shop:spoints"
+        ? { totalKey: K.spBuyers(), boardMember: o.address } // who bought and how much (not a leaderboard): the daily copy reads it
+        : {};
   const res: ApplyResult = await store().apply({
-    balKey: K.bal(o.address),
+    balKey: o.sp === "stake" ? K.sbal(o.address) : K.bal(o.address),
     refKey: K.ref(o.dir, o.address, o.refId),
-    ...(isEmission ? {} : { refTtl: HOUSE_REF_TTL_SEC }),
+    ...(isEmission || o.keepRef ? {} : { refTtl: HOUSE_REF_TTL_SEC }),
     ledgerKey: K.ledger(o.address),
     delta: o.delta,
     entry: JSON.stringify(entry),
@@ -184,7 +207,7 @@ async function apply(o: ApplyOpts): Promise<Receipt> {
           }
         : {}),
     statsKey: K.stats(season),
-    statsField: isEmission ? `${o.end ? "end" : "emit"}_${b}` : o.delta > 0 ? "house_out" : "house_in",
+    statsField: isEmission ? `${o.end ? "end" : "emit"}_${b}` : o.sp ? spStat(o) : o.delta > 0 ? "house_out" : "house_in",
     ...boards,
     keep: POINTS_CONFIG.ledgerKeep,
   });
@@ -199,7 +222,7 @@ async function apply(o: ApplyOpts): Promise<Receipt> {
     case "insufficient":
       throw new PointsError(
         "insufficient_balance",
-        `not enough points: have ${res.balance}, need ${-o.delta}`,
+        `not enough ${o.sp ? "sPoints" : "points"}: have ${res.balance}, need ${-o.delta}`,
         res.balance,
       );
     case "not_earned":
@@ -226,19 +249,41 @@ export async function getBalance(addr: string): Promise<number> {
   return store().num(K.bal(normAddr(addr)));
 }
 
+/** both balances a game can take a stake from, in one command: `balance` is Points */
+export type Purse = { balance: number; sPoints: number };
+export async function getPurse(addr: string): Promise<Purse> {
+  const a = normAddr(addr);
+  const [balance, sPoints] = await store().nums([K.bal(a), K.sbal(a)]);
+  return { balance, sPoints };
+}
+
 /**
  * Add points from the house (game wins, refunds…). Not pool-capped; never
  * counts toward the leaderboard. Idempotent per (address, refId): calling
  * again with the same refId returns the original receipt with
  * `duplicate: true` and changes nothing. Credits and debits have separate
  * refId namespaces, so one spin id can be used for both the bet and the win.
+ * `{ sp: "win" }`: won with an sPoints stake (Points, off every board);
+ * `{ sp: "stake" }`: an sPoints stake handed back (to the sPoints balance).
+ * `{ keepRef: true }`: once per refId for good, not just while the receipt is kept.
  */
-export async function credit(addr: string, amount: number, reason: string, refId: string): Promise<Receipt> {
+export async function credit(addr: string, amount: number, reason: string, refId: string, opts?: { sp?: SpSide; keepRef?: boolean; meta?: Record<string, unknown> }): Promise<Receipt> {
   const address = normAddr(addr);
   checkAmount(amount);
   checkReason(reason);
   checkRef(refId);
-  return apply({ dir: "c", address, delta: amount, reason, refId, bucket: null });
+  return apply({ dir: "c", address, delta: amount, reason, refId, bucket: null, ...(opts?.sp ? { sp: opts.sp } : {}), ...(opts?.keepRef ? { keepRef: true } : {}), ...(opts?.meta ? { meta: opts.meta } : {}) });
+}
+
+/**
+ * Add bought sPoints, once per (address, refId) for good: the shop passes the payment's own id
+ * (its transaction and log), after checking the payment on Monad.
+ */
+export async function creditSPoints(addr: string, amount: number, refId: string, meta?: Record<string, unknown>): Promise<Receipt> {
+  const address = normAddr(addr);
+  checkAmount(amount);
+  checkRef(refId);
+  return apply({ dir: "c", address, delta: amount, reason: "shop:spoints", refId, bucket: null, sp: "stake", keepRef: true, ...(meta ? { meta } : {}) });
 }
 
 /**
@@ -249,13 +294,14 @@ export async function credit(addr: string, amount: number, reason: string, refId
  * game board; `{ countRound: false }` leaves that to the game, which counts the
  * round with `countGameRound` once it really was played (the live arena: at
  * settlement, so a bet that is cancelled or voided counts nothing).
+ * `{ sp: true }` takes it from the sPoints balance instead, off every board.
  */
-export async function debit(addr: string, amount: number, reason: string, refId: string, opts?: { countRound?: boolean }): Promise<Receipt> {
+export async function debit(addr: string, amount: number, reason: string, refId: string, opts?: { countRound?: boolean; sp?: boolean }): Promise<Receipt> {
   const address = normAddr(addr);
   checkAmount(amount);
   checkReason(reason);
   checkRef(refId);
-  return apply({ dir: "d", address, delta: -amount, reason, refId, bucket: null, ...(opts?.countRound === false ? { countRound: false } : {}) });
+  return apply({ dir: "d", address, delta: -amount, reason, refId, bucket: null, ...(opts?.countRound === false ? { countRound: false } : {}), ...(opts?.sp ? { sp: "stake" as const } : {}) });
 }
 
 /** the weekly board's zset TTL (60 days, as the ledger's own writes keep it) */

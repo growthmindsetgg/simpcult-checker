@@ -241,7 +241,9 @@ export type BoostViewInput = {
   signedIn: boolean | null;
   guest: boolean;
   demo: boolean;
+  /** what you have of what you're paying with: Points, or sPoints when `sp` */
   balance: number | null;
+  sp?: boolean;
   bettors: readonly LiveBettor[];
   /** your stakes on this round */
   myBets: readonly LiveBetRecord[];
@@ -277,7 +279,7 @@ export function boostView(x: BoostViewInput): BoostView {
     const why = !backed.has(pick)
       ? `you have no bet on ${name} (${corner}).`
       : x.balance !== null && x.balance < cost
-        ? `a boost costs ${fmt(cost)}: you have ${fmt(x.balance)}${x.demo ? " pretend" : ""} points.`
+        ? `a boost costs ${fmt(cost)}: you have ${fmt(x.balance)}${x.demo ? " pretend" : ""} ${x.sp ? "sPoints" : "points"}.`
         : null;
     return { pick, corner, name, cost, own: q.own, why };
   });

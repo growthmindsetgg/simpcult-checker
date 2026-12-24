@@ -1072,10 +1072,7 @@
   .room[data-mode="stage"] .credits {
     grid-row: 2;
   }
-  /* the slot has its own music key: the radio button shows here only while the radio plays, up by the sign */
-  :global(body):has(.room) :global(button[data-simp-radio][data-on="false"]) {
-    display: none;
-  }
+  /* the radio button sits up by the sign, clear of the machine's keys */
   :global(body):has(.room) :global(button[data-simp-radio]) {
     left: auto;
     right: 14px;

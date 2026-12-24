@@ -9,10 +9,10 @@
  *
  * Applies wherever Keone is drawn: the home hero and the slot page (both mount the casino Stage).
  *
- * Options (v0.6):
+ * Options (each slot is read on its own, so looks saved before an option was added still load as they are):
  *   tees   plain (black, the default), simp (SIMP CULT), monad (MONAD), r3tard, skrumpeys, chog, molandak
  *   masks  none (default), keone, james, eunice, bill ("Bill Monday"), wrichkid ("John W Rich Kid"):
- *          the only five people allowed in the games
+ *          the only five people allowed in the games; and emo, an original character, not a person
  * The masks are built in code (founders/founderMasks.ts). Keone, James and Eunice are stylised
  * caricatures; Bill Monday and John W Rich Kid follow public personas. A saved mask that is no longer
  * offered (tunez) falls back to none. Partner tees are text prints (no logos), via lib/brand/marks.
@@ -35,6 +35,7 @@ export const MASKS = [
   { id: "eunice", label: "Eunice" },
   { id: "bill", label: "Bill Monday" },
   { id: "wrichkid", label: "John W Rich Kid" },
+  { id: "emo", label: "Emo" },
 ] as const;
 
 export type TeeId = (typeof TEES)[number]["id"];

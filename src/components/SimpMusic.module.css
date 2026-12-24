@@ -1,4 +1,5 @@
-/* simp radio: a small brass-edged pill, bottom left (toasts own the bottom right) */
+/* simp radio: a small brass-edged pill, bottom left (toasts own the bottom right). It opens the player
+   (music/MusicPanel.module.css) */
 .btn {
   position: fixed;
   left: max(16px, env(safe-area-inset-left));
@@ -83,9 +84,22 @@
   50% { transform: scaleY(1); }
 }
 
-@media (max-width: 520px) {
+/* phones, upright or on their side: just the heart (and the bars while it plays) */
+@media (max-width: 520px), (max-height: 480px) {
   .label {
     display: none;
+  }
+  .btn[data-on="false"] {
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+  }
+}
+
+/* a live game on a phone held sideways: the page's Rules button sits in that corner, so stand beside it */
+@media (max-height: 480px) {
+  .btn[data-side="right"] {
+    right: calc(max(16px, env(safe-area-inset-right)) + 76px);
   }
 }
 

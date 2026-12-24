@@ -15,7 +15,8 @@ import { RoundResult } from "../../shared/RoundResult";
 import { BigWin } from "../../shared/BigWin";
 import { liveBus, music } from "./sound";
 import { GuestBadge, GuestOffer, GuestUsed, guestBetNote } from "../../shared/GuestTrial";
-import { NoPointsNote, cantCoverMin } from "../../shared/NoPoints";
+import { NoPointsNote, ShortNote, cantCoverMin } from "../../shared/NoPoints";
+import { PayWithLabel } from "../../shared/PayWith";
 import { DomMachine } from "./DomMachine";
 import { Paytable } from "./Paytable";
 import { Fairness } from "./Fairness";
@@ -229,7 +230,7 @@ function Hud({
         ) : (
           <div className={styles.plaque}>
             <div className={styles.plaqueCell}>
-              <span className={`t-caps ${styles.engraved}`}>{guest.mode ? "Pretend points" : "Your points"}</span>
+              <PayWithLabel pay={game.pay} label={guest.mode ? "Pretend points" : "Your points"} locked={spinning} className={`t-caps ${styles.engraved}`} />
               <span className={styles.balance} data-testid="slot-balance">
                 {ready ? fmt(game.balance) : "—"}
               </span>
@@ -316,7 +317,8 @@ function Hud({
       <RoundResult
         unit="spin"
         net={!guest.mode && !spinning && game.lastSpin ? game.lastSpin.totalWin - game.lastSpin.bet : null}
-        balance={game.lastSpin?.balance ?? (ready ? game.serverBalance : null)}
+        balance={game.lastSpin?.balance ?? (ready ? game.purse.balance : null)}
+        sp={game.lastSpin?.sp ? { stake: game.lastSpin.bet, win: game.lastSpin.totalWin, left: game.lastSpin.sPoints ?? game.purse.sPoints } : null}
         roundKey={game.lastSpin?.spinId}
         againLabel={`Spin again · ${fmt(bet)}`}
         onAgain={() => void game.spin()}
@@ -346,15 +348,9 @@ function Hud({
             {canAfford ? guestBetNote(guest.session) : `That's more than your ${fmt(game.serverBalance)} pretend points: lower the bet.`}
           </span>
         ) : broke ? (
-          <NoPointsNote balance={game.serverBalance} minStake={BET_STEPS[0]} />
+          <NoPointsNote balance={game.purse.balance} minStake={BET_STEPS[0]} pay={game.pay} />
         ) : ready && !canAfford ? (
-          <>
-            Not enough points for this spin. Lower it, or earn more in the{" "}
-            <Link href="/portal" className="tap">
-              portal
-            </Link>
-            .
-          </>
+          <ShortNote what="spin" sp={game.pay.sp} />
         ) : ready ? (
           <>
             <span data-howto>{stage ? "Pull the lever, or press Space. " : "Spin when ready. Space works too. "}</span>

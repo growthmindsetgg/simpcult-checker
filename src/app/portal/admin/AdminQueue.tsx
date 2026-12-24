@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { WalletButton } from "@/components/wallet/WalletButton";
+import { AdReview } from "@/components/billboard/AdReview";
 import { toast } from "@/components/Toast";
 import { useSession } from "@/lib/useSession";
 import { useMounted } from "@/lib/useMounted";
@@ -76,6 +77,7 @@ type Payout = { credited: number; total: number; done: boolean };
 const TABS = [
   { id: "reviews", label: "Reviews" },
   { id: "prizes", label: "Prizes" },
+  { id: "adverts", label: "Adverts" },
   { id: "users", label: "Users" },
   { id: "usage", label: "Usage" },
   { id: "wallets", label: "Wallets and bonuses" },
@@ -183,6 +185,7 @@ export function AdminQueue() {
               </>
             )}
             {tab === "prizes" && <PrizesTab q={prizes} />}
+            {tab === "adverts" && <AdReview endpoint="/api/admin/billboard" />}
             {tab === "users" && <UsersTab fx={fx} />}
             {tab === "usage" && <UsageTab q={usage} />}
             {tab === "wallets" && (
@@ -586,6 +589,7 @@ function GrantForm() {
 type WalletStatus = {
   address: string;
   balance: number;
+  sPoints?: number;
   forfeit: { id: string; at: number; note: string; house: number; revoked: [string, number][]; restoredAt?: number } | null;
   telegram: { handle: string; method: string; confirmed: boolean; shown: boolean } | null;
   removed: { handle: string; reason: string; at: number; cleared?: boolean } | null;
@@ -652,7 +656,8 @@ function WalletTools() {
       {st && (
         <>
           <p className={s.slipHint} style={{ margin: "12px 0" }}>
-            Balance {fmt(st.balance)} ·{" "}
+            Balance {fmt(st.balance)}
+            {st.sPoints ? ` · ${fmt(st.sPoints)} sPoints` : ""} ·{" "}
             {st.telegram
               ? `Telegram @${st.telegram.handle} (${st.telegram.method}${st.telegram.confirmed ? ", confirmed" : ", not confirmed"}${st.telegram.shown ? ", shown" : ""})`
               : "no Telegram"}

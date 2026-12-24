@@ -14,7 +14,7 @@
  * Masks: founders/founderMasks.ts. Oversized costume masks of Keone, James, Eunice, Bill Monday and
  * John W Rich Kid (the only people allowed in the games), sculpted and painted in code. The first three
  * are stylised caricatures of public people; the other two follow public personas, not anyone's face.
- * Fan art, not affiliated with Monad.
+ * Fan art, not affiliated with Monad. Emo is our own character and portrays no one.
  */
 import {
   BufferGeometry,

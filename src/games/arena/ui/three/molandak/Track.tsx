@@ -12,6 +12,9 @@
  * Draw calls are kept low by merging (the rails, the gate frame, the stand, the towers) and
  * instancing (posts, poles, crowd, flowers, trees, doors).
  *
+ * News and adverts run on the course's LED boards (board.ts): the big one on the back of the tote,
+ * a strip across the gate's crown, and three panels in the enclosure's fence.
+ *
  * The venue is laid out from layout.ts's oval (the v4 track, 1.5 × the v3 lap). The gate has one
  * stall per runner in the lineup on stage (2–10, against the inside rail), rebuilt only when the
  * field size changes; the rest of the venue is built once per quality tier.
@@ -53,7 +56,9 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { arenaShow } from "../../showStore";
 import { sfx } from "../../sound";
-import { bannerGeometry, bannerMap } from "./banners";
+import { watchNews } from "@/lib/news/client";
+import { FENCE_LED, bannerGeometry, bannerMap } from "./banners";
+import { LedBoard, ledGeometry } from "./board";
 import { newCheer, showBursts, updateCheer } from "./cheer";
 import type { ShowFrame } from "./frame";
 import { BEND_R, FINISH_X, LANES, LAP, LAPS, MAX_FIELD, STRAIGHT, TRACK_W, clamp01, easeOutBack, lapOf, makePoint, pathAt, rng, stallEdge } from "./layout";
@@ -78,6 +83,11 @@ const GATE_FRONT = FINISH_X - 0.02;
 const GATE_BACK = FINISH_X - 1.18;
 /** the tote board, in the infield facing the stand; the lake beside it */
 const TOTE = { x: -4.8, z: -2.6, w: 8.6, h: 4.3, y: 1.7 } as const;
+/** the big LED board, on the tote's back: low enough that the whole of it is in the back straight's shots */
+const BOARD = { x: TOTE.x, z: TOTE.z - 0.56, w: TOTE.w, h: TOTE.w / 4, y: 1.08 } as const;
+/** the boards' trim, unlit like the lamps: brass, and the purple tube over the big one */
+const BRASS = new Color("#d9a845");
+const TUBE = new Color(0.52, 0.34, 1.0).multiplyScalar(3);
 const LAKE = { x: 6.6, z: 1.0, rx: 4.8, rz: 2.4 } as const;
 /** the floodlight towers, at the four corners clear of the track and the stand */
 const TOWERS = [
@@ -239,6 +249,18 @@ function gateParts(n: number) {
   const gp: BufferGeometry[] = [];
   for (let k = 0; k <= n; k++) gp.push(bake(new BoxGeometry(gLen - 0.1, 0.3, 0.05), v3(gMid, 0.3, gz(stallEdge(k)))));
   gp.push(bake(new BoxGeometry(0.14, 0.42, across), v3(GATE_FRONT + 0.02, 1.62, acrossMid)));
+  // the crown: an LED strip (8 : 1) in a brass rim, as wide as the gate up to a point (beyond it the
+  // strip would grow up out of the picture)
+  const crownW = Math.min(4.8, Math.max(2, across * 0.88));
+  const crownH = crownW / 8;
+  const crownY = 1.85;
+  const crownX = GATE_FRONT + 0.12;
+  gp.push(bake(new BoxGeometry(0.1, crownH + 0.08, crownW + 0.1), v3(crownX - 0.052, crownY + crownH / 2, acrossMid)));
+  const crownGeo = ledGeometry([{ face: "strip", at: [crownX, crownY, acrossMid + crownW / 2], along: [0, -1], w: crownW, h: crownH }]);
+  const crownTrimGeo = merge([
+    ...[crownY - 0.012, crownY + crownH + 0.012].map((y) => bake(new BoxGeometry(0.03, 0.024, crownW + 0.05), v3(crownX, y, acrossMid), undefined, BRASS)),
+    ...[-1, 1].map((k) => bake(new BoxGeometry(0.03, crownH + 0.048, 0.024), v3(crownX, crownY + crownH / 2, acrossMid + k * (crownW / 2 + 0.012)), undefined, BRASS)),
+  ]);
   const padGeo = merge(gp);
   const nums = stallNumbers(n);
   const numsMat = new MeshStandardMaterial({ map: nums, roughness: 0.4, emissive: new Color("#ffffff"), emissiveMap: nums, emissiveIntensity: 0.35 });
@@ -252,7 +274,10 @@ function gateParts(n: number) {
     across,
     acrossMid,
     plaqueW,
-    dispose: () => [frameGeo, padGeo, nums, numsMat].forEach((d) => d.dispose()),
+    crownGeo,
+    crownTrimGeo,
+    crownH,
+    dispose: () => [frameGeo, padGeo, nums, numsMat, crownGeo, crownTrimGeo].forEach((d) => d.dispose()),
   };
 }
 
@@ -476,12 +501,25 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
         bake(new BoxGeometry(TOTE.w + 0.3, TOTE.h + 0.3, 0.2), v3(TOTE.x, TOTE.y + TOTE.h / 2, TOTE.z - 0.12)),
         bake(new BoxGeometry(0.18, TOTE.y, 0.18), v3(TOTE.x - TOTE.w / 3, TOTE.y / 2, TOTE.z - 0.12)),
         bake(new BoxGeometry(0.18, TOTE.y, 0.18), v3(TOTE.x + TOTE.w / 3, TOTE.y / 2, TOTE.z - 0.12)),
+        // the LED board's cabinet on its back, and the lamp arms over it
+        bake(new BoxGeometry(BOARD.w + 0.3, BOARD.h + 0.3, 0.3), v3(BOARD.x, BOARD.y + BOARD.h / 2, BOARD.z + 0.16)),
+        ...[-2, -1, 0, 1, 2].map((k) => bake(new BoxGeometry(0.06, 0.06, 0.62), v3(BOARD.x + (k * BOARD.w) / 5, BOARD.y + BOARD.h + 0.46, BOARD.z - 0.02), new Euler(0.35, 0, 0))),
       ]),
     );
 
+    /* the LED boards: one canvas, one material; the gate carries its own strip (gateParts) */
+    const led = keep(new LedBoard(constrained));
+    const ledGeo = keep(ledGeometry([{ face: "board", at: [BOARD.x + BOARD.w / 2, BOARD.y, BOARD.z], along: [-1, 0], w: BOARD.w, h: BOARD.h }, ...FENCE_LED.map((f) => ({ face: "strip" as const, along: [1, 0] as const, ...f }))]));
+    const trim: BufferGeometry[] = [];
+    for (const y of [BOARD.y - 0.04, BOARD.y + BOARD.h + 0.04]) trim.push(bake(new BoxGeometry(BOARD.w + 0.24, 0.08, 0.05), v3(BOARD.x, y, BOARD.z), undefined, BRASS));
+    for (const k of [-1, 1]) trim.push(bake(new BoxGeometry(0.08, BOARD.h + 0.16, 0.05), v3(BOARD.x + k * (BOARD.w / 2 + 0.08), BOARD.y + BOARD.h / 2, BOARD.z), undefined, BRASS));
+    trim.push(bake(new CylinderGeometry(0.035, 0.035, BOARD.w + 0.3, 8), v3(BOARD.x, BOARD.y + BOARD.h + 0.2, BOARD.z - 0.02), new Euler(0, 0, Math.PI / 2), TUBE));
+    for (const k of [-2, -1, 0, 1, 2]) trim.push(bake(new BoxGeometry(0.5, 0.05, 0.14), v3(BOARD.x + (k * BOARD.w) / 5, BOARD.y + BOARD.h + 0.53, BOARD.z - 0.3), new Euler(-0.5, 0, 0), new Color(1.0, 0.86, 0.66).multiplyScalar(3)));
+    for (const f of FENCE_LED) for (const y of [f.at[1] - 0.008, f.at[1] + f.h + 0.008]) trim.push(bake(new BoxGeometry(f.w, 0.016, 0.02), v3(f.at[0] + f.w / 2, y, f.at[2]), undefined, BRASS));
+
     /* floodlight towers at the four corners, their lamp banks blazing */
     const tw: BufferGeometry[] = [];
-    const lamps: BufferGeometry[] = [];
+    const lamps: BufferGeometry[] = [...trim];
     for (const [x, z] of TOWERS) {
       tw.push(bake(new CylinderGeometry(0.18, 0.3, TOWER_H, 10), v3(x, TOWER_H / 2, z)));
       const yaw = Math.atan2(-x, -z);
@@ -565,6 +603,8 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
       tote,
       toteMat,
       toteFrameGeo,
+      led,
+      ledGeo,
       towerGeo,
       towerMat,
       lampGeo,
@@ -618,6 +658,9 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     set(flowersRef.current, res.flowers);
     set(treesRef.current, res.trees);
   }, [res]);
+
+  // the LED boards' lines (one shared fetch, kept fresh while the course is up)
+  useEffect(() => watchNews(), []);
 
   // the tote board's numbers: repainted only when something on it changes
   const toteKey = useRef("");
@@ -683,7 +726,7 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     // the gate: doors spring open, then it sinks away into the track
     const g = gate.current;
     if (g) {
-      g.position.y = -2.4 * f.gateSink;
+      g.position.y = -(2.4 + gate3.crownH) * f.gateSink;
       g.visible = f.gateSink < 0.999;
     }
     const dm = doors.current;
@@ -727,6 +770,9 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     const px = state.size.height * state.viewport.dpr * 0.5 * cam.projectionMatrix.elements[5];
     res.puffs.update(res.taps, f.t, showBursts(f), px, 13 * state.viewport.dpr, reduced);
 
+    // the LED boards hold their line while the finish camera's picture is up
+    res.led.update(!!f.photoNow?.live, reduced);
+
     // tote board (PHOTO, lit, until the judge's call)
     const names = f.names;
     const photo = !!f.photoNow && f.photoNow.x >= 0 && !f.photoNow.resolved;
@@ -757,6 +803,8 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
   });
 
   const plaqueW = gate3.plaqueW;
+  // clear of the LED strip in front of it
+  const plaqueY = 2.32 + gate3.crownH;
   const signW = 12;
   const gMid = (GATE_FRONT + GATE_BACK) / 2;
   return (
@@ -787,10 +835,12 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
           <planeGeometry args={[gate3.across - 0.2, 0.36]} />
         </mesh>
         <instancedMesh ref={doors} args={[res.doorGeo, res.doorMat, MAX_FIELD * 2]} frustumCulled={false} castShadow={high} />
-        <mesh position={[gMid, 2.32, gate3.acrossMid]} rotation={[0, Math.PI / 2, 0]} material={res.plaqueHalo} renderOrder={4}>
+        <mesh geometry={gate3.crownGeo} material={res.led.mat} />
+        <mesh geometry={gate3.crownTrimGeo} material={res.neonMat} />
+        <mesh position={[gMid, plaqueY, gate3.acrossMid]} rotation={[0, Math.PI / 2, 0]} material={res.plaqueHalo} renderOrder={4}>
           <planeGeometry args={[plaqueW * 1.08, (plaqueW * 1.08) / res.plaque.aspect]} />
         </mesh>
-        <mesh position={[gMid + 0.01, 2.32, gate3.acrossMid]} rotation={[0, Math.PI / 2, 0]} material={res.plaqueCore} renderOrder={5}>
+        <mesh position={[gMid + 0.01, plaqueY, gate3.acrossMid]} rotation={[0, Math.PI / 2, 0]} material={res.plaqueCore} renderOrder={5}>
           <planeGeometry args={[plaqueW, plaqueW / res.plaque.aspect]} />
         </mesh>
       </group>
@@ -815,6 +865,7 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
       <mesh position={[TOTE.x, TOTE.y + TOTE.h / 2, TOTE.z]} material={res.toteMat}>
         <planeGeometry args={[TOTE.w, TOTE.h]} />
       </mesh>
+      <mesh geometry={res.ledGeo} material={res.led.mat} />
       {/* floodlights, trees */}
       <mesh geometry={res.towerGeo} material={res.towerMat} />
       <mesh geometry={res.lampGeo} material={res.neonMat} />

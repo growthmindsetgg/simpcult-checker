@@ -14,6 +14,8 @@ import { toast } from "@/components/Toast";
 import { casino, type CasinoControls } from "@/casino/contract";
 import { GUEST_TRIAL, guestCanPlay, guestPhase, guestStoreOf } from "../../shared/guest";
 import { endGuestTryAfter, useGuestLock, useGuestSession, useSignedInAs } from "../../shared/useGuest";
+import { usePayWith } from "../../shared/PayWith";
+import { NO_PURSE, amountIn, answered, purseOf, spent, type Purse } from "../../shared/purse";
 import { guestSlot } from "./guestSlot";
 
 /**
@@ -131,9 +133,9 @@ async function api<T>(url: string, init?: RequestInit): Promise<ApiResult<T>> {
  * if the first attempt did land, the retry returns that same spin.
  * Only a rotated commitment ("stale-commit") starts over, with a brand-new seed.
  */
-async function postSpin(bet: number, seed: string, hash: string): Promise<ApiResult<SpinResponse>> {
+async function postSpin(bet: number, seed: string, hash: string, sp: boolean): Promise<ApiResult<SpinResponse>> {
   const send = (clientSeed: string, serverSeedHash: string) =>
-    api<SpinResponse>("/api/games/slot/spin", { method: "POST", body: JSON.stringify({ bet, clientSeed, serverSeedHash }) });
+    api<SpinResponse>("/api/games/slot/spin", { method: "POST", body: JSON.stringify({ bet, clientSeed, serverSeedHash, ...(sp ? { sp: true } : {}) }) });
 
   let r = await send(seed, hash);
   // late in a long session the server spaces rounds out (playrules.ts): nothing was used up, so wait and send it again
@@ -205,8 +207,8 @@ export function useSlotGame({
   const lineTurn = useRef(0);
 
   const [status, setStatus] = useState<Status>("loading");
-  const [balance, setBalance] = useState(0); // what the readout shows (lags during win count-up)
-  const [serverBalance, setServerBalance] = useState(0); // last balance the server confirmed
+  const [purse, setPurse] = useState<Purse>(NO_PURSE); // what the readout shows (lags during win count-up)
+  const [serverPurse, setServerPurse] = useState<Purse>(NO_PURSE); // the balances the server last confirmed
   const [hash, setHash] = useState<string | null>(null);
   const [recent, setRecent] = useState<RecentSpin[]>([]);
   const [bet, setBet] = useState(DEFAULT_BET);
@@ -267,8 +269,8 @@ export function useSlotGame({
     const r = guestRef.current ? await guestApi.state() : await api<SlotState>("/api/games/slot/state");
     if (!alive.current) return;
     if (r.ok) {
-      setBalance(r.data.balance);
-      setServerBalance(r.data.balance);
+      setPurse(purseOf(r.data));
+      setServerPurse(purseOf(r.data));
       setHash(r.data.serverSeedHash);
       setRecent(r.data.recent);
       setStatus("ready");
@@ -381,6 +383,10 @@ export function useSlotGame({
     };
   };
 
+  /** Points or sPoints: which balance the next spin comes from (games/shared/PayWith.tsx) */
+  const pay = usePayWith(status === "ready" ? serverPurse : null, guestMode);
+  const balance = amountIn(purse, pay.sp);
+  const serverBalance = amountIn(serverPurse, pay.sp);
   const canAfford = serverBalance >= bet;
   const seedValid = CLIENT_SEED_RE.test(clientSeed);
   /** with a stage on screen, spins wait for its intro and its controls */
@@ -405,8 +411,8 @@ export function useSlotGame({
         setGuestShowing(false);
         // the next try starts with the full pretend points
         if (s && guestPhase(s) === "ready") {
-          setBalance(s.balance);
-          setServerBalance(s.balance);
+          setPurse(purseOf(s));
+          setServerPurse(purseOf(s));
         }
       });
     };
@@ -422,9 +428,10 @@ export function useSlotGame({
     setSay(pick(LINES.spinning));
     const w = winNode();
     if (w) w.textContent = "0";
-    const before = serverBalance;
+    const before = serverPurse;
+    const sp = pay.sp;
     const startGrid = grid;
-    setBalance(before - bet); // show the bet leaving right away
+    setPurse(spent(before, bet, sp)); // show the bet leaving right away
 
     // one driver for the whole spin, even if the stage comes or goes meanwhile
     const stage = casino.controls;
@@ -456,7 +463,7 @@ export function useSlotGame({
     // let the server pick its next committed seed after already knowing yours.
     const seedNow = clientSeed;
     setClientSeed(newSeed());
-    const r = guestRef.current ? await guestApi.spin(bet, seedNow, hash) : await postSpin(bet, seedNow, hash);
+    const r = guestRef.current ? await guestApi.spin(bet, seedNow, hash) : await postSpin(bet, seedNow, hash, sp);
     await pulled;
 
     const elapsed = performance.now() - t0;
@@ -470,11 +477,11 @@ export function useSlotGame({
       sfx.stopWhir();
       sfx.error();
       setGrid(startGrid.map((c) => [...c]));
-      setBalance(before);
+      setPurse(before);
       if (r.status === 401) setStatus("signedOut");
       else void loadState();
       if (r.err.code === "insufficient") {
-        setSay("Not enough points for this spin. Lower the bet or earn more in the portal.");
+        setSay(sp ? "Not enough sPoints for this spin. Lower the bet or switch to Points." : "Not enough points for this spin. Lower the bet or earn more in the portal.");
       } else {
         setSay(LINES.idle);
         // the proxy's answer; with a wait: this wallet's spins are used up. Without: the games rest
@@ -494,7 +501,7 @@ export function useSlotGame({
     const res = r.data;
     const left = (r as { left?: SpinsLeft }).left; // a guest's local spin has none
     if (left) setSpinsLeft(left);
-    if (res.balance !== null) setServerBalance(res.balance);
+    setServerPurse((p) => answered(p, res));
     const antic = reduceMotion ? null : anticipationReel(res.grid);
     await settle(reels.stop(res.grid, { staggerMs: reduceMotion ? 120 : STAGGER_MS, anticipationReel: antic }), STOP_TIMEOUT_MS);
     if (!alive.current) return;
@@ -543,7 +550,7 @@ export function useSlotGame({
       const nudge = lossStreak.current % BREAK_NUDGE_EVERY === 0;
       setSay(pick(nudge ? LINES.breather : LINES.loss));
       sfx.lose();
-      if (res.balance !== null) setBalance(res.balance);
+      setPurse((p) => answered(p, res));
       guestAfter(0);
       return;
     }
@@ -567,7 +574,7 @@ export function useSlotGame({
     if (showBanner) setBanner({ tier: won, amount: res.totalWin, key: Date.now() });
     const ms = reduceMotion ? 0 : won === "mega" ? 2600 : won === "big" ? 1700 : won === "nice" ? 650 : 300;
     const settleBalance = () => {
-      if (alive.current && res.balance !== null) setBalance(res.balance);
+      if (alive.current) setPurse((p) => answered(p, res));
     };
     // the winning line leads (the cabinet holds for its hit-stop, then draws it); the counter follows a beat later
     const lead = reduceMotion ? 0 : (COUNT_LEAD_MS[won] ?? 0);
@@ -608,6 +615,9 @@ export function useSlotGame({
     guest: { mode: guestMode, session: guest, phase: guestPhase(guest), showing: guestShowing },
     balance,
     serverBalance,
+    pay,
+    /** both balances, as the server last said */
+    purse: serverPurse,
     bet,
     hash,
     recent,

@@ -1,4 +1,4 @@
-import { getBalance } from "@/lib/points";
+import { getPurse } from "@/lib/points";
 import { MONAD_CARD_ENABLED, POINTS_CONFIG, checkinReward, previousUtcDay, scaledReward, seasonAt, utcDay } from "@/lib/points/config";
 import { closeDueDays, quote, todayPool } from "@/lib/points/pace";
 import { throttled } from "@/lib/points/memo";
@@ -44,8 +44,8 @@ export const GET = handle(async () => {
   // the tx count is cached (≥50 for good, otherwise 10 min); an RPC hiccup shows as null
   const profile = await walletProfile(a, { withTx: true }).catch(() => walletProfile(a));
   const welcome = await welcomeStatus(profile);
-  const [balance, checkin, x, xOk, caps, submissions, rank, tgSt, seasonPost, holding, snaps, projected, simpDay] = await Promise.all([
-    getBalance(a),
+  const [purse, checkin, x, xOk, caps, submissions, rank, tgSt, seasonPost, holding, snaps, projected, simpDay] = await Promise.all([
+    getPurse(a),
     checkinStatus(a),
     getHandle(a),
     verifiedHandle(a),
@@ -102,7 +102,9 @@ export const GET = handle(async () => {
   }
   return ok({
     address: a,
-    balance,
+    balance: purse.balance,
+    /** bought points (docs/v0.9/spoints.md): playable like points, on no board */
+    sPoints: purse.sPoints,
     holder,
     nfts: profile.tokens.length,
     monadCard: { enabled: MONAD_CARD_ENABLED, holder: profile.card },

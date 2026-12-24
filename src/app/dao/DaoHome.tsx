@@ -12,6 +12,7 @@ import { ProposalCard } from "@/components/dao/ProposalCard";
 import { WalletButton } from "@/components/wallet/WalletButton";
 import { Reveal, Stagger, Item, Spotlight } from "@/components/motion";
 import { PageHeader } from "@/components/PageHeader";
+import { Balances } from "@/components/dao/Balances";
 import { NewProposal } from "./NewProposal";
 import type { ArchivedProposal } from "./page";
 
@@ -93,6 +94,8 @@ export function DaoHome({ dao, archive }: { dao: Address | null | undefined; arc
       {tab !== "archive" && data && data.total > all.length && (
         <button type="button" className="btn btn-ghost mt-7" onClick={() => setLimit(limit + 30)}>Show older proposals</button>
       )}
+
+      <Balances />
 
       {dao && <NewProposal dao={dao} open={creating} onClose={() => setCreating(false)} />}
       {!session && (

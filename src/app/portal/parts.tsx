@@ -609,6 +609,11 @@ export function TodayBoard({
         <span>
           Your points: <b>{fmt(me.balance)}</b>
         </span>
+        {!!me.sPoints && (
+          <span>
+            sPoints: <b>{fmt(me.sPoints)}</b>
+          </span>
+        )}
         {t && (
           <span>
             Today’s pot: <b>{fmt(t.allowance)}</b>, paid at <b>{now !== null ? localTime(nextUtcMidnight(now)) : "00:00 UTC"}</b>
@@ -1617,6 +1622,12 @@ export function ReceiptRoll({ me }: { me: Me }) {
         <span>balance</span>
         <span>{fmt(me.balance)}</span>
       </div>
+      {!!me.sPoints && (
+        <div className={s.total}>
+          <span>sPoints, for games only</span>
+          <span>{fmt(me.sPoints)}</span>
+        </div>
+      )}
     </section>
   );
 }

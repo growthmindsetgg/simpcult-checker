@@ -1,11 +1,12 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type Ref } from "react";
 import { colorOf } from "../config";
 import { SPOTS } from "../bets";
 import { BOARD_SPOTS, cellRect, lineIsHorizontal, spotCenter, ASPECT, type BoardSpot, type Orientation } from "./boardGeometry";
 import { fmt, type Layout, type Result } from "./useRouletteGame";
 import { devCount } from "./devCount";
+import { SimpEyes } from "@/components/brand/SimpEyes";
 import { MONAD_GLYPH_BOX, MONAD_GLYPH_PATH } from "@/lib/brand/marks";
 import styles from "./roulette.module.css";
 
@@ -18,15 +19,18 @@ import styles from "./roulette.module.css";
  * Keyboard: the board is one tab stop; arrow keys walk to the nearest spot in that direction
  * (lines and corners included), Enter or Space places the selected chip, Delete or Backspace
  * takes one back.
+ *
+ * Pointing at a spot (mouse, finger or keyboard) lights every number it covers. That runs outside
+ * React, straight on the attributes: 157 buttons don't re-render because a mouse crossed the felt.
  */
 
 const pct = (v: number) => `${(v * 100).toFixed(4)}%`;
 
-/** the two blocks of the grid that hold no bet (under the zero, beside the columns): the animals go there */
+/** the two blocks of the grid that hold no bet (under the zero, beside the columns): a logo and an animal each */
 const BLANKS = (
   [
-    [0, ["chog", "molandak"]],
-    [13, ["moyaki", "monad"]],
+    [0, ["monad", "chog"]],
+    [13, ["eyes", "molandak"]],
   ] as const
 ).map(([c0, marks]) => {
   const style: Record<string, string> = {};
@@ -46,36 +50,28 @@ const Logomark = () => (
   </svg>
 );
 
-/** the cloth under the grid: Monad's logomark woven all over, the mon animals inlaid. Nothing here takes a tap. */
+/** the cloth under the grid: a fine gold lattice, the two logos and two of the animals inlaid. Nothing here takes a tap. */
 const Cloth = memo(function Cloth() {
   return (
-    <div className={styles.felt} aria-hidden>
-      <svg className={styles.weave}>
-        <defs>
-          <pattern id="rl-weave" width="52" height="52" patternUnits="userSpaceOnUse">
-            {[7, 33].map((at) => (
-              <svg key={at} x={at} y={at} width="12" height="12" viewBox={GLYPH}>
-                <path d={MONAD_GLYPH_PATH} fill="#a493ff" fillRule="evenodd" />
-              </svg>
-            ))}
-          </pattern>
-        </defs>
-        <rect width="100%" height="100%" fill="url(#rl-weave)" />
-      </svg>
+    <>
+      <div className={styles.felt} aria-hidden>
+        <i className={styles.weave} />
+      </div>
       {BLANKS.map((b) => (
-        <div key={b.marks[0]} className={styles.inlay} style={b.style}>
+        <div key={b.marks[0]} className={styles.inlay} style={b.style} aria-hidden>
           {b.marks.map((m) => (
             <i key={m} data-mark={m}>
-              {m === "monad" && <Logomark />}
+              {m === "monad" ? <Logomark /> : m === "eyes" ? <SimpEyes className={styles.eyes} /> : null}
             </i>
           ))}
         </div>
       ))}
-    </div>
+    </>
   );
 });
 
 const TALL_QUERY = "(max-width: 639px)";
+const orientation = (): Orientation => (typeof window !== "undefined" && window.matchMedia(TALL_QUERY).matches ? "tall" : "wide");
 
 type Pos = Record<string, string>;
 function placement(s: BoardSpot): { style: Pos; lines: { w: string; t: string } } {
@@ -104,6 +100,17 @@ function placement(s: BoardSpot): { style: Pos; lines: { w: string; t: string } 
 const PLACED = BOARD_SPOTS.map((s) => ({ ...s, ...placement(s), spec: SPOTS.get(s.key)! }));
 // cells first (underneath), then the line and corner zones on top of them
 PLACED.sort((a, b) => (a.shape.type === b.shape.type ? 0 : a.shape.type === "cell" ? -1 : 1));
+
+/** where the winning number's marker stands: the cell's own place */
+const CELL_STYLE = new Map(PLACED.filter((p) => p.kind === "straight").map((p) => [p.spec.numbers[0], p.style as CSSProperties]));
+const SPOT_AT = new Map(PLACED.map((p) => [p.key, p]));
+
+/** chips are set down by hand: each spot's lands a few degrees off, always the same way */
+const tilt = (key: string) => {
+  let h = 7;
+  for (const c of key) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return `${(h % 17) - 8}deg`;
+};
 
 const CELL_LABEL: Record<string, string> = {
   "dozen:1": "1st 12",
@@ -141,8 +148,10 @@ export const Board = memo(function Board({ layout, result, chip, onPlace, onRemo
   devCount("Board");
   const ref = useRef<HTMLDivElement>(null);
   const [focusKey, setFocusKey] = useState("straight:17");
-  const [hover, setHover] = useState<string | null>(null);
-  const covered = useMemo(() => new Set(hover ? (SPOTS.get(hover)?.numbers ?? []) : []), [hover]);
+  const readout = useRef<ReadoutHandle>(null);
+  const ghost = useRef<HTMLSpanElement>(null);
+  const sheen = useRef<HTMLElement>(null);
+  const lit = useRef<{ key: string | null; els: HTMLElement[]; timer: number }>({ key: null, els: [], timer: 0 });
   // press and hold a number (touch): every inside bet on it as a full-size key, for fingers that
   // can't hit a 12 px line between two numbers
   const [picker, setPicker] = useState<number | null>(null);
@@ -155,7 +164,58 @@ export const Board = memo(function Board({ layout, result, chip, onPlace, onRemo
     if (n !== null) ref.current?.querySelector<HTMLButtonElement>(`[data-spot="straight:${n}"]`)?.focus({ preventScroll: true });
   }, [picker]);
 
-  const orientation = (): Orientation => (typeof window !== "undefined" && window.matchMedia(TALL_QUERY).matches ? "tall" : "wide");
+  /** light a spot and every number it covers, and name the bet on the rail; null puts it all out */
+  const light = useCallback((key: string | null) => {
+    const l = lit.current;
+    clearTimeout(l.timer);
+    if (l.key === key) return;
+    for (const el of l.els) {
+      delete el.dataset.lit;
+      delete el.dataset.cover;
+    }
+    l.key = key;
+    l.els = [];
+    readout.current?.show(key);
+    if (!key || !ref.current) return;
+    const at = (spot: string) => ref.current?.querySelector<HTMLElement>(`[data-spot="${spot}"]`);
+    const src = at(key);
+    if (src) {
+      src.dataset.lit = "";
+      l.els.push(src);
+    }
+    for (const n of SPOTS.get(key)?.numbers ?? []) {
+      const el = at(`straight:${n}`);
+      if (!el) continue;
+      el.dataset.cover = "";
+      l.els.push(el);
+    }
+  }, []);
+  useEffect(() => {
+    const l = lit.current;
+    return () => clearTimeout(l.timer);
+  }, []);
+
+  /** the chip in hand, shown see-through where a click would set it (mouse only); not over a stack that's there */
+  const hold = useCallback((key: string | null) => {
+    const g = ghost.current;
+    if (!g) return;
+    const spot = key ? SPOT_AT.get(key) : undefined;
+    if (!spot || ref.current?.querySelector(`[data-spot="${spot.key}"][data-chips]`)) {
+      delete g.dataset.on;
+      return;
+    }
+    const c = spotCenter(orientation(), spot.shape);
+    g.style.transform = `translate(${(c.x * 100).toFixed(3)}cqw, ${(c.y * 100).toFixed(3)}cqh)`;
+    g.dataset.on = "";
+  }, []);
+
+  /** the lamp over the felt leans toward the mouse: one gradient, moved by transform */
+  const lean = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "mouse" || !sheen.current || !ref.current) return;
+    const r = ref.current.getBoundingClientRect();
+    sheen.current.style.transform = `translate(${Math.round(e.clientX - r.left)}px, ${Math.round(e.clientY - r.top)}px)`;
+    sheen.current.dataset.on = "";
+  };
 
   const move = useCallback(
     (dx: number, dy: number) => {
@@ -206,96 +266,177 @@ export const Board = memo(function Board({ layout, result, chip, onPlace, onRemo
   };
 
   return (
-    <div
-      ref={ref}
-      className={styles.board}
-      role="group"
-      aria-label={`Betting table. Arrow keys move between spots, Enter places a ${fmt(chip)} chip, Delete takes one back`}
-      onKeyDown={onKey}
-      data-result={result ? true : undefined}
-      onPointerLeave={() => setHover(null)}
-    >
-      <Cloth />
-      {PLACED.map((p) => {
-        const amount = layout[p.key] ?? 0;
-        const isNumber = p.kind === "straight";
-        const n = isNumber ? p.spec.numbers[0] : -1;
-        const color = isNumber ? colorOf(n) : p.kind === "red" ? "red" : p.kind === "black" ? "black" : undefined;
-        const won = result ? (result.won[p.key] ?? 0) : 0;
-        const hit = result && isNumber && result.pocket === n;
-        const label = `${p.spec.label}, pays ${p.spec.payout} to 1${amount ? `, ${fmt(amount)} points on it` : ""}${won ? `, won ${fmt(won)}` : ""}`;
-        return (
-          <button
-            key={p.key}
-            type="button"
-            data-spot={p.key}
-            className={p.shape.type === "cell" ? styles.cell : styles.zone}
-            data-kind={p.kind}
-            data-color={color}
-            data-wline={p.lines.w}
-            data-tline={p.lines.t}
-            data-hit={hit || undefined}
-            data-cover={covered.has(n) && isNumber ? true : undefined}
-            data-won={won > 0 || undefined}
-            data-lost={result && amount > 0 && !won ? true : undefined}
-            style={p.style as CSSProperties}
-            tabIndex={p.key === focusKey ? 0 : -1}
-            aria-label={label}
-            onClick={() => {
-              if (press.current.fired) {
-                press.current.fired = false; // the hold opened the picker: this isn't a tap
-                return;
-              }
-              setFocusKey(p.key);
-              onPlace(p.key);
-            }}
-            onPointerDown={(e) => {
-              press.current.touch = e.pointerType !== "mouse";
-              press.current.fired = false;
-              // no picker mid-spin (the room's data-phase says so; not a prop, so the felt doesn't re-render)
-              if (!isNumber || e.pointerType === "mouse" || ref.current?.closest('[data-phase="spinning"]')) return;
-              endPress();
-              press.current.timer = window.setTimeout(() => {
-                press.current.fired = true;
-                navigator.vibrate?.(8);
-                setPicker(n);
-              }, 420);
-            }}
-            onPointerUp={endPress}
-            onPointerCancel={endPress}
-            onPointerLeave={endPress}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              // a long press on a phone is the picker, not "take a chip back"
-              if (!press.current.touch) onRemove(p.key);
-            }}
-            onPointerEnter={(e) => e.pointerType === "mouse" && setHover(p.key)}
-            onFocus={() => setFocusKey(p.key)}
-          >
-            {p.shape.type === "cell" && (
-              <span className={styles.cellLabel} aria-hidden>
-                {isNumber ? n : p.kind === "red" || p.kind === "black" ? <i className={styles.diamond} data-color={p.kind} /> : CELL_LABEL[p.key]}
-              </span>
-            )}
-            {amount > 0 && (
-              <span className={styles.chipStack} data-tone={chipTone(amount)} data-layers={amount >= 3 * chip ? 3 : amount > chip ? 2 : 1} key={amount} aria-hidden>
-                <span className={styles.chipFace}>{chipText(amount)}</span>
-              </span>
-            )}
-            {won > 0 && (
-              <span className={styles.payTag} aria-hidden>
-                +{chipText(won)}
-              </span>
-            )}
-          </button>
-        );
-      })}
-      {picker !== null && (
-        <Picker n={picker} spots={pickerSpots} layout={layout} chip={chip} onPlace={onPlace} onClose={closePicker} />
-      )}
-    </div>
+    <>
+      <div
+        ref={ref}
+        className={styles.board}
+        role="group"
+        aria-label={`Betting table. Arrow keys move between spots, Enter places a ${fmt(chip)} chip, Delete takes one back`}
+        onKeyDown={onKey}
+        data-result={result ? true : undefined}
+        onPointerMove={lean}
+        onPointerLeave={() => {
+          // the mouse goes, the keyboard's own spot stays lit
+          light(ref.current?.querySelector<HTMLElement>("[data-spot]:focus-visible")?.dataset.spot ?? null);
+          hold(null);
+          delete sheen.current?.dataset.on;
+        }}
+        onBlur={() => light(null)}
+      >
+        <Cloth />
+        <span className={styles.lamp} aria-hidden>
+          <i ref={sheen} />
+        </span>
+        {PLACED.map((p) => {
+          const amount = layout[p.key] ?? 0;
+          const isNumber = p.kind === "straight";
+          const n = isNumber ? p.spec.numbers[0] : -1;
+          const color = isNumber ? colorOf(n) : p.kind === "red" ? "red" : p.kind === "black" ? "black" : undefined;
+          const won = result ? (result.won[p.key] ?? 0) : 0;
+          const hit = result && isNumber && result.pocket === n;
+          const label = `${p.spec.label}, pays ${p.spec.payout} to 1${amount ? `, ${fmt(amount)} points on it` : ""}${won ? `, won ${fmt(won)}` : ""}`;
+          return (
+            <button
+              key={p.key}
+              type="button"
+              data-spot={p.key}
+              className={p.shape.type === "cell" ? styles.cell : styles.zone}
+              data-kind={p.kind}
+              data-color={color}
+              data-wline={p.lines.w}
+              data-tline={p.lines.t}
+              data-hit={hit || undefined}
+              data-chips={amount > 0 || undefined}
+              data-won={won > 0 || undefined}
+              data-lost={result && amount > 0 && !won ? true : undefined}
+              style={p.style as CSSProperties}
+              tabIndex={p.key === focusKey ? 0 : -1}
+              aria-label={label}
+              onClick={() => {
+                if (press.current.fired) {
+                  press.current.fired = false; // the hold opened the picker: this isn't a tap
+                  return;
+                }
+                setFocusKey(p.key);
+                hold(null);
+                onPlace(p.key);
+              }}
+              onPointerDown={(e) => {
+                press.current.touch = e.pointerType !== "mouse";
+                press.current.fired = false;
+                if (press.current.touch) light(p.key);
+                // no picker mid-spin (the room's data-phase says so; not a prop, so the felt doesn't re-render)
+                if (!isNumber || e.pointerType === "mouse" || ref.current?.closest('[data-phase="spinning"]')) return;
+                endPress();
+                press.current.timer = window.setTimeout(() => {
+                  press.current.fired = true;
+                  navigator.vibrate?.(8);
+                  setPicker(n);
+                }, 420);
+              }}
+              onPointerUp={(e) => {
+                endPress();
+                // a finger lets go: the numbers stay lit long enough to be seen beside it
+                if (e.pointerType !== "mouse") lit.current.timer = window.setTimeout(() => light(null), 700);
+              }}
+              onPointerCancel={(e) => {
+                endPress();
+                if (e.pointerType !== "mouse") light(null);
+              }}
+              onPointerLeave={endPress}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                // a long press on a phone is the picker, not "take a chip back"
+                if (!press.current.touch) onRemove(p.key);
+              }}
+              onPointerEnter={(e) => {
+                if (e.pointerType !== "mouse") return;
+                light(p.key);
+                hold(p.key);
+              }}
+              onFocus={(e) => {
+                setFocusKey(p.key);
+                if (e.currentTarget.matches(":focus-visible")) light(p.key);
+              }}
+            >
+              {p.shape.type === "cell" && (
+                <span className={styles.tile} aria-hidden>
+                  {isNumber ? (
+                    <span className={styles.num} data-n={n}>
+                      {n}
+                    </span>
+                  ) : p.kind === "red" || p.kind === "black" ? (
+                    <i className={styles.gem} data-color={p.kind} />
+                  ) : (
+                    <span className={styles.word}>{CELL_LABEL[p.key]}</span>
+                  )}
+                </span>
+              )}
+              {amount > 0 && (
+                <span
+                  className={styles.chipStack}
+                  data-tone={chipTone(amount)}
+                  data-layers={amount >= 3 * chip ? 3 : amount > chip ? 2 : 1}
+                  style={{ "--tilt": tilt(p.key) } as CSSProperties}
+                  key={amount}
+                  aria-hidden
+                >
+                  <span className={styles.chipFace}>{chipText(amount)}</span>
+                </span>
+              )}
+              {won > 0 && (
+                <span className={styles.payTag} aria-hidden>
+                  +{chipText(won)}
+                </span>
+              )}
+            </button>
+          );
+        })}
+        {/* the round's end: the rest of the felt goes quiet and a brass marker is set on the number */}
+        <i className={styles.shade} aria-hidden />
+        {result && (
+          <span key={result.spinId} className={styles.dolly} style={CELL_STYLE.get(result.pocket)} aria-hidden>
+            <i />
+          </span>
+        )}
+        <span ref={ghost} className={styles.ghost} data-tone={chipTone(chip)} aria-hidden>
+          <span className={styles.chipFace}>{chipText(chip)}</span>
+        </span>
+        {picker !== null && (
+          <Picker n={picker} spots={pickerSpots} layout={layout} chip={chip} onPlace={onPlace} onClose={closePicker} />
+        )}
+      </div>
+      <Readout ref={readout} />
+    </>
   );
 });
+
+type ReadoutHandle = { show(key: string | null): void };
+
+/**
+ * The brass plate on the near rail: the bet under the mouse, finger or keyboard, and what it pays.
+ * Its own small component, so pointing around the felt re-renders this and nothing else. Hidden
+ * from screen readers: every spot's own label already says the same.
+ */
+function Readout({ ref }: { ref: Ref<ReadoutHandle> }) {
+  const [key, setKey] = useState<string | null>(null);
+  useImperativeHandle(ref, () => ({ show: setKey }), []);
+  const spec = key ? SPOTS.get(key) : undefined;
+  return (
+    <p className={styles.readout} data-on={!!spec || undefined} aria-hidden>
+      {spec ? (
+        <>
+          <b>{cap(spec.label)}</b> pays {spec.payout} to 1
+        </>
+      ) : (
+        <>
+          <span data-for="mouse">Tap a number, or a line between numbers to cover both</span>
+          <span data-for="touch">Hold a number for splits, streets and corners</span>
+        </>
+      )}
+    </p>
+  );
+}
 
 const INSIDE = new Set(["straight", "split", "street", "trio", "corner", "four", "line"]);
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -320,6 +461,7 @@ function Picker({
   const pressed = useRef(false);
   useEffect(() => {
     panel.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+    // caught on the way down: this Escape closes the panel, not the full screen around it
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
@@ -329,10 +471,10 @@ function Picker({
     const onDown = (e: PointerEvent) => {
       if (!panel.current?.contains(e.target as Node)) onClose();
     };
-    window.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, true);
     window.addEventListener("pointerdown", onDown, true);
     return () => {
-      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey, true);
       window.removeEventListener("pointerdown", onDown, true);
     };
   }, [onClose]);

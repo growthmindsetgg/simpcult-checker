@@ -1,8 +1,9 @@
 /**
- * The founder masks for Keone's outfit layer (outfit.ts): Keone, James, Eunice, Bill Monday and
- * John W Rich Kid. Oversized costume masks built in code: a sculpted shell painted from one shared
- * canvas, a wig that covers his own hair, ears, a brass edge and a strap whose nameplate faces the
- * hero camera (which sees him 3/4 from behind). No downloaded images, models or photos.
+ * The masks for Keone's outfit layer (outfit.ts): Keone, James, Eunice, Bill Monday, John W Rich Kid
+ * and Emo (an original character, nobody's portrait). Oversized costume masks built in code: a
+ * sculpted shell painted from one shared canvas, a wig that covers his own hair, ears, a brass edge
+ * and a strap whose nameplate faces the hero camera (which sees him 3/4 from behind). No downloaded
+ * images, models or photos.
  *
  * Same rules as the masks before them: every mask is a hidden group on the head mesh, four shared
  * materials, one canvas whose texture binding never changes, so wearing one compiles nothing.
@@ -26,9 +27,9 @@ import {
   type Material,
   type Object3D,
 } from "three";
-import { EUNICE, HAIRLINE, JAMES, KEONE, RICHKID } from "./faces";
+import { EMO, EUNICE, HAIRLINE, JAMES, KEONE, RICHKID } from "./faces";
 import { TEX, cx, cy, paintFace, paintPlate, type Ctx, type FacePaint } from "./paint";
-import { base, clamp, keys, point, sstep, type Face, type V3 } from "./sculpt";
+import { base, clamp, front, keys, lerp, lips, point, sstep, type Face, type V3 } from "./sculpt";
 
 export const FOUNDER_MASKS = [
   { id: "keone", label: "Keone" },
@@ -36,6 +37,7 @@ export const FOUNDER_MASKS = [
   { id: "eunice", label: "Eunice" },
   { id: "bill", label: "Bill Monday" },
   { id: "wrichkid", label: "John W Rich Kid" },
+  { id: "emo", label: "Emo" },
 ] as const;
 export type FounderMaskId = (typeof FOUNDER_MASKS)[number]["id"];
 
@@ -134,13 +136,13 @@ const at = (x: number, y: number, z: number, sx = 1, sy = sx, sz = sx, rx = 0, r
 
 // ── the people ──────────────────────────────────────────────────────────────
 
-type HairKind = "spikes" | "crop" | "long" | "side";
+type HairKind = "spikes" | "crop" | "long" | "side" | "fringe";
 type Spec = {
   face: Face;
   paint: FacePaint;
   /** sculpt units → head-mesh metres: his big toy head is wider and flatter than a real one */
   k: V3;
-  hair: { kind: HairKind; a: string; b: string; grey?: string; lift: number };
+  hair: { kind: HairKind; a: string; b: string; grey?: string; lift: number; streak?: string };
   ears?: { hex: string; warm: string; h: number; out: number };
   plate: [text: string, bg: string, ink: string];
 };
@@ -194,6 +196,18 @@ const SPECS: Record<Exclude<FounderMaskId, "bill">, Spec> = {
     ears: { hex: "#f1b898", warm: "#e77f6c", h: 0.14, out: 0.6 },
     plate: ["JOHN W RICH KID", "#12402a", "#ffe08a"],
   },
+  emo: {
+    face: EMO,
+    k: [0.224, 0.15, 0.182],
+    paint: {
+      base: "#e6dde2", pale: "#f3edf0", warm: "#c78fa6", shade: "#97839d", lip: "#571c38", lash: "#08060a",
+      blush: 0.1, nose: 0.1, under: 0.2, liner: 1.7, lipK: 0.9, lashes: true, kohl: "#0d0a12",
+      tear: { x: 0.6, y: -0.3, ink: "#0d0a12", fill: "#a9c4f2" },
+      brow: { path: [[0.25, 0.43], [0.5, 0.42], [0.76, 0.35], [0.99, 0.22]], t: 0.052, hex: "#0f0c13", hex2: "#26202e", n: 110 },
+    },
+    hair: { kind: "fringe", a: "#08070b", b: "#1c1a25", lift: 0.022, streak: "#ff2f9c" },
+    plate: ["EMO", "#120e19", "#ff7cc4"],
+  },
 };
 
 const DEG = Math.PI / 180;
@@ -238,7 +252,8 @@ function buildPerson(S: Spec, hi: boolean) {
 
   // the wig: a cap over the same skull, then locks
   const ca = rgb(H.a), cb = rgb(H.b), cg = H.grey ? rgb(H.grey) : ca;
-  const long = H.kind === "long";
+  const long = H.kind === "long", fringe = H.kind === "fringe";
+  const drapes = long || fringe; // hair hangs over the ears: the cap only has to cover the skull above them
   const tone = (th: number, y: number, r: number): V3 => {
     let c = mix(ca, cb, r);
     if (H.kind === "spikes") c = mix(c, cg, sstep(0.95, 0.1, y) * sstep(50 * DEG, 70 * DEG, Math.abs(th)) * sstep(125 * DEG, 95 * DEG, Math.abs(th)) * clamp(r * 1.3 - 0.25, 0, 0.8));
@@ -247,12 +262,12 @@ function buildPerson(S: Spec, hi: boolean) {
   };
   const cap = (th: number, t: number): { p: V3; n: V3; y: number } => {
     const x0 = base(F, th, 0.3)[0];
-    const y0 = long ? Math.max(hairY(S.face.id, th, x0), 0.3) : hairY(S.face.id, th, x0);
+    const y0 = drapes ? Math.max(hairY(S.face.id, th, x0), 0.3) : hairY(S.face.id, th, x0);
     const v = vAt(F, th, y0) * (1 - t);
     const b = base(F, th, v), p = toy(b);
     const n = unit([p[0] / k[0] ** 2, (p[1] - 0.02) / k[1] ** 2 / 1.4, p[2] / k[2] ** 2]);
     const groove = Math.abs(Math.sin(th * (H.kind === "crop" ? 19 : 12) + Math.sin(b[1] * 5) * 0.8)) ** 0.7;
-    const full = H.lift * (0.35 + 0.65 * sstep(0, 0.12, t)) * (H.kind === "side" || long ? 1 : 0.55 + 0.45 * sstep(0.2, 1.1, b[1]));
+    const full = H.lift * (0.35 + 0.65 * sstep(0, 0.12, t)) * (H.kind === "side" || drapes ? 1 : 0.55 + 0.45 * sstep(0.2, 1.1, b[1]));
     return { p: add(p, n, 0.004 + full + 0.006 * (groove - 0.5) * sstep(0, 0.1, t) * (1 - sstep(0.8, 1, t))), n, y: b[1] };
   };
   hair.grid(hi ? 96 : 56, hi ? 20 : 13, (u, v) => {
@@ -284,6 +299,18 @@ function buildPerson(S: Spec, hi: boolean) {
       const s = i % 2 ? 1 : -1, th = s * (from + hash(i + 20) * (Math.PI - from)), t = 0.12 + hash(i + 30) * 0.62;
       lay(th, t, i + 700, s * (hash(i + 33) - 0.35) * 0.16, -Math.min(t, down * (0.7 + 0.6 * hash(i + 34))), w * (0.75 + 0.5 * hash(i + 35)), lift);
     }
+  };
+  /** where a strand hangs (th: 0 front, pi back) from a part at x = px; f: 0 at the part, 1 at the tips */
+  const hang = (px: number, drop: number, flare: number) => (th: number, f: number, o: number): V3 => {
+    const s = Math.sin(th), c = Math.cos(th);
+    const a = clamp(f / 0.42, 0, 1) * (Math.PI / 2), d = clamp((f - 0.42) / 0.58, 0, 1);
+    const w = 0.298 + o + 0.018 * sstep(0.1, 0.6, d) + flare * sstep(0.7, 1, d);
+    const x0 = px * (1 - Math.abs(c) * 0.5), z0 = clamp(c, -1, 1) * 0.11;
+    return [
+      x0 + (s * w - x0) * Math.sin(a),
+      0.05 + (0.25 + o) * Math.cos(a) - drop * d + 0.012 * Math.sin(th * 9) * d,
+      z0 + (c * (0.305 + o) + 0.012 - z0) * Math.sin(a) ** 0.85 - 0.02 * d * Math.max(0, c),
+    ];
   };
   if (H.kind === "spikes") {
     combed(hi ? 110 : 60, 0.95, 0.3, 0.017, 0.004);
@@ -321,22 +348,12 @@ function buildPerson(S: Spec, hi: boolean) {
       lay(th, t, i, 0.36 + hash(i + 7) * 0.2, -Math.min(t - 0.02, 0.04 + hash(i + 8) * 0.12), 0.024, 0.01);
     }
     for (let i = 0; i < 16; i++) lay(-0.55 + (i / 15) * 1.0, 0.1 + hash(i + 50) * 0.05, i + 900, 0.34, -0.05, 0.03, 0.022);
+  } else if (H.kind === "fringe") {
+    emoHair(hair, F, toy, (th, t, o) => { const q = cap(th, t); return add(q.p, q.n, o); }, hang(0.09, 0.335, -0.03), { a: ca, b: cb, streak: rgb(H.streak ?? H.b) }, hi);
   } else {
     // long and straight: off a part a little to her left, over the ears and down past the jaw.
     // One curtain wraps the back and sides; strands lie over it from the part to the ends.
-    const px = 0.06;
-    const fall = (th: number, f: number, o: number): V3 => {
-      // th: where the strand hangs (0 front, pi back); f: 0 at the part, 1 at the tips
-      const s = Math.sin(th), c = Math.cos(th);
-      const a = clamp(f / 0.42, 0, 1) * (Math.PI / 2), d = clamp((f - 0.42) / 0.58, 0, 1);
-      const w = 0.298 + o + 0.018 * sstep(0.1, 0.6, d) + 0.02 * sstep(0.7, 1, d);
-      const x0 = px * (1 - Math.abs(c) * 0.5), z0 = clamp(c, -1, 1) * 0.11;
-      return [
-        x0 + (s * w - x0) * Math.sin(a),
-        0.05 + (0.25 + o) * Math.cos(a) - 0.43 * d + 0.012 * Math.sin(th * 9) * d,
-        z0 + (c * (0.305 + o) + 0.012 - z0) * Math.sin(a) ** 0.85 - 0.02 * d * Math.max(0, c),
-      ];
-    };
+    const fall = hang(0.06, 0.43, 0.02);
     const F0 = 1.12; // the curtain's front edge
     hair.grid(hi ? 110 : 64, hi ? 30 : 18, (u, v) => {
       const th = F0 + u * (Math.PI * 2 - 2 * F0), g = Math.abs(Math.sin(u * 46 + Math.sin(v * 4) * 0.7)) ** 0.7;
@@ -371,18 +388,91 @@ function buildPerson(S: Spec, hi: boolean) {
   }
 
   // the strap: under the wig's crown at the back, a brass buckle plate with the name on it
-  const sy = long ? 0.07 : 0.045;
-  const bk = cap(Math.PI, long ? 0.4 : 0.55).p, sd = cap(1.75, 0.25).p;
-  const rx = long ? 0.322 : Math.max(0.3, Math.abs(sd[0]) + 0.02), rz = long ? 0.328 : Math.abs(bk[2]) + 0.036;
+  const sy = drapes ? 0.07 : 0.045;
+  const bk = cap(Math.PI, drapes ? 0.4 : 0.55).p, sd = cap(1.75, 0.25).p;
+  const rx = drapes ? 0.322 : Math.max(0.3, Math.abs(sd[0]) + 0.02), rz = drapes ? 0.328 : Math.abs(bk[2]) + 0.036;
   const ring = (th: number, y: number, o = 0): V3 => [Math.sin(th) * (rx + o), y, Math.cos(th) * (rz + o) + 0.012];
-  const strapHex = S.face.id === "eunice" ? "#ff4fa3" : S.face.id === "wrichkid" ? "#1d6b3a" : "#3a1466";
+  const strapHex = S.face.id === "eunice" ? "#ff4fa3" : S.face.id === "wrichkid" ? "#1d6b3a" : S.face.id === "emo" ? "#17131f" : "#3a1466";
   vinyl.grid(hi ? 56 : 32, 1, (u, v) => ({ p: ring(1.42 + u * (Math.PI * 2 - 2.84), sy + (v - 0.5) * 0.04, 0.004), c: rgb(strapHex) }));
   const half = clamp(0.2 + S.plate[0].length * 0.035, 0.36, 0.6);
   face.grid(hi ? 20 : 12, 1, (u, v) => ({ p: ring(Math.PI - half + u * half * 2, sy + (v - 0.5) * 0.074, 0.011), uv: [u, (1 - TEX.strip / TEX.h) * v] }));
 
   if (S.face.id === "wrichkid") glasses(vinyl, hi);
   if (S.face.id === "wrichkid") collar(vinyl);
+  if (S.face.id === "emo") {
+    // a small steel ring through the lower lip, turned a little so it reads as a ring from the front
+    const lx = 0.17, q = toy(front(F, lx, lips(F, lx)[3] + 0.03));
+    vinyl.prim(new TorusGeometry(0.0125, 0.0028, hi ? 10 : 6, hi ? 28 : 18), "#8d93a6", at(q[0], q[1] - 0.004, q[2] + 0.001, 1, 1, 1, 0, 0.85));
+    // steel studs along the strap, either side of the plate
+    for (const s of [-1, 1]) for (let i = 0; i < 7; i++) {
+      const p = ring(Math.PI + s * (half + 0.13 + i * 0.17), sy, 0.006);
+      vinyl.prim(new SphereGeometry(0.0095, hi ? 10 : 6, hi ? 8 : 5), "#a9afbf", at(...p));
+    }
+  }
   return { face, vinyl, hair, brass };
+}
+
+/**
+ * The Emo mask's hair: choppy and black, off a part on the viewer's right. A long fringe is swept right
+ * across the brow and hangs over the viewer's left eye, one bright streak in it; razored lengths cover
+ * the ears and the nape.
+ */
+function emoHair(hair: Shape, F: Face, toy: (p: V3) => V3, crown: (th: number, t: number, o: number) => V3, fall: (th: number, f: number, o: number) => V3, C: { a: V3; b: V3; streak: V3 }, hi: boolean) {
+  const skull = (th: number, y: number, o: number): { p: V3; n: V3 } => {
+    const p = toy(base(F, th, vAt(F, th, y))), n = unit([p[0] / 0.05, (p[1] - 0.02) / 0.032, p[2] / 0.033]);
+    return { p: add(p, n, o), n };
+  };
+  const dark = (i: number) => mix(C.a, C.b, hash(i + 11) * 0.9);
+  // the back and sides: one curtain with a ragged hem, then pointed locks over it
+  const F0 = 1.1, turn = Math.PI * 2 - 2 * F0;
+  hair.grid(hi ? 110 : 64, hi ? 26 : 16, (u, v) => {
+    const g = Math.abs(Math.sin(u * 40 + Math.sin(v * 4) * 0.7)) ** 0.7, rag = 0.1 * Math.abs(((u * 23) % 1) * 2 - 1);
+    return { p: fall(F0 + u * turn, 0.06 + v * (0.86 - rag), 0.007 * (g - 0.5)), c: mix(C.a, C.b, hash(Math.floor(u * 110) + 3) * 0.7) };
+  }, true);
+  const n = hi ? 92 : 52;
+  for (let i = 0; i < n; i++) {
+    const th = F0 - 0.1 + ((i + hash(i)) / n) * (turn + 0.2), len = 0.78 + 0.24 * hash(i + 60), kick = (hash(i + 21) - 0.5) * 0.24, pts: V3[] = [];
+    // combed down the skull from the crown, then hanging free below the temples
+    for (let j = 0; j <= 14; j++) {
+      const f = (j / 14) * len, a = th + kick * f * f, b = sstep(0.28, 0.5, f), o = 0.008 * hash(i + 31);
+      const p = crown(a, 0.985 * clamp(1 - f / 0.44, 0, 1), 0.001 + o), q = fall(a, f, 0.006 + o + 0.016 * f ** 4 * hash(i + 77));
+      pts.push(add(p, sub(q, p), b));
+    }
+    hair.tube(pts, (f) => 0.025 * Math.min(1, 0.35 + f * 2) * (1 - f ** 2.6) + 0.0012, dark(i), 6, 0.36, [Math.cos(th), 0, -Math.sin(th)]);
+  }
+  // the fringe. s: 0 the short end by the part, 1 the long end by the far temple; f: root to tip
+  const sweep = (s: number, f: number): [number, number] => {
+    const th0 = lerp(0.95, -0.75, s), y0 = lerp(1.5, 1.66, sstep(0, 0.7, s));
+    const th1 = keys([[0, 0.1], [0.3, -0.16], [0.6, -0.5], [1, -1.16]], s), y1 = keys([[0, 0.62], [0.2, 0.3], [0.42, -0.42], [0.65, -0.86], [1, -1.05]], s);
+    return [lerp(th0, th1, 1 - Math.max(0, 1 - f) ** 1.7), lerp(y0, y1, f ** 1.45)];
+  };
+  const lift = (f: number) => lerp(0.036, 0.024, sstep(0, 0.5, f)) + 0.012 * Math.sin(Math.PI * f);
+  const lit = (s: number) => s > 0.5 && s < 0.64;
+  hair.grid(hi ? 40 : 24, hi ? 22 : 14, (u, v) => {
+    const [th, y] = sweep(u, v * 0.9);
+    return { p: skull(th, y, lift(v * 0.9) - 0.008 - 0.012 * sstep(0.75, 1, v)).p, c: lit(u) ? C.streak : dark(Math.floor(u * 40)) };
+  });
+  const lock = (path: (f: number) => [number, number], w: number, o: number, c: V3) => {
+    const at = [...Array(10)].map((_, j) => skull(...path(j / 9), lift(j / 9) + o));
+    hair.tube(at.map((q) => q.p), (f) => w * Math.min(1, 0.4 + f * 2.2) * (1 - f ** 3) + 0.0012, c, 6, 0.34, unit(cross(sub(at[1].p, at[0].p), at[0].n)));
+  };
+  // from the crown to the fringe's roots, and down to the hairline where the part leaves the scalp bare
+  const top = hi ? 34 : 22;
+  for (let i = 0; i < top; i++) {
+    const th = lerp(-1.15, 1.15, (i + 0.5 * hash(i + 2)) / top), y1 = th > 0.1 ? 1.2 + 0.05 * hash(i + 6) : 1.5;
+    lock((f) => [th + 0.1 * f * (hash(i + 4) - 0.5), lerp(1.865, y1, f ** 1.2)], 0.024, -0.012 + 0.004 * hash(i + 12), dark(i + 400));
+  }
+  const m = hi ? 40 : 26;
+  for (let i = 0; i < m; i++) {
+    const s = (i + 0.5) / m, reach = 0.93 + 0.12 * hash(i + 5);
+    lock((f) => sweep(clamp(s + (hash(i + 9) - 0.5) * 0.05, 0, 1), f * reach), 0.0155, (lit(s) ? 0.012 : 0.002) + 0.007 * hash(i + 15), lit(s) ? mix(C.streak, [1, 1, 1], 0.12 * hash(i)) : dark(i + 200));
+  }
+  // the short side of the part, tucked back past the open eye
+  const r = hi ? 15 : 10;
+  for (let i = 0; i < r; i++) {
+    const s = i / (r - 1), th1 = lerp(0.86, 1.3, s), y1 = lerp(-0.25, -1.05, s) + 0.2 * (hash(i + 8) - 0.5);
+    lock((f) => [lerp(lerp(0.62, 1.0, s), th1, 1 - (1 - f) ** 2.4), lerp(1.76, y1, f ** 1.3)], 0.021, 0.004 * hash(i + 70), dark(i + 300));
+  }
 }
 
 /** black rectangular frames, temple arms running back to the ears */

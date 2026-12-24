@@ -36,6 +36,8 @@ import type { LiveBetRecord } from "../live/types";
 import { guestChipRefusal, guestResultLine } from "../../shared/guest";
 import { GuestBadge, GuestOffer, GuestUsed, guestBetNote } from "../../shared/GuestTrial";
 import { NoPointsNote, cantCoverMin } from "../../shared/NoPoints";
+import { PayWithLabel } from "../../shared/PayWith";
+import { unitOf } from "../../shared/purse";
 import s from "./arena.module.css";
 
 const initials = (name: string) => {
@@ -378,12 +380,14 @@ function LiveRoom({
   /** the stakes you already have on the card you're choosing (a win pays each on its own) */
   const onChosen = g.pick >= 0 ? g.stakesOn(g.pick) : [];
   const have = onChosen.reduce((a, x) => a + x, 0);
-  const balance = g.mine?.balance ?? null;
+  const balance = g.balance;
+  /** what this round's stakes are counted in (you can mix Points and sPoints) */
+  const myUnit = unitOf(g.myBets.filter((b) => b.status !== "cancelled" && b.status !== "cancelling"));
   // signed in (not a guest) with less than the smallest stake and nothing on this round yet: no chips,
   // just why and the way to the portal (games/shared/NoPoints.tsx)
   const broke = canBet && g.signedIn === true && !g.guest.on && g.myPicks.length === 0 && cantCoverMin(balance, BET_STEPS[0]);
   // the stake is more than you have: the button can't go, so say why
-  const short = canBet && !broke && g.pick >= 0 && balance !== null && balance < g.stake ? `You have ${fmt(balance)} ${gs ? "pretend " : ""}points, not enough for a ${fmt(g.stake)} stake. Pick a smaller one.` : null;
+  const short = canBet && !broke && g.pick >= 0 && balance !== null && balance < g.stake ? `You have ${fmt(balance)} ${gs ? "pretend " : ""}${g.pay.sp ? "sPoints" : "points"}, not enough for a ${fmt(g.stake)} stake. Pick a smaller one.` : null;
   // a guest: chips over the pretend points left are off, and say why
   const chipOff = (b: number) => (gs ? guestChipRefusal(gs, b) : null);
   const offChips = gs ? BET_STEPS.filter((b) => chipOff(b) !== null) : [];
@@ -437,8 +441,8 @@ function LiveRoom({
           {/* signed out and not playing as a guest: there is no balance to show */}
           {g.signedIn === false && !gs && !demo ? null : (
           <div className={s.balance}>
-            {gs ? <GuestBadge session={gs} /> : <span>{demo ? "Demo · pretend points" : "Your points"}</span>}
-            <strong>{g.mine ? fmt(g.mine.balance) : g.signedIn === false ? "—" : "…"}</strong>
+            {gs ? <GuestBadge session={gs} /> : <PayWithLabel pay={g.pay} label={demo ? "Demo · pretend points" : "Your points"} locked={g.placing || g.boosting !== null} />}
+            <strong>{balance !== null ? fmt(balance) : g.signedIn === false ? "—" : "…"}</strong>
           </div>
           )}
         </div>
@@ -489,10 +493,12 @@ function LiveRoom({
               {gs?.round
                 ? sentence(guestResultLine(gs.round))
                 : myResult.refunded
-                ? `Your ${fmt(myResult.stake)} points came back (round re-check).`
+                ? `Your ${fmt(myResult.stake)} ${myUnit} came back (round re-check).`
                 : myResult.win > 0
-                  ? `${verbs.won} ${fmt(myResult.win)} back on ${fmt(myResult.stake)} staked (${myResult.win - myResult.stake >= 0 ? "+" : "−"}${fmt(Math.abs(myResult.win - myResult.stake))}).`
-                  : `${verbs.lost} −${fmt(myResult.stake)} points.`}
+                  ? myUnit !== "points"
+                    ? `${verbs.won} ${fmt(myResult.win)} points on ${fmt(myResult.stake)} ${myUnit} staked.`
+                    : `${verbs.won} ${fmt(myResult.win)} back on ${fmt(myResult.stake)} staked (${myResult.win - myResult.stake >= 0 ? "+" : "−"}${fmt(Math.abs(myResult.win - myResult.stake))}).`
+                  : `${verbs.lost} −${fmt(myResult.stake)} ${myUnit}.`}
             </p>
           ) : g.myPicks.length ? (
             <p>Settling your bets…</p>
@@ -675,7 +681,7 @@ function LiveRoom({
             <GuestOffer game={game} tone="night" title="Bet on this round" />
           ) : broke ? (
             <p className={s.line} role="status">
-              <NoPointsNote balance={balance ?? 0} minStake={BET_STEPS[0]} linkClass="link tap" />
+              <NoPointsNote balance={g.mine?.balance ?? 0} minStake={BET_STEPS[0]} linkClass="link tap" pay={g.pay} />
             </p>
           ) : canBet ? (
             <div className={s.controls}>
@@ -731,7 +737,7 @@ function LiveRoom({
             </p>
           )}
           {/* v0.6 power boost: bettors can power up a fighter during the show (visual only, never the result) */}
-          <BoostPanel view={g.boostView} boosting={g.boosting} message={g.boostMessage} onBoost={g.boost} demo={demo} />
+          <BoostPanel view={g.boostView} boosting={g.boosting} message={g.boostMessage} onBoost={g.boost} demo={demo} sp={g.pay.sp} />
           {/* why the button can't go comes first (a tap clears an old message), then the last message, then what a win pays */}
           {canBet && !broke && (why || short) ? (
             <p className={s.line} role="status">
@@ -856,7 +862,8 @@ function MyBets({ g, lineup, fight }: { g: ReturnType<typeof useLiveArena>; line
           return (
             <li key={b.req ?? `${b.n}`} className={s.myBet} data-status={b.status} data-won={b.status === "settled" && (b.win ?? 0) > 0 ? "1" : undefined}>
               <span className={s.myBetWhat} data-corner={fight && b.pick < 2 ? b.pick : undefined}>
-                <strong>{fmt(b.stake)}</strong> on {name}
+                <strong>{fmt(b.stake)}</strong>
+                {b.sp ? " sPoints" : ""} on {name}
               </span>
               <span className={s.myBetState}>{result}</span>
               {left > 0 ? (
@@ -866,7 +873,7 @@ function MyBets({ g, lineup, fight }: { g: ReturnType<typeof useLiveArena>; line
                   disabled={g.cancelling !== null}
                   onClick={() => void g.cancel(b)}
                   style={{ ["--left" as string]: `${(left / LIVE_BETS.cancelMs) * 100}%` }}
-                  aria-label={`Cancel your ${fmt(b.stake)} on ${name}, ${Math.ceil(left / 1000)} seconds left`}
+                  aria-label={`Cancel your ${fmt(b.stake)}${b.sp ? " sPoints" : ""} on ${name}, ${Math.ceil(left / 1000)} seconds left`}
                 >
                   {g.cancelling === b.n ? "Cancelling…" : `Cancel bet · ${Math.ceil(left / 1000)}s`}
                 </button>

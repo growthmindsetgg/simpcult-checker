@@ -1,4 +1,4 @@
-import { getBalance, normAddr } from "@/lib/points/ledger";
+import { getPurse, normAddr } from "@/lib/points/ledger";
 import { forfeitLog, forfeitRecord, forfeitWallet, restoreWallet } from "@/lib/points/forfeit";
 import { confirmTelegram, removeHandle, removedRecord, telegramStanding, unconfirmTelegram, undoRemoveHandle } from "@/lib/points/telegram";
 import { grantDoubleDay, revokeDoubleDay, simpDayRecord } from "@/lib/points/simpday";
@@ -13,10 +13,11 @@ function addrOf(v: unknown): string {
 }
 
 async function status(a: string) {
-  const [balance, forfeit, tg, double] = await Promise.all([getBalance(a), forfeitRecord(a), telegramStanding(a), simpDayRecord(a)]);
+  const [purse, forfeit, tg, double] = await Promise.all([getPurse(a), forfeitRecord(a), telegramStanding(a), simpDayRecord(a)]);
   return {
     address: a,
-    balance,
+    balance: purse.balance,
+    sPoints: purse.sPoints,
     forfeit,
     /** today's 2×: switched on by the wallet's own post, or by an admin */
     double: double ? { by: double.kind === "admin" ? "admin" : "post", at: double.at, note: double.note ?? null } : null,
