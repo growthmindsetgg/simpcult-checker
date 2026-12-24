@@ -123,9 +123,10 @@ else than the vote decided, the page says so in red to everyone who signs.
 - "Carried out" is the treasury's own statement, made in the same batch as the action. The contract doesn't compare the two; the treasury page does, before anyone signs.
 - The main wallet and the second key together can remove the backup key, and are then "every signer". The guarantee is always "the main wallet and one other key", never three.
 - Anyone can create a second Safe with the same signers and a similar agent. It is not ours and nothing sent to it is safe. The real treasury is the one that owns the NFT contract; the site reads it from there.
-- Some old contracts pay with a very small gas allowance (2,300) and can't send MON to a Safe.
+- Paying MON to the treasury takes a little more gas than paying a normal wallet: about 41,000 instead of 21,000. Wallets work that out by themselves. Code that sends MON must never fix it at 21,000. Some old contracts pay with a very small gas allowance (2,300) and can't pay a Safe at all.
+- Once the agent has been taken off, the site no longer calls the Safe our treasury: `/treasury` and `/dao` show it as not set up, and code that asks for the treasury address gets none. That is on purpose, because the main wallet isn't needed for payments any more. The Safe still holds everything and still owns the NFT contract, and its page still opens with the setup link (`/treasury?launcher=…`), where the missing agent is shown in red.
 - NFTs that are staked can't vote.
-- The owner of the NFT contract can still raise its maximum supply. After the move that is the treasury, with two signatures.
+- The owner of the NFT contract can still raise its maximum supply and change the artwork: neither is locked in that contract. After the move that is the treasury, with two signatures.
 
 ## Setting it up: the portal
 
@@ -148,6 +149,32 @@ Afterwards:
 - On OpenSea, only the owner can edit creator earnings. Add the main wallet as a collaborator before step 5 to keep editing the banner, text and links with it.
 - The 6.9% royalty still goes to the main wallet, until the treasury changes it with `setDefaultRoyalty`.
 - NFTs of other collections in the main wallet stay there.
+
+### What goes with the NFT contract
+
+Read from the live contract on 2026-12-24. It is a small fixed copy of a public
+mint contract. It can't be upgraded, and every setting in it belongs to its
+**one** owner, so `transferOwnership` moves every right in one go: metadata and
+images, supply, mint lists, royalty settings and the owner's share of mint money.
+No mint money was waiting in it that day (its balance and `ownerBalance()` were
+both 0). If anything is ever paid out of it later, the owner's share goes to
+whoever owns the contract then: the treasury.
+
+### Trying the whole move without touching Monad
+
+`contracts/test/fork/rehearse.mjs` does all of the above on a private copy of
+Monad, with the site's own code, made-up keys and the live NFT contract. It takes
+about a minute, needs Foundry, and sends nothing to the real chain:
+
+```
+node --import ./scripts/test-hooks.mjs contracts/test/fork/rehearse.mjs
+```
+
+## For other code: where is the treasury?
+
+`(await currentLaunch())?.treasury` from `src/lib/server/treasury.ts`. It is
+`undefined` until step 5 is done, and it can throw when Monad doesn't answer. Treat
+both as "no treasury right now" and never fall back to a fixed address.
 
 ## Addresses (Monad, chain 143)
 

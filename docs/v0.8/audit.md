@@ -1,6 +1,6 @@
 # v0.8.0: internal audit of the treasury, the DAO and the portal
 
-Written 2026-12-23. The design is in `treasury-and-dao.md`.
+Written 2026-12-23, looked at again on 2026-12-24. The design is in `treasury-and-dao.md`.
 
 **What this is:** an internal review, done by AI models. One wrote the code, a
 separate one with no part in writing it tried to break it, and every finding was
@@ -36,8 +36,8 @@ The signature rule held. About 64,500 random batches were compared with the real
 | 1 | Medium | A change of signers could leave fewer than two keys that work | Fixed: both keys that signed a transaction must still be signers after it |
 | 2 | Low | The NFT mover still worked after the agent was removed | Fixed: it refuses |
 
-These last two fixes were tested, including 3,000 random signer changes, but the
-reviewer has not looked at them again.
+These last two fixes were tested, including 3,000 random signer changes. The
+reviewer of that round had not looked at them again; the second look below did.
 
 ## The site and the portal
 
@@ -99,26 +99,69 @@ transaction ever does take longer than two minutes, the page says so and links i
 became the main wallet, and the old main wallet was removed. After each step two
 working keys were left.
 
+## Second look, 2026-12-24
+
+Still an internal review by AI models, not an outside audit. All contracts, the
+code that builds and checks their transactions, the pages and the API routes were
+read again from the start, and the whole move was rehearsed once more on a fresh
+copy of Monad, this time from a script anyone can run
+(`contracts/test/fork/rehearse.mjs`).
+
+A separate reviewer with no part in the work attacked the contracts again, with 23
+tests of its own: odd signatures, odd batches compared with what Safe's real batch
+contract does, random signer changes, calls back into the treasury, too little gas,
+a stranger creating the treasury first, and one NFT voting twice. **It found no way
+to take anything, to get around the main wallet or to lock the treasury.**
+
+| # | Rated | Found | Now |
+| --- | --- | --- | --- |
+| 1 | Low | The main wallet and the second key can take the agent off without the backup key: first they remove the backup key, then "every signer" is the two of them | Known since round 1 (number 5 there) and written down. Those two can already send everything, so it gives them nothing new, and forbidding it would also forbid replacing a lost key. One sentence below still said it too strongly and is corrected |
+| 2 | Tests | The agent was weakened on purpose to see whether the tests notice. One weakening got through: accepting a batch whose real list is hidden inside a harmless call. The agent itself always refused it | A test for it was added (`test_NoSecondListInsideACall`), and the shared batch helper now signs with a pair that can really send. Five weakened agents were tried after that, and all five are caught |
+
+| Tried on the copy, with the live NFT contract and the 130 real NFTs | Result |
+| --- | --- |
+| The new treasury is created where the site said it would be | yes |
+| Moving NFTs before every key has been tried | refused |
+| 80 NFTs move | exactly 50 stay, and the mover's permission is gone afterwards |
+| The main wallet alone, the second key alone, the backup key alone, one key twice, second + backup: MON, an NFT, the artwork, the NFT contract | all refused |
+| The same wallets calling the NFT contract or the agent directly | all refused |
+| The second or the backup key, with the main wallet only named as the sender instead of signing | refused |
+| Main + second, main + backup | goes through, as it should |
+| Someone unknown pays MON to the treasury | arrives, with the normal gas estimate |
+| 11 real holders vote | passes; a second vote from one of them and a vote without an NFT are refused |
+
+The contract code the site sends was built again from the source and is the same,
+byte for byte.
+
+The six tests that try random signatures, batches, signer changes and vote counts
+were run 20,000 times each, 120,000 tries in all. Every one held.
+
 ## Tests in the repo
 
 | What | Tests |
 | --- | --- |
 | Treasury contracts (`contracts/test/SimpTreasury.t.sol`) | 38 |
-| Attacks (`contracts/test/TreasuryAttacks.t.sol`) | 20 |
+| Attacks (`contracts/test/TreasuryAttacks.t.sol`) | 21 |
 | DAO (`contracts/test/SimpDAO.t.sol`) | 21 |
-| The whole move on a copy of mainnet (`contracts/test/fork/TreasuryFork.t.sol`) | 1 |
+| The whole move, and every wallet that tries it alone, on a copy of mainnet (`contracts/test/fork/TreasuryFork.t.sol`) | 3 |
 | What the pages show and sign (`src/lib/treasury`, `src/lib/server`) | 22 |
+
+Plus the rehearsal, `contracts/test/fork/rehearse.mjs`: the same move and a vote,
+done by the site's own code instead of by a contract test.
 
 ## What remains
 
 - **The main wallet's key is a single point of loss.** Lost means locked, for good. Stolen is not enough to move anything.
 - The two keys only help if they are really apart: another device, another secret phrase, another place.
 - Whoever has 11 NFTs in 11 wallets can pass a vote. The two signers decide whether it is carried out.
-- After the agent is removed (every signer has to agree) the treasury is a plain Safe, where any two keys are enough.
+- After the agent is removed the treasury is a plain Safe, where any two keys are enough. Every signer at that moment has to agree, but the main wallet and one other key can first remove the third.
+- Anyone can send in a transaction that has both signatures, and picks the gas for it. If a contract that is being called hides its own failure, the transaction can count as done without having done everything. Payments and batches the site builds are all or nothing.
+- "Carried out" and "done" are not proof that a token arrived: a few old tokens answer "no" without failing. The site tries every transaction first; look at the balance afterwards too.
 
 ## Not checked
 
 - Safe's own code beyond the parts used here. It is the official v1.4.1, byte for byte the same as on Ethereum.
 - Real hardware wallets, real phones, and Safari.
+- The program Monad runs in the main wallet (its EIP-7702 delegation). The agent never takes that program's word for a signature.
 - Monad's rule that a wallet keeps 10 MON is not part of the local copy. The portal keeps to it by asking to leave at least 11.
 - The transactions on the real chain. They need the owner's own signatures.
