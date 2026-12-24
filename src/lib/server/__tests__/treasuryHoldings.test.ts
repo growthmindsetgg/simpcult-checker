@@ -66,11 +66,12 @@ const pool = (address: string, priceNative: string) => ({
   priceNative,
   liquidity: { base: 1_000_000 / Number(priceNative), quote: 1_000_000 },
 });
+const unsold = async () => null;
 const at = (x: { address: Address | null }) => x.address!.toLowerCase();
 
 test("treasury not set up: says so, and asks nobody for prices", async (t) => {
   const seen = world(t, {});
-  assert.deepEqual(await holdingsOf(async () => null)(), { treasury: null });
+  assert.deepEqual(await holdingsOf(async () => null, unsold)(), { treasury: null });
   assert.deepEqual(seen.dex, []);
 });
 
@@ -82,7 +83,7 @@ test("everything it holds, by name, with coins at their pool price and NFTs with
     nfts: { [at(simp)]: [42n, 7n, 1000n] },
     dex: () => Response.json([pool(chog.address!, "0.05")]),
   });
-  const now = holdingsOf(async () => treasury);
+  const now = holdingsOf(async () => treasury, unsold);
   const [h] = await Promise.all(Array.from({ length: 8 }, now));
   assert.ok(h.treasury);
   assert.equal(h.treasury, treasury);
@@ -95,10 +96,30 @@ test("everything it holds, by name, with coins at their pool price and NFTs with
   assert.ok(!seen.dex[0].toLowerCase().includes(treasury.toLowerCase().slice(2)), "the wallet is not sent along");
 });
 
+test("an NFT counts at what its collection has been selling for, and says when one last sold", async (t) => {
+  const treasury = wallet();
+  world(t, { mon: parseEther("10"), nfts: { [at(simp)]: [1n, 2n], [at(listless)]: [5n] } });
+  const asked: string[] = [];
+  const now = holdingsOf(async () => treasury, async (c) => {
+    asked.push(c.toLowerCase());
+    if (c.toLowerCase() === at(listless)) throw new Error("busy");
+    return { price: parseEther("189"), sales: 9, soldAt: 1_766_000_000_000 };
+  });
+  const [h] = await Promise.all([now(), now()]);
+  assert.ok(h.treasury);
+  assert.deepEqual(h.nfts.map((x) => [x.name, x.price, x.value, x.soldAt]), [
+    ["Simp Cult", String(parseEther("189")), String(parseEther("378")), 1_766_000_000_000],
+    [listless.name, null, null, undefined],
+  ]);
+  assert.equal(h.total, String(parseEther("388")));
+  assert.deepEqual(h.unpriced, { coins: 0, nfts: 1 }, "one that couldn't be priced is left out, not counted as 0");
+  assert.deepEqual(asked.sort(), [at(simp), at(listless)].sort(), "only the collections it holds, once each");
+});
+
 test("the price service is down: balances still show, the coins say no price", async (t) => {
   const treasury = wallet();
   world(t, { mon: 5n, coins: { [at(chog)]: parseEther("1") } });
-  const h = await holdingsOf(async () => treasury)();
+  const h = await holdingsOf(async () => treasury, unsold)();
   assert.ok(h.treasury);
   assert.deepEqual([h.total, h.pricedAt, h.coins[0].price, h.unpriced.coins], ["5", null, null, 1]);
 });
@@ -106,7 +127,7 @@ test("the price service is down: balances still show, the coins say no price", a
 test("one contract doesn't answer: it is named, the rest stands; a collection that can't list ids shows its count", async (t) => {
   const treasury = wallet();
   world(t, { mon: 9n, nfts: { [at(simp)]: [1n], [at(listless)]: [5n, 6n] }, broken: [at(chog), at(simp)] });
-  const h = await holdingsOf(async () => treasury)();
+  const h = await holdingsOf(async () => treasury, unsold)();
   assert.ok(h.treasury);
   assert.deepEqual(h.unread, ["CHOG", "Simp Cult"]);
   assert.deepEqual(h.nfts.map((x) => [x.name, x.count, x.ids]), [[listless.name, 2, []]]);
@@ -115,7 +136,7 @@ test("one contract doesn't answer: it is named, the rest stands; a collection th
 
 test("Monad doesn't answer, or can't say whether there is a treasury: an error, never \"not set up\"", async (t) => {
   world(t, { rpcDown: true });
-  await assert.rejects(holdingsOf(async () => wallet())());
+  await assert.rejects(holdingsOf(async () => wallet(), unsold)());
   await assert.rejects(holdingsOf(async () => Promise.reject(new Error("no answer")))());
 });
 
