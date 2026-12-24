@@ -26,7 +26,7 @@
  * `rope`): to the corner, up the ropes, a moment on the top rope, the leap; the contact is HIT_AT
  * through the beat, as every flying move.
  */
-import { CHOG_V3, DERBY_V4, type ChogSpecialty } from "../config";
+import { CHOG_V3, DERBY_V4, DERBY_V5, type ChogSpecialty } from "../config";
 import {
   FIGHT_FORMAT,
   GROUND_AT,
@@ -106,8 +106,8 @@ export type RopePart = "corner" | "climb" | "perch" | "leap";
 export const ropePartAt = (u: number): RopePart | null => (u >= 1 ? null : u < TOP_ROPE.corner ? "corner" : u < TOP_ROPE.climb ? "climb" : u < TOP_ROPE.perch ? "perch" : "leap");
 
 export const RACE = { introMs: 1000, runMs: 33_000, outroMs: 2400, laps: RACE_FORMAT.laps } as const;
-/** a race's run length: v4 races (the bigger Derby track) run 1.5× longer at the same pace */
-export const raceRunMs = (s: Pick<RaceScript, "v">): number => (s.v === 4 ? DERBY_V4.runMs : RACE.runMs);
+/** a race's run length: v4 races ran 1.5 × v3's, v5 races (the oval 1.6 × as long again) about 1.4 × v4's */
+export const raceRunMs = (s: Pick<RaceScript, "v">): number => (s.v === 8 ? DERBY_V5.runMs : s.v === 4 ? DERBY_V4.runMs : RACE.runMs);
 
 /* ── fights: the plan (flattened, timed, with running totals), cached per script ─────────── */
 

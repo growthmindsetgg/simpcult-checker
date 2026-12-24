@@ -13,9 +13,9 @@
  * instancing (posts, poles, crowd, flowers, trees, doors).
  *
  * News and adverts run on the course's LED boards (board.ts): the big one on the back of the tote,
- * a strip across the gate's crown, and three panels in the enclosure's fence.
+ * a strip across the gate's crown, and four panels in the enclosure's fence.
  *
- * The venue is laid out from layout.ts's oval (the v4 track, 1.5 × the v3 lap). The gate has one
+ * The venue is laid out from layout.ts's oval (the v5 track, 1.6 × the v4 lap). The gate has one
  * stall per runner in the lineup on stage (2–10, against the inside rail), rebuilt only when the
  * field size changes; the rest of the venue is built once per quality tier.
  */
@@ -61,7 +61,7 @@ import { FENCE_LED, bannerGeometry, bannerMap } from "./banners";
 import { LedBoard, ledGeometry } from "./board";
 import { newCheer, showBursts, updateCheer } from "./cheer";
 import type { ShowFrame } from "./frame";
-import { BEND_R, FINISH_X, LANES, LAP, LAPS, MAX_FIELD, STRAIGHT, TRACK_W, clamp01, easeOutBack, lapOf, makePoint, pathAt, rng, stallEdge } from "./layout";
+import { BEND_R, FINISH_X, LAKES, LANES, LAP, LAPS, MAX_FIELD, STRAIGHT, TOTE, TOTE_BOARD as BOARD, TRACK_W, clamp01, easeOutBack, lapOf, makePoint, pathAt, rng, stallEdge } from "./layout";
 import { boardOrder } from "./photo";
 import { shotAt } from "./story";
 import { DUCK, ENCLOSURE, INNER, QUILL_END, STAND, standSeats, standTier } from "./stands";
@@ -81,22 +81,17 @@ const toteOrder: number[] = [];
 export { STAND };
 const GATE_FRONT = FINISH_X - 0.02;
 const GATE_BACK = FINISH_X - 1.18;
-/** the tote board, in the infield facing the stand; the lake beside it */
-const TOTE = { x: -4.8, z: -2.6, w: 8.6, h: 4.3, y: 1.7 } as const;
-/** the big LED board, on the tote's back: low enough that the whole of it is in the back straight's shots */
-const BOARD = { x: TOTE.x, z: TOTE.z - 0.56, w: TOTE.w, h: TOTE.w / 4, y: 1.08 } as const;
 /** the boards' trim, unlit like the lamps: brass, and the purple tube over the big one */
 const BRASS = new Color("#d9a845");
 const TUBE = new Color(0.52, 0.34, 1.0).multiplyScalar(3);
-const LAKE = { x: 6.6, z: 1.0, rx: 4.8, rz: 2.4 } as const;
 /** the floodlight towers, at the four corners clear of the track and the stand */
 const TOWERS = [
-  [-31, -21],
-  [31, -21],
-  [-31, 23],
-  [31, 23],
+  [-45, -30],
+  [45, -30],
+  [-45, 34],
+  [45, 34],
 ] as const;
-const TOWER_H = 18;
+const TOWER_H = 23;
 
 /** the field on stage: the lineup's (2–MAX_FIELD), six until one arrives */
 function useField() {
@@ -149,7 +144,7 @@ class OvalCurve extends Curve<Vector3> {
 }
 
 /** a flat band round the oval between d0 and d1 (u along the track every `tile` m, v across) */
-function band(d0: number, d1: number, y: number, tile: number, n = 480): BufferGeometry {
+function band(d0: number, d1: number, y: number, tile: number, n = 640): BufferGeometry {
   const pos: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
@@ -177,7 +172,7 @@ function band(d0: number, d1: number, y: number, tile: number, n = 480): BufferG
 }
 
 /** a disc filling the infield (inside the rail) */
-function infield(d: number, y: number, n = 220): BufferGeometry {
+function infield(d: number, y: number, n = 320): BufferGeometry {
   const pos: number[] = [0, y, 0];
   const idx: number[] = [];
   for (let i = 0; i <= n; i++) {
@@ -333,12 +328,13 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     const edgeMat = keep(new MeshStandardMaterial({ map: dirt.map, color: new Color(0.62, 0.55, 0.52), roughness: 0.95 }));
 
     /* rails: white, glossy; posts instanced */
+    const rail = constrained ? 640 : 820;
     const railGeo = keep(
       merge([
-        new TubeGeometry(new OvalCurve(-0.14, 0.66), 560, 0.04, 8, true),
-        new TubeGeometry(new OvalCurve(-0.14, 0.42), 560, 0.016, 6, true),
-        new TubeGeometry(new OvalCurve(TRACK_W + 0.14, 0.66), 640, 0.04, 8, true),
-        new TubeGeometry(new OvalCurve(TRACK_W + 0.14, 0.42), 640, 0.016, 6, true),
+        new TubeGeometry(new OvalCurve(-0.14, 0.66), rail, 0.04, 8, true),
+        new TubeGeometry(new OvalCurve(-0.14, 0.42), rail, 0.016, 6, true),
+        new TubeGeometry(new OvalCurve(TRACK_W + 0.14, 0.66), rail + 80, 0.04, 8, true),
+        new TubeGeometry(new OvalCurve(TRACK_W + 0.14, 0.42), rail + 80, 0.016, 6, true),
       ]),
     );
     const railMat = keep(new MeshPhysicalMaterial({ color: "#c8c3d4", roughness: 0.5, clearcoat: 0.25, clearcoatRoughness: 0.3 }));
@@ -413,7 +409,7 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
       st.push(bake(new BoxGeometry(ENCLOSURE.halfLen * 2, h, ENCLOSURE.step), v3(0, h / 2, ENCLOSURE.z0 - k * ENCLOSURE.step)));
     }
     // (a lathe's angle runs from +z toward +x; the second bend's from +z toward −x)
-    const arc = (cx: number, prof: Vector2[], from: number, to: number) => new LatheGeometry(prof, 28, from, to - from).translate(cx, 0, 0);
+    const arc = (cx: number, prof: Vector2[], from: number, to: number) => new LatheGeometry(prof, 40, from, to - from).translate(cx, 0, 0);
     for (const side of [1, -1]) {
       const r1 = INNER.r0 - INNER.step / 2;
       const r0 = r1 - INNER.step * (INNER.rows - 1);
@@ -458,9 +454,9 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     // (kept a stop under the runners, who carry the light: a purple crowd must not swallow them)
     const lit = { ambient: ["#6a58a6", 0.7] as [string, number], rim: ["#8f7bff", 0.3] as [string, number], mix: [0, 0, 1] as [number, number, number] };
     const crowds = [
-      new Crowd({ ...lit, seats: seats.near, seed: 5521, fans: constrained ? "mid" : "full", spill: { pos: [FINISH_X, 4, BEND_R], color: "#fff1dc", intensity: 1.3, reach: 26, wrap: 0.5 } }),
-      new Crowd({ ...lit, seats: seats.stand, seed: 7717, fans: "lite", spill: { pos: [FINISH_X * 0.6, 4, STAND.z0 - 2], color: "#fff1dc", intensity: 1.5, reach: 22, wrap: 0.3 } }),
-      new Crowd({ ...lit, seats: seats.bends, seed: 9203, fans: "lite", spill: { pos: [-20, 4, 6], color: "#fff1dc", intensity: 1.3, reach: 30, wrap: 0.3 } }),
+      new Crowd({ ...lit, seats: seats.near, seed: 5521, fans: constrained ? "mid" : "full", spill: { pos: [FINISH_X, 4, BEND_R], color: "#fff1dc", intensity: 1.3, reach: 38, wrap: 0.5 } }),
+      new Crowd({ ...lit, seats: seats.stand, seed: 7717, fans: "lite", spill: { pos: [FINISH_X * 0.6, 4, STAND.z0 - 2], color: "#fff1dc", intensity: 1.5, reach: 29, wrap: 0.3 } }),
+      new Crowd({ ...lit, seats: seats.bends, seed: 9203, fans: "lite", spill: { pos: [-STRAIGHT / 2 - BEND_R - 3.6, 4, 9.6], color: "#fff1dc", intensity: 1.3, reach: 44, wrap: 0.3 } }),
     ];
     crowds.forEach(keep);
     const taps = new Taps();
@@ -469,30 +465,50 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     const bannerGeo = keep(bannerGeometry());
     const bannerMat = keep(new MeshBasicMaterial({ map: bannerTex, vertexColors: true, side: DoubleSide }));
 
-    /* infield: the lake, flower beds, the tote board */
-    const lakeGeo = keep(new SphereGeometry(1, 48, 8, 0, Math.PI * 2, 0, 0.12).scale(LAKE.rx / Math.sin(0.12), 0.02, LAKE.rz / Math.sin(0.12)));
+    /* infield: the lakes, flower beds, clipped bushes, the tote board */
+    const lakeGeo = keep(merge(LAKES.map((k) => new SphereGeometry(1, 56, 8, 0, Math.PI * 2, 0, 0.12).scale(k.rx / Math.sin(0.12), 0.02, k.rz / Math.sin(0.12)).translate(k.x, -0.012, k.z))));
     const lakeMat = keep(new MeshPhysicalMaterial({ color: "#1b0f3a", roughness: 0.05, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.02 }));
     const flowers: { m: Matrix4; c: Color }[] = [];
     {
       const r = rng(12);
       const cols = ["#ff5fa2", "#ffd1e6", "#c084fc", "#fff4d6", "#ff3b6b", "#f0abfc"];
-      // a bed along the inside rail of the home straight, and a ring round the lake
-      const bed = high ? 240 : 170;
+      // a bed along the inside rail of the home straight, and a ring round each lake
+      const bed = high ? 380 : constrained ? 200 : 260;
       for (let k = 0; k < bed; k++) {
         const x = -STRAIGHT / 2 + r() * STRAIGHT;
         const z = BEND_R - 0.75 - r() * 0.55;
         const s = 0.7 + r() * 0.6;
         flowers.push({ m: new Matrix4().compose(v3(x, 0.04 * s, z), new Quaternion(), v3(s, s, s)), c: new Color(cols[Math.floor(r() * cols.length)]) });
       }
-      const ring = high ? 120 : 90;
-      for (let k = 0; k < ring; k++) {
-        const a = (k / ring) * Math.PI * 2 + r() * 0.05;
-        const s = 0.7 + r() * 0.5;
-        flowers.push({ m: new Matrix4().compose(v3(LAKE.x + Math.cos(a) * (LAKE.rx + 0.3 + r() * 0.3), 0.08 * s, LAKE.z + Math.sin(a) * (LAKE.rz + 0.3 + r() * 0.2)), new Quaternion(), v3(s, s, s)), c: new Color(cols[Math.floor(r() * cols.length)]) });
+      for (const lake of LAKES) {
+        const ring = Math.round((lake.rx + lake.rz) * (high ? 14 : constrained ? 8 : 10));
+        for (let k = 0; k < ring; k++) {
+          const a = (k / ring) * Math.PI * 2 + r() * 0.05;
+          const s = 0.7 + r() * 0.5;
+          flowers.push({ m: new Matrix4().compose(v3(lake.x + Math.cos(a) * (lake.rx + 0.3 + r() * 0.3), 0.08 * s, lake.z + Math.sin(a) * (lake.rz + 0.3 + r() * 0.2)), new Quaternion(), v3(s, s, s)), c: new Color(cols[Math.floor(r() * cols.length)]) });
+        }
       }
     }
     const flowerGeo = keep(new SphereGeometry(0.07, 8, 6).scale(1, 0.7, 1));
     const flowerMat = keep(new MeshPhysicalMaterial({ roughness: 0.5, sheen: 1, sheenRoughness: 0.4, sheenColor: new Color("#ffffff") }));
+    // clipped bushes: a broken line inside the back straight's rail and the first bend's exit (they
+    // give the runners something to go past there), and a few round the lakes and the tote's foot
+    const bushes: { m: Matrix4; c: Color }[] = [];
+    {
+      const r = rng(29);
+      const greens = ["#2f6b3f", "#3a7a48", "#275a3a", "#417f4a"];
+      const bush = (x: number, z: number, s: number, squash = 0.86) =>
+        bushes.push({ m: new Matrix4().compose(v3(x, s * squash * 0.8, z), new Quaternion().setFromAxisAngle(v3(0, 1, 0), r() * 6), v3(s, s * squash, s)), c: new Color(greens[Math.floor(r() * greens.length)]) });
+      for (let k = 0; k < 13; k++) for (const d of [-0.4, 0.4]) bush(-STRAIGHT / 2 + ((k + 0.5) * STRAIGHT) / 13 + d + (r() - 0.5) * 0.1, -BEND_R + 1.5 + (r() - 0.5) * 0.1, 0.4 + r() * 0.08);
+      for (const lake of LAKES)
+        for (let k = 0; k < 9; k++) {
+          const a = (k / 9) * Math.PI * 2 + 0.5 + r() * 0.35;
+          bush(lake.x + Math.cos(a) * (lake.rx + 1.25), lake.z + Math.sin(a) * (lake.rz + 1.05), 0.5 + r() * 0.32);
+        }
+      for (let k = 0; k < 8; k++) bush(TOTE.x - TOTE.w / 2 + ((k + 0.5) * TOTE.w) / 8, TOTE.z + 0.75, 0.42 + r() * 0.1);
+    }
+    const bushGeo = keep(new SphereGeometry(1, high ? 18 : 12, high ? 12 : 8));
+    const bushMat = keep(new MeshStandardMaterial({ roughness: 0.92 }));
     const tote = toteBoard();
     keep(tote.map);
     const toteMat = keep(new MeshBasicMaterial({ map: tote.map, toneMapped: false, color: new Color(1.5, 1.5, 1.5) }));
@@ -540,13 +556,14 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     const trees: Matrix4[] = [];
     {
       const r = rng(8);
-      for (let k = 0; k < 90; k++) {
-        const a = (k / 90) * Math.PI * 2 + r() * 0.04;
-        const rad = 50 + r() * 12;
+      const n = 124;
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2 + r() * 0.04;
+        const rad = 68 + r() * 16;
         const x = Math.cos(a) * rad * 1.15;
         const z = Math.sin(a) * rad * 0.85;
         if (z > STAND.z0 - 3 && Math.abs(x) < STAND.halfLen + 5) continue;
-        const s = 2.4 + r() * 2.2;
+        const s = 3 + r() * 2.6;
         trees.push(new Matrix4().compose(v3(x, s * 1.1, z), new Quaternion(), v3(s, s * 1.15, s)));
       }
     }
@@ -600,6 +617,9 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
       flowers,
       flowerGeo,
       flowerMat,
+      bushes,
+      bushGeo,
+      bushMat,
       tote,
       toteMat,
       toteFrameGeo,
@@ -634,6 +654,7 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
   const capsRef = useRef<InstancedMesh>(null);
   const flowersRef = useRef<InstancedMesh>(null);
   const treesRef = useRef<InstancedMesh>(null);
+  const bushesRef = useRef<InstancedMesh>(null);
   const doors = useRef<InstancedMesh>(null);
   const gate = useRef<Group>(null);
 
@@ -657,6 +678,7 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     set(capsRef.current, res.poles.map((p) => p.m));
     set(flowersRef.current, res.flowers);
     set(treesRef.current, res.trees);
+    set(bushesRef.current, res.bushes);
   }, [res]);
 
   // the LED boards' lines (one shared fetch, kept fresh while the course is up)
@@ -805,7 +827,7 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
   const plaqueW = gate3.plaqueW;
   // clear of the LED strip in front of it
   const plaqueY = 2.32 + gate3.crownH;
-  const signW = 12;
+  const signW = 14;
   const gMid = (GATE_FRONT + GATE_BACK) / 2;
   return (
     <group>
@@ -859,7 +881,8 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
         <planeGeometry args={[signW, signW / res.plaque.aspect]} />
       </mesh>
       {/* infield */}
-      <mesh geometry={res.lakeGeo} material={res.lakeMat} position={[LAKE.x, -0.012, LAKE.z]} />
+      <mesh geometry={res.lakeGeo} material={res.lakeMat} />
+      <instancedMesh ref={bushesRef} args={[res.bushGeo, res.bushMat, res.bushes.length]} castShadow={high} />
       <instancedMesh ref={flowersRef} args={[res.flowerGeo, res.flowerMat, res.flowers.length]} />
       <mesh geometry={res.toteFrameGeo} material={res.standMat} castShadow={high} />
       <mesh position={[TOTE.x, TOTE.y + TOTE.h / 2, TOTE.z]} material={res.toteMat}>

@@ -14,9 +14,9 @@
  *            finish freezes on the line, see frame.ts), then panning on with the winner
  *   winner   a slow orbit round the winner as the roses go on
  * Distances are fitted to the stage's aspect (16:8 desktop, about 4:3.4 on a phone), and from the
- * home straight on the lens widens if it must so the winner is never out of frame. On the big v4
- * oval the trackside cameras stand further from the rail than they did, so their lenses are set
- * from the distance (`lens`) to keep the v3 framing. The gate shot fits however many stalls the
+ * home straight on the lens widens if it must so the winner is never out of frame. The trackside
+ * cameras' lenses are set from the distance (`lens`), so the runners are as big in the picture
+ * however far out the oval puts the camera. The gate shot fits however many stalls the
  * field has. A photo finish (photo.ts) holds the finish camera, long-lensed on the first few home,
  * from the line to its cut, whatever the story's shot plan says.
  *
@@ -73,8 +73,8 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
     const prevFog = scene.fog;
     const cam = camera as PerspectiveCamera;
     const prevFar = cam.far;
-    assign(scene, { fog: new Fog("#1a0b26", 62, 190) });
-    assign(cam, { far: 320 });
+    assign(scene, { fog: new Fog("#1a0b26", 90, 250) });
+    assign(cam, { far: 400 });
     cam.updateProjectionMatrix();
     return () => {
       assign(scene, { fog: prevFog });
@@ -189,8 +189,8 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
         }
         case "wide": {
           // the whole oval from high beyond the back straight, the lit grandstand across it
-          look.set(lerp(0, fx, 0.35), 0, lerp(2.2, fz, 0.25));
-          pos.set(lerp(-7.5, 7.5, smooth(0, 12, tIn)), 20, -(BEND_R + TRACK_W + 19.5));
+          look.set(lerp(0, fx, 0.35), 0, lerp(3.2, fz, 0.25));
+          pos.set(lerp(-12, 12, smooth(0, 16, tIn)), 29, -(BEND_R + TRACK_W + 28));
           pos.sub(look).multiplyScalar(back(0.55)).add(look);
           fov = 42;
           break;

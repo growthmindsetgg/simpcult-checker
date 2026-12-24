@@ -348,8 +348,8 @@ ok(`the daily cron alone settles every round older than its 2 h reach: ${listedB
   let minOpen = Infinity;
   let maxShowing = 0;
   // while a show is on, the other two games both take bets, bar a short handover after each bell
-  // (since Derby v4: Chog's round reopens ~11 s into the Derby's show)
-  const HANDOVER = 12_000;
+  // (since Derby v4: Chog's round reopens ~11 s into the Derby's show, ~14 s since v5's earlier gates)
+  const HANDOVER = 14_500;
   let handover = 0;
   for (let t = t0; t < t0 + LIVE.cycleMs; t += 250) {
     const rs = roundsAt(t);
@@ -377,7 +377,8 @@ ok(`the daily cron alone settles every round older than its 2 h reach: ${listedB
     return { g, start: lockOffsetOf(g, k), end: lockOffsetOf(g, k) + showMaxOf(g, k) };
   }).sort((a, b) => a.start - b.start);
   const gaps = ends.map((e, i) => (i + 1 < ends.length ? ends[i + 1].start : ends[0].start + LIVE.cycleMs) - e.end);
-  assert.ok(Math.min(...gaps) >= 3_500, "at least 3.5 s between shows");
+  // (3.5 s before Derby v5; its longer race leaves 0.8 s after the longest Chog fight there can be)
+  assert.ok(Math.min(...gaps) >= 800, "at least 0.8 s between shows");
   ok(`schedule: each game every ${LIVE.cycleMs / 60000} min; shows back to back with ${gaps.map((x) => (x / 1000).toFixed(1)).join(" / ")} s between; one show at a time; while one is on the other two take bets (handovers ${(handover / 1000).toFixed(1)} s a cycle in all)`);
 }
 

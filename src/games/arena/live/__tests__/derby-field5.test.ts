@@ -5,7 +5,7 @@ import { DERBY_FIELD5, EXACT_PAYOUT_AT, TARGET_RTP } from "../../config";
 import { lineupForDerbyV4 } from "../../engine";
 import { scriptFor, winnerFor } from "../../fair";
 import { showDuration } from "../../ui/timeline";
-import { LIVE, chogV3SlotFor, chogV6SlotFor, derbyField5Slot, derbyV4Slot, liveClientSeed, liveLineup, liveScriptVersion, showMaxOf, slotInfo } from "../schedule";
+import { LIVE, chogV3SlotFor, chogV6SlotFor, derbyField5Slot, derbyV4Slot, derbyV5SlotFor, liveClientSeed, liveLineup, liveScriptVersion, showMaxOf, slotInfo } from "../schedule";
 
 /**
  * The Derby's five-runner floor (LIVE.derbyField5, v0.5.1): from slot 756 every live race fields
@@ -33,6 +33,9 @@ describe("the switch times never move", () => {
     // v0.7.6: set at its release, then never moved
     assert.equal(LIVE.chogV7.at, Date.UTC(2026, 11, 23, 14, 30, 0), "Chog v7: 14:30 UTC 2026-12-23");
     assert.equal(LIVE.boostBackAt, LIVE.chogV7.at, "boosts pay back from the same moment");
+    // v0.9.1: set at its release, then never moved
+    assert.equal(LIVE.derbyV5.at, Date.UTC(2026, 11, 24, 9, 30, 0), "Derby v5: 09:30 UTC 2026-12-24");
+    assert.equal(derbyV5SlotFor(LIVE.derbyV5.at), 1842);
   });
   it("the first five-runner race opens at 14:58:02 and goes at 15:01:54; the one before is the last v4 field", () => {
     const first = slotInfo(G, derbyField5Slot);

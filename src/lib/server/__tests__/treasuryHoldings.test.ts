@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { decodeFunctionData, encodeAbiParameters, encodeFunctionResult, erc20Abi, getAddress, multicall3Abi, parseAbi, parseEther, type Address, type Hex } from "viem";
+import { eligibleMemes, eligibleNfts } from "@/lib/eligible";
+import { holdingsOf, scanIds } from "../treasuryHoldings";
+import { WMON } from "../treasuryValue";
+
+// A made-up treasury on a made-up chain: every request the module sends is answered here.
+const nftAbi = parseAbi([
+  "function balanceOf(address) view returns (uint256)",
+  "function ownerOf(uint256) view returns (address)",
+  "function tokensOfOwner(address) view returns (uint256[])",
+]);
+const [chog, emo] = eligibleMemes();
+const [simp, , , listless] = eligibleNfts(); // the fourth stands for a contract that can't list a wallet's ids
+let n = 0;
+const wallet = () => getAddress(`0x${(++n).toString(16).padStart(40, "c")}`);
+
+type World = { owner?: Address; mon?: bigint; coins?: Record<string, bigint>; nfts?: Record<string, bigint[]>; broken?: string[]; rpcDown?: boolean; dex?: () => Response };
+
+function world(t: TestContext, w: World) {
+  const seen = { dex: [] as string[], rpc: 0 };
+  const uint = (v: bigint) => encodeAbiParameters([{ type: "uint256" }], [v]);
+  const call = (target: Address, data: Hex): Hex | null => {
+    const at = target.toLowerCase();
+    if (w.broken?.includes(at)) return null;
+    const ids = w.nfts?.[at];
+    if (eligibleNfts().some((c) => c.address!.toLowerCase() === at)) {
+      const f = decodeFunctionData({ abi: nftAbi, data });
+      if (f.functionName === "balanceOf") return uint(BigInt(ids?.length ?? 0));
+      if (f.functionName === "tokensOfOwner") return at === listless.address!.toLowerCase() ? null : encodeFunctionResult({ abi: nftAbi, functionName: "tokensOfOwner", result: ids ?? [] });
+      const owner = f.functionName === "ownerOf" && ids?.includes(f.args[0]) ? w.owner : null;
+      return owner ? encodeAbiParameters([{ type: "address" }], [owner]) : null;
+    }
+    try {
+      decodeFunctionData({ abi: erc20Abi, data });
+      return uint(w.coins?.[at] ?? 0n);
+    } catch {
+      return uint(w.mon ?? 0n); // multicall3.getEthBalance
+    }
+  };
+  t.mock.method(console, "warn", () => {});
+  t.mock.method(globalThis, "fetch", async (url: string | URL | Request, init?: RequestInit) => {
+    const href = String(url instanceof Request ? url.url : url);
+    if (href.startsWith("https://api.dexscreener.com/")) {
+      seen.dex.push(href);
+      return w.dex?.() ?? new Response("busy", { status: 429 });
+    }
+    if (w.rpcDown) throw new Error("no network");
+    seen.rpc += 1;
+    const body = JSON.parse(String(init?.body));
+    const answers = [body].flat().map((q: { id: number; params: [{ data: Hex }] }) => {
+      const { args } = decodeFunctionData({ abi: multicall3Abi, data: q.params[0].data });
+      const calls = args![0] as readonly { target: Address; callData: Hex }[];
+      const result = calls.map((c) => call(c.target, c.callData)).map((r) => ({ success: r !== null, returnData: r ?? ("0x" as Hex) }));
+      return { jsonrpc: "2.0", id: q.id, result: encodeFunctionResult({ abi: multicall3Abi, functionName: "aggregate3", result }) };
+    });
+    return Response.json(Array.isArray(body) ? answers : answers[0]);
+  });
+  return seen;
+}
+const pool = (address: string, priceNative: string) => ({
+  chainId: "monad",
+  baseToken: { address },
+  quoteToken: { address: WMON },
+  priceNative,
+  liquidity: { base: 1_000_000 / Number(priceNative), quote: 1_000_000 },
+});
+const at = (x: { address: Address | null }) => x.address!.toLowerCase();
+
+test("treasury not set up: says so, and asks nobody for prices", async (t) => {
+  const seen = world(t, {});
+  assert.deepEqual(await holdingsOf(async () => null)(), { treasury: null });
+  assert.deepEqual(seen.dex, []);
+});
+
+test("everything it holds, by name, with coins at their pool price and NFTs without one", async (t) => {
+  const treasury = wallet();
+  const seen = world(t, {
+    mon: parseEther("100"),
+    coins: { [WMON.toLowerCase()]: parseEther("7"), [at(chog)]: parseEther("1000"), [at(emo)]: parseEther("5") },
+    nfts: { [at(simp)]: [42n, 7n, 1000n] },
+    dex: () => Response.json([pool(chog.address!, "0.05")]),
+  });
+  const now = holdingsOf(async () => treasury);
+  const [h] = await Promise.all(Array.from({ length: 8 }, now));
+  assert.ok(h.treasury);
+  assert.equal(h.treasury, treasury);
+  assert.deepEqual(h.coins.map((c) => [c.ticker, c.value]), [["CHOG", String(parseEther("50"))], ["EMO", null]]);
+  assert.deepEqual(h.nfts.map((x) => [x.name, x.count, x.ids, x.value]), [["Simp Cult", 3, ["7", "42", "1000"], null]]);
+  assert.equal(h.total, String(parseEther("157")));
+  assert.deepEqual(h.unpriced, { coins: 1, nfts: 3 });
+  assert.deepEqual(h.unread, []);
+  assert.equal(seen.dex.length, 1, "eight visitors, one request for prices");
+  assert.ok(!seen.dex[0].toLowerCase().includes(treasury.toLowerCase().slice(2)), "the wallet is not sent along");
+});
+
+test("the price service is down: balances still show, the coins say no price", async (t) => {
+  const treasury = wallet();
+  world(t, { mon: 5n, coins: { [at(chog)]: parseEther("1") } });
+  const h = await holdingsOf(async () => treasury)();
+  assert.ok(h.treasury);
+  assert.deepEqual([h.total, h.pricedAt, h.coins[0].price, h.unpriced.coins], ["5", null, null, 1]);
+});
+
+test("one contract doesn't answer: it is named, the rest stands; a collection that can't list ids shows its count", async (t) => {
+  const treasury = wallet();
+  world(t, { mon: 9n, nfts: { [at(simp)]: [1n], [at(listless)]: [5n, 6n] }, broken: [at(chog), at(simp)] });
+  const h = await holdingsOf(async () => treasury)();
+  assert.ok(h.treasury);
+  assert.deepEqual(h.unread, ["CHOG", "Simp Cult"]);
+  assert.deepEqual(h.nfts.map((x) => [x.name, x.count, x.ids]), [[listless.name, 2, []]]);
+  assert.equal(h.total, "9");
+});
+
+test("Monad doesn't answer, or can't say whether there is a treasury: an error, never \"not set up\"", async (t) => {
+  world(t, { rpcDown: true });
+  await assert.rejects(holdingsOf(async () => wallet())());
+  await assert.rejects(holdingsOf(async () => Promise.reject(new Error("no answer")))());
+});
+
+test("a collection that can't list ids: its owners are searched, one request per thousand, only until all are found", async (t) => {
+  const owner = wallet();
+  const seen = world(t, { owner, nfts: { [at(listless)]: [0n, 1999n] } });
+  assert.deepEqual(await scanIds(listless.address!, owner, 2n), [0n, 1999n]);
+  assert.equal(seen.rpc, 2);
+  assert.deepEqual(await scanIds(listless.address!, wallet(), 1n), [], "somebody else's are not ours");
+});

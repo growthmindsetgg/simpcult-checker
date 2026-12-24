@@ -217,7 +217,8 @@ export function raceCalls(script: RaceScript, lineup: Lineup, opts: CommentaryOp
         const was = S[k - 8].rank;
         let y = -1;
         for (let l = 0; l < n; l++) if (l !== x && was[l] < was[x] && rank[l] > q && (y < 0 || rank[l] < rank[y])) y = l;
-        if (y < 0) continue;
+        // the two only drew level for an instant: nobody watching saw a pass
+        if (y < 0 || !S.slice(k - 8, k - 2).some((s) => gapL(s.f, y, x) >= C.passLengths)) continue;
         lastPass[x] = ms;
         add(ms, "pass", 5, 1000, (t) => {
           const g = fr(t);

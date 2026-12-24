@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
-import { fightScript, lineupFor, lineupForDerbyV4, raceScriptV4, type Lineup, type RaceScript } from "../engine";
+import { fightScript, lineupFor, lineupForDerbyV4, raceScriptV5, type Lineup, type RaceScript } from "../engine";
 import { COMMENTARY, fightCalls, raceCalls, walkoutCalls, type Call } from "../commentary";
 import { dealer, heatOf, type Pools, type Tiers } from "../commentary/core";
 import { RACE_LINES, RACE_TIERS } from "../commentary/raceLines";
@@ -32,7 +32,7 @@ const N = 60;
 const RACES: { s: RaceScript; lu: Lineup; calls: Call[] }[] = Array.from({ length: N }, (_, i) => {
   const lu = lineupForDerbyV4(hexOf(`commentary-lineup:${i}`));
   const n = lu.entrants.length;
-  const s = raceScriptV4(bytesOf(`commentary-race:${i}`), i % n, n, lu.entrants.map((e) => e.style ?? "stalker"));
+  const s = raceScriptV5(bytesOf(`commentary-race:${i}`), i % n, n, lu.entrants.map((e) => e.style ?? "stalker"));
   return { s, lu, calls: raceCalls(s, lu, { pick: i % 4 === 0 ? (i + 1) % n : undefined }) };
 });
 const fightsOf = (game: "chog-fight" | "moncock-fight", tag: string) =>

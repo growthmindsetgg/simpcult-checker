@@ -535,6 +535,31 @@ export const DERBY_V4 = {
 } as const;
 
 /**
+ * Tunables for Derby v5 (live Derby rounds from LIVE.derbyV5.at): the oval is 1.6 × as long, so the
+ * race lasts longer. The stable, the field, the odds and the winner's draw stay DERBY_V4 and
+ * DERBY_FIELD5; only how the race is run changes. Part of how a round is derived: change it only
+ * behind a new cutover.
+ */
+export const DERBY_V5 = {
+  /**
+   * a race's run (the winner's three laps) on the v5 oval, in ms: about 1.4 × v4's 49.5 s over
+   * 1.6 × the ground, so they go a little quicker too. This is about as long as the five-minute
+   * timetable holds next to two fights and a look at each result (see LIVE.derbyV5)
+   */
+  runMs: 68_000,
+  /** the last runner home is at most this far behind the winner (in units of runMs): about 3 s, or 28 lengths */
+  maxSpread: 0.044,
+  /**
+   * leads and gaps are fractions of the run, and the run is 1.6 × as far, so each is scaled down to
+   * stay about as many lengths as before (1 / 1.6 = 0.625 would be exactly as many)
+   */
+  leads: 0.68,
+  gaps: 0.7,
+  /** a photo stays the same nose or short head on the line */
+  nose: 0.625,
+} as const;
+
+/**
  * The Derby field from LIVE.derbyField5.at: never fewer than five runners, so every race has a pack
  * to call (no more two- and three-runner races). Everything else (the stable, the condition draw,
  * the favourite's band, the chance floor, the track and the race) stays DERBY_V4, and earlier v4

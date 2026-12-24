@@ -1,14 +1,16 @@
 import { handle, HttpError, okShared } from "@/lib/points/http";
-import { holdings } from "@/lib/server/holders";
 import { clientIp, localLimit } from "@/lib/server/ratelimit";
+import { treasuryHoldings } from "@/lib/server/treasuryHoldings";
 
 export const dynamic = "force-dynamic";
+/** the names of some NFTs are looked up after the answer is sent, which can take 20 seconds */
+export const maxDuration = 60;
 
-/** MON held by the treasury and by every holder, live from Monad (at most half a minute old) */
+/** what the Simp Cult treasury holds and what that is worth in MON (at most half a minute old) */
 export const GET = handle(async (req: Request) => {
   if (!localLimit("dao-balances", clientIp(req), 30, 60)) throw new HttpError(429, "Slow down a little.");
   try {
-    return okShared(await holdings(), 30);
+    return okShared(await treasuryHoldings(), 30);
   } catch {
     throw new HttpError(502, "Monad didn’t answer. Try again in a moment.");
   }
