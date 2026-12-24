@@ -2,7 +2,7 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { kv } from "@/lib/server/store";
 import { HttpError } from "@/lib/points/http";
-import { DRAFTS_MAX, SPOTS, approved, asLive, checkLink, checkText, isAdId, isShowing, pay, phaseAt, refused, returned, type Ad, type Checked, type LiveAd } from "./rules";
+import { DRAFTS_MAX, SPOTS, approved, asLive, checkLink, checkText, isAdId, isShowing, pay, phaseAt, refused, returned, waitOf, type Ad, type Checked, type LiveAd, type Wait } from "./rules";
 
 /**
  * Where adverts are kept.
@@ -51,13 +51,19 @@ function spotsOf(all: Ad[], now: number): Spots {
 
 /* ─────────────────────────────── the buyer ─────────────────────────────── */
 
-export async function myAds(wallet: string, now = Date.now()): Promise<{ ads: Ad[]; spots: Spots }> {
+export type Mine = { ads: Ad[]; spots: Spots; /** by id: the paid ones the board has no room for yet */ waits: Record<string, Wait> };
+
+export async function myAds(wallet: string, now = Date.now()): Promise<Mine> {
   const [drafts, paid] = await Promise.all([kv().hgetall<Ad>(K.mine(wallet)), kv().hgetall<Ad>(K.ads)]);
   const all = Object.values(paid ?? {});
   const own = all.filter((a) => a.wallet === wallet.toLowerCase());
   // paid but not yet cleared out of the drafts (the server stopped in between): the paid one counts
   const waiting = Object.values(drafts ?? {}).filter((d) => !paid?.[d.id]);
-  return { ads: [...own, ...waiting].sort(byAge), spots: spotsOf(all, now) };
+  const waits = own.flatMap((a) => {
+    const wait = waitOf(a, all, now);
+    return wait ? [[a.id, wait] as const] : [];
+  });
+  return { ads: [...own, ...waiting].sort(byAge), spots: spotsOf(all, now), waits: Object.fromEntries(waits) };
 }
 
 /** a new draft, or with `id` a change to one */
@@ -143,6 +149,12 @@ export async function markPaid(adId: string, p: Payment): Promise<PaidFor> {
   }
   await kv().hdel(K.mine(owner), adId);
   return "paid";
+}
+
+/** For the shop, after a payment: is the board too full for this advert just now? Null when there is room. */
+export async function waitFor(adId: string, now = Date.now()): Promise<Wait | null> {
+  const all = (await kv().hgetall<Ad>(K.ads)) ?? {};
+  return Object.hasOwn(all, adId) ? waitOf(all[adId], Object.values(all), now) : null;
 }
 
 /* ─────────────────────────────── the admin ─────────────────────────────── */

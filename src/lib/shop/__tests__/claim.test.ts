@@ -10,6 +10,7 @@ const { SALE, worth, NO_PERKS } = await import("@/lib/shop/prices");
 const { store } = await import("@/lib/points/store");
 const points = await import("@/lib/points");
 const ads = await import("@/lib/billboard/ads");
+const { gotLine } = await import("@/components/atm/words");
 
 const MON = 10n ** 18n;
 const treasury = getAddress(wallet(0x7ea));
@@ -131,6 +132,27 @@ test("a late payment keeps the bonuses for a day, but not the sale; later, or wi
   assert.equal(await got(at + DAY), worth(paid, perks, SALE.until).total);
   assert.equal(await got(at + DAY + 1), worth(paid, NO_PERKS, SALE.until).total);
   assert.equal(await got(at, false), worth(paid, NO_PERKS, at).total);
+});
+
+test("an advert paid for after the board filled up is kept, and the buyer is told that it waits", async () => {
+  freshStores();
+  const line = { text: "Come and play the slots with us", link: "https://example.com" };
+  const paid = (n: number) => ({ wallet: other, tx: `0x${String(n).repeat(64)}`, log: 0, wei: 10_000n * MON, price: 10_000n * MON, paidAt: AT - 1000 + n });
+  const ad = await ads.saveDraft(buyer, line);
+  await store().set(`shop:o:${REF}`, { wallet: buyer.toLowerCase(), shop: shop.address, at: AT, until: AT + 60_000, ad: ad.id, price: String(10_000n * MON) });
+  let first = "";
+  for (let i = 1; i <= 6; i++) {
+    const a = await ads.saveDraft(`0x${String(i).repeat(40)}`, line);
+    await ads.markPaid(a.id, paid(i));
+    first ||= a.id;
+  }
+  const { endsAt } = await ads.approve(first);
+  for (const again of [1, 2]) {
+    const out = await claim(buyer, TX, { shop, chain: chain([{ product: PRODUCT_ID.billboard, amount: 10_000n * MON }]) });
+    assert.ok(out.status === "done");
+    assert.deepEqual(out.items, [{ product: "billboard", mon: 10_000, advert: "paid", wait: { from: endsAt } }], `time ${again}`);
+    assert.match(gotLine(out), /paid for\. All 6 spots are taken, so it waits its turn\. A spot should open for it on .+ full 7 days\.$/);
+  }
 });
 
 test("an advert takes its payment, too little is written down to send back", async () => {

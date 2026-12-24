@@ -1,8 +1,8 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { encodeFunctionData, getAddress, isAddressEqual, parseAbi, parseEventLogs, toHex, type Address, type Hex, type TransactionReceipt } from "viem";
-import { markPaid, whyNotForSale, type PaidFor } from "@/lib/billboard/ads";
-import { PRICE_MON } from "@/lib/billboard/rules";
+import { markPaid, waitFor, whyNotForSale, type PaidFor } from "@/lib/billboard/ads";
+import { PRICE_MON, type Wait } from "@/lib/billboard/rules";
 import { creditSPoints, getPurse } from "@/lib/points";
 import { tokensOf } from "@/lib/points/chain";
 import { MONAD_CARD_ENABLED, POINTS_CONFIG } from "@/lib/points/config";
@@ -169,7 +169,7 @@ const monad: Chain = {
   },
 };
 
-export type Delivered = { product: ShopProduct; mon: number; sPoints?: number; /** an advert has its payment, or why the MON goes back */ advert?: PaidFor };
+export type Delivered = { product: ShopProduct; mon: number; sPoints?: number; /** an advert has its payment, or why the MON goes back */ advert?: PaidFor; /** the board filled up before the payment came */ wait?: Wait };
 export type Claim = { status: "pending" } | { status: "done"; items: Delivered[]; purse: { balance: number; sPoints: number } };
 
 /**
@@ -225,7 +225,9 @@ export async function claim(wallet: string, tx: Hex, from: { shop?: Shop | null;
       items.push({ product, mon: toMon(amount), sPoints: given.entry.amount });
     } else if (product === "billboard") {
       const advert = await markPaid(order?.ad ?? "", { wallet, tx, log: at, wei: amount, price: order?.price ? BigInt(order.price) : AD_PRICE, paidAt });
-      items.push({ product, mon: toMon(amount), advert });
+      // the payment is written down by now: not knowing the line is no reason to fail
+      const wait = advert === "paid" && order?.ad ? await waitFor(order.ad).catch(() => null) : null;
+      items.push({ product, mon: toMon(amount), advert, ...(wait ? { wait } : {}) });
     }
   }
   if (items.length === 0) throw new HttpError(404, "That transaction isn’t a payment for anything we sell.", "not_a_purchase");

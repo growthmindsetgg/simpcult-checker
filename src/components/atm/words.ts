@@ -1,5 +1,6 @@
 import { PRICE_MON } from "@/lib/billboard/rules";
-import { strayAdvert, type Done } from "@/lib/shop/settle";
+import { waitLine } from "@/components/billboard/words";
+import { strayAdvert, waitingAdvert, type Done } from "@/lib/shop/settle";
 import type { BuyStep } from "@/lib/shop/client";
 import { toMon } from "@/lib/shop/prices";
 import type { SwapStep } from "@/lib/atm/useSwap";
@@ -34,10 +35,12 @@ export const SWAP_STEP: Partial<Record<SwapStep, string>> = {
 export function gotLine(got: Done): string {
   const sPoints = got.items.reduce((n, i) => n + (i.sPoints ?? 0), 0);
   const advert = got.items.some((i) => i.advert === "paid");
+  const wait = waitingAdvert(got)?.wait;
   const stray = strayAdvert(got);
   return [
     sPoints && `${whole(sPoints)} sPoints added.`,
     advert && "Your billboard advert is paid for.",
+    wait && waitLine(wait),
     stray?.advert === "small" && `We got ${monText(stray.mon)} MON. An advert costs ${whole(PRICE_MON)} MON, so this bought nothing. Message us on X about it.`,
     stray && stray.advert !== "small" && `We got ${monText(stray.mon)} MON, but it can’t be used for an advert. An admin will send it back.`,
   ]

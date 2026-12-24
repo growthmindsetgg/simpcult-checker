@@ -1,10 +1,11 @@
 import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import type { Payment } from "../ads";
 import { BOARD_DAYS, DRAFTS_MAX, SPOTS, TEXT_MAX, checkLink, checkText, hostOf, isPunycode, isShowing, phaseAt, type Ad } from "../rules";
 
 const { MemoryKV } = await import("@/lib/server/store");
-const { approve, listForReview, liveAds, markPaid, markReturned, myAds, refuse, removeDraft, saveDraft, whyNotForSale } = await import("../ads");
+const { approve, listForReview, liveAds, markPaid, markReturned, myAds, refuse, removeDraft, saveDraft, waitFor, whyNotForSale } = await import("../ads");
 
 const A = `0x${"Aa".repeat(20)}`;
 const B = `0x${"b".repeat(40)}`;
@@ -238,6 +239,36 @@ test("spots: a full board takes no more money, and the admin hears when the next
   await assert.rejects(approve(late.id), refusedWith(/spots are taken.*2026-12-31 12:00 UTC/, 409));
   clock = NOW + 7 * DAY;
   assert.equal((await approve(late.id)).state, "live");
+});
+
+test("the last spot paid for twice: the later one hears that it waits, and until when", async () => {
+  const drafts = await Promise.all(Array.from({ length: SPOTS + 2 }, (_, i) => saveDraft(`0x${String(i).repeat(40)}`, LINE)));
+  const mine = async (i: number) => (await myAds(`0x${String(i).repeat(40)}`)).waits;
+  // the board has one spot left, and three buyers were given a price for it
+  for (let i = 0; i < SPOTS - 1; i++) {
+    clock = NOW + i;
+    await markPaid(drafts[i].id, pay(A, tx(i), NOW + i));
+    await approve(drafts[i].id);
+  }
+  clock = NOW + 1000;
+  assert.equal(await waitFor(drafts[SPOTS].id), null, "not paid for yet");
+  const last = [SPOTS - 1, SPOTS, SPOTS + 1];
+  for (const i of [last[0], last[2], last[1]]) await markPaid(drafts[i].id, pay(A, tx(i), NOW + 100 + i));
+  assert.equal(await waitFor(drafts[last[0]].id), null, "the first of them has the spot");
+  assert.deepEqual(await waitFor(drafts[last[1]].id), { from: NOW + 7 * DAY });
+  assert.deepEqual(await waitFor(drafts[last[2]].id), { from: NOW + 1 + 7 * DAY }, "in the order they were paid, not written down");
+  assert.deepEqual(await mine(last[0]), {});
+  assert.deepEqual(await mine(last[1]), { [drafts[last[1]].id]: { from: NOW + 7 * DAY } });
+  await refuse(drafts[0].id, "No.");
+  assert.equal(await waitFor(drafts[last[1]].id), null, "a spot that opens early ends the wait");
+  assert.equal(await waitFor("abcdefghijkl"), null);
+});
+
+test("a board full of adverts nobody has read yet: it waits, with no day to name", async () => {
+  const drafts = await Promise.all(Array.from({ length: SPOTS + 1 }, () => saveDraft(`0x${randomBytes(20).toString("hex")}`, LINE)));
+  for (const [i, d] of drafts.entries()) await markPaid(d.id, pay(A, tx(i), NOW + i));
+  assert.deepEqual(await waitFor(drafts[SPOTS].id), {});
+  assert.equal(await waitFor(drafts[SPOTS - 1].id), null);
 });
 
 test("two admins at once: one change is saved, the other is asked to try again", async () => {
