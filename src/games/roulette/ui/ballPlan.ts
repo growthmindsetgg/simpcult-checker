@@ -127,7 +127,8 @@ export type Timing = {
   hops: number;
 };
 
-export const NORMAL: Timing = { pickup: 0.42, w0: 19, tau: 2.2, wDrop: 3.6, drop: 0.82, rattle: 1.55, hops: 4 };
+/** about eight seconds from the croupier's hand to the pocket, five of them round the track */
+export const NORMAL: Timing = { pickup: 0.42, w0: 19, tau: 3.2, wDrop: 3.6, drop: 0.82, rattle: 1.55, hops: 4 };
 /** reduced motion: the same story in about a second and a half, one soft hop */
 export const SHORT: Timing = { pickup: 0.16, w0: 14, tau: 0.5, wDrop: 5, drop: 0.36, rattle: 0.5, hops: 1 };
 

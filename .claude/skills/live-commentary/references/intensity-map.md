@@ -94,6 +94,8 @@ Race context modifiers, applied after the table and clamped to 0 to 3:
 | `up` | beats the count | 8 | 2 | 2 | Relief and drama |
 | `roundEnd.kd` / `big` | the bell, after a knockdown or a big round | 8.5 | 2 | **1** | A recap at the bell is a breath out |
 | `roundEnd.edge` / `even` | the bell, a close round | 8.5 | 2 | **0** | |
+| `rest.replay` | a long break: over the replay of the round's best moment (the analyst) | 7 | - | **1** | A look back, not the moment itself |
+| `rest.out` | a long break: 3.7 s before the next bell | 6 | - | **1** | The room wakes up again |
 | `ko` | the finishing knockdown | 10 | 3 | 3 | |
 | `winner` | the count of ten | 10 | 3 | 3 | The loudest line of the show |
 | `replay` | +3.6 s, the replay | 5 | 1 | 1 | |
@@ -149,6 +151,7 @@ caller sounds measured until something real happens, so the peaks land harder.
 | `down`, `ko`, `winner` | 3 | Same peaks as Chog |
 | `up` | 2 | |
 | `roundEnd.*` | 0 (`roundEnd.kd` 1) | The cards are read calmly |
+| `rest.replay`, `rest.out` | 0 | A long break: the analyst over the replay, then the corners clearing |
 | `verdict*` | 1 | |
 | NEW `card`, `card.level` | 0 | The scorecard read at the bell |
 | NEW `jab`, `body`, `rail`, `accuracy` | 0 | Technical colour |

@@ -84,7 +84,7 @@ function planScore(T: Timing): FlightScore {
 
 /** FlatWheel.tsx's animation: its lengths (s), turns (degrees) and easings */
 export const FLAT = {
-  long: { dur: 4.2, ball: 1800, rotor: 600 },
+  long: { dur: 6.2, ball: 2520, rotor: 780 },
   short: { dur: 0.9, ball: 540, rotor: 240 },
   /** the drop starts at this share of an ease-in run */
   dropAt: 0.55,

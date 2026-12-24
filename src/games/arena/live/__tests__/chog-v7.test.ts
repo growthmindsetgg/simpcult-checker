@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { specialtiesOf, fightScriptV6, fightScriptV7, type FightScriptV3 } from "../../engine";
 import { scriptFor, scriptVersionOf, verifyRound, winnerFor } from "../../fair";
 import { decisionWinner, fightPlan, showDuration } from "../../ui/timeline";
-import { LIVE, chogV3SlotFor, chogV6SlotFor, chogV7AtFrom, chogV7Slot, chogV7SlotFor, liveClientSeed, liveLineup, liveScriptVersion, showMaxOf, slotInfo, type LiveGame } from "../schedule";
+import { LIVE, chogV3SlotFor, chogV6SlotFor, chogV7AtFrom, chogV7Slot, chogV7SlotFor, liveClientSeed, liveLineup, liveScriptVersion, restsSlot, showMaxOf, slotInfo, type LiveGame } from "../schedule";
 
 /**
  * Chog Fight v7 (script version 7, from LIVE.chogV7.at; owner, 2026-12-23: "scores must be random,
@@ -83,8 +83,8 @@ describe("Chog Fight v7: the cutover", () => {
     assert.ok(V7 > V6);
     assert.ok(slotInfo("chog-fight", V7).lockAt >= LIVE.chogV7.at && slotInfo("chog-fight", V7 - 1).lockAt < LIVE.chogV7.at);
     if (process.env.NODE_ENV !== "development") assert.equal(chogV7Slot, V7);
-    for (const [slot, v] of [[0, 3], [V3, 5], [V6 - 1, 5], [V6, 6], [V7 - 1, 6], [V7, 7], [V7 + 5_000, 7]] as const) assert.equal(liveScriptVersion("chog-fight", slot), v, `round ${slot}`);
-    for (const slot of [0, V6, V7, V7 + 5_000]) {
+    for (const [slot, v] of [[0, 3], [V3, 5], [V6 - 1, 5], [V6, 6], [V7 - 1, 6], [V7, 7], [restsSlot - 1, 7], [restsSlot, 9]] as const) assert.equal(liveScriptVersion("chog-fight", slot), v, `round ${slot}`);
+    for (const slot of [0, V6, V7, restsSlot - 1]) {
       assert.equal(liveScriptVersion("moncock-fight", slot), 3);
       assert.equal(liveScriptVersion("molandak-race", slot), liveScriptVersion("molandak-race", slot, Infinity, Infinity, Infinity));
     }

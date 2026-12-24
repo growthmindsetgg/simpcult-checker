@@ -2930,6 +2930,30 @@ a flying knee
 # ======================================================================================
 == _new/chog-fight
 
+-- rest.replay | needs: a, b, shot, pbp | fires: a long break between rounds (script v9): over the slow-motion replay of the round's best moment ({a} landed it, {shot} = "that hook")
+1 Look again. {Shot}, from {a}.
+1 One more time, {pbp}. Watch {shot}.
+1 Slow it right down. There's {shot}!
+1 That's the moment of the round.
+1 Watch {a} here. Perfect timing.
+1 This is the one everybody felt!
+1 Here it comes again… ouch!
+1 And again, slower. {Shot}, right there.
+1 This is the one that counted, {pbp}.
+1 Watch {b} here. Nowhere to go.
+1 Even slowed down, {shot} looks quick!
+1 {a} picked the perfect moment for {shot}.
+
+-- rest.out | needs: round | fires: a long break between rounds: the stools go and the corners clear, just before the next bell ({round} = the round to come)
+1 Seconds out! Round {round} coming up!
+1 Corners clear! Here comes round {round}!
+1 They're up off the stools!
+1 Stools away! Back to work!
+1 The crowd's up for round {round}!
+1 Breather's over! Listen to this place!
+1 Both of them are up and ready!
+1 That's the rest done. Round {round} next!
+
 -- colour.gasp | needs: pbp | fires: booth: straight on a big shot, a slam, a flying move, a kick-out: the reaction before the thought (no names)
 1 Ohh!
 1 Oh my!
@@ -3026,6 +3050,30 @@ a flying knee
 0 My ears are still ringing from that shot {when}, {pbp}.
 
 == _new/moncock-fight
+
+-- rest.replay | needs: a, b, shot, pbp | fires: a long break between rounds (script v10): over the slow-motion replay of the round's best shot ({a} landed it, {shot} = "that hook")
+0 Here it is again. {Shot}, from {a}.
+0 Watch the feet, {pbp}. Then {shot}.
+0 Slower now. {Shot}, nicely timed.
+0 That was the best of the round.
+0 See how {a} waits for it.
+0 There. {Shot}, no wasted movement.
+0 Worth another look, {shot}.
+0 Good work from {a}, at any speed.
+0 {b} is a touch late there. That's enough.
+0 One more look, {pbp}. Clean as they come.
+0 Balance first, then {shot}. Lovely.
+0 This is the one the judges remember.
+
+-- rest.out | needs: round | fires: a long break between rounds: the corners clear, just before the next bell ({round} = the round to come)
+0 Seconds out. Round {round}.
+0 Rest over. Back to the sand.
+0 Both of them are ready again.
+0 Round {round} is moments away.
+0 The break is almost done.
+0 That's all the rest there is.
+0 Back they come, for round {round}.
+0 The pit settles for round {round}.
 
 -- colour.gasp | needs: pbp | fires: booth: straight on a big shot or a hurt: the reaction before the thought (no names)
 1 Ohh.

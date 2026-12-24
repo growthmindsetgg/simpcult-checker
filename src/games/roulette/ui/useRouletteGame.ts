@@ -43,7 +43,7 @@ const CHIP_KEY = "simp-roulette-chip";
  * After a spin the chips stay on the felt this long (the winning ones are marked), then the croupier
  * sweeps them all: every round starts on an empty table. "Rebet" puts the last bets back.
  */
-export const SWEEP_MS = { lose: 1_900, win: 2_800 } as const;
+export const SWEEP_MS = { lose: 2_800, win: 3_800 } as const;
 
 type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; err: RouletteError };
 
@@ -610,7 +610,7 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     };
     // the camera stays on the wheel for a beat, then the board comes back
     if (focusTimer.current) clearTimeout(focusTimer.current);
-    focusTimer.current = setTimeout(() => alive.current && d.focus("bet"), reduceMotion ? 300 : 1400);
+    focusTimer.current = setTimeout(() => alive.current && d.focus("bet"), reduceMotion ? 300 : 2000);
 
     if (res.totalWin <= 0) {
       lossStreak.current += 1;

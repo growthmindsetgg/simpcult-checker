@@ -585,7 +585,7 @@ export class ChogWorld {
     for (const s of [0, 1] as const) {
       const bar = this.bars[s];
       // the bars step aside for the replay and the winner's card
-      const hide = real && ((real.phase === "ko" && real.koPart !== "count") || (v3 && real.phase === "outro" && real.outro && real.outro.phase !== "bell")) ? 0 : 1;
+      const hide = real && ((real.phase === "break" && real.replay) || (real.phase === "ko" && real.koPart !== "count") || (v3 && real.phase === "outro" && real.outro && real.outro.phase !== "bell")) ? 0 : 1;
       bar.mesh.material.uniforms.uAlpha.value = this.barA * hide;
       bar.mesh.visible = this.barA * hide > 0.01;
       bar.mesh.position.set((s === 0 ? -1 : 1) * 0.84, 1.74, 0.1);
@@ -1016,7 +1016,9 @@ export class ChogWorld {
           tx = mid;
           ty = 0.95;
           el = 0.04;
-          az = (winner === 0 ? -0.7 : 0.7) + (winner === 0 ? 1 : -1) * 0.3 * a;
+          // from behind the one who threw it (the other one is the shot's focus)
+          // (more from the side on a narrow stage: from further back, a corner post would be in the way)
+          az = ((shot.focus === 1 ? -0.7 : 0.7) + (shot.focus === 1 ? 1 : -1) * 0.3 * a) * (1 - 0.6 * narrow);
           break;
         }
         case "takedown": {

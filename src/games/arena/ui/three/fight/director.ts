@@ -5,6 +5,7 @@
  * Pure functions of the plan and the show clock (no three.js), so every scene cuts, staggers and
  * shakes on exactly the same beats, and a skipped frame never drops a cut or a hit.
  */
+import { FIGHT_RESTS } from "../../../config";
 import { DOWN_COUNT, FIGHT, eventIndexAt, type FightFrame, type FightPlan, type TimedEvent } from "../../timeline";
 
 export const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -128,15 +129,28 @@ function cutsOf(p: FightPlan): Cut[] {
   return c;
 }
 
+/**
+ * A corner rest: into one corner, and the next round's card over a wide shot. The longer rests
+ * (config.FIGHT_RESTS) also show the round's best moment again, then the other corner. The
+ * replay is framed for whoever landed that moment (`focus` took it, as in the KO's replay), never
+ * for the winner: the fight is still on.
+ */
+export function breakShot(f: FightFrame): Shot {
+  // this break's own length (Chog v3 breaks run 5-8 s, the longer ones 10-15; every v2 break is FIGHT.breakMs)
+  const len = f.breakMs || FIGHT.breakMs;
+  const into = f.breakT * len;
+  if (f.cardT > 0) return { kind: "wide", focus: -1, since: into - (len - FIGHT.cardMs), side: f.round % 2 ? 1 : -1, key: 100 + f.round * 2 + 1 };
+  const first = f.round % 2 ? 0 : 1;
+  if (f.replay && f.rest) return { kind: "replay", focus: 1 - f.rest.by, since: f.replay.t * (f.rest.to - f.rest.from), side: 1, key: 700 + f.round };
+  // when the other corner's turn comes: after the replay, or half way through a long rest without one
+  const swap = f.rest ? FIGHT_RESTS.replayAt + FIGHT_RESTS.replayMs : len >= FIGHT_RESTS.chogMs[0] ? (len - FIGHT.cardMs) / 2 : Infinity;
+  if (into >= swap) return { kind: "corner", focus: 1 - first, since: into - swap, side: 1, key: 720 + f.round };
+  return { kind: "corner", focus: first, since: into, side: 1, key: 100 + f.round * 2 };
+}
+
 export function shotAt(p: FightPlan, f: FightFrame, ms: number, winner: number): Shot {
   if (f.phase === "intro") return { kind: "open", focus: -1, since: ms, side: 1, key: 0 };
-  if (f.phase === "break") {
-    // this break's own length (Chog v3 breaks run 5-8 s; every v2 break is FIGHT.breakMs)
-    const len = f.breakMs || FIGHT.breakMs;
-    const into = f.breakT * len;
-    if (f.cardT > 0) return { kind: "wide", focus: -1, since: into - (len - FIGHT.cardMs), side: f.round % 2 ? 1 : -1, key: 100 + f.round * 2 + 1 };
-    return { kind: "corner", focus: f.round % 2 ? 0 : 1, since: into, side: 1, key: 100 + f.round * 2 };
-  }
+  if (f.phase === "break") return breakShot(f);
   if (f.phase === "ko") {
     if (f.koPart === "count") return { kind: "ko", focus: 1 - winner, since: f.koMs, side: 1, key: 900 };
     if (f.koPart === "replay") return { kind: "replay", focus: 1 - winner, since: f.koMs - FIGHT.countMs, side: 1, key: 901 };

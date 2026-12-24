@@ -502,6 +502,34 @@ export const FIGHT_BANK: Bank = {
     ],
     1: ["Bell! Too close to call!"],
   },
+  "rest.replay": {
+    1: [
+      "Look again. {Shot}, from {a}.",
+      "One more time, {pbp}. Watch {shot}.",
+      "Slow it right down. There's {shot}!",
+      "That's the moment of the round.",
+      "Watch {a} here. Perfect timing.",
+      "This is the one everybody felt!",
+      "Here it comes again… ouch!",
+      "And again, slower. {Shot}, right there.",
+      "This is the one that counted, {pbp}.",
+      "Watch {b} here. Nowhere to go.",
+      "Even slowed down, {shot} looks quick!",
+      "{a} picked the perfect moment for {shot}.",
+    ],
+  },
+  "rest.out": {
+    1: [
+      "Seconds out! Round {round} coming up!",
+      "Corners clear! Here comes round {round}!",
+      "They're up off the stools!",
+      "Stools away! Back to work!",
+      "The crowd's up for round {round}!",
+      "Breather's over! Listen to this place!",
+      "Both of them are up and ready!",
+      "That's the rest done. Round {round} next!",
+    ],
+  },
   ko: {
     3: [
       "{b} is down!",

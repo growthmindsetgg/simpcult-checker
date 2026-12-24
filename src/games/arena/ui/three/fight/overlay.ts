@@ -13,6 +13,7 @@
  * canvas least (the winner second), shrinking on a narrow (phone) stage when it has to.
  */
 import { CanvasTexture, Color, Group, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, Vector3, type PerspectiveCamera } from "three";
+import { FIGHT_RESTS } from "../../../config";
 import { FIGHT, type FightFrame } from "../../timeline";
 
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -335,7 +336,8 @@ export class FightOverlay {
 
     /* the round/clock bug (gone once the fight is over: the winner's card takes its place) */
     if (this.clock && f.phase !== "intro" && f.phase !== "outro" && !(f.phase === "ko" && f.koPart !== "count")) {
-      const label = f.phase === "break" ? `END OF R${f.round}` : f.phase === "ko" ? `R${f.round} · KO` : `R${f.round} · ${fmtClock(f.roundLeftMs)}`;
+      // (the longer rests count down to the next bell)
+      const label = f.phase === "break" ? (f.breakMs >= FIGHT_RESTS.chogMs[0] ? `R${f.nextRound} IN ${fmtClock(f.breakLeftMs)}` : `END OF R${f.round}`) : f.phase === "ko" ? `R${f.round} · KO` : `R${f.round} · ${fmtClock(f.roundLeftMs)}`;
       this.bug.draw(label, (c, w, h) => {
         c.fillStyle = "rgba(24, 7, 28, 0.82)";
         c.beginPath();
@@ -418,26 +420,28 @@ export class FightOverlay {
         this.ko.show(clamp01(t * 1.5), 0, 0.62, fit(1.25) * (0.85 + 0.15 * (reduced ? 1 : outBack(t))), H);
       } else this.ko.mesh.visible = false;
       if (f.koPart !== "count") this.koAt = this.koGoal = null;
-      if (f.koPart === "replay") {
-        this.tag.draw("replay", (c, cw, ch) => {
-          c.fillStyle = "rgba(20, 5, 24, 0.8)";
-          c.beginPath();
-          c.roundRect(cw * 0.04, ch * 0.16, cw * 0.92, ch * 0.68, ch * 0.2);
-          c.fill();
-          c.fillStyle = "#ff3d6e";
-          c.beginPath();
-          c.arc(cw * 0.17, ch * 0.5, ch * 0.13, 0, Math.PI * 2);
-          c.fill();
-          plainText(c, "REPLAY · SLOW-MO", cw * 0.57, ch * 0.52, ch * 0.3, "#ffffff", 800, 0);
-        });
-        const blink = reduced ? 1 : 0.75 + 0.25 * Math.sign(Math.sin((f.koMs / 1000) * Math.PI * 2.2));
-        this.tag.show(blink * clamp01(f.replay ? f.replay.t * 8 : 0), -Math.min(1.3, aspect * 0.95) + 0.36, top, fit(0.62), H);
-      } else this.tag.mesh.visible = false;
     } else {
       this.ko.mesh.visible = false;
-      this.tag.mesh.visible = false;
       this.koAt = this.koGoal = null;
     }
+    // the replay tag: over the KO's replay, and a rest's look back at the round
+    if (f.replay && (f.phase === "break" || f.koPart === "replay")) {
+      this.tag.draw("replay", (c, cw, ch) => {
+        c.fillStyle = "rgba(20, 5, 24, 0.8)";
+        c.beginPath();
+        c.roundRect(cw * 0.04, ch * 0.16, cw * 0.92, ch * 0.68, ch * 0.2);
+        c.fill();
+        c.fillStyle = "#ff3d6e";
+        c.beginPath();
+        c.arc(cw * 0.17, ch * 0.5, ch * 0.13, 0, Math.PI * 2);
+        c.fill();
+        plainText(c, "REPLAY · SLOW-MO", cw * 0.57, ch * 0.52, ch * 0.3, "#ffffff", 800, 0);
+      });
+      const blink = reduced ? 1 : 0.75 + 0.25 * Math.sign(Math.sin(((f.replay.t * FIGHT.replayMs) / 1000) * Math.PI * 2.2));
+      // top centre, clear of the name tags at every size: where the clock was (it's gone after a KO), or
+      // under it in a rest
+      this.tag.show(blink * clamp01(f.replay.t * 8), 0, f.phase === "break" ? top - 0.17 : top, fit(0.62), H);
+    } else this.tag.mesh.visible = false;
 
     /* callouts */
     const co = f.callout;

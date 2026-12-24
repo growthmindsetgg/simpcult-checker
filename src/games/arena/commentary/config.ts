@@ -179,11 +179,11 @@ export const COMMENTARY = {
     voices: {
       race: { colour: [] as string[], swing: [] as string[] },
       fightNight: {
-        colour: ["intro.fav", "replay", "verdict", "verdict.comeback", "verdict.dominant", "verdict.war", "judges"],
+        colour: ["intro.fav", "replay", "rest.replay", "verdict", "verdict.comeback", "verdict.dominant", "verdict.war", "judges"],
         swing: ["feel", "feel.early", "feel.late", "stats", "clinch.long", "clinch", "roundEnd.kd", "roundEnd.edge", "roundEnd.even", "roundEnd.big", "taunt"],
       },
       boxing: {
-        colour: ["intro.fav", "accuracy", "jab", "card", "card.level", "replay", "verdict", "verdict.comeback", "verdict.dominant", "verdict.war"],
+        colour: ["intro.fav", "accuracy", "jab", "card", "card.level", "replay", "rest.replay", "verdict", "verdict.comeback", "verdict.dominant", "verdict.war"],
         swing: ["feel", "feel.early", "feel.late", "stats", "clinch.long", "clinch", "roundEnd.kd", "roundEnd.edge", "roundEnd.even", "roundEnd.big", "taunt"],
       },
       walkout: { colour: ["fav", "dog", "even"], swing: [] as string[] },
@@ -445,6 +445,8 @@ export const COMMENTARY = {
       "roundEnd.big": 1,
       "roundEnd.edge": 0,
       "roundEnd.even": 0,
+      "rest.replay": 1,
+      "rest.out": 1,
       ko: 3,
       winner: 3,
       replay: 1,
@@ -580,6 +582,8 @@ export const COMMENTARY = {
       "roundEnd.big": 0,
       "roundEnd.edge": 0,
       "roundEnd.even": 0,
+      "rest.replay": 0,
+      "rest.out": 0,
       ko: 3,
       winner: 3,
       replay: 1,

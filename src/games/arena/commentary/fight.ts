@@ -33,7 +33,7 @@
  * play-by-play's hand-over; never during a knockdown's count, a cover, a climb to the top rope or
  * the finish.
  */
-import type { AnyFight, FightScriptV1, Lineup } from "../engine";
+import type { AnyFight, FightScriptV1, FlyingKind, Lineup, TakedownKind } from "../engine";
 import { DOWN_COUNT, FIGHT_V3, damageOf, decisionWinner, fightPlan, type FighterStats, type TimedEvent } from "../ui/timeline";
 import { BOXING_KIND_WORD, BOXING_LINES, BOXING_SHOTS, BOXING_TIERS } from "./boxingLines";
 import { COMMENTARY } from "./config";
@@ -63,6 +63,10 @@ const VERDICT_MS = 6400;
 const UNITS = ["", "-one", "-two", "-three", "-four", "-five", "-six", "-seven", "-eight", "-nine"];
 /** a judge's score in words: 29 → "twenty-nine" (a card's scores are 26–30) */
 const scoreWord = (n: number) => (n >= 20 && n < 40 ? `${n >= 30 ? "thirty" : "twenty"}${UNITS[n % 10]}` : numWord(n));
+/** a long break's replay ("that hook", "that suplex"): what each takedown and flying move is called for short */
+const REST_MOVE: Readonly<Record<TakedownKind | FlyingKind, string>> = { "double-leg": "takedown", suplex: "suplex", slam: "slam", clothesline: "clothesline", spear: "spear", elbow: "elbow", crossbody: "crossbody", knee: "knee" };
+/** a long break: the replay's line this long after it starts, and the corners' this long before the next bell (ms) */
+const REST_SAY = { replayMs: 200, outMs: 3700 };
 /** a clinch this long draws boos (three/crowd/mood.ts's BOO_MS) */
 const BOO_MS = 2200;
 /** the analyst's reaction to a call, by the call's pool (booth.ts weaves it into the silence after it) */
@@ -255,6 +259,14 @@ export function fightCalls(src: AnyFight | FightScriptV1, lineup: Lineup, opts: 
       const c = roundCall(r);
       return { pool: c.pool, vars: two(c.top, { round: numWord(r + 1), la: numWord(c.land[c.top]), lb: numWord(c.land[1 - c.top]) }), lane: c.top, place: r, intensity: heat(c.pool, t) };
     }, { maxMs: 3200 });
+    // a long break (scripts v9 and v10): the round's best moment again, and the corners clearing
+    const rest = p.rests[r];
+    if (!rest) continue;
+    const e = p.events[rest.i];
+    const what = e.k === "strike" ? B.kindWord[e.kind] : e.k === "takedown" || e.k === "flying" ? REST_MOVE[e.kind] : "one";
+    add(rest.from + REST_SAY.replayMs, "rest", 7, 600, (t) => ({ pool: "rest.replay", vars: two(rest.by, { shot: `that ${what}` }), lane: rest.by, other: 1 - rest.by, intensity: heat("rest.replay", t) }), { maxMs: 3600 });
+    const next = p.roundStart[r + 1];
+    add(next - REST_SAY.outMs, "rest", 6, 700, (t) => ({ pool: "rest.out", vars: { round: numWord(r + 2) }, place: r + 1, intensity: heat("rest.out", t) }), { maxMs: REST_SAY.outMs - 700 });
   }
   // the boxing booth's own card, early in each round after the first: the rounds as its bells called them
   if (boxing) {
@@ -680,6 +692,8 @@ export function fightCalls(src: AnyFight | FightScriptV1, lineup: Lineup, opts: 
       const back = callback(at, said);
       if (back) return { line: back, always: c.kind === "roundEnd" };
     }
+    // a long break's replay is over: the play-by-play asks how the fight's going
+    if (c.pool === "rest.replay") return at < cut ? { pair: readPair(at), always: true } : null;
     const filler = FILLER[c.pool ?? ""];
     if (filler && B.lines[filler] && at < cut) {
       const a = c.lane ?? 0;

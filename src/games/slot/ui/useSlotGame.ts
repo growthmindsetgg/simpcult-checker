@@ -42,9 +42,9 @@ export interface ReelsDriver {
   highlight(cells: readonly WinCell[], tier: Tier | null): void;
 }
 
-export const MIN_SPIN_MS = 650; // reels always spin at least this long
-export const STAGGER_MS = 230; // gap between reel stops
-export const ANTICIPATION_MS = 1150; // extra hunting time on the last reel
+export const MIN_SPIN_MS = 1100; // reels always spin at least this long
+export const STAGGER_MS = 360; // gap between reel stops
+export const ANTICIPATION_MS = 1500; // extra hunting time on the last reel
 const RETRY_DELAY_MS = 700;
 /** a wait the server asks for, up to this long, is spent with the reels turning instead of an error */
 const PATIENT_MS = 8_000;

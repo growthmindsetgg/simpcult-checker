@@ -705,7 +705,8 @@ export function createMoncockWorld(opts: WorldOpts) {
           tx = mid;
           ty = 1.0;
           elev = 0.05;
-          yaw = (winner === 0 ? -0.7 : 0.7) + (winner === 0 ? 1 : -1) * 0.3 * a;
+          // from behind the one who threw it (the other one is the shot's focus)
+          yaw = (shot.focus === 1 ? -0.7 : 0.7) + (shot.focus === 1 ? 1 : -1) * 0.3 * a;
           break;
         }
         case "hero": {
