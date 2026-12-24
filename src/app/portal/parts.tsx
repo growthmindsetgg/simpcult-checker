@@ -20,6 +20,7 @@ import {
   utcDay,
   type PoolId,
 } from "@/lib/points/config";
+import { nameTitle } from "@/lib/points/names";
 import {
   api,
   ApiError,
@@ -46,6 +47,9 @@ import {
   type LeaderRow,
   type LedgerEntry,
   type Me,
+  type NameChoice,
+  type NameFields,
+  type PublicName,
   type SeasonInfo,
   type Submission,
   type SubmissionKind,
@@ -719,7 +723,7 @@ function UnlockX({ me, step }: { me: Me; step: 1 | 2 | 3 }) {
               {claim.isPending ? <Spin /> : null} Get my code
             </button>
           </div>
-          <span className={s.slipHint}>You’ll get a one-time code to post from that handle. It stays private.</span>
+          <span className={s.slipHint}>You’ll get a one-time code to post from that handle. Once verified, your X username is your name on the site; you can switch it in your profile.</span>
           {switching && x && (
             <button type="button" className={s.inkBtn} onClick={() => setSwitching(false)}>
               Keep @{x.handle}
@@ -1219,41 +1223,77 @@ function Avatar({ handle, src }: { handle?: string; src: string | null }) {
 const mult = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)}×`;
 
 /**
- * The show-your-Telegram choice (only once the bot runs). Showing puts the
- * bot-verified @handle on the public leaderboard and keeps the full bonus;
- * hiding (or no verified Telegram) earns half. Changes once a day.
+ * Whose name everyone sees for this wallet (lib/points/names.ts): its Telegram, its verified X, or
+ * the wallet address. One button per name it has; the picked one is pressed.
  */
-function TelegramShow({ me }: { me: Me }) {
+function NamePicker({ me }: { me: Me }) {
   const qc = useQueryClient();
-  const rule = me.telegram.rule!;
-  const live = rule.live !== false;
-  const tg = me.profile.telegram;
-  const full = me.telegram.bonus;
-  const half = full * rule.hiddenFactor;
-  const verified = !!rule.verified;
-  const showable = rule.showable !== false;
-  const shown = rule.show && showable;
+  const n = me.name;
   const set = useMutation({
-    mutationFn: (show: boolean) => api("/api/telegram/link", { method: "PATCH", body: JSON.stringify({ show }) }),
-    onSuccess: (_d, show) => {
-      toast.info(
-        show ? "Telegram shown" : "Telegram hidden",
-        show ? `@${tg.handle} is on the leaderboard.` : "The leaderboard shows your wallet instead.",
-      );
+    mutationFn: (name: NameChoice) => api("/api/telegram/link", { method: "PATCH", body: JSON.stringify({ name }) }),
+    onSuccess: (_d, name) => {
+      const now = name === "wallet" ? short(me.address) : `@${name === "x" ? n?.x : n?.telegram}`;
+      toast.info("Name saved", `You're ${now} on the site. It can take a minute to show everywhere.`);
       qc.invalidateQueries({ queryKey: ["points"] });
     },
     onError: (e: Error) => toast.info("Not changed", e.message),
   });
+  if (!n) return null;
+  const rule = me.telegram.rule;
+  const picked: NameChoice | null = n.shown ? n.shown.via : n.ask ? null : "wallet";
+  const options: { id: NameChoice; label: string; from: string }[] = [
+    ...(n.telegram ? [{ id: "telegram" as const, label: `@${n.telegram}`, from: "Telegram" }] : []),
+    ...(n.x ? [{ id: "x" as const, label: `@${n.x}`, from: "X" }] : []),
+    { id: "wallet", label: short(me.address), from: "Wallet address" },
+  ];
   return (
     <>
-      @{tg.handle} · {verified ? "verified ✓" : "not verified yet"} · {shown ? "on the leaderboard" : "hidden"} · {mult(me.telegram.multiplier)}
-      <br />
-      {showable ? (
-        <button type="button" className={cx(s.inkLink, s.tapLink)} disabled={set.isPending} onClick={() => set.mutate(!shown)}>
-          {shown ? "Hide it from the leaderboard" : `Show @${tg.handle} on the leaderboard`}
-        </button>
-      ) : (
-        <span>That&rsquo;s a team handle, so it shows once an admin confirms it.</span>
+      <span className={s.nameOpts} role="group" aria-label="Your name on the site">
+        {options.map((o) => (
+          <button key={o.id} type="button" className={s.nameOpt} aria-pressed={picked === o.id} disabled={set.isPending} onClick={() => picked !== o.id && set.mutate(o.id)}>
+            <b>{o.label}</b>
+            <span>{o.from}</span>
+          </button>
+        ))}
+      </span>
+      <small>
+        {options.length === 1
+          ? "Link your Telegram or X and that username becomes your name."
+          : "This is what everyone sees on the leaderboard and in the live arena. A username there links that account to this wallet."}
+        {rule?.live && rule.verified ? ` Showing your Telegram earns ${mult(me.telegram.bonus)}, another name ${mult(me.telegram.bonus * rule.hiddenFactor)}. You can turn it on or off once every ${rule.cooldownHours} hours.` : ""}
+      </small>
+    </>
+  );
+}
+
+/** a wallet that linked a name before names showed by default: ask once what everyone should see */
+export function NameAsk({ me }: { me: Me }) {
+  if (!me.name?.ask) return null;
+  return (
+    <section className={cx(s.paper, s.nameAsk)} aria-labelledby="name-ask">
+      <h2 id="name-ask" className={s.nameAskTitle}>
+        Pick your name
+      </h2>
+      <p>The site can now show your username instead of your wallet address. Yours isn&rsquo;t public yet, so choose what people see.</p>
+      <NamePicker me={me} />
+    </section>
+  );
+}
+
+/** the linked Telegram: whether it's proven, the bonus, and what's still to do */
+function TelegramState({ me }: { me: Me }) {
+  const rule = me.telegram.rule!;
+  const live = rule.live !== false;
+  const tg = me.profile.telegram;
+  const verified = !!rule.verified;
+  return (
+    <>
+      @{tg.handle} · {verified ? "verified ✓" : "not verified yet"} · {mult(me.telegram.multiplier)}
+      {rule.showable === false && (
+        <>
+          <br />
+          That&rsquo;s a team handle, so it shows once an admin confirms it.
+        </>
       )}
       {live && !verified && (
         <>
@@ -1261,14 +1301,15 @@ function TelegramShow({ me }: { me: Me }) {
           <Link href="/join" className={cx(s.inkLink, s.tapLink)}>
             Verify with the bot
           </Link>{" "}
-          and show it to earn {mult(full)} (hidden: {mult(half)}).
+          and show it to earn {mult(me.telegram.bonus)} (otherwise {mult(me.telegram.bonus * rule.hiddenFactor)}).
         </>
       )}
-      <br />
-      <small>
-        {shown ? "Anyone can see your Telegram name next to your points." : "Showing makes your Telegram name public next to your points."}{" "}
-        {verified ? "" : "An admin checks handles and removes wrong ones. "}You can change this once a day.
-      </small>
+      {!verified && (
+        <>
+          <br />
+          <small>An admin checks handles and removes wrong ones.</small>
+        </>
+      )}
     </>
   );
 }
@@ -1304,6 +1345,14 @@ export function ProfileCard({ me }: { me: Me }) {
         </div>
 
         <dl className={s.profileGrid}>
+          {me.name && (
+            <div className={s.nameRow}>
+              <dt>Your name on the site</dt>
+              <dd>
+                <NamePicker me={me} />
+              </dd>
+            </div>
+          )}
           <div>
             <dt>Wallet</dt>
             <dd title={me.address}>{short(me.address)}</dd>
@@ -1316,7 +1365,7 @@ export function ProfileCard({ me }: { me: Me }) {
             <dt>Telegram</dt>
             <dd>
               {rule ? (
-                <TelegramShow me={me} />
+                <TelegramState me={me} />
               ) : tg.bound ? (
                 `${tg.handle ? `@${tg.handle}` : "Linked"} · ${me.telegram.bonus}× on`
               ) : tg.removed ? (
@@ -1507,9 +1556,9 @@ export function Standing({ me, info }: { me: Me; info?: SeasonInfo }) {
       <p className={s.standNote} style={{ marginTop: 14 }}>
         {me.telegram.rule && me.telegram.rule.live !== false ? (
           me.telegram.rule.tier === "shown" ? (
-            `Telegram shown on the leaderboard: every check-in, post and alpha counts ${mult(me.telegram.multiplier)}.`
+            `Telegram shown as your name: every check-in, post and alpha counts ${mult(me.telegram.multiplier)}.`
           ) : (
-            `Every check-in, post and alpha counts ${mult(me.telegram.multiplier)} right now. Verify your Telegram with the bot and show it on the leaderboard for ${mult(me.telegram.bonus)}.`
+            `Every check-in, post and alpha counts ${mult(me.telegram.multiplier)} right now. Verify your Telegram with the bot and show it as your name for ${mult(me.telegram.bonus)}.`
           )
         ) : me.telegram.bound ? (
           `Telegram linked: every check-in, post and alpha counts ${me.telegram.multiplier}×.`
@@ -1824,10 +1873,10 @@ function timeLeft(t: number, now: number) {
 
 const BOARD_LABEL: Record<BoardKind, string> = { games: "Combined", season: "Season points", week: "Weekly games" };
 /** a board name: @handle with a ✓ when proven, a quieter style when typed; otherwise the short address */
-function who(r: { address: string; name?: string; nameVerified?: boolean }) {
+function who(r: { address: string } & NameFields) {
   if (!r.name) return short(r.address);
   return (
-    <span className={r.nameVerified ? undefined : s.nameTyped} title={r.nameVerified ? "Verified Telegram" : "Typed Telegram handle, not verified yet"}>
+    <span className={r.nameVerified ? undefined : s.nameTyped} title={nameTitle({ verified: r.nameVerified, via: r.nameVia })}>
       @{r.name}
       {r.nameVerified && (
         <span className={s.nameMark} aria-label="verified">
@@ -1914,11 +1963,14 @@ function WeekPanel({ mine, warming }: { mine?: string; warming?: boolean }) {
 
 export function Board({
   me,
+  myName,
   myRank,
   warming,
   onSignIn,
 }: {
   me?: string | null;
+  /** your public name, for your own row under the board */
+  myName?: PublicName | null;
   myRank?: Me["rank"];
   warming?: boolean;
   /** signed out: one "your name here" row that starts sign-in */
@@ -2018,7 +2070,7 @@ export function Board({
                 <li className={s.boardRow} data-me="true">
                   <span className={s.boardRank}>{myPlace}</span>
                   <span>
-                    {short(me!)}
+                    {myName ? who({ address: me!, name: myName.name, nameVerified: myName.verified, nameVia: myName.via }) : short(me!)}
                     <span className={s.boardYou}>you</span>
                   </span>
                   <span className={s.dots} aria-hidden />

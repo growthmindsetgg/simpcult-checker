@@ -2,6 +2,7 @@
 import type { ArenaGameId } from "../config";
 import type { Lineup, Script } from "../engine";
 import type { BotBet, SlotInfo } from "./schedule";
+import type { PublicName } from "@/lib/points/names";
 
 export type LiveBetStatus =
   /** recorded, the stake not yet confirmed taken (settlement finishes or voids it) */
@@ -62,9 +63,10 @@ export type LiveReveal = {
   showMs: number;
 };
 
-export type LiveBettor = { name: string; pick: number; stake: number; at: number };
+/** `name`: the shortened wallet, who a row belongs to; `user`: the public @name to print instead, when the wallet has one */
+export type LiveBettor = { name: string; user?: PublicName; pick: number; stake: number; at: number };
 
-export type LivePayout = { name: string; bot: boolean; pick: number; stake: number; win: number; /** paid by a boost's second chance */ saved?: true };
+export type LivePayout = { name: string; user?: PublicName; bot: boolean; pick: number; stake: number; win: number; /** paid by a boost's second chance */ saved?: true };
 
 /** a round's boost seed: its hash from the open, the seed itself once the show is over (null before; live/boost.ts boostRoll) */
 export type LiveBoostSeal = { hash: string; seed: string | null };
@@ -95,8 +97,8 @@ export type LivePublic = {
   boostSeal?: LiveBoostSeal;
 };
 
-/** one power boost as everyone sees it: who (shortened wallet), which fighter (0 red, 1 blue), when (server ms) */
-export type LiveBoost = { name: string; pick: number; at: number };
+/** one power boost as everyone sees it: who (shortened wallet, and the public @name if it has one), which fighter (0 red, 1 blue), when (server ms) */
+export type LiveBoost = { name: string; user?: PublicName; pick: number; at: number };
 /** a boost as stored in the round's boosts hash (field `<address>#<k>`): the public part, its cost and the request that bought it */
 export type LiveBoostRecord = LiveBoost & {
   cost: number;

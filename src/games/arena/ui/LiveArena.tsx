@@ -33,6 +33,7 @@ import { FormGuidePanel, cardLine, conditionText, useFormGuide } from "./FormGui
 import fg from "./form.module.css";
 import { LIVE_BETS, LIVE_GAMES, isLiveGame, phaseAt, roundsAt, upcomingLocks, type LiveGame } from "../live/schedule";
 import type { LiveBetRecord } from "../live/types";
+import { nameTitle, type PublicName } from "@/lib/points/names";
 import { guestChipRefusal, guestResultLine } from "../../shared/guest";
 import { GuestBadge, GuestOffer, GuestUsed, guestBetNote } from "../../shared/GuestTrial";
 import { NoPointsNote, cantCoverMin } from "../../shared/NoPoints";
@@ -46,6 +47,9 @@ const initials = (name: string) => {
   return ((a?.[0] ?? "") + (b?.[0] ?? a?.[1] ?? "")).toUpperCase();
 };
 /** a stable colour per name, for the little avatars */
+/** a player as everyone sees them: the @name they linked, else the short wallet address */
+const Who = ({ name, user }: { name: string; user?: PublicName }) => (user ? <span title={nameTitle(user)}>@{user.name}</span> : <span>{name}</span>);
+
 const hueOf = (name: string) => {
   let h = 0;
   for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -520,7 +524,7 @@ function LiveRoom({
                 .map((p, i) => (
                   <li key={`${p.name}-${i}`}>
                     <span>
-                      {p.name}
+                      <Who name={p.name} user={p.user} />
                       {p.bot ? <em className={s.houseTag}>House</em> : null}
                     </span>
                     <span>{fmt(p.win)} back</span>
@@ -803,10 +807,10 @@ function LiveRoom({
               {g.bettors.list.slice(0, 10).map((b, i) => (
                 <li key={`${b.name}-${b.at}-${i}`} className={s.bettor}>
                   <span className={s.avatar} style={{ ["--h" as string]: hueOf(b.name) }} aria-hidden>
-                    {initials(b.name)}
+                    {initials(b.user?.name ?? b.name)}
                   </span>
                   <span className={s.bettorName}>
-                    <span>{b.name}</span>
+                    <Who name={b.name} user={b.user} />
                     {b.house ? <em className={s.houseTag}>House</em> : null}
                   </span>
                   <span data-corner={fight && b.pick < 2 ? b.pick : undefined} className={s.bettorPick}>

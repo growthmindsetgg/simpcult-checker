@@ -21,6 +21,7 @@ import {
   Mast,
   Paytable,
   Printing,
+  NameAsk,
   ProfileCard,
   ReceiptRoll,
   SeasonMachine,
@@ -163,7 +164,7 @@ export function Portal() {
       defaultOpen
       peek={myRank?.rank ? `You’re #${myRank.rank}` : season.data ? `${fmt(season.data.simps)} earning` : undefined}
     >
-      <Board me={address} myRank={myRank} warming={seasonWarming} onSignIn={address ? undefined : signIn} />
+      <Board me={address} myName={m?.name?.shown} myRank={myRank} warming={seasonWarming} onSignIn={address ? undefined : signIn} />
     </Fold>
   );
   const gauge = (
@@ -194,6 +195,7 @@ export function Portal() {
       {view === "desk" && m ? (
         <>
           <TodayBoard me={m} live={live} season={n} onOpen={openSlip} />
+          <NameAsk me={m} />
           <YourStatus me={m} />
           <div className={s.lower}>
             <div className={s.lowerCol}>

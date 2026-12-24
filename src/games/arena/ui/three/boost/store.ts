@@ -63,10 +63,11 @@ export const boostStage = {
     const items = list.map((b) => {
       const id = boostId(b);
       const was = known.get(id);
-      if (was) return was.fighter === b.fighter && was.mine === b.mine ? was : { ...was, fighter: b.fighter, mine: b.mine };
+      const name = b.user ? `@${b.user.name}` : b.name;
+      if (was) return was.fighter === b.fighter && was.mine === b.mine && was.name === name ? was : { ...was, fighter: b.fighter, mine: b.mine, name };
       const age = serverNow - b.at;
       const start = age > BOOST.staleMs ? -1 : perfNow - Math.min(Math.max(age, 0), BOOST.syncMs);
-      const item: BoostOnStage = { id, game, slot, pick: b.pick, fighter: b.fighter, name: b.name, at: b.at, start, mine: b.mine };
+      const item: BoostOnStage = { id, game, slot, pick: b.pick, fighter: b.fighter, name, at: b.at, start, mine: b.mine };
       if (start >= 0) fresh.push(item);
       return item;
     });

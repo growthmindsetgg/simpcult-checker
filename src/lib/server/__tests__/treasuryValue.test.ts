@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getAddress, parseEther, type Address } from "viem";
-import { MIN_POOL_MON, poolPrices, valueOf, WMON, type Coin, type Held } from "../treasuryValue";
+import { MIN_OTHER_POOL_MON, MIN_POOL_MON, pools, soundPrices, valueOf, WMON, type Coin, type Held } from "../treasuryValue";
 
 // made-up coins and collections
 const at = (n: number): Address => getAddress(`0x${n.toString(16).padStart(40, "a")}`);
@@ -22,7 +22,7 @@ const pair = (over: Record<string, unknown> = {}) => ({
   liquidity: { usd: 20_000, base: 20_000_000, quote: 1_000_000 },
   ...over,
 });
-const priceOf = (answer: unknown, c = one) => poolPrices(answer, [one, two]).get(c.address.toLowerCase());
+const priceOf = (answer: unknown, c = one) => pools(answer, [one, two]).get(c.address.toLowerCase())?.price;
 
 test("rows and total: MON, wrapped MON, coins and NFTs add up to the last wei", () => {
   const v = valueOf(
@@ -38,6 +38,7 @@ test("rows and total: MON, wrapped MON, coins and NFTs add up to the last wei", 
   assert.deepEqual([v.nfts[0].count, v.nfts[0].price, v.nfts[0].value], [3, String(parseEther("40")), String(parseEther("120"))]);
   assert.deepEqual(v.nfts[0].ids, ["1", "2", "9"]);
   assert.equal(v.total, String(parseEther("2020") + 1n));
+  assert.deepEqual(v.split, { coins: String(parseEther("1900") + 1n), nfts: String(parseEther("120")) }, "the two parts make the total");
   assert.deepEqual(v.unpriced, { coins: 0, nfts: 0 });
 });
 
@@ -65,7 +66,7 @@ test("no price: the row stays, says null and not 0, and is counted as left out o
 
 test("an empty treasury is no rows and 0 MON", () => {
   const v = valueOf({ ...nothing, coins: [{ coin: one, amount: 0n }], nfts: [{ collection: apes, count: 0n, ids: [] }] }, new Map());
-  assert.deepEqual(v, { mon: "0", wmon: "0", coins: [], nfts: [], total: "0", unpriced: { coins: 0, nfts: 0 } });
+  assert.deepEqual(v, { mon: "0", wmon: "0", coins: [], nfts: [], total: "0", split: { coins: "0", nfts: "0" }, unpriced: { coins: 0, nfts: 0 } });
 });
 
 test("the pool price is read exactly, from the pool with the most MON in it", () => {
@@ -77,7 +78,7 @@ test("the pool price is read exactly, from the pool with the most MON in it", ()
 });
 
 test("junk is ignored: other coins, other chains, pools against another coin, coins used as the quote", () => {
-  assert.equal(poolPrices([pair({ baseToken: { address: at(999), symbol: "C1" } })], [one, two]).size, 0, "same ticker, not our coin");
+  assert.equal(pools([pair({ baseToken: { address: at(999), symbol: "C1" } })], [one, two]).size, 0, "same ticker, not our coin");
   assert.equal(priceOf([pair({ chainId: "ethereum" })]), undefined);
   assert.equal(priceOf([pair({ quoteToken: { address: at(998), symbol: "MON" } })]), undefined, "a fake MON");
   assert.equal(priceOf([pair({ baseToken: { address: WMON }, quoteToken: { address: one.address } })]), undefined);
@@ -100,5 +101,20 @@ test("silly prices are refused", () => {
 
 test("an answer that isn't a list of pools gives no prices and breaks nothing", () => {
   for (const answer of [null, undefined, "", 7, {}, { pairs: [pair()] }, [], [null, 1, "x", [], {}], [{ chainId: "monad", baseToken: null, quoteToken: 3 }]])
-    assert.equal(poolPrices(answer, [one, two]).size, 0, JSON.stringify(answer));
+    assert.equal(pools(answer, [one, two]).size, 0, JSON.stringify(answer));
+});
+
+test("a coin nobody approved: a smaller pool will do, but it never counts for more than a tenth of the MON in it", () => {
+  const other: Coin = { ...coin(3), other: true };
+  const answer = (quote: number) => [pair({ baseToken: { address: other.address }, priceNative: "0.05", liquidity: { base: quote / 0.05, quote } })];
+  assert.equal(pools(answer(MIN_OTHER_POOL_MON - 1), [other]).size, 0);
+  assert.equal(pools(answer(MIN_OTHER_POOL_MON), [{ ...other, other: undefined }]).size, 0, "an approved one needs the deeper pool");
+  const found = pools(answer(MIN_OTHER_POOL_MON), [other]);
+  assert.deepEqual(found.get(other.address.toLowerCase()), { price: parseEther("0.05"), depth: MIN_OTHER_POOL_MON });
+  const counts = (amount: string, c = other) => soundPrices(found, [{ coin: c, amount: parseEther(amount) }]).size === 1;
+  assert.ok(counts("100000"), "5,000 MON out of 50,000");
+  assert.ok(!counts("100001"), "one more and it has no price at all");
+  assert.ok(!counts("1000000000000"), "a pile somebody made and sent in adds nothing");
+  assert.ok(counts("1000000000000", { ...other, other: undefined }), "the limit is only for those nobody approved");
+  assert.equal(soundPrices(found, [{ coin: one, amount: 5n }]).size, 0, "no pool, no price");
 });

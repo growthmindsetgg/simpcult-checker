@@ -230,6 +230,8 @@ describe("live bots (the house crowd)", () => {
       it(`${g} (${era}): the crowd's bets are a pure function of the round hash, 22–48 of them, mostly 30–40, legal and inside the betting window`, () => {
         const sizes = new Set<number>();
         let usual = 0;
+        let addressed = 0;
+        let seen = 0;
         for (let i = 0; i < 300; i++) {
           const hash = createHash("sha256").update(`bots-${g}-${i}`).digest("hex");
           const slot = era === "v3" ? 100 : derbyV4Slot + 100;
@@ -241,6 +243,12 @@ describe("live bots (the house crowd)", () => {
           if (bets.length >= 30 && bets.length <= 40) usual++;
           assert.equal(new Set(bets.map((b) => b.bot)).size, bets.length, "one bet each");
           assert.equal(new Set(bets.map((b) => b.name)).size, bets.length, "distinct names");
+          const wallets = bets.filter((b) => b.name.startsWith("0x"));
+          assert.ok(wallets.length >= 3 && wallets.length <= bets.length - 3, `a mix, not ${wallets.length} of ${bets.length}`);
+          for (const b of wallets) assert.match(b.name, /^0x[0-9a-f]{4}…[0-9a-f]{4}$/);
+          for (const b of bets) if (!b.name.startsWith("0x")) assert.equal(b.name, botName(Number(b.bot.slice(6))));
+          addressed += wallets.length;
+          seen += bets.length;
           for (const b of bets) {
             assert.ok(!/bot|ai\b|cpu|computer/i.test(b.name), b.name);
             assert.ok(Number.isInteger(b.pick) && b.pick >= 0 && b.pick < L.entrants.length);
@@ -249,6 +257,7 @@ describe("live bots (the house crowd)", () => {
           }
           bets.forEach((b, k) => k && assert.ok(b.at >= bets[k - 1].at, "in arrival order"));
         }
+        assert.ok(Math.abs(addressed / seen - 0.5) < 0.03, `${addressed} of ${seen} go by a wallet-style name`);
         assert.ok(usual > 180 && usual < 255, `${usual} of 300 rooms with 30–40`);
         assert.ok(Math.min(...sizes) < 30 && Math.max(...sizes) > 40 && sizes.size >= 15, `room sizes seen: ${[...sizes].sort((a, b) => a - b)}`);
       });

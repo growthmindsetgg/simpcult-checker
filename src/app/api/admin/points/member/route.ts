@@ -21,7 +21,7 @@ async function status(a: string) {
     forfeit,
     /** today's 2×: switched on by the wallet's own post, or by an admin */
     double: double ? { by: double.kind === "admin" ? "admin" : "post", at: double.at, note: double.note ?? null } : null,
-    telegram: tg.link ? { handle: tg.link.handle, method: tg.link.method, confirmed: tg.confirmed, shown: !!tg.publicName } : null,
+    telegram: tg.link ? { handle: tg.link.handle, method: tg.link.method, confirmed: tg.confirmed, shown: tg.publicName?.via === "telegram" } : null,
     removed: await removedRecord(a),
   };
 }

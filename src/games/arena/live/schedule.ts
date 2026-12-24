@@ -420,7 +420,8 @@ const botWindow = (g: string, slot?: number) =>
 
 /* ── the house crowd ─────────────────────────────────────────────────────────────────────────
  * Simulated bettors so a quiet room still feels alive: 30–40 in most rounds, sometimes fewer or
- * more, each with a one-word name (BOT_NAMES). They never touch SIMP Points (nothing is debited or
+ * more, about half with a one-word name (BOT_NAMES) and half with a made-up wallet-style one
+ * (crowdName). They never touch SIMP Points (nothing is debited or
  * credited) and their bets are a pure function of the slot's public hash, so every viewer sees the
  * same ones arrive at the same moments. The data keeps them flagged (`bot`), and the room
  * tags them "House" and counts them apart: nobody should take them for real players or wallets.
@@ -458,6 +459,23 @@ export const BOT_NAMES = [
 ] as const;
 /** the house crowd member with this number (0 … BOT_NAMES.length-1) */
 export const botName = (i: number) => BOT_NAMES[i % BOT_NAMES.length];
+
+/** of 1: how many bots go by a wallet-style name instead of a word */
+export const BOT_ADDRESS_SHARE = 0.5;
+/**
+ * A made-up name in the short form a wallet has in the room ("0x3f9a…c41e"), from any source of numbers
+ * 0 … 1. It is eight random digits, never a whole address, so there is nothing to look up or link to.
+ * Wherever one is shown it must carry the "House" or "Bot" tag: it looks like a player without it.
+ */
+export const madeUpAddress = (r: () => number) => {
+  const hex = () => Math.floor(r() * 65_536).toString(16).padStart(4, "0");
+  return `0x${hex()}…${hex()}`;
+};
+/** what crowd member `id` goes by in the round with this public hash (its own numbers: the bets never move) */
+export function crowdName(hash: string, id: number): string {
+  const r = rng(parseInt(hash.slice(0, 8), 16) ^ Math.imul(id + 1, 0x85ebca6b) ^ 0x5f3759df);
+  return r() < BOT_ADDRESS_SHARE ? madeUpAddress(r) : botName(id);
+}
 
 const BOT_STYLES: readonly BotStyle[] = ["safe", "steady", "degen", "chalk", "wild"];
 /** how many of the crowd bet on a round: [out of 100, from, to] */
@@ -528,7 +546,7 @@ export function botBets(hash: string, lineup: Lineup, slot?: number): BotBet[] {
     const choices = STAKES[style];
     const stake = choices[Math.floor(r() * choices.length)];
     if (!(BET_STEPS as readonly number[]).includes(stake)) throw new Error(`bot stake ${stake} is not a bet step`);
-    out.push({ bot: `crowd-${id}`, name: botName(id), style, pick, stake, at: Math.round(4_000 + r() * (window - 12_000)) });
+    out.push({ bot: `crowd-${id}`, name: crowdName(hash, id), style, pick, stake, at: Math.round(4_000 + r() * (window - 12_000)) });
   });
   return out.sort((a, b) => a.at - b.at);
 }

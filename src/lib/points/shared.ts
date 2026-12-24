@@ -35,8 +35,8 @@ export async function seasonView(s: number) {
   };
 }
 
-/** a row's public name fields: `name` + `nameVerified` (bot or admin-confirmed) */
-const nameOf = (n: PublicName | null) => (n ? { name: n.name, nameVerified: n.verified } : {});
+/** a row's public name fields: `name`, `nameVerified` (proven: a bot or admin check, or a post from the X account) and `nameVia` */
+const nameOf = (n: PublicName | null) => (n ? { name: n.name, nameVerified: n.verified, nameVia: n.via } : {});
 
 export async function boardView(season: number, kind: BoardKind) {
   if (kind === "week") {

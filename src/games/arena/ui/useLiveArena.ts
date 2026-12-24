@@ -11,7 +11,7 @@ import { DEFAULT_BET } from "../config";
 import { settle } from "../engine";
 import { scriptFor, verifyRound } from "../fair";
 import { LIVE, LIVE_BETS, liveLineup, liveScriptVersion, phaseAt, type LiveGame, type LivePhase } from "../live/schedule";
-import type { LiveBetRecord, LiveBetResponse, LiveCancelResponse, LiveError, LiveMine, LivePublic } from "../live/types";
+import type { LiveBetRecord, LiveBetResponse, LiveBettor, LiveCancelResponse, LiveError, LiveMine, LivePublic } from "../live/types";
 import { arenaShow } from "./showStore";
 import { conduct, type Conducting } from "./conductor";
 import { cancelLeftOf, shownPickOf } from "./liveRules";
@@ -905,9 +905,10 @@ export function useLiveArena(game: LiveGame) {
 
   /* who's in the room: everyone's bets as they arrive, one row per bettor and pick */
   const bettors = useMemo(() => {
-    if (!pub) return { list: [] as { name: string; pick: number; stake: number; at: number; house: boolean }[], count: 0, players: 0 };
+    type Row = LiveBettor & { house: boolean };
+    if (!pub) return { list: [] as Row[], count: 0, players: 0 };
     const since = (now || pub.now) - pub.slot.openAt;
-    const rows = pub.bettors.map((b) => ({ name: b.name, pick: b.pick, stake: b.stake, at: b.at, house: false }));
+    const rows: Row[] = pub.bettors.map((b) => ({ ...b, house: false }));
     // demo and guest: your pretend bets never reach the server, so count them here (a guest's under
     // their guest name, on their own screen only)
     if (demoOn() || guestOn)
@@ -915,7 +916,7 @@ export function useLiveArena(game: LiveGame) {
         const first = myBets.filter((b) => b.pick === p.pick && COUNTS.has(b.status)).reduce((a, b) => Math.min(a, b.at), Infinity);
         rows.push({ name: guestOn && guestName ? guestName : "you", pick: p.pick, stake: p.stake, at: first - pub.slot.openAt, house: false });
       }
-    const house = pub.bots.filter((b) => b.at <= since).map((b) => ({ name: b.name, pick: b.pick, stake: b.stake, at: b.at, house: true }));
+    const house: Row[] = pub.bots.filter((b) => b.at <= since).map((b) => ({ name: b.name, pick: b.pick, stake: b.stake, at: b.at, house: true }));
     // players first, so a real bet stays in sight; then the newest
     const list = [...rows, ...house].sort((a, b) => Number(a.house) - Number(b.house) || b.at - a.at);
     const players = new Set(rows.map((b) => b.name)).size;

@@ -4,11 +4,12 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import type { LedgerEntry } from "@/lib/points/ledger";
 import type { Submission, SubmissionKind } from "@/lib/points/submissions";
 import type { BucketId, PoolId } from "@/lib/points/config";
+import type { NameChoice, NameVia, PublicName } from "@/lib/points/names";
 import { ApiError } from "./api-error";
 import { FIXTURES_ENABLED, fixtureApi, readFixture } from "./fixtures";
 
 export { ApiError };
-export type { LedgerEntry, Submission, SubmissionKind, PoolId, BucketId };
+export type { LedgerEntry, NameChoice, PublicName, Submission, SubmissionKind, PoolId, BucketId };
 
 /** partner: a "community holder" (a listed NFT / memecoin other than Simp Cult; src/lib/eligible.ts) */
 export type Category = "holder" | "card" | "active_monad" | "partner" | "none";
@@ -69,6 +70,14 @@ export type Me = {
       cooldownHours: number;
       hiddenFactor: number;
     };
+  };
+  /** the names this wallet can go by, and the one everyone sees (lib/points/names.ts); absent from older answers and design fixtures */
+  name?: {
+    shown: PublicName | null;
+    /** a name was linked before names showed by default: ask whether to show it */
+    ask: boolean;
+    telegram: string | null;
+    x: string | null;
   };
   welcome: Welcome;
   seasonPost: { season: number; windowStart: number; windowEnd: number; open: boolean; state: "none" | "pending" | "approved" };
@@ -163,11 +172,14 @@ export type SeasonInfo = {
   now: number;
 };
 
+/** a row's public @name, when the wallet has one (absent: its short address stands there) */
+export type NameFields = { name?: string; nameVerified?: boolean; nameVia?: NameVia };
+
 /** points: season-earned (settlement basis); games: net game result this season; total: both */
-export type LeaderRow = { rank: number; address: string; points: number; games?: number; total?: number; name?: string; nameVerified?: boolean };
+export type LeaderRow = { rank: number; address: string; points: number; games?: number; total?: number } & NameFields;
 export type BoardKind = "season" | "games" | "week";
 /** the weekly game board (net game profit this UTC week; top 5 that qualify get a bonus) */
-export type WeekRow = { rank: number; address: string; net: number; rounds: number; qualifies: boolean; prize?: number; name?: string; nameVerified?: boolean };
+export type WeekRow = { rank: number; address: string; net: number; rounds: number; qualifies: boolean; prize?: number } & NameFields;
 export type WeekBoard = {
   season: number;
   week: string;
@@ -176,7 +188,7 @@ export type WeekBoard = {
   minRounds: number;
   rows: WeekRow[];
   /** `checking`: the list waits for an admin's approval, so it has no winners yet */
-  lastWeek: { week: string; winners: { address: string; net: number; rounds: number; prize: number; name?: string; nameVerified?: boolean }[]; checking?: boolean } | null;
+  lastWeek: { week: string; winners: ({ address: string; net: number; rounds: number; prize: number } & NameFields)[]; checking?: boolean } | null;
 };
 
 /** production with no storage / session secret yet: show "warming up" */

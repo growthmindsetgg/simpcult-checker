@@ -62,6 +62,13 @@ export const GET = handle(async () => {
   const tgLink = tgSt.link;
   const tg = tgLink !== null;
   background(() => syncPublicName(a, tgSt));
+  /** the names this wallet can go by (names.ts), and the one everyone sees */
+  const publicName = {
+    shown: tgSt.publicName?.via === "x" && !xOk ? null : tgSt.publicName,
+    ask: tgSt.askName,
+    telegram: tgLink && tgSt.showable ? tgLink.handle : null,
+    x: xOk?.handle ?? null,
+  };
   const slipTotal = await store().zcard(K.subsUser(a.toLowerCase()));
   // a holder that missed a snapshot earns as community for the rest of the season
   const holder = profile.category === "holder";
@@ -140,6 +147,7 @@ export const GET = handle(async () => {
           }
         : {}),
     },
+    name: publicName,
     welcome,
     seasonPost,
     holding: {

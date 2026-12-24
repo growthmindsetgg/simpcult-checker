@@ -27,6 +27,7 @@ import { ARENA_GAMES, BET_STEPS } from "../config";
 import { sha256Hex, toHex } from "../fair";
 import { boostBackAt, liveRoundId, shortAddr, type LiveGame } from "./schedule";
 import type { LiveBetRecord, LiveBettor, LiveBoost, LiveBoostRecord } from "./types";
+import type { PublicName } from "@/lib/points/names";
 
 export const BOOST = {
   /** the live games a boost exists for (the two fights; never the Derby) */
@@ -167,14 +168,17 @@ export const boostFieldOwner = (field: string) => {
   return i < 0 ? field : field.slice(0, i);
 };
 
-/** the public view of a round's boosts, oldest first (the cost and request id stay private) */
-export function publicBoosts(recs: Record<string, LiveBoostRecord> | null | undefined, now?: number): LiveBoost[] {
-  return Object.values(recs ?? {})
-    .filter((b) => b && typeof b.at === "number" && (b.pick === 0 || b.pick === 1) && b.status !== "void")
+/** the public view of a round's boosts, oldest first (the cost and request id stay private); `users`: public names by address */
+export function publicBoosts(recs: Record<string, LiveBoostRecord> | null | undefined, now?: number, users?: ReadonlyMap<string, PublicName>): LiveBoost[] {
+  return Object.entries(recs ?? {})
+    .filter(([, b]) => b && typeof b.at === "number" && (b.pick === 0 || b.pick === 1) && b.status !== "void")
     // a boost still being paid for stays off the public list while its request can still decide it
     // (a refused debit deletes it): only one whose debit never answered (probably paid) is shown
-    .filter((b) => now === undefined || b.status !== "pending" || now - b.at >= BOOST.pendingQuietMs)
-    .map((b) => ({ name: b.name, pick: b.pick, at: b.at }))
+    .filter(([, b]) => now === undefined || b.status !== "pending" || now - b.at >= BOOST.pendingQuietMs)
+    .map(([field, b]) => {
+      const user = users?.get(boostFieldOwner(field));
+      return { name: b.name, ...(user ? { user } : {}), pick: b.pick, at: b.at };
+    })
     .sort((a, b) => a.at - b.at || a.pick - b.pick || a.name.localeCompare(b.name));
 }
 
@@ -183,7 +187,12 @@ export const boostId = (b: LiveBoost) => `${b.name}|${b.pick}|${b.at}`;
 /** merge boost lists, oldest first, without duplicates */
 export function mergeBoosts(...lists: (readonly LiveBoost[] | null | undefined)[]): LiveBoost[] {
   const by = new Map<string, LiveBoost>();
-  for (const l of lists) for (const b of l ?? []) by.set(boostId(b), b);
+  // a copy without the @name (the answer to a purchase) never hides one that has it
+  for (const l of lists)
+    for (const b of l ?? []) {
+      const user = b.user ?? by.get(boostId(b))?.user;
+      by.set(boostId(b), user && !b.user ? { ...b, user } : b);
+    }
   return [...by.values()].sort((a, b) => a.at - b.at || a.pick - b.pick);
 }
 

@@ -1,6 +1,7 @@
 import "server-only";
 import { kv } from "@/lib/server/store";
 import { cached } from "@/lib/points/memo";
+import { publicNameInfo } from "@/lib/points/telegram";
 import * as points from "../pointsAdapter";
 import { toHex } from "../fair";
 import { LIVE, type LiveGame } from "./schedule";
@@ -55,6 +56,8 @@ export function live(): LiveArena {
         points,
         seed,
         boostSeed,
+        // a round's bettors barely change between polls: one read a minute per set of them
+        names: (addresses) => cached(`live:names:${addresses.join()}`, 60_000, () => publicNameInfo(addresses)),
         now: () => Date.now(),
         log: (m, ...r) => console.error(m, ...r),
       }),

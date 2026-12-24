@@ -14,9 +14,9 @@ export const dynamic = "force-dynamic";
  * ?board=week: this UTC week's net game profit; the top 5 that qualify get
  *   POINTS_CONFIG.gameWeek.prizes once an admin has approved the week's list (also returns last
  *   week's winners, or `checking` while they wait for that).
- * `name` is a wallet's @handle only when it chose to show it (typed handles
- * show right away; `nameVerified` marks bot-verified or admin-confirmed ones;
- * an admin can remove a handle). A hidden wallet's handle never appears here. Forfeited wallets are left off every board.
+ * `name` is the wallet's linked username, Telegram's or a verified X one (`nameVia` says which),
+ * unless its player shows the wallet address instead. `nameVerified` marks a proven one, and an
+ * admin can remove a handle. A name its player hides never appears here. Forfeited wallets are left off every board.
  * When the database refuses requests (its monthly limit), the last daily copy answers, with `copyAt`.
  */
 export const GET = handle(async (req: Request) => {
