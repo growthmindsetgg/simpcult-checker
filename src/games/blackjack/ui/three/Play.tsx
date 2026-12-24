@@ -3,16 +3,21 @@
  * What moves on the table: the cards (a pool, dealt from the shoe with an arc,
  * a turn in the air and a short slide as they land), the chips (tossed in from
  * your edge, paid from the tray, swept away), their contact shadows, and the
- * felt's glow under a winning hand. Every frame is a pure function of the
- * timed scene (scene.ts) and the clock, so the 3D table can join mid-hand.
+ * felt's glow under a winning hand. What the hand does is a pure function of
+ * the timed scene (scene.ts) and the clock, so the 3D table can join mid-hand.
+ * On top of that, a little life of its own (preview.ts): between hands the
+ * chips of your bet stand in the circle and the stack grows or shrinks with
+ * it; a card under the pointer, or tapped, lifts toward you; a tap on bare
+ * felt answers with a ring.
  */
 import { useEffect, useState } from "react";
 import * as THREE from "three";
-import { useFrame } from "@react-three/fiber";
-import { CHIP, DISCARD_POS, SHOE_MOUTH, SPOT_Z, TRAY, handX, slotFor, stackSpot } from "./layout";
+import { useFrame, useThree } from "@react-three/fiber";
+import { CARD, CHIP, DISCARD_POS, FELT, SHOE_MOUTH, SPOT_Z, TRAY, handX, slotFor, stackSpot } from "./layout";
 import { setCardCell, DENOMS, type Denom, type Kit } from "./kit";
 import { BACK_CELL, cellOf } from "./textures";
 import { FX_EVENT, T, chipsFor, clamp01, easeInOutCubic, easeOutBack, easeOutCubic, getScene, type SceneCard, type TableFx } from "../scene";
+import { getBetPreview, touchTable } from "../preview";
 
 const POOL = 44;
 const CHIP_CAP = 48;
@@ -30,7 +35,16 @@ type Slot = {
   phi: number;
   landed: boolean;
   sweepFrom: THREE.Vector3 | null;
+  /** 0..1: raised toward you (the pointer is on it, or it was just tapped) */
+  lift: number;
+  tappedAt: number;
 };
+
+/** a chip of the standing bet: when it dropped in, or when it was taken off again */
+type BetChip = { d: Denom; at: number; gone: number | null };
+const BET = { drop: 320, stagger: 38, off: 240 } as const;
+const TAP_LIFT = 900;
+const RIPPLE = 700;
 
 const qYaw = new THREE.Quaternion();
 const qLay = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
@@ -49,6 +63,15 @@ class TablePlay {
   stackBlobs: THREE.Mesh[] = [];
   glows: THREE.Mesh[] = [];
   fx: { glow: { kind: TableFx["kind"]; at: number }[]; wobble: { hand: number; at: number }[] } = { glow: [], wobble: [] };
+  /** the bet between hands, chip by chip, and how many of its chips stood there when the hand took over */
+  bet: BetChip[] = [];
+  private betFor: number | null = null;
+  /** the scene's bet stack that took the standing chips over: it is already down, it only gets pushed in */
+  private taken = "";
+  private ripple: THREE.Mesh;
+  private rippleAt = -Infinity;
+  /** where a mouse rests on the felt (metres); null off the table and on touch */
+  pointer: { x: number; z: number } | null = null;
   chipScratch = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), p: new THREE.Vector3(), s: new THREE.Vector3(1, 1, 1), e: new THREE.Euler() };
   reducedMotion = false;
   private blobGeo: THREE.PlaneGeometry;
@@ -72,7 +95,7 @@ class TablePlay {
       const blob = new THREE.Mesh(this.blobGeo, kit.mat.blob);
       blob.position.set(0, -5, 0);
       blob.renderOrder = 1;
-      this.pool.push({ group, front, blob, key: null, cell: BACK_CELL, pos: new THREE.Vector3(), yaw: 0, phi: Math.PI, landed: false, sweepFrom: null });
+      this.pool.push({ group, front, blob, key: null, cell: BACK_CELL, pos: new THREE.Vector3(), yaw: 0, phi: Math.PI, landed: false, sweepFrom: null, lift: 0, tappedAt: -Infinity });
     }
     // chips: one instanced mesh per denomination, one parked chip each so its program compiles up front
     for (const d of DENOMS) {
@@ -98,10 +121,51 @@ class TablePlay {
       m.renderOrder = 2;
       this.glows.push(m);
     }
+    // the ring a tap leaves on the felt
+    this.ripple = new THREE.Mesh(this.ringGeo, kit.mat.glow.clone());
+    this.ripple.position.set(0, -5, 0);
+    this.ripple.renderOrder = 2;
   }
 
   get objects(): THREE.Object3D[] {
-    return [...this.pool.map((s) => s.group), ...this.pool.map((s) => s.blob), ...DENOMS.map((d) => this.chipMeshes[d]), ...this.stackBlobs, ...this.glows];
+    return [...this.pool.map((s) => s.group), ...this.pool.map((s) => s.blob), ...DENOMS.map((d) => this.chipMeshes[d]), ...this.stackBlobs, ...this.glows, this.ripple];
+  }
+
+  /** the topmost card lying at (x, z) on the felt, or null */
+  cardAt(x: number, z: number): Slot | null {
+    let best: Slot | null = null;
+    for (const s of this.pool) {
+      if (!s.landed || !s.key || s.key.startsWith("x") || !s.group.visible) continue;
+      const dx = x - s.pos.x;
+      const dz = z - s.pos.z;
+      const c = Math.cos(s.yaw);
+      const n = Math.sin(s.yaw);
+      if (Math.abs(dx * c - dz * n) > CARD.w / 2 || Math.abs(dx * n + dz * c) > CARD.h / 2) continue;
+      if (!best || s.pos.y > best.pos.y) best = s;
+    }
+    return best;
+  }
+
+  /** a tap or click on the table: a card lifts, bare felt rings (the dealer looks at either) */
+  tap(x: number, z: number) {
+    const s = this.cardAt(x, z);
+    const now = performance.now();
+    if (s) s.tappedAt = now;
+    else if (!this.reducedMotion) {
+      this.rippleAt = now;
+      this.ripple.position.set(x, 0.0017, z);
+    }
+    touchTable(x, z, !s);
+  }
+
+  /** keeps the standing chips in step with the bet: the shared bottom of the stack stays put */
+  private syncBet(now: number, chips: number[]) {
+    const standing = this.bet.filter((c) => c.gone === null);
+    let same = 0;
+    while (same < chips.length && same < standing.length && standing[same].d === chips[same]) same++;
+    standing.slice(same).forEach((c) => (c.gone = now));
+    chips.slice(same).forEach((d, i) => this.bet.push({ d: d as Denom, at: now + (this.betFor === null ? 0 : 60) + i * BET.stagger, gone: null }));
+    this.bet = this.bet.filter((c) => c.gone === null || now - c.gone < BET.off);
   }
 
   setReducedMotion(v: boolean) {
@@ -117,12 +181,14 @@ class TablePlay {
 
   dispose() {
     this.glows.forEach((g) => (g.material as THREE.Material).dispose());
+    (this.ripple.material as THREE.Material).dispose();
     this.ringGeo.dispose();
     this.blobGeo.dispose();
     DENOMS.forEach((d) => this.chipMeshes[d].dispose());
   }
 
-  update() {
+  update(dtFrame: number) {
+    const ease = 1 - Math.exp(-dtFrame / 0.07);
     const scene = getScene();
     const now = performance.now();
     const quick = this.reducedMotion;
@@ -154,6 +220,7 @@ class TablePlay {
     }
 
     // ── draw each card ──
+    const over = this.pointer ? this.cardAt(this.pointer.x, this.pointer.z) : null;
     let blobN = 0;
     for (const s of this.pool) {
       const entry = s.key ? live.get(s.key) : undefined;
@@ -235,6 +302,14 @@ class TablePlay {
       s.pos.set(x, y, z);
       s.yaw = yaw;
       s.phi = phi;
+      // raised toward you: only the drawing moves, the card's own place (s.pos) stays
+      const raised = s.landed && discardAt === null && (s === over || now - s.tappedAt < TAP_LIFT);
+      s.lift = quick ? 0 : s.lift + ((raised ? 1 : 0) - s.lift) * ease;
+      if (s.lift > 0.002) {
+        y += 0.034 * s.lift;
+        z += 0.012 * s.lift;
+        tilt += 0.34 * s.lift;
+      }
       qYaw.setFromAxisAngle(Y, yaw);
       qFlip.setFromAxisAngle(Yl, phi);
       qTilt.setFromAxisAngle(Xl, tilt);
@@ -255,6 +330,45 @@ class TablePlay {
     for (const d of DENOMS) counts[d] = 0;
     const { m, q, p, s: sc, e } = this.chipScratch;
     let blob = 0;
+
+    // the bet standing ready between hands; when the hand starts, its own bet stack takes these over
+    const onTable = scene.stacks.find((st) => st.leaveAt === null || now < st.leaveAt + T.sweep);
+    if (onTable) {
+      if (this.betFor !== null) this.taken = scene.stacks.find((st) => st.kind === "bet" && st.at > now - 1500)?.key ?? "";
+      this.bet.length = 0;
+      this.betFor = null;
+    } else {
+      const want = getBetPreview();
+      if (want !== this.betFor) {
+        this.syncBet(now, want === null ? [] : chipsFor(want));
+        this.betFor = want;
+      }
+      let i = 0;
+      for (const c of this.bet) {
+        if (counts[c.d] >= CHIP_CAP) continue;
+        const t = c.gone !== null ? 1 : quick ? 1 : (now - c.at) / BET.drop;
+        if (t < 0) continue;
+        const off = c.gone === null ? 0 : quick ? 1 : clamp01((now - c.gone) / BET.off);
+        const h = easeOutCubic(clamp01(t));
+        const rest = CHIP.h / 2 + i * CHIP.h;
+        // in: dropped from just above; off: slid back toward you, sinking out at the rail
+        p.set(Math.sin(i * 12.9898) * 0.0008, THREE.MathUtils.lerp(rest + 0.13, rest, h) + (t < 1.25 && t >= 1 ? Math.sin((Math.PI * (t - 1)) / 0.25) * 0.004 : 0), SPOT_Z + Math.cos(i * 78.233) * 0.0008);
+        if (off > 0) p.set(p.x, rest + 0.05 * Math.sin(Math.PI * off), SPOT_Z + 0.34 * easeInOutCubic(off));
+        e.set((1 - h) * 1.1, i * 1.7, (1 - h) * 0.5);
+        const k = off > 0.7 ? Math.max(0.001, 1 - (off - 0.7) / 0.3) : 1;
+        sc.setScalar(k);
+        m.compose(p, q.setFromEuler(e), sc);
+        this.chipMeshes[c.d].setMatrixAt(counts[c.d]++, m);
+        if (c.gone === null) i++;
+      }
+      sc.setScalar(1);
+      if (i > 0 && !this.shadows) {
+        const b = this.stackBlobs[blob++];
+        b.visible = true;
+        b.position.set(0.004, 0.0005, SPOT_Z + 0.004);
+        b.scale.set(0.1, 1, 0.1);
+      }
+    }
     for (const st of scene.stacks) {
       const chips = chipsFor(st.amount);
       const [sx, sz] = stackSpot(st.hand, scene.hands, st.kind);
@@ -268,7 +382,11 @@ class TablePlay {
       chips.forEach((dn, i) => {
         const d = dn as Denom;
         if (counts[d] >= CHIP_CAP) return;
-        const t = quick ? (now >= st.at ? 1.3 : -1) : (now - st.at - i * T.chipStagger) / T.chipFlight;
+        const standing = st.key === this.taken;
+        let t = quick ? (now >= st.at ? 1.3 : -1) : (now - st.at - i * T.chipStagger) / T.chipFlight;
+        // already down (the bet you built): it stays where it stands, and gives one hop as it's taken
+        const hop = standing && !quick ? Math.sin(Math.PI * clamp01((now - st.at) / T.chipFlight)) * 0.018 : 0;
+        if (standing) t = 1.3;
         if (t < 0) return;
         // a little hand-stacked wobble, the same every frame
         const jx = Math.sin(i * 12.9898 + st.amount) * 0.0007;
@@ -293,6 +411,7 @@ class TablePlay {
           // the clack: a tiny bounce as it settles
           cy += Math.sin((Math.PI * (t - 1)) / 0.3) * 0.0035;
         }
+        cy += hop;
         if (leaving > 0) {
           const k = easeInOutCubic(leaving);
           cx = THREE.MathUtils.lerp(cx, toX + jx, k);
@@ -324,6 +443,19 @@ class TablePlay {
       }
       mesh.count = counts[d];
       mesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // ── a tap's ring ──
+    {
+      const mat = this.ripple.material as THREE.MeshBasicMaterial;
+      const t = (now - this.rippleAt) / RIPPLE;
+      this.ripple.visible = t >= 0 && t < 1;
+      if (this.ripple.visible) {
+        const s = 0.25 + 0.75 * easeOutCubic(t);
+        this.ripple.scale.set(s, 1, s);
+        mat.opacity = 1 - t * t;
+        mat.color.set("#d9d0ff").multiplyScalar(1.5);
+      }
     }
 
     // ── felt glow ──
@@ -360,7 +492,44 @@ export function Play({ kit, shadows, reducedMotion }: { kit: Kit; shadows: boole
       play.dispose();
     };
   }, [play]);
-  useFrame(() => play.update());
+  // the table answers the pointer: hover (mouse) and tap, read off the felt's plane
+  const get = useThree((s) => s.get);
+  useEffect(() => {
+    const el = get().gl.domElement;
+    const ray = new THREE.Raycaster();
+    const felt = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const ndc = new THREE.Vector2();
+    const hit = new THREE.Vector3();
+    const at = (e: PointerEvent | MouseEvent) => {
+      const r = el.getBoundingClientRect();
+      ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2);
+      ray.setFromCamera(ndc, get().camera);
+      const p = ray.ray.intersectPlane(felt, hit);
+      if (!p || p.z < FELT.z0) return null;
+      const u = p.x / FELT.a;
+      const v = (p.z - FELT.z0) / FELT.b;
+      return u * u + v * v <= 1 ? { x: p.x, z: p.z } : null;
+    };
+    const move = (e: PointerEvent) => {
+      if (e.pointerType !== "touch") play.pointer = at(e);
+    };
+    const leave = () => {
+      play.pointer = null;
+    };
+    const click = (e: MouseEvent) => {
+      const p = at(e);
+      if (p) play.tap(p.x, p.z);
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerleave", leave);
+    el.addEventListener("click", click);
+    return () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerleave", leave);
+      el.removeEventListener("click", click);
+    };
+  }, [get, play]);
+  useFrame((_, dt) => play.update(Math.min(dt, 0.1)));
   return (
     <group>
       {play.objects.map((o) => (

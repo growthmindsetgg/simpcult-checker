@@ -14,23 +14,44 @@
  * The script contract (timeline.ts): `raceFrame(script, ms)` → per-lane progress 0..1 over the
  * whole race and the finishing order. Laps and positions are derived here from progress, so the
  * scene works whatever the script's split count or run length.
+ *
+ * The field is the script's (`fieldOf`): 2–MAX_FIELD runners. Every per-lane buffer in the scene
+ * is MAX_FIELD long and only its first `n` entries are live.
  */
 import type { RaceScript } from "../../../engine";
 import { raceFrame, showDuration } from "../../timeline";
 
+/** the biggest field a race can have (DERBY_V4.maxField); a race's own field is `fieldOf(script)` */
+export const MAX_FIELD = 10;
+/** the v3 field (six runners): the scene's stand-in cast before a lineup arrives */
 export const LANES = 6;
 export const LAPS = 3;
+/** runners in a race */
+export const fieldOf = (s: Pick<RaceScript, "splits">) => s.splits.length;
 
 /* ── the oval ─────────────────────────────────────────────────────────────────────────── */
 
+/*
+ * TRACK SIZE (tunable). The v4 Derby runs 1.5 × as long as v3 (DERBY_V4.runMs 49.5 s vs 33 s) at
+ * the same pace, so the lap is 1.5 × the v3 oval's (14 m straights, 5 m bends: V3_LAP ≈ 59.4 m):
+ * LAP ≈ 89.1 m. The bends grew more than the straights (8 m vs 5 m), so a runner wide on a bend
+ * isn't whipped round much faster than one on the rail (distance is measured on the rail), and the
+ * track is wide enough for ten abreast (lateral.ts needs (n - 1) × SEP_W between its lines). To
+ * resize: keep 2·STRAIGHT + 2π·BEND_R ≈ TRACK_SCALE × V3_LAP; everything else (rails, gate, stand,
+ * infield, cameras, crowd) is laid out from these.
+ */
+/** the v3 oval's lap (m), for reference */
+export const V3_LAP = 2 * 14 + 2 * Math.PI * 5;
+/** how much longer a lap is than the v3 oval's (the run is DERBY_V4.runMs / RACE.runMs = 1.5 × longer) */
+export const TRACK_SCALE = 1.5;
 /** inside rail radius on the bends (m) */
-export const BEND_R = 5;
+export const BEND_R = 8;
 /** length of each straight (m) */
-export const STRAIGHT = 14;
-/** rail to outside rail */
-export const TRACK_W = 4.6;
+export const STRAIGHT = 19.4;
+/** rail to outside rail: a ten-stall gate and ten abreast fit */
+export const TRACK_W = 7.6;
 /** the finish post's x on the home straight (the home straight runs +x at z = +BEND_R) */
-export const FINISH_X = 3.5;
+export const FINISH_X = 5.4;
 /** one lap along the inside rail */
 export const LAP = 2 * STRAIGHT + 2 * Math.PI * BEND_R;
 
@@ -133,21 +154,18 @@ export const LENGTH_M = 0.66;
 export const S_START = -0.62;
 export const S_END = LAPS * LAP - 0.42;
 
-/** the stall each lane starts from, out from the rail */
-export const gateD = (lane: number) => 0.62 + lane * 0.7;
-
 /**
- * How far out from the rail a lane runs at distance `s`: from its stall, the field tucks in
- * toward the rail (the lateral order never changes, so nobody runs through anybody), weaving a
- * touch, then fans out across the track for the final run-in.
+ * The starting gate: one stall per runner (lane 0 on the rail), each a body width across
+ * (lateral.ts SEP_W), so even a full gate is already clear of each other.
  */
-export function laneD(lane: number, s: number): number {
-  const tuck = smooth(1.5, 16, s);
-  const pack = 0.5 + lane * 0.64 + 0.07 * Math.sin(s * 0.19 + lane * 1.7) * tuck;
-  const fan = smooth(S_END - HOME_RUN, S_END - HOME_RUN * 0.45, s);
-  const spread = 0.56 + lane * 0.72;
-  return lerp(lerp(gateD(lane), pack, tuck), spread, fan);
-}
+export const STALL_W = 0.72;
+const GATE_D0 = 0.56;
+/** the stall each lane starts from, out from the rail */
+export const gateD = (lane: number) => GATE_D0 + lane * STALL_W;
+/** the k-th stall wall out from the rail (k = 0 … n for an n-stall gate) */
+export const stallEdge = (k: number) => GATE_D0 - STALL_W / 2 + k * STALL_W;
+
+/* how far out from the rail each racer runs (the pack, passing, the fan-out) is lateral.ts */
 
 /** lap 1..LAPS from distance covered */
 export const lapOf = (s: number) => Math.max(1, Math.min(LAPS, Math.floor(s / LAP) + 1));
@@ -207,7 +225,8 @@ export function distancesAt(s: RaceScript, ms: number, out: number[]) {
     const after = (ms - plan.cross[i]) / 1000;
     if (after > 0) {
       const v = plan.vEnd[i];
-      const tau = Math.min(0.9, 6 / v);
+      // eased up over a few strides (not slammed to a stop), so those still finishing come round them
+      const tau = Math.min(1.4, 8 / v);
       d = S_END + v * tau * (1 - Math.exp(-after / tau));
     }
     out[i] = d;
@@ -226,29 +245,34 @@ export function speedsAt(s: RaceScript, ms: number, out: number[]) {
 
 /**
  * The running order (lane indices, first to last): lanes past the line in finishing order, then
- * by distance, then by lane (so the board doesn't shuffle while they stand in the gate).
+ * by distance, then by lane (so the board doesn't shuffle while they stand in the gate). `n` is the
+ * field (default: every entry of `dist`; pass it when `dist` is a reused, longer buffer).
  */
-export function orderOf(dist: readonly number[], finished: readonly number[], out: number[]): number[] {
+export function orderOf(dist: readonly number[], finished: readonly number[], out: number[], n = dist.length): number[] {
   out.length = 0;
   for (const l of finished) out.push(l);
   const rest: number[] = [];
-  for (let i = 0; i < dist.length; i++) if (!finished.includes(i)) rest.push(i);
+  for (let i = 0; i < n; i++) if (!finished.includes(i)) rest.push(i);
   rest.sort((a, b) => dist[b] - dist[a] || a - b);
   for (const l of rest) out.push(l);
   return out;
 }
 
-/** where the cameras watch: the leader and the top three, averaged over the last ~half second */
+/** where the cameras watch: the leader and the top three (or the whole of a smaller field), averaged over the last ~half second */
 export function focusS(s: RaceScript, ms: number): number {
   let acc = 0;
   const K = 6;
+  const n = fieldOf(s);
+  const top = Math.min(3, n);
   const ord: number[] = [];
   for (let k = 0; k < K; k++) {
     const f = distancesAt(s, ms - k * 80, tmpA);
-    orderOf(tmpA, f.finished, ord);
-    const lead = Math.max(...tmpA.slice(0, s.splits.length));
-    const top3 = (tmpA[ord[0]] + tmpA[ord[1]] + tmpA[ord[2]]) / 3;
-    acc += lead * 0.55 + top3 * 0.45;
+    orderOf(tmpA, f.finished, ord, n);
+    let lead = -Infinity;
+    for (let i = 0; i < n; i++) lead = Math.max(lead, tmpA[i]);
+    let sum = 0;
+    for (let q = 0; q < top; q++) sum += tmpA[ord[q]];
+    acc += lead * 0.55 + (sum / top) * 0.45;
   }
   return acc / K;
 }
@@ -273,6 +297,18 @@ export const easeOutBack = (t: number, s = 1.70158) => {
   return 1 + (s + 1) * u * u * u + s * u * u;
 };
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/** a billboard nearer the camera than this (m along the view, or behind it) is hidden */
+export const BILLBOARD_NEAR = 0.9;
+/**
+ * A camera-facing billboard's world size, capped so it never covers more than `share` of the view's
+ * height: `depth` is its distance along the camera's heading, `tanHalf` tan(fov / 2). 0 when it's
+ * nearer than BILLBOARD_NEAR or behind the camera (a runner brushing past the lens).
+ */
+export function capOnScreen(size: number, depth: number, tanHalf: number, share: number, near = BILLBOARD_NEAR): number {
+  if (!(depth >= near) || size <= 0) return 0;
+  return Math.min(size, share * 2 * depth * tanHalf);
+}
 
 /** a small seeded PRNG (mulberry32): deterministic looks without Math.random */
 export function rng(seed: number) {

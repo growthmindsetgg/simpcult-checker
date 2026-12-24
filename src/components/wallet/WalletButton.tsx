@@ -35,7 +35,7 @@ export function WalletButton({
   // a connected wallet while the session is still loading: just the address, no "sign in" yet
   // (it would flash for as long as /api/auth/session takes after every reload)
   const checking = shown && !session && sessionPending;
-  const label = !shown ? signedOutLabel : session ? short(session.address) : checking ? short(address) : `${short(address)} · sign in`;
+  const label = !shown ? signedOutLabel : session ? short(session.address) : checking ? short(address) : `${short(address)} · Sign in`;
   const dot = session ? (isHolder ? "bg-ok" : "bg-warn") : checking ? "bg-mute motion-safe:animate-pulse" : "bg-gold";
 
   return (

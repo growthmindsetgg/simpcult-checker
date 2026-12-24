@@ -1,5 +1,6 @@
 "use client";
 
+import { sentence } from "@/lib/sentence";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { createPortal } from "react-dom";
@@ -9,13 +10,20 @@ import { sayTotal } from "../view";
 import { useReducedMotion, useTier } from "@/casino/quality";
 import { ThreeDToggle } from "@/casino/ThreeDToggle";
 import { useDialog } from "@/components/motion";
+import { RulesGate } from "@/components/RulesGate";
 import { DomTable } from "./DomTable";
 import { Fairness, Rules } from "./Drawers";
 import { getStage, setStage, subscribeStage } from "./scene";
 import { TableLazy } from "./TableLazy";
+import { Totals } from "./Totals";
+import { setBetPreview } from "./preview";
 import { fmt, useBlackjack, type BlackjackApi } from "./useBlackjack";
 import styles from "./blackjack.module.css";
 import { RoundResult } from "../../shared/RoundResult";
+import { BigWin } from "../../shared/BigWin";
+import { liveBus } from "./sound";
+import { GuestBadge, GuestOffer, GuestUsed, guestBetNote } from "../../shared/GuestTrial";
+import { NoPointsNote, cantCoverMin } from "../../shared/NoPoints";
 
 type Drawer = "rules" | "fairness" | null;
 
@@ -73,6 +81,13 @@ export function BlackjackGame() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // between hands the bet's chips stand ready on the felt (3D table), growing and shrinking with it
+  const nextBet = game.status === "ready" && !game.live ? game.bet : null;
+  useEffect(() => {
+    setBetPreview(nextBet);
+    return () => setBetPreview(null);
+  }, [nextBet]);
+
   // a blackjack: one short zoom punch on the whole view (game-feel, large tier; skipped for reduced motion)
   const stageEl = useRef<HTMLDivElement>(null);
   const bannerKey = game.banner?.key;
@@ -87,6 +102,7 @@ export function BlackjackGame() {
 
   return (
     <div className={styles.room} data-mode={wants3D ? "stage" : "dom"} data-testid="bj-room">
+      <BigWin sound={liveBus} />
       <div className={styles.stage} ref={stageEl}>
         <DomTable covered={wants3D && stage.ready} />
         {tier && (
@@ -102,7 +118,7 @@ export function BlackjackGame() {
 
       <Hud game={game} onOpen={setDrawer} />
 
-      <Sheet open={drawer === "rules"} title="House rules" onClose={() => setDrawer(null)}>
+      <Sheet open={drawer === "rules"} title="House rules and payouts" onClose={() => setDrawer(null)}>
         <Rules bet={game.bet} />
       </Sheet>
       <Sheet open={drawer === "fairness"} title="Check every hand" onClose={() => setDrawer(null)}>
@@ -136,9 +152,19 @@ const MOVES: { action: Action; label: string; key: string; cls: string }[] = [
 ];
 
 function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void }) {
-  const { status, busy, bet, live, hand } = game;
-  const signedOut = status === "signedOut";
+  const { status, busy, bet, live, hand, guest } = game;
+  // the guest try (games/shared/guest.ts), for a signed-out visitor or one playing as a guest here:
+  // used (once this page's own hand has had its moment on screen), or under way in another game
+  const guestSide = status === "signedOut" || guest.mode;
+  const guestCard =
+    guestSide && guest.session && (guest.phase === "locked" || (guest.phase === "settled" && !guest.showing)) ? (
+      <GuestUsed game="blackjack" session={guest.session} tone="paper" />
+    ) : null;
+  // no seat: signed out (the offer), or a guest whose tries are used (its card)
+  const signedOut = status === "signedOut" || !!guestCard;
   const ready = status === "ready";
+  // signed in with less than the smallest bet, between hands: the reason and the way to the portal, no dead Deal key
+  const broke = ready && !signedOut && !guest.mode && !live && !busy && cantCoverMin(game.serverBalance, BET_STEPS[0]);
   const t = hand?.table;
   const enabled: Record<Action, boolean> = {
     hit: game.legal.hit,
@@ -147,7 +173,7 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
     split: game.canSplit,
   };
   const net = game.lastNet;
-  const thisHand = live && t ? `${fmt(t.staked)} in` : net === null ? "0" : net > 0 ? `+${fmt(net)}` : net === 0 ? "push" : `−${fmt(-net)}`;
+  const thisHand = live && t ? `${fmt(t.staked)} in` : net === null ? "0" : net > 0 ? `+${fmt(net)}` : net === 0 ? "Push" : `−${fmt(-net)}`;
   const tone = live ? "up" : net === null || net === 0 ? "flat" : net > 0 ? "up" : "down";
 
   return (
@@ -155,22 +181,10 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
       <div className={styles.voiceSlot}>
         {!signedOut && status !== "error" && (
           <p className={styles.voice} role="status" aria-live="polite" data-quiet={!!game.banner || undefined} data-testid="bj-voice">
-            {game.say}
+            {sentence(game.say)}
           </p>
         )}
-        {t && (
-          <div className={styles.totals} aria-hidden data-quiet={!!game.banner || undefined}>
-            <span>
-              dealer <b>{t.phase === "done" ? sayTotal(t.dealer.total, t.dealer.soft, t.dealer.cards.length) : t.dealer.total}</b>
-            </span>
-            {t.hands.map((h, i) => (
-              <span key={i}>
-                {t.hands.length > 1 ? `hand ${i + 1}` : "you"} <b>{sayTotal(h.total, h.soft, h.cards.length)}</b>
-                {h.outcome && t.phase === "done" ? ` · ${h.outcome}` : ""}
-              </span>
-            ))}
-          </div>
-        )}
+        {!signedOut && status !== "error" && <Totals table={t ?? null} quiet={!!game.banner} />}
         {t && <p className="sr-only">{describeTable(t)}</p>}
         {game.banner && (
           <div className={styles.banner} key={`banner-${game.banner.key}`} data-testid="bj-banner">
@@ -181,40 +195,26 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
       </div>
 
       <div className={styles.hudRow}>
-        {signedOut ? (
-          <Slip
-            stamp="Members only"
-            title="Pull up a chair, simp."
-            stack
-            action={
-              <>
-                <Link href="/join" className="btn btn-primary">
-                  Sign in
-                </Link>
-                <Link href="/#earn" className="btn btn-ghost btn-on-paper">
-                  How to earn points
-                </Link>
-              </>
-            }
-          >
-            Sign in to play. Hands use SIMP Points you earn by checking in and posting.
-          </Slip>
+        {guestCard ? (
+          guestCard
+        ) : signedOut ? (
+          <GuestOffer game="blackjack" tone="paper" title="Take a seat" />
         ) : status === "error" ? (
           <Slip
             stamp="Back soon"
-            title="The dealer is shuffling up."
+            title="21 isn’t available right now"
             action={
               <button type="button" className="btn btn-ghost btn-on-paper btn-sm" onClick={game.retry}>
                 Try again
               </button>
             }
           >
-            The table is set, the ledger isn’t answering yet. Give it a minute.
+            We couldn’t load your points. Please try again in a minute.
           </Slip>
         ) : (
           <div className={styles.plaque}>
             <div className={styles.plaqueCell}>
-              <span className={`t-caps ${styles.engraved}`}>Your points</span>
+              <span className={`t-caps ${styles.engraved}`}>{guest.mode ? "Pretend points" : "Your points"}</span>
               <span className={styles.balance} data-testid="bj-balance">
                 {ready ? fmt(game.balance) : "—"}
               </span>
@@ -229,8 +229,8 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
         )}
 
         <div className={styles.console}>
-          {signedOut || status === "error" ? null : live ? (
-            <div className={styles.moves} role="group" aria-label="your move">
+          {signedOut || status === "error" || broke ? null : live ? (
+            <div className={styles.moves} role="group" aria-label="Your move">
               {MOVES.map((m) => (
                 <button
                   key={m.action}
@@ -248,13 +248,13 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
             </div>
           ) : (
             <>
-              <div className={styles.bet} role="group" aria-label="points per hand">
+              <div className={styles.bet} role="group" aria-label="Points per hand">
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm btn-icon"
                   onClick={() => game.changeBet(-1)}
                   disabled={busy || bet === BET_STEPS[0]}
-                  aria-label="fewer points per hand"
+                  aria-label="Fewer points per hand"
                 >
                   <BetGlyph />
                 </button>
@@ -267,7 +267,7 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
                   className="btn btn-ghost btn-sm btn-icon"
                   onClick={() => game.changeBet(1)}
                   disabled={busy || bet === BET_STEPS[BET_STEPS.length - 1]}
-                  aria-label="more points per hand"
+                  aria-label="More points per hand"
                 >
                   <BetGlyph plus />
                 </button>
@@ -289,8 +289,11 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
         </div>
 
         <div className={styles.side}>
+          {/* v0.6: the rules popup, open on its own the first time (components/RulesGate.tsx); the
+              table card (house rules and what each bet pays at this stake) keeps its drawer */}
+          <RulesGate game="blackjack" />
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpen("rules")}>
-            Rules
+            Payouts
           </button>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpen("fairness")}>
             Fairness
@@ -301,27 +304,39 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
             className="btn btn-ghost btn-sm btn-icon"
             onClick={game.toggleMute}
             aria-pressed={game.muted}
-            aria-label={game.muted ? "turn sound on" : "mute sound"}
+            aria-label={game.muted ? "Turn sound on" : "Mute sound"}
           >
             <SpeakerIcon muted={game.muted} />
           </button>
         </div>
       </div>
 
-      <RoundResult
-        unit="hand"
-        net={!live && !busy ? net : null}
-        balance={ready ? game.serverBalance : null}
-        roundKey={game.lastHand?.handId}
-        againLabel={`Deal again · ${fmt(bet)}`}
-        onAgain={() => void game.deal()}
-        againDisabled={!game.canDeal}
-        idle={signedOut || status === "error" ? "" : undefined}
-      />
+      {/* a guest's hand shows its result on the table and the plates (pretend, never "again"), and an
+          empty seat has none: no tray for either, only for a signed-in player */}
+      {signedOut || status === "error" || guest.mode ? null : (
+        <RoundResult
+          unit="hand"
+          net={!live && !busy ? net : null}
+          balance={ready ? game.serverBalance : null}
+          roundKey={game.lastHand?.handId}
+          againLabel={`Deal again · ${fmt(bet)}`}
+          onAgain={() => void game.deal()}
+          againDisabled={!game.canDeal}
+          againLink={broke ? { href: "/portal", label: "Earn points on the portal" } : null}
+        />
+      )}
 
       <p className={styles.hint}>
         {status === "loading" ? (
           "Setting the table…"
+        ) : guest.mode && guest.session && !signedOut ? (
+          // a guest at the table: the badge, and what pretend points mean, where they bet
+          <span data-guest-note>
+            <GuestBadge session={guest.session} />{" "}
+            {!live && !game.canAfford ? `That's more than your ${fmt(game.serverBalance)} pretend points: lower the bet.` : guestBetNote(guest.session)}
+          </span>
+        ) : broke ? (
+          <NoPointsNote balance={game.serverBalance} minStake={BET_STEPS[0]} />
         ) : ready && !live && !game.canAfford ? (
           <>
             Not enough points for this bet. Lower it, or earn more in the{" "}
@@ -331,7 +346,7 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
             .
           </>
         ) : ready && live ? (
-          <span data-howto>Hit H, stand S, double D, split P.</span>
+          <span data-howto>Keys: H to hit, S to stand, D to double, P to split.</span>
         ) : ready ? (
           <span data-howto>Deal with Space or Enter. Arrow keys change the bet.</span>
         ) : signedOut || status === "error" ? null : (
@@ -384,7 +399,7 @@ function Sheet({ open, title, onClose, children }: { open: boolean; title: strin
       <div ref={ref} className={styles.sheet} data-open={open} role="dialog" aria-modal="true" aria-label={title} inert={!open}>
         <div className={styles.sheetHead}>
           <h2 className={styles.sheetTitle}>{title}</h2>
-          <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={onClose} aria-label="close">
+          <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={onClose} aria-label="Close">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
               <path d="M6 6l12 12M18 6L6 18" />
             </svg>

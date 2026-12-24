@@ -8,7 +8,7 @@ import { clientIp, rateLimit } from "@/lib/server/ratelimit";
 export const dynamic = "force-dynamic";
 
 /**
- * tokenIds owned by an address — needed because SimpDAO votes per tokenId.
+ * tokenIds owned by an address — needed because a SimpDAO vote names an NFT the wallet holds.
  * The collection is small (~421), so we multicall ownerOf over the id range
  * and cache the owner map for 60s. Works without ERC721Enumerable.
  */

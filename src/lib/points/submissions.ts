@@ -20,12 +20,14 @@ import { verifiedHandle } from "./xhandle";
 import { communityBucket, notEligible, walletProfile } from "./eligibility";
 import { payActivity } from "./activity";
 import { withinLimit } from "./limit";
+import { simpDayTrigger, startSimpDay, undoSimpDay } from "./simpday";
 
 /**
  * Submissions.
  *   x_post      — holders, about Simp Cult → active pool
- *   simp_post   — card holders (→ community 9%) and active Monad users
- *                 (→ community 1%): any post that says "simp"
+ *   simp_post   — card holders (→ community 9%), active Monad users and
+ *                 partner wallets (a listed NFT / memecoin other than Simp
+ *                 Cult) (→ community 1%): any post that says "simp"
  *   alpha       — holders (→ active) and card holders (→ community 9%)
  *   season_post — the final-48h "upcoming season" post, every category.
  *                 Pays nothing itself; it unlocks the season-end 90% share.
@@ -42,7 +44,12 @@ import { withinLimit } from "./limit";
  * back. Alpha still lands in the admin queue.
  *
  * The bucket is fixed at submit time and stored on the submission. Payouts go
- * through `payActivity` (auto-paced, Telegram 3x, 5% wallet cap).
+ * through `payActivity` (auto-paced, Telegram 3x, simp day 2x, 5% wallet cap).
+ * An x_post / simp_post that passes every check above and was posted today
+ * (UTC) switches the wallet's simp day on just before it is paid
+ * (POINTS_CONFIG.simpDaily, simpday.ts), so it counts 2× itself; a refused
+ * payout switches it off again. Admin approvals (alpha, legacy slips) never
+ * switch it on.
  *
  * Daily caps are per wallet AND, for holder kinds, per NFT: each Simp Cult
  * tokenId carries `dailyCap(kind)` submission slots per UTC day, whichever
@@ -80,6 +87,12 @@ export type Submission = {
   // review
   /** points actually paid (after any Telegram multiplier) */
   reward?: number;
+  /** the simp-day factor this payout counted at (only when > 1) */
+  simpDay?: number;
+  /** this post switched the wallet's simp day on */
+  simpDayStarted?: boolean;
+  /** an admin approved it at 2× */
+  double?: boolean;
   auto?: boolean;
   reviewedBy?: string;
   reviewedAt?: number;
@@ -95,6 +108,8 @@ const LEGACY_BUCKET: Record<SubmissionKind, BucketId> = {
 };
 
 const SEASON_POST_TRIES = 3;
+/** what an admin's 2× approval counts */
+const DOUBLE = 2;
 
 export function dailyCap(kind: SubmissionKind): number {
   const r = POINTS_CONFIG.rewards;
@@ -196,7 +211,7 @@ async function capRoom(kind: SubmissionKind, a: string): Promise<boolean> {
 
 export async function capsLeft(addr: string): Promise<Record<SubmissionKind, number>> {
   const a = normAddr(addr);
-  const used = await Promise.all(SUBMISSION_KINDS.map((k) => store().num(K.cap(k, a, capWindow(k)))));
+  const used = await store().nums(SUBMISSION_KINDS.map((k) => K.cap(k, a, capWindow(k))));
   return Object.fromEntries(SUBMISSION_KINDS.map((k, i) => [k, Math.max(0, dailyCap(k) - used[i])])) as Record<
     SubmissionKind,
     number
@@ -219,7 +234,8 @@ export async function seasonPostStatus(addr: string, season = seasonAt()): Promi
   const now = Date.now();
   const approvedId = await store().get<string>(K.seasonPost(s, a));
   let state: SeasonPostStatus["state"] = approvedId ? "approved" : "none";
-  if (!approvedId) {
+  // no claim post can exist before the window opens, so there's nothing to look for until then
+  if (!approvedId && now >= w.start) {
     const mine = await mySubmissions(a, 30);
     if (mine.some((x) => x.kind === "season_post" && x.season === s && x.status === "pending")) state = "pending";
   }
@@ -236,7 +252,7 @@ export async function getSubmission(id: string): Promise<Submission | null> {
 }
 
 async function load(ids: string[]): Promise<Submission[]> {
-  const rows = await Promise.all(ids.map((id) => store().get<Submission>(K.sub(id))));
+  const rows = await store().mget<Submission>(ids.map((id) => K.sub(id)));
   return rows.filter((r): r is Submission => !!r);
 }
 
@@ -301,8 +317,8 @@ export async function submit(addr: string, input: SubmitInput): Promise<Submissi
       throw new HttpError(
         403,
         MONAD_CARD_ENABLED
-          ? "Simp posts are for Monad Card holders and active Monad users. Holders use X posts."
-          : "Simp posts are for active Monad users. Holders use X posts.",
+          ? "Simp posts are for community wallets: Monad Card holders, active Monad users and holders of a listed NFT or memecoin. Holders use X posts."
+          : "Simp posts are for community wallets: active Monad users and holders of a listed NFT or memecoin. Holders use X posts.",
         "not_community",
       );
     }
@@ -425,6 +441,8 @@ async function submitPost(
   }
   let giveBack: () => Promise<void> = async () => {};
   let paidOut = false;
+  /** the UTC day this post switched the simp day on (undone if its payout is refused) */
+  let simpDayOn: string | null = null;
   try {
     giveBack = await bumpCap(kind, a, tokens);
     const s: Submission = {
@@ -437,18 +455,31 @@ async function submitPost(
       check: { reachable: true, author: o.authorHandle, keyword: true },
     };
     let paid = 0;
+    let simpDay = 1;
     if (kind === "season_post") {
       await store().set(K.seasonPost(season, a), base.id);
       await store().saddEach(K.seasonPosters(season), [a]);
     } else {
+      // a verified "simp" post from today switches the simp day on, before it's paid: it counts 2× too
+      if (simpDayTrigger(kind, postedAt)) simpDayOn = await startSimpDay(a, { kind, sub: s.id });
       // idempotent on the submission id — a retry can never double-pay
       const r = await payActivity(s.bucket ?? LEGACY_BUCKET[kind], a, defaultReward(kind, season), kind, `sub:${s.id}`, {
         submission: s.id,
       });
       paid = r.entry.amount;
+      simpDay = r.simpDay;
     }
     paidOut = true;
-    const done: Submission = { ...s, status: "approved", reward: paid, auto: true, reviewedBy: "auto", reviewedAt: Date.now() };
+    const done: Submission = {
+      ...s,
+      status: "approved",
+      reward: paid,
+      auto: true,
+      reviewedBy: "auto",
+      reviewedAt: Date.now(),
+      ...(simpDay > 1 ? { simpDay } : {}),
+      ...(simpDayOn ? { simpDayStarted: true } : {}),
+    };
     await save(done);
     // the wallet's slips only: the admin's "reviewed" list is for human calls
     await store().zadd(K.subsUser(a), done.createdAt, done.id);
@@ -459,6 +490,7 @@ async function submitPost(
     if (!paidOut) {
       await store().del(K.tweet(parsed.id));
       await giveBack();
+      if (simpDayOn) await undoSimpDay(a, base.id, simpDayOn).catch(() => {});
       if (kind === "season_post" && (await store().get<string>(K.seasonPost(season, a))) === base.id) {
         await store().del(K.seasonPost(season, a));
       }
@@ -515,7 +547,7 @@ async function withLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
 
 export async function approve(
   id: string,
-  opts: { by: string; amount?: number; note?: string; auto?: boolean },
+  opts: { by: string; amount?: number; note?: string; auto?: boolean; /** pay it at 2× (never on top of a simp day's 2×) */ double?: boolean },
 ): Promise<Submission> {
   return withLock(id, async () => {
     const s = await getSubmission(id);
@@ -547,6 +579,7 @@ export async function approve(
       }
     }
     let paid = 0;
+    let simpDay = 1;
     if (isSeasonPost) {
       // counts for the season it was submitted in, whenever it's approved
       await store().set(K.seasonPost(s.season, s.address), s.id);
@@ -555,14 +588,17 @@ export async function approve(
       // idempotent on the submission id — a retry can never double-pay
       const r = await payActivity(s.bucket ?? LEGACY_BUCKET[s.kind], s.address, amount, s.kind, `sub:${s.id}`, {
         submission: s.id,
-      });
+      }, opts.double ? { x: DOUBLE, why: "admin" } : undefined);
       paid = r.entry.amount;
+      simpDay = r.simpDay;
     }
     const done: Submission = {
       ...s,
       status: "approved",
       reward: paid,
       auto: !!opts.auto,
+      ...(simpDay > 1 ? { simpDay } : {}),
+      ...(opts.double && !isSeasonPost ? { double: true } : {}),
       reviewedBy: opts.by,
       reviewedAt: Date.now(),
       ...(opts.note ? { reviewNote: opts.note.slice(0, 500) } : {}),

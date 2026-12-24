@@ -20,6 +20,11 @@
     opacity 200ms ease;
   pointer-events: none;
 }
+/* the live stage's theatre (its full-screen stand-in where the browser has none, e.g. Safari on
+   iPhone; LiveArena sets html[data-theatre]): the bar steps aside so the stage has the whole screen */
+:global(html[data-theatre="on"]) .nav {
+  display: none;
+}
 /* touch screens keep the glass at a smaller radius (a cheaper blur over a live canvas, the same
    frosted read on a small screen) */
 @media (pointer: coarse) {
@@ -144,9 +149,9 @@
   padding: 10px 12px;
   font-family: var(--display);
   font-optical-sizing: auto;
-  font-size: 17px;
-  font-weight: 500;
-  letter-spacing: -0.01em;
+  font-size: 15px;
+  font-weight: 550;
+  letter-spacing: -0.005em;
   line-height: 1.2;
   color: var(--text-2);
   transition: color 150ms ease;
@@ -185,9 +190,9 @@
   margin-inline-end: -4px;
   padding: 0 8px 0 14px;
   font-family: var(--display);
-  font-style: italic;
-  font-size: 18px;
+  font-size: 15px;
   color: var(--gold-hi);
+  font-weight: 600;
 }
 /* the two words stack; the visible one slides, the other waits below */
 .toggleLabel {
@@ -295,10 +300,9 @@
 }
 .menuKicker {
   font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
   color: var(--monad-text);
 }
 .menuList {
@@ -329,15 +333,14 @@
 .menuName {
   font-family: var(--display);
   font-optical-sizing: auto;
-  font-size: 40px;
-  font-weight: 500;
-  letter-spacing: -0.03em;
-  line-height: 1;
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.05;
   color: var(--text);
 }
 .menuItem[aria-current="page"] .menuName {
   color: var(--gold-hi);
-  font-style: italic;
 }
 .menuLeader {
   flex: 1;
@@ -346,11 +349,11 @@
   transform: translateY(-5px);
 }
 .menuNote {
-  max-width: 15ch;
+  max-width: 18ch;
   text-align: right;
   font-family: var(--font-sans);
-  font-size: 13px;
-  line-height: 1.35;
+  font-size: 14px;
+  line-height: 1.4;
   letter-spacing: 0;
   color: var(--text-3);
 }
@@ -363,7 +366,7 @@
   justify-content: space-between;
   gap: 16px;
   margin-top: 6px;
-  font-size: 13px;
+  font-size: 14px;
 }
 .menuSmall a {
   padding-block: 12px;
@@ -389,7 +392,7 @@
     var(--deep);
   border-top: 1px solid rgba(217, 168, 69, 0.3);
   color: var(--text-2);
-  font-size: 14px;
+  font-size: 15px;
 }
 .footInner {
   display: grid;
@@ -412,11 +415,10 @@
 .motto {
   font-family: var(--display);
   font-optical-sizing: auto;
-  font-style: italic;
-  font-weight: 500;
+  font-weight: 600;
   font-size: clamp(22px, 2vw, 27px);
-  line-height: 1.2;
-  letter-spacing: -0.015em;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
   color: var(--text);
   max-width: 24ch;
   text-wrap: balance;
@@ -432,8 +434,8 @@
 }
 .footCall p {
   max-width: 38ch;
-  font-size: 15px;
-  line-height: 1.55;
+  font-size: 16px;
+  line-height: 1.6;
   color: var(--text-2);
   text-wrap: pretty;
 }
@@ -469,14 +471,14 @@
 .footCols h2 {
   margin-bottom: 14px;
   font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
   color: var(--monad-text);
+  font-variation-settings: normal;
 }
 .footCols li + li {
-  margin-top: 9px;
+  margin-top: 10px;
 }
 .footCols a {
   color: var(--text-2);
@@ -528,8 +530,8 @@
   gap: 10px;
   padding-block: 22px 28px;
   border-top: 1px solid rgba(217, 168, 69, 0.16);
-  font-size: 12.5px;
-  line-height: 1.55;
+  font-size: 13px;
+  line-height: 1.6;
   color: var(--text-3);
 }
 @media (min-width: 900px) {
@@ -543,8 +545,8 @@
   max-width: 72ch;
 }
 .contract {
-  font-family: var(--font-mono), monospace;
-  font-size: 12px;
+  font-family: var(--code);
+  font-size: 13px;
 }
 
 /* ═══ toasts (layout only; the slip itself is globals .toast) ══════ */

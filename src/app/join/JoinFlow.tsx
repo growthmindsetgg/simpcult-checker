@@ -21,7 +21,7 @@ import {
   type SessionInfo,
 } from "@/lib/useSession";
 import { useMounted } from "@/lib/useMounted";
-import { CHAIN, CHAIN_ID, SITE, short } from "@/lib/config";
+import { CHAIN, CHAIN_ID, CHAIN_LABEL, SITE, short } from "@/lib/config";
 import { WalletList, FreeNote, SignInStatus } from "@/components/wallet/WalletModal";
 import { StalledNote, STALLED_COPY } from "@/components/wallet/StalledNote";
 import { useCoarsePointer } from "@/components/motion";
@@ -173,7 +173,7 @@ export function JoinFlow() {
             n={2}
             step={step}
             title={tg.data && !tg.data.holder ? "Add your X" : "Add Telegram"}
-            note={tg.data && !tg.data.holder ? "For Monad users and card holders" : "Optional, 3× points"}
+            note={tg.data && !tg.data.holder ? "For Monad users, card and list holders" : "Optional, 3× points"}
             summary={link ? <>@{link.handle} · 3× on</> : skipped ? "Done" : null}
           >
             {tg.isLoading ? (
@@ -210,14 +210,14 @@ function ChooseVia({ chosen, onPick }: { chosen: Via | null; onPick: (v: Via) =>
         <Icon name="wallet" className="mt-0.5 h-5 w-5 shrink-0 text-gold" />
         <span>
           <span className="block text-[16px] font-medium text-text">Connect a wallet</span>
-          <span className="mt-1 block text-[13px] leading-snug text-dim">Sign a free message. No transaction, no gas.</span>
+          <span className="mt-1 block text-[14px] leading-snug text-dim">Sign a free message. No transaction, no gas.</span>
         </span>
       </button>
       <button type="button" className={opt} data-on={chosen === "send"} aria-pressed={chosen === "send"} onClick={() => onPick("send")}>
         <Icon name="chip" className="mt-0.5 h-5 w-5 shrink-0 text-gold" />
         <span>
           <span className="block text-[16px] font-medium text-text">Send a 0 MON check to yourself</span>
-          <span className="mt-1 block text-[13px] leading-snug text-dim">
+          <span className="mt-1 block text-[14px] leading-snug text-dim">
             Nothing to connect. Works from any wallet app. Only gas is spent.
           </span>
         </span>
@@ -256,7 +256,7 @@ function SignIn({
   if (!connected || !address) {
     return (
       <div className="space-y-3">
-        <p className="text-[13px] text-dim">Choose your wallet. Monad mainnet only, and we never ask for approvals.</p>
+        <p className="text-[14px] text-dim">Choose your wallet. {CHAIN_LABEL} only, and we never ask for approvals.</p>
         <WalletList onSendInstead={onSendInstead} showSend={false} />
       </div>
     );
@@ -265,7 +265,7 @@ function SignIn({
   return (
     <div className="space-y-4">
       {other && (
-        <p className="text-[13px] text-dim">
+        <p className="text-[14px] text-dim">
           You&rsquo;re signed in as <span className="mono text-text">{short(other.address)}</span>. Sign with{" "}
           <span className="mono text-text">{short(address)}</span> to switch.
         </p>
@@ -293,7 +293,7 @@ function SignIn({
             )}
           </button>
           <SignInStatus sig={sig.phase} tx="idle" sigStalled={sigStalled} txStalled={false} />
-          <p className="text-[13px] text-mute">
+          <p className="text-[14px] text-mute">
             Wallet can&rsquo;t sign messages?{" "}
             <button type="button" className="link tap" onClick={() => setCantSign(true)}>
               Send a 0 MON check instead
@@ -321,8 +321,8 @@ function SignIn({
             </button>
           </div>
           <SignInStatus sig="idle" tx={tx.phase} sigStalled={false} txStalled={txStalled} />
-          <p className="text-[13px] text-mute">
-            Rather send it yourself?{" "}
+          <p className="text-[14px] text-mute">
+            Prefer to send it yourself?{" "}
             <button type="button" className="link tap" onClick={onSendInstead}>
               Copy the details instead
             </button>
@@ -348,7 +348,7 @@ function SignIn({
         </StalledNote>
       )}
       {err && (
-        <p role="alert" className="text-[13px] text-bad">
+        <p role="alert" className="text-[14px] text-bad">
           {humanError(err)}
         </p>
       )}
@@ -399,7 +399,7 @@ function SendAndSet({ prefill }: { prefill?: string }) {
     onError: (e) => {
       const wait = e instanceof ApiError && e.status === 409;
       notYet.current = wait ? notYet.current + 1 : 0;
-      const hint = wait && notYet.current >= 3 ? " Still nothing? Double-check the hash is from Monad mainnet." : "";
+      const hint = wait && notYet.current >= 3 ? ` Still nothing? Check that the hash is from ${CHAIN_LABEL}.` : "";
       setNote({ tone: wait ? "wait" : "bad", text: humanError(e) + hint });
     },
   });
@@ -447,11 +447,11 @@ function SendAndSet({ prefill }: { prefill?: string }) {
             {issue.isPending ? <Icon name="spinner" /> : "Get my code"}
           </button>
         </div>
-        <p id={`${ids}-addr-hint`} className={`text-[13px] ${addrTrim.length > 0 && !addrOk ? "text-bad" : "text-mute"}`}>
+        <p id={`${ids}-addr-hint`} className={`text-[14px] ${addrTrim.length > 0 && !addrOk ? "text-bad" : "text-mute"}`}>
           {addrTrim.length > 0 && !addrOk ? "That’s not a wallet address. It’s 0x plus 40 characters." : "Your public address, the one you receive to."}
         </p>
         {issue.error && (
-          <p role="alert" className="text-[13px] text-bad">
+          <p role="alert" className="text-[14px] text-bad">
             {humanError(issue.error)}
           </p>
         )}
@@ -468,7 +468,7 @@ function SendAndSet({ prefill }: { prefill?: string }) {
 
       {/* the slip: what to type into the wallet app */}
       <div className="rounded-[3px] bg-[linear-gradient(168deg,#f8efdd,var(--paper)_45%,var(--paper-2))] px-4 py-4 text-[var(--paper-ink)] shadow-[0_14px_30px_-16px_rgba(0,0,0,0.9)] sm:px-5">
-        <dl className="space-y-3.5 text-[13px]">
+        <dl className="space-y-3.5 text-[14px]">
           <SlipRow label="Network">
             {CHAIN.name} · chain ID {CHAIN_ID}
           </SlipRow>
@@ -482,7 +482,7 @@ function SendAndSet({ prefill }: { prefill?: string }) {
             <span className="mono break-all">{challenge.tx.data}</span>
           </SlipRow>
         </dl>
-        <p className="mt-4 border-t border-[rgba(43,19,32,0.15)] pt-3 text-[13px] leading-relaxed text-[var(--paper-ink-2)]">
+        <p className="mt-4 border-t border-[rgba(43,19,32,0.15)] pt-3 text-[14px] leading-relaxed text-[var(--paper-ink-2)]">
           Paste the data into your wallet&rsquo;s <i>hex data</i> or <i>data</i> field. Code{" "}
           {expired ? "expired" : <>expires in <span className="mono">{remaining}</span></>}.
         </p>
@@ -528,24 +528,24 @@ function SendAndSet({ prefill }: { prefill?: string }) {
                   <Icon name="spinner" /> Checking
                 </>
               ) : (
-                "Check it"
+                "Check transaction"
               )}
             </button>
           </div>
-          <p id={`${ids}-hash-hint`} className={`text-[13px] ${hashRaw.trim().length > 0 && !hash ? "text-bad" : "text-mute"}`}>
+          <p id={`${ids}-hash-hint`} className={`text-[14px] ${hashRaw.trim().length > 0 && !hash ? "text-bad" : "text-mute"}`}>
             {hashRaw.trim().length > 0 && !hash
               ? "A hash is 0x plus 64 characters. An explorer link works too."
               : "From your wallet’s activity list or an explorer link."}
           </p>
           {note && (
-            <p role="alert" className={`text-[13px] ${note.tone === "bad" ? "text-bad" : "text-warn"}`}>
+            <p role="alert" className={`text-[14px] ${note.tone === "bad" ? "text-bad" : "text-warn"}`}>
               {note.text}
             </p>
           )}
         </form>
       )}
 
-      <p className="text-[13px] text-mute">
+      <p className="text-[14px] text-mute">
         Wrong address?{" "}
         <button type="button" className="link tap" onClick={reset} disabled={verify.isPending}>
           Start over
@@ -559,7 +559,7 @@ function SendAndSet({ prefill }: { prefill?: string }) {
 function SlipRow({ label, copy, copyLabel, children }: { label: string; copy?: string; copyLabel?: string; children: React.ReactNode }) {
   return (
     <div className="grid gap-1">
-      <dt className="font-serif text-[13.5px] italic text-[rgba(43,19,32,0.7)]">{label}</dt>
+      <dt className="text-[14px] font-semibold text-[var(--paper-ink-2)]">{label}</dt>
       <dd className="flex items-start justify-between gap-3 text-[var(--paper-ink)]">
         <span className="min-w-0 flex-1 pt-1.5">{children}</span>
         {copy && <CopyButton value={copy} label={copyLabel ?? `Copy ${label}`} />}
@@ -581,7 +581,7 @@ function CopyButton({ value, label }: { value: string; label: string }) {
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => setCopied(false), 1800);
     } else {
-      toast.warn("Couldn’t copy", "Select the text and copy it by hand.");
+      toast.warn("Couldn’t copy", "Select the text and copy it yourself.");
     }
   }
   return (
@@ -645,7 +645,7 @@ function WalletHelp({ data }: { data: string }) {
               <li key={t}>{t}</li>
             ))}
           </ol>
-          <p className="mt-2 text-[13px] leading-relaxed text-mute">{help.note}</p>
+          <p className="mt-2 text-[14px] leading-relaxed text-mute">{help.note}</p>
         </div>
         {/* desktop → phone: scan the data instead of retyping it (no QR on the phone itself) */}
         {!coarse && <QrData value={data} />}
@@ -693,7 +693,7 @@ function QrData({ value }: { value: string }) {
       >
         <path d={qr.d} fill="var(--paper-ink)" />
       </svg>
-      <figcaption className="mt-1.5 max-w-32 text-[12px] leading-snug text-mute">Scan with your phone to copy the data there.</figcaption>
+      <figcaption className="mt-1.5 max-w-32 text-[13px] leading-snug text-mute">Scan with your phone to copy the data there.</figcaption>
     </figure>
   );
 }
@@ -734,7 +734,7 @@ function TelegramForm({
   const save = useMutation({
     mutationFn: () => api<{ link: TgLink }>("/api/telegram/link", { method: "POST", body: JSON.stringify({ handle }) }),
     onSuccess: (d) => {
-      toast.ok("Telegram added", `@${d.link.handle} · 3x on every activity`);
+      toast.ok("Telegram added", `@${d.link.handle} · 3× on every activity`);
       qc.invalidateQueries({ queryKey: ["telegram"] });
       onDone();
     },
@@ -749,16 +749,16 @@ function TelegramForm({
       }}
     >
       <p className="text-sm leading-relaxed text-dim">
-        Add your Telegram for <span className="text-text">3x points on every activity</span>.
-        {holder ? " Holders also use it for the holders’ chat." : ""} It&rsquo;s optional. Skip it and add it later.
+        Add your Telegram for <span className="text-text">3× points on every activity</span>.
+        {holder ? " Holders also use it for the holders’ chat." : ""} It&rsquo;s optional, and you can add it later.
       </p>
-      <div role="note" className="rounded-lg border border-[var(--bad,#e5484d)]/40 bg-[var(--bad,#e5484d)]/10 p-3 text-[13px] leading-relaxed text-text">
+      <div role="note" className="rounded-lg border border-[var(--bad,#e5484d)]/40 bg-[var(--bad,#e5484d)]/10 p-3 text-[14px] leading-relaxed text-text">
         <b>Use your real username.</b> If the username is wrong, or isn&rsquo;t a member of the Simp Cult Telegram group, this
         wallet loses <b>all</b> of its points.
         {holder ? (
           <>
             {" "}
-            Hold a Simp but not in the group yet? DM a founder, <span className="mono">@0xlive2own</span> or{" "}
+            Hold a Simp Cult NFT but not in the group yet? Message a founder, <span className="mono">@0xlive2own</span> or{" "}
             <span className="mono">@cryptodurgesh</span>, to get in first.
           </>
         ) : null}
@@ -779,7 +779,7 @@ function TelegramForm({
         aria-invalid={handle.length > 0 && !valid}
         aria-describedby={`${ids}-tg-hint`}
       />
-      <p id={`${ids}-tg-hint`} className={`text-[13px] ${handle.length > 0 && !valid ? "text-bad" : "text-mute"}`}>
+      <p id={`${ids}-tg-hint`} className={`text-[14px] ${handle.length > 0 && !valid ? "text-bad" : "text-mute"}`}>
         {handle.length > 0 && !valid
           ? "5–32 letters, digits or _, starting with a letter and not ending with _."
           : "The @name in your Telegram settings."}
@@ -794,7 +794,7 @@ function TelegramForm({
         <span>This is my Telegram account</span>
       </label>
       {save.error && (
-        <p role="alert" className="text-[13px] text-bad">
+        <p role="alert" className="text-[14px] text-bad">
           {humanError(save.error)}
         </p>
       )}
@@ -804,7 +804,7 @@ function TelegramForm({
             <Icon name="spinner" />
           ) : (
             <>
-              <Icon name="telegram" className="h-4 w-4" /> {current ? "Save handle" : "Add Telegram"}
+              <Icon name="telegram" className="h-4 w-4" /> {current ? "Save username" : "Add Telegram"}
             </>
           )}
         </button>
@@ -849,7 +849,13 @@ function XHandleForm({ onDone, onSkip }: { onDone: () => void; onSkip: () => voi
       }}
     >
       <p className="text-sm leading-relaxed text-dim">
-        Part of the Monad community onchain, or hold a Monad card? Add your X (Twitter) username. No Telegram needed.
+        Are you part of the Monad community onchain (50+ transactions), or do you hold a Monad card or one of the listed
+        NFTs or memecoins (the list is on the{" "}
+        <Link href="/portal" className="link">
+          points page
+        </Link>
+        )? Add your X (Twitter) username. No Telegram
+        needed.
       </p>
       <label htmlFor={`${ids}-x`} className="t-label block">
         X username
@@ -867,7 +873,7 @@ function XHandleForm({ onDone, onSkip }: { onDone: () => void; onSkip: () => voi
         aria-invalid={handle.length > 0 && !valid}
         aria-describedby={`${ids}-x-hint`}
       />
-      <p id={`${ids}-x-hint`} className={`text-[13px] ${handle.length > 0 && !valid ? "text-bad" : "text-mute"}`}>
+      <p id={`${ids}-x-hint`} className={`text-[14px] ${handle.length > 0 && !valid ? "text-bad" : "text-mute"}`}>
         {handle.length > 0 && !valid ? "Up to 15 letters, digits or _." : "You verify it on the portal by posting a short code from it."}
       </p>
       <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-text">
@@ -875,7 +881,7 @@ function XHandleForm({ onDone, onSkip }: { onDone: () => void; onSkip: () => voi
         <span>I don&rsquo;t hold any Simp Cult NFT</span>
       </label>
       {save.error && (
-        <p role="alert" className="text-[13px] text-bad">
+        <p role="alert" className="text-[14px] text-bad">
           {humanError(save.error)}
         </p>
       )}
@@ -908,7 +914,7 @@ function Done({ session, status, onEditTg }: { session: SessionInfo; status: TgS
   const remove = useMutation({
     mutationFn: () => api("/api/telegram/link", { method: "DELETE" }),
     onSuccess: () => {
-      toast.info("Telegram removed", "3x is off until you add it again.");
+      toast.info("Telegram removed", "The 3× bonus is off until you add it again.");
       qc.invalidateQueries({ queryKey: ["telegram"] });
     },
     onError: (e) => toast.bad("Couldn’t remove it", humanError(e)),
@@ -926,7 +932,7 @@ function Done({ session, status, onEditTg }: { session: SessionInfo; status: TgS
         <Icon name="check" className="h-5 w-5" />
       </div>
       <h2 id="join-done" ref={heading} tabIndex={-1} className="t-h2 outline-none">
-        You&rsquo;re in. Your welcome points land soon.
+        You&rsquo;re in. Your welcome points are on their way.
       </h2>
       <div className="flex flex-wrap items-center gap-2">
         <span className="pill pill-ok">
@@ -945,9 +951,9 @@ function Done({ session, status, onEditTg }: { session: SessionInfo; status: TgS
               Telegram: <span className="mono text-text">@{link.handle}</span>
               {link.method === "bot" ? " · verified with the bot" : ""}. 3× is on for every activity.
             </p>
-            <p className="flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
+            <p className="flex flex-wrap gap-x-4 gap-y-1 text-[14px]">
               <button type="button" className="link tap" onClick={onEditTg}>
-                Change handle
+                Change username
               </button>
               <button type="button" className="link tap" onClick={() => remove.mutate()} disabled={remove.isPending}>
                 {remove.isPending ? "Removing…" : "Remove"}
@@ -955,7 +961,7 @@ function Done({ session, status, onEditTg }: { session: SessionInfo; status: TgS
             </p>
             {status?.bot && holder && link.method === "declared" && (
               <div className="pt-2">
-                <p className="text-[13px]">Want the holders&rsquo; chat? Confirm @{link.handle} with our bot for a one-time invite.</p>
+                <p className="text-[14px]">Want the holders&rsquo; chat? Confirm @{link.handle} with our bot for a one-time invite.</p>
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm mt-2"
@@ -966,7 +972,7 @@ function Done({ session, status, onEditTg }: { session: SessionInfo; status: TgS
                   {botVerify.isPending ? <Icon name="spinner" /> : <><Icon name="telegram" className="h-4 w-4" /> Verify with the bot</>}
                 </button>
                 {botVerify.data && (
-                  <p className="mt-2 text-[13px]">
+                  <p className="mt-2 text-[14px]">
                     Didn&rsquo;t open?{" "}
                     <a className="link tap" href={botVerify.data.url} target="_blank" rel="noreferrer">
                       Open Telegram
@@ -975,7 +981,7 @@ function Done({ session, status, onEditTg }: { session: SessionInfo; status: TgS
                   </p>
                 )}
                 {botVerify.error && (
-                  <p role="alert" className="mt-2 text-[13px] text-bad">
+                  <p role="alert" className="mt-2 text-[14px] text-bad">
                     {humanError(botVerify.error)}
                   </p>
                 )}
@@ -996,7 +1002,7 @@ function Done({ session, status, onEditTg }: { session: SessionInfo; status: TgS
         <Link href="/portal" className="btn btn-primary btn-lg">
           Go to my points
         </Link>
-        <button type="button" className="min-h-11 px-1 text-[13px] text-mute hover:text-text" onClick={() => logout.mutate()} disabled={logout.isPending}>
+        <button type="button" className="min-h-11 px-1 text-[14px] text-mute hover:text-text" onClick={() => logout.mutate()} disabled={logout.isPending}>
           Sign out
         </button>
       </div>
@@ -1034,10 +1040,10 @@ function SafetyAccordion() {
             transition={{ duration: 0.25 }}
             className="overflow-hidden"
           >
-            <ul className="glass mt-3 list-disc space-y-2 px-7 py-4 text-[13.5px] leading-relaxed text-dim marker:text-mute">
+            <ul className="glass mt-3 list-disc space-y-2 px-7 py-4 text-[14px] leading-relaxed text-dim marker:text-mute">
               <li>
-                <b className="text-text">No approvals, ever.</b> The only transactions this site asks for are DAO votes and
-                proposals, and your own 0 MON check.
+                <b className="text-text">No approvals, ever.</b> The only transactions this site asks holders for are DAO votes
+                and proposals, and your own 0 MON check.
               </li>
               <li>
                 <b className="text-text">One chain.</b> Monad ({CHAIN_ID}) only. Nothing here asks you to switch.
@@ -1051,7 +1057,7 @@ function SafetyAccordion() {
                 it. A 0 MON check code lasts 15 minutes.
               </li>
               <li>
-                <b className="text-text">Telegram is optional.</b> Your handle earns 3×. Holders&rsquo; chat invites are
+                <b className="text-text">Telegram is optional.</b> Your username earns 3×. Holders&rsquo; chat invites are
                 single-use and holders are re-checked hourly.
               </li>
             </ul>
@@ -1117,13 +1123,13 @@ function StepCard({
           {done ? <Icon name="check" className="h-3.5 w-3.5" /> : n}
         </span>
         <h2 ref={heading} tabIndex={-1} className={`t-h3 text-[19px] outline-none ${!active && !done ? "!text-mute" : ""}`}>
-          <span className="sr-only">step {n}: </span>
+          <span className="sr-only">Step {n}: </span>
           {title}
-          {note && <span className="ml-2 font-sans text-[13px] font-normal not-italic tracking-normal text-mute">· {note}</span>}
+          {note && <span className="ml-2 font-sans text-[14px] font-normal not-italic tracking-normal text-mute">· {note}</span>}
           {done && <span className="sr-only"> (done)</span>}
         </h2>
       </div>
-      {done && summary && <div className="mt-2 pl-10 text-[13px] text-dim">{summary}</div>}
+      {done && summary && <div className="mt-2 pl-10 text-[14px] text-dim">{summary}</div>}
       <AnimatePresence initial={false}>
         {active && (
           <motion.div

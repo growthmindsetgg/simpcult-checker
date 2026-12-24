@@ -8,8 +8,46 @@
  * KO, the celebration). Every segment is a fixed span of the clock; hit-stop and slow motion are
  * remaps inside a span, never a pause, so `showDuration` is exact. A v1 fight (stored before v2)
  * is upgraded on the fly by `fightOf` and plays through the same code.
+ *
+ * Chog Fight v3 (script v5, Chog only) plays through the same clock with three endings (see
+ * FIGHT_V3 and the "v3" fields of FightPlan / FightFrame): intro → round 1 → break (5–8 s, per
+ * script) → … → the round that ends it:
+ *  - KO:       a KO in any round → the outro exactly as v2 (count, replay, celebration); phase "ko"
+ *  - pin:      the 3-count ends the round → the bell, a replay of the slam, the celebration; phase "outro"
+ *  - decision: round 3 to its bell → the bell, "to the judges", three cards read one at a time, the
+ *              suspense hold (the referee holding a wrist of each), the hand raise, the celebration;
+ *              phase "outro"
+ * Every v3 show fits LIVE.showMaxMs["chog-fight"] (110.2 s): at most 3.2 + 3 × 24 + 2 × 8 + 18 = 109.2 s.
+ *
+ * Chog Fight v6 (script v6, from LIVE.chogV6.at) plays through exactly the same clock (plan.v3 is
+ * true for it too; plan.v6 marks it, plan.spec has the two specialties): the same rounds, breaks and
+ * outros, so the same longest show. What is new is in the beats: a flying move with `top` comes off
+ * the top rope, a longer beat (config.CHOG_V6.topMs) staged in parts (TOP_ROPE, the move frame's
+ * `rope`): to the corner, up the ropes, a moment on the top rope, the leap; the contact is HIT_AT
+ * through the beat, as every flying move.
  */
-import { FIGHT_FORMAT, HIT_AT, RACE_FORMAT, type AnyScript, type BlowKind, type FightEvent, type FightScript, type FightScriptV1, type RaceScript } from "../engine";
+import { CHOG_V3, DERBY_V4, type ChogSpecialty } from "../config";
+import {
+  FIGHT_FORMAT,
+  GROUND_AT,
+  HIT_AT,
+  PIN_COUNT,
+  RACE_FORMAT,
+  SLAM_AT,
+  pinMomentMs,
+  type AnyFight,
+  type AnyScript,
+  type BlowKind,
+  type FightEndV3,
+  type FightEvent,
+  type FightEventV3,
+  type FightScript,
+  type FightScriptV1,
+  type FlyingKind,
+  type RaceScript,
+  type StrikeOutcome,
+  type TakedownKind,
+} from "../engine";
 
 export const FIGHT = {
   /** walk-out, the round-1 card and the opening bell */
@@ -30,7 +68,46 @@ export const FIGHT = {
   /** a strike's contact moment as a fraction of its beat */
   hitAt: HIT_AT,
 } as const;
+
+/**
+ * Chog Fight v3's clock (ms). Like CHOG_V3 (config.ts) these are derivation inputs once v5 rounds
+ * have been played (a show's length is its settlement time): change them only with a new script
+ * version and cutover. Outro times are ms from the end of the last round (plan.koStart).
+ *   KO        0 count (the ref's ten over the loser) · 3,600 replay of the KO · 6,400 celebration · 9,000 end
+ *   pin       0 bell (the referee's signal, the winner up) · 3,600 replay of the slam · 6,400 celebration · 9,000 end
+ *   decision  0 the final bell · 2,400 "to the judges" (cards phase) · cards read at 4,800 / 6,700 / 8,600 ·
+ *             10,800 suspense (the referee takes a wrist of each) · 13,400 the hand raise · 14,600 celebration · 18,000 end
+ * Breaks are the script's own (5,000–8,000 each); the next round's card shows in a break's last cardMs.
+ * The longest show: 3,200 + 3 × 24,000 + 2 × 8,000 + 18,000 = 109,200 ≤ LIVE.showMaxMs["chog-fight"] (110,200).
+ */
+export const FIGHT_V3 = {
+  introMs: FIGHT.introMs,
+  rounds: FIGHT_FORMAT.rounds,
+  /** a round's nominal length: the round clock counts this down; a round stopped by a KO or pin is shorter */
+  roundMs: CHOG_V3.roundMs,
+  cardMs: FIGHT.cardMs,
+  ko: { outroMs: FIGHT.outroMs, countMs: FIGHT.countMs, replayMs: FIGHT.replayMs, replayFrom: FIGHT.replayFrom, replayTo: FIGHT.replayTo },
+  /** the replay shows the finishing slam (or flying move) from its contact + replayFrom to + replayTo */
+  pin: { outroMs: 9000, bellMs: 3600, replayMs: 2800, replayFrom: -1100, replayTo: 600 },
+  decision: { outroMs: 18_000, cardsAt: 2400, cardAt: [4800, 6700, 8600] as const, suspenseAt: 10_800, raiseAt: 13_400, celebrateAt: 14_600 },
+} as const;
+/**
+ * Chog Fight v6: the parts of a top-rope move (a flying event with `top`), as shares of the time
+ * from the beat's start to its contact (HIT_AT through the beat): the walk to the corner [0, corner),
+ * up the ropes [corner, climb), on the top rope [climb, perch), the leap [perch, 1); the landing after
+ * the contact. The sound (conductor.ts: the climb, the leap), the flat view and the move frame's
+ * `rope` read these. They match the 3D dive's staging (three/chog/moves.ts flying(): up the ropes
+ * from 0.12 of the beat, on the top rope by 0.26, the leap from 0.3, the contact at HIT_AT 0.45,
+ * i.e. 0.27 / 0.58 / 0.67 of the way to the contact), so the climb and the leap sound as they show.
+ */
+export const TOP_ROPE = { corner: 0.27, climb: 0.58, perch: 0.67, hitAt: HIT_AT } as const;
+export type RopePart = "corner" | "climb" | "perch" | "leap";
+/** where a top-rope move is at `u` (0..1) of the way from its start to its contact; null at or after the contact */
+export const ropePartAt = (u: number): RopePart | null => (u >= 1 ? null : u < TOP_ROPE.corner ? "corner" : u < TOP_ROPE.climb ? "climb" : u < TOP_ROPE.perch ? "perch" : "leap");
+
 export const RACE = { introMs: 1000, runMs: 33_000, outroMs: 2400, laps: RACE_FORMAT.laps } as const;
+/** a race's run length: v4 races (the bigger Derby track) run 1.5× longer at the same pace */
+export const raceRunMs = (s: Pick<RaceScript, "v">): number => (s.v === 4 ? DERBY_V4.runMs : RACE.runMs);
 
 /* ── fights: the plan (flattened, timed, with running totals), cached per script ─────────── */
 
@@ -46,38 +123,74 @@ export type FighterStats = {
   dodged: number;
   /** times this fighter put the other down (the KO included) */
   knockdowns: number;
-  /** HP taken off the other fighter */
+  /** HP taken off the other fighter (v3: takedowns, ground-and-pound and flying moves included) */
   damage: number;
+  /** v3 (0 in v2): takedowns and throws this fighter landed; the other one's this fighter stuffed */
+  takedowns: number;
+  stuffs: number;
+  /** v3: flying moves this fighter landed; this fighter's covers the other kicked out of */
+  flying: number;
+  nearFalls: number;
 };
 
-/** an event placed on the show clock */
-export type TimedEvent = FightEvent & {
+/**
+ * An event placed on the show clock. `hit` is its moment: a strike's or flying move's contact
+ * (HIT_AT), a takedown's slam (SLAM_AT), ground-and-pound's damage (GROUND_AT), a pin's kick-out
+ * or third slap (engine.pinMomentMs); = start for the others. HP and stats change at `hit`.
+ */
+export type TimedEvent = FightEventV3 & {
   /** index in the plan */
   i: number;
   /** 0-based round */
   round: number;
-  /** show ms: start, end, and the contact moment (strikes; = start for the others) */
+  /** show ms: start, end, and the moment (see above) */
   start: number;
   end: number;
   hit: number;
 };
 
+/** the parts of an outro, in order: KO count → replay → celebrate; pin bell → replay → celebrate; decision bell → cards → suspense → raise → celebrate */
+export type OutroPhase = "count" | "replay" | "bell" | "cards" | "suspense" | "raise" | "celebrate";
+export type FightEnding = FightEndV3["how"];
+
 export type FightPlan = {
-  script: FightScript;
+  /** the fight as played (a v1 script is upgraded to v2) */
+  script: AnyFight;
   events: TimedEvent[];
-  /** show ms each round starts and ends (rings the bell) */
+  /** show ms each round starts and ends (rings the bell; a stopped round ends at its finish) */
   roundStart: number[];
   roundEnd: number[];
-  /** the KO contact, and the outro's start (the end of the last round) */
+  /**
+   * the deciding moment: the KO contact (v2 and v3), a pin's third slap, a decision's hand raise;
+   * and the outro's start (the end of the last round). The crowd erupts at koHit.
+   */
   koHit: number;
   koStart: number;
   total: number;
-  /** HP and stats after event i's contact (index i), before any event at index -1 → initial */
+  /** HP and stats after event i's moment (index i), before any event at index -1 → initial */
   hpAfter: [number, number][];
   statsAfter: [FighterStats, FighterStats][];
+  /* ── v3 (filled for v2 too: a KO in round 3, 4 s breaks) ── */
+  /** a Chog Fight v3 script (v5, and v6: the same format) */
+  v3: boolean;
+  /** a Chog Fight v6 script (v6): the specialties shaping it, top-rope moves; and the two specialties (lineup order), null before v6 */
+  v6: boolean;
+  spec: [ChogSpecialty, ChogSpecialty] | null;
+  /** how it ends: KO / pin in `round` (1-based), or a decision with the cards (the deciding card last) */
+  end: FightEndV3;
+  /** the corner rests (ms) after rounds 1, 2… */
+  breakMs: number[];
+  /** a round's nominal length (the round clock counts it down) */
+  roundMs: number;
+  /** show ms the replay centres on: the KO contact, the finishing slam or flying move of a pin; -1 for a decision */
+  replayAt: number;
+  /** the outro's parts, in show ms [from, to) */
+  outro: { phase: OutroPhase; from: number; to: number }[];
+  /** a decision: show ms each judge's card is read (in `end.cards` order); else [] */
+  cardAt: number[];
 };
 
-const zeroStats = (): FighterStats => ({ thrown: 0, landed: 0, big: 0, blocked: 0, dodged: 0, knockdowns: 0, damage: 0 });
+const zeroStats = (): FighterStats => ({ thrown: 0, landed: 0, big: 0, blocked: 0, dodged: 0, knockdowns: 0, damage: 0, takedowns: 0, stuffs: 0, flying: 0, nearFalls: 0 });
 
 /** a v1 fight (one 700 ms exchange per blow) as three short v2 rounds */
 function upgrade(s: FightScriptV1): FightScript {
@@ -94,30 +207,55 @@ function upgrade(s: FightScriptV1): FightScript {
 }
 
 const upgraded = new WeakMap<FightScriptV1, FightScript>();
-/** the v2 view of any fight script (null for a race) */
-export function fightOf(s: AnyScript | null | undefined): FightScript | null {
+/** the playable view of any fight script: v2, v3 (v5), v6 and v7 as they are, v1 upgraded to v2 (null for a race) */
+export function fightOf(s: AnyScript | null | undefined): AnyFight | null {
   if (!s || s.kind !== "fight") return null;
-  if (s.v === 2) return s;
-  let u = upgraded.get(s);
-  if (!u) upgraded.set(s, (u = upgrade(s)));
+  if (s.v === 2 || s.v === 5 || s.v === 6 || s.v === 7) return s;
+  const v1 = s as FightScriptV1;
+  let u = upgraded.get(v1);
+  if (!u) upgraded.set(v1, (u = upgrade(v1)));
   return u;
 }
 
-const plans = new WeakMap<FightScript, FightPlan>();
-export function fightPlan(src: FightScript | FightScriptV1): FightPlan {
+/** an event's moment on the show clock (see TimedEvent) */
+function momentOf(e: FightEventV3, start: number): number {
+  if (e.k === "strike" || e.k === "flying") return start + Math.round(e.d * FIGHT.hitAt);
+  if (e.k === "takedown") return start + Math.round(e.d * SLAM_AT);
+  if (e.k === "ground") return start + Math.round(e.d * GROUND_AT);
+  if (e.k === "pin") return start + pinMomentMs(e.count);
+  return start;
+}
+
+/** HP an event takes off the other fighter (0 for anything that doesn't land) */
+export function damageOf(e: FightEventV3): number {
+  if (e.k === "strike" || e.k === "flying") return e.out === "hit" ? e.dmg : 0;
+  if (e.k === "takedown") return e.out === "hit" ? e.dmg : 0;
+  if (e.k === "ground") return e.dmg;
+  return 0;
+}
+
+/** an outro's length by ending (v2 fights end by KO) */
+export const outroMsOf = (how: FightEnding): number => (how === "decision" ? FIGHT_V3.decision.outroMs : how === "pin" ? FIGHT_V3.pin.outroMs : FIGHT.outroMs);
+
+const plans = new WeakMap<AnyFight, FightPlan>();
+export function fightPlan(src: AnyFight | FightScriptV1): FightPlan {
   const s = fightOf(src)!;
   const cached = plans.get(s);
   if (cached) return cached;
+  const v3 = s.v === 5 || s.v === 6 || s.v === 7;
+  const v6 = s.v === 6 || s.v === 7;
+  const breakMs = v3 ? s.breaks : s.rounds.slice(1).map(() => FIGHT.breakMs);
+  const end: FightEndV3 = v3 ? s.end : { how: "ko", round: s.rounds.length };
   const events: TimedEvent[] = [];
   const roundStart: number[] = [];
   const roundEnd: number[] = [];
   let t: number = FIGHT.introMs;
   s.rounds.forEach((rd, r) => {
-    if (r > 0) t += FIGHT.breakMs;
+    if (r > 0) t += breakMs[r - 1];
     roundStart.push(t);
     for (const e of rd.events) {
       const start = t + e.at;
-      events.push({ ...e, i: events.length, round: r, start, end: start + e.d, hit: e.k === "strike" ? start + Math.round(e.d * FIGHT.hitAt) : start });
+      events.push({ ...e, i: events.length, round: r, start, end: start + e.d, hit: momentOf(e, start) });
     }
     t += rd.ms;
     roundEnd.push(t);
@@ -127,8 +265,9 @@ export function fightPlan(src: FightScript | FightScriptV1): FightPlan {
   let hp: [number, number] = [100, 100];
   let st: [FighterStats, FighterStats] = [zeroStats(), zeroStats()];
   let koHit = t;
+  let replayAt = -1;
   for (const e of events) {
-    if (e.k === "strike") {
+    if (e.k === "strike" || e.k === "flying") {
       hp = [hp[0], hp[1]];
       st = [{ ...st[0] }, { ...st[1] }];
       const a = st[e.by];
@@ -139,15 +278,84 @@ export function fightPlan(src: FightScript | FightScriptV1): FightPlan {
         a.damage += e.dmg;
         if (e.dmg >= 10 || e.down || e.ko) a.big++;
         if (e.down || e.ko) a.knockdowns++;
+        if (e.k === "flying") a.flying++;
         hp[1 - e.by] = Math.max(0, hp[1 - e.by] - e.dmg);
       } else if (e.out === "block") d.blocked++;
       else if (e.out === "dodge") d.dodged++;
-      if (e.ko) koHit = e.hit;
+      if (e.ko) koHit = replayAt = e.hit;
+      if (e.k === "flying" && e.out === "hit" && !e.down && !e.ko) replayAt = e.hit;
+    } else if (e.k === "takedown") {
+      hp = [hp[0], hp[1]];
+      st = [{ ...st[0] }, { ...st[1] }];
+      if (e.out === "hit") {
+        st[e.by].takedowns++;
+        st[e.by].damage += e.dmg;
+        if (e.dmg >= 10) st[e.by].big++;
+        hp[1 - e.by] = Math.max(0, hp[1 - e.by] - e.dmg);
+        replayAt = e.hit;
+      } else st[1 - e.by].stuffs++;
+    } else if (e.k === "ground") {
+      hp = [hp[0], hp[1]];
+      st = [{ ...st[0] }, { ...st[1] }];
+      const n = e.n ?? 1;
+      st[e.by].thrown += n;
+      st[e.by].landed += n;
+      st[e.by].damage += e.dmg;
+      hp[1 - e.by] = Math.max(0, hp[1 - e.by] - e.dmg);
+    } else if (e.k === "pin") {
+      if (e.count < 3) {
+        st = [{ ...st[0] }, { ...st[1] }];
+        st[e.by].nearFalls++;
+      } else koHit = e.hit;
     }
     hpAfter.push(hp);
     statsAfter.push(st);
   }
-  const plan: FightPlan = { script: s, events, roundStart, roundEnd, koHit, koStart: t, total: t + FIGHT.outroMs, hpAfter, statsAfter };
+  const koStart = t;
+  const outro: FightPlan["outro"] = [];
+  const cardAt: number[] = [];
+  const part = (phase: OutroPhase, from: number, to: number) => outro.push({ phase, from: koStart + from, to: koStart + to });
+  if (end.how === "decision") {
+    const D = FIGHT_V3.decision;
+    koHit = koStart + D.raiseAt;
+    part("bell", 0, D.cardsAt);
+    part("cards", D.cardsAt, D.suspenseAt);
+    part("suspense", D.suspenseAt, D.raiseAt);
+    part("raise", D.raiseAt, D.celebrateAt);
+    part("celebrate", D.celebrateAt, D.outroMs);
+    for (let k = 0; k < end.cards.length; k++) cardAt.push(koStart + D.cardAt[Math.min(k, D.cardAt.length - 1)]);
+    replayAt = -1;
+  } else if (end.how === "pin") {
+    const P = FIGHT_V3.pin;
+    part("bell", 0, P.bellMs);
+    part("replay", P.bellMs, P.bellMs + P.replayMs);
+    part("celebrate", P.bellMs + P.replayMs, P.outroMs);
+  } else {
+    replayAt = koHit;
+    part("count", 0, FIGHT.countMs);
+    part("replay", FIGHT.countMs, FIGHT.countMs + FIGHT.replayMs);
+    part("celebrate", FIGHT.countMs + FIGHT.replayMs, FIGHT.outroMs);
+  }
+  const plan: FightPlan = {
+    script: s,
+    events,
+    roundStart,
+    roundEnd,
+    koHit,
+    koStart,
+    total: koStart + outroMsOf(end.how),
+    hpAfter,
+    statsAfter,
+    v3,
+    v6,
+    spec: v6 && s.spec ? s.spec : null,
+    end,
+    breakMs,
+    roundMs: v3 ? FIGHT_V3.roundMs : FIGHT.roundMs,
+    replayAt,
+    outro,
+    cardAt,
+  };
   plans.set(s, plan);
   return plan;
 }
@@ -168,7 +376,7 @@ export function eventIndexAt(p: FightPlan, ms: number): number {
 /** total show length (ms) */
 export function showDuration(s: AnyScript): number {
   if (s.kind === "fight") return fightPlan(s).total;
-  return RACE.introMs + raceEnd(s) * RACE.runMs + RACE.outroMs;
+  return RACE.introMs + raceEnd(s) * raceRunMs(s) + RACE.outroMs;
 }
 
 /**
@@ -179,16 +387,49 @@ export function showDuration(s: AnyScript): number {
 export function skipTo(s: AnyScript): number {
   if (s.kind === "fight") {
     const p = fightPlan(s);
-    // back to the start of the beat 2.5 s before the KO contact (never into an earlier round)
-    const i = eventIndexAt(p, p.koHit - 2500);
-    return Math.max(p.roundStart[p.roundStart.length - 1], i >= 0 ? p.events[i].start : p.koHit - 2500);
+    // back to the start of the beat 2.5 s before the KO contact (never into an earlier round);
+    // v3: before the finishing slam of a pin, or the last seconds of a decision (then the cards)
+    const at = p.end.how === "decision" ? p.koStart - 6000 : p.end.how === "pin" ? p.replayAt - 2500 : p.koHit - 2500;
+    const i = eventIndexAt(p, at);
+    return Math.max(p.roundStart[p.roundStart.length - 1], i >= 0 ? p.events[i].start : at);
   }
   const win = s.splits[s.order[0]];
-  return RACE.introMs + win[win.length - 1] * RACE.runMs - 4500;
+  return RACE.introMs + win[win.length - 1] * raceRunMs(s) - 4500;
 }
 
 /** reduced motion: the same show, faster */
 export const showSpeed = (reducedMotion: boolean) => (reducedMotion ? 2.5 : 1);
+
+/** "1:12": ms as a fight clock */
+export const clockOf = (ms: number): string => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+/** a judge's card as the boards show it, each score with its corner (entrant 0 = RED, 1 = BLUE): "28 RED – 29 BLUE" */
+export const cardLabel = (c: readonly [number, number]): string => `${c[0]} RED – ${c[1]} BLUE`;
+
+/** the fighter a decision goes to (the one with at least two of the cards) */
+export const decisionWinner = (cards: readonly (readonly [number, number])[]): 0 | 1 => (cards.filter(([a, b]) => a > b).length >= 2 ? 0 : 1);
+
+/**
+ * How the fight was won, for the HUD and the result overlay (null for a race). Show it only once
+ * the end is known (frame.end): "KO · R2 1:12" (the round and its clock at the KO contact),
+ * "PIN · R3 0:41" (at the three-count), "RED BY DECISION · 30-27 29-28 29-28" or
+ * "BLUE BY SPLIT DECISION · 29-28 28-29 30-27" (each card with the winner's score first).
+ */
+export function methodOf(s: AnyScript): string | null {
+  const f = fightOf(s);
+  if (!f) return null;
+  const p = fightPlan(f);
+  const e = p.end;
+  if (e.how === "decision") {
+    const w = decisionWinner(e.cards);
+    return `${w === 0 ? "RED" : "BLUE"} BY ${e.split ? "SPLIT DECISION" : "DECISION"} · ${e.cards.map((c) => `${c[w]}-${c[1 - w]}`).join(" ")}`;
+  }
+  const r = p.roundStart.length - 1;
+  return `${e.how === "pin" ? "PIN" : "KO"} · R${r + 1} ${clockOf(p.koHit - p.roundStart[r])}`;
+}
 
 export type Callout = {
   /** short broadcast-style text: "BIG HOOK!", "3-HIT COMBO!", "SLIPPED!", "DOWN!", "K.O.!" */
@@ -200,14 +441,70 @@ export type Callout = {
   level: 0 | 1 | 2;
 };
 
+/** v3: the outro (from the end of the last round) */
+export type OutroFrame = {
+  /** which ending's outro */
+  kind: FightEnding;
+  /** its part now, 0..1 through that part, ms into the outro, 0..1 through the whole outro */
+  phase: OutroPhase;
+  t: number;
+  ms: number;
+  T: number;
+  /**
+   * a decision: the judges' cards read so far (0–3, in plan.end.cards order; card k at plan.cardAt[k]).
+   * Until the raise show each as high–low with no side (the side gives the result away)
+   */
+  cardsShown: number;
+  /** a decision: a split, once it has been announced (from the suspense on) */
+  split: boolean;
+};
+
+/** v3: the wrestling or flying move running now */
+export type MoveFrame = {
+  /** index into fightPlan(script).events */
+  i: number;
+  k: "takedown" | "ground" | "pin" | "flying";
+  by: number;
+  kind: TakedownKind | FlyingKind | null;
+  /** takedown: "hit" | "stuffed"; flying: a StrikeOutcome; ground and pin: null */
+  out: "hit" | "stuffed" | StrikeOutcome | null;
+  /** 0..1 through the beat, where in it the moment comes (contact, slam, damage, kick-out or three), and whether it has passed */
+  t: number;
+  at: number;
+  past: boolean;
+  /** v6: a flying move off the top rope, and which part of it is on now (null once it has landed; TOP_ROPE) */
+  top: boolean;
+  rope: RopePart | null;
+};
+
+/** v3: a cover, the referee counting */
+export type PinFrame = {
+  /** who covers, who is pinned */
+  by: number;
+  who: number;
+  /** the slaps so far (0 before "one", up to 3) and the count this cover will reach (1–2: a kick-out; don't show it) */
+  count: number;
+  of: 1 | 2 | 3;
+  /** the kick-out has happened (count 1–2 only) */
+  kicked: boolean;
+  /** ms into the pin beat (engine.PIN_COUNT times) and 0..1 through it */
+  ms: number;
+  t: number;
+};
+
 export type FightFrame = {
-  phase: "intro" | "fight" | "break" | "ko";
+  /** "outro": a v3 pin or decision's outro (a KO's outro, v2 or v3, is "ko") */
+  phase: "intro" | "fight" | "break" | "ko" | "outro";
   /** 1-based round: the one being fought; in a break, the one that just ended; in the intro, 1 */
   round: number;
+  /** rounds scheduled (v3: always 3, even when it ends early: the count gives nothing away) */
   rounds: number;
   /** in a break: the round about to start (else = round) */
   nextRound: number;
-  /** ms into the current round (a break or the outro: the round's full length), its length, and what's left */
+  /**
+   * ms into the current round (a break or the outro: the round's length as fought), its length,
+   * and what's left. v3: the length is the nominal one (CHOG_V3.roundMs, 24 s) and the clock stops at a finish
+   */
   roundClockMs: number;
   roundLength: number;
   roundLeftMs: number;
@@ -229,14 +526,32 @@ export type FightFrame = {
   /** -1 (fighter 1 on top) .. 1 (fighter 0 on top), from the damage of the last ~10 s */
   momentum: number;
   callout: Callout | null;
-  /** 0..1 through the KO outro (the loser falls, the count, the replay, the celebration) */
+  /** 0..1 through the KO outro (the loser falls, the count, the replay, the celebration); v3: through any outro */
   koT: number;
-  /** ms into the outro, its part, the ref's count over the loser (1..10) */
+  /** ms into the outro (v3: any outro), its part and the ref's count over the loser (1..10): a KO's only */
   koMs: number;
   koPart: "count" | "replay" | "celebrate" | null;
   koCount: number;
-  /** during the replay: 0..1 through it, and the (earlier) show ms to draw */
+  /** during the replay (a KO's, or a v3 pin's slam): 0..1 through it, and the (earlier) show ms to draw */
   replay: { t: number; ms: number } | null;
+  /* ── v3 (Chog Fight v3); in a v2 fight these stay at their neutral values but `end` and `outro` ── */
+  /** how it ended, once it has (from plan.koHit: the KO contact, the third slap, the hand raise); null before */
+  end: FightEndV3 | null;
+  /** the outro, from the end of the last round (v2 too: kind "ko"); null before */
+  outro: OutroFrame | null;
+  /** the takedown / ground-and-pound / pin / flying move running now; null for anything else */
+  move: MoveFrame | null;
+  /** a cover with the referee counting; null otherwise */
+  pin: PinFrame | null;
+  /**
+   * a fighter on the canvas from a landed takedown, throw or flying move (a knockdown is `down`):
+   * who, and the show ms they hit the mat; it lasts through any ground-and-pound and pin that
+   * follow (and a pin's outro); null when both are up
+   */
+  mat: { who: number; since: number } | null;
+  /** in a break: its length and the ms left until the bell (0 outside one) */
+  breakMs: number;
+  breakLeftMs: number;
 };
 
 const KIND_NAME: Record<BlowKind, string> = { jab: "JAB", hook: "HOOK", kick: "KICK", slam: "SLAM" };
@@ -271,6 +586,38 @@ function calloutOf(p: FightPlan, e: TimedEvent): Callout | null {
   if (e.k === "clinch") return { text: "CLINCH", by: e.by, at: e.start, level: 0 };
   if (e.k === "taunt") return { text: "SHOWBOATING!", by: e.by, at: e.start, level: 0 };
   if (e.k === "down") return { text: "BACK UP!", by: e.by, at: e.end - 700, level: 1 };
+  // v3
+  if (e.k === "takedown") {
+    if (e.out === "stuffed") return { text: "STUFFED!", by: 1 - e.by, at: e.hit, level: 0 };
+    return { text: TAKEDOWN_NAME[e.kind], by: e.by, at: e.hit, level: e.kind === "double-leg" || e.kind === "clothesline" ? 1 : 2 };
+  }
+  if (e.k === "ground") return { text: "GROUND AND POUND!", by: e.by, at: e.start + Math.round(e.d * 0.2), level: 1 };
+  if (e.k === "pin") return e.count === 3 ? { text: "1-2-3!", by: e.by, at: e.hit, level: 2 } : { text: "KICK-OUT!", by: 1 - e.by, at: e.hit, level: e.count === 2 ? 2 : 1 };
+  if (e.k === "flying") {
+    if (e.ko) return { text: "K.O.!", by: e.by, at: e.hit, level: 2 };
+    if (e.out === "hit") return e.down ? { text: "DOWN!", by: 1 - e.by, at: e.hit, level: 2 } : { text: (e.top ? TOP_NAME : FLYING_NAME)[e.kind], by: e.by, at: e.hit, level: 2 };
+    if (e.out === "dodge") return { text: "OUT OF THE WAY!", by: 1 - e.by, at: e.hit, level: 1 };
+    if (e.out === "miss") return { text: "WIPEOUT!", by: e.by, at: e.hit, level: 1 };
+    return { text: "CAUGHT!", by: 1 - e.by, at: e.hit, level: 0 };
+  }
+  return null;
+}
+const TAKEDOWN_NAME: Record<TakedownKind, string> = { "double-leg": "DOUBLE-LEG!", suplex: "SUPLEX!", slam: "BODY SLAM!", clothesline: "CLOTHESLINE!", spear: "SPEAR!" };
+const FLYING_NAME: Record<FlyingKind, string> = { elbow: "FLYING ELBOW!", crossbody: "CROSSBODY!", knee: "FLYING KNEE!" };
+/** v6: the same moves off the top rope */
+const TOP_NAME: Record<FlyingKind, string> = { elbow: "TOP-ROPE ELBOW!", crossbody: "CROSSBODY OFF THE TOP!", knee: "KNEE OFF THE TOP!" };
+
+/** v3: who is on the canvas from a wrestling or flying move at show ms, with event i running */
+function matAt(p: FightPlan, i: number, ms: number): { who: number; since: number } | null {
+  const e = p.events[i];
+  if (!e) return null;
+  if (e.k === "takedown" || (e.k === "flying" && !e.down && !e.ko)) return e.out === "hit" && ms >= e.hit ? { who: 1 - e.by, since: e.hit } : null;
+  if (e.k === "ground" || e.k === "pin") {
+    let j = i - 1;
+    while (j >= 0 && (p.events[j].k === "ground" || p.events[j].k === "pin")) j--;
+    const top = p.events[j];
+    return { who: 1 - e.by, since: top ? top.hit : e.start };
+  }
   return null;
 }
 const CALLOUT_MS = 1400;
@@ -278,17 +625,18 @@ const CALLOUT_MS = 1400;
 /** the ref's count over a knockdown: "one" 600 ms in, one number per 560 ms */
 export const DOWN_COUNT = { firstMs: 600, stepMs: 560, riseMs: 700 } as const;
 
-export function fightFrame(src: FightScript | FightScriptV1, ms: number): FightFrame {
+export function fightFrame(src: AnyFight | FightScriptV1, ms: number): FightFrame {
   const p = fightPlan(src);
   const R = p.roundStart.length;
+  const first = p.v3 ? p.roundMs : p.roundEnd[0] - p.roundStart[0];
   const f: FightFrame = {
     phase: "intro",
     round: 1,
-    rounds: R,
+    rounds: p.v3 ? FIGHT_V3.rounds : R,
     nextRound: 1,
     roundClockMs: 0,
-    roundLength: p.roundEnd[0] - p.roundStart[0],
-    roundLeftMs: p.roundEnd[0] - p.roundStart[0],
+    roundLength: first,
+    roundLeftMs: first,
     breakT: 0,
     cardT: 0,
     bellMs: -1,
@@ -304,6 +652,13 @@ export function fightFrame(src: FightScript | FightScriptV1, ms: number): FightF
     koPart: null,
     koCount: 0,
     replay: null,
+    end: null,
+    outro: null,
+    move: null,
+    pin: null,
+    mat: null,
+    breakMs: 0,
+    breakLeftMs: 0,
   };
   // bells: every round start and end
   for (let r = 0; r < R; r++) {
@@ -319,20 +674,24 @@ export function fightFrame(src: FightScript | FightScriptV1, ms: number): FightF
   while (r < R - 1 && ms >= p.roundEnd[r]) r++;
   if (ms < p.roundStart[r]) {
     // a break before round r
+    const b = p.breakMs[r - 1];
     f.phase = "break";
     f.round = r;
     f.nextRound = r + 1;
     f.roundLength = p.roundEnd[r - 1] - p.roundStart[r - 1];
     f.roundClockMs = f.roundLength;
     f.roundLeftMs = 0;
-    f.breakT = (ms - p.roundEnd[r - 1]) / FIGHT.breakMs;
-    f.cardT = cardAt(ms - p.roundEnd[r - 1], FIGHT.breakMs);
+    f.breakT = (ms - p.roundEnd[r - 1]) / b;
+    f.cardT = cardAt(ms - p.roundEnd[r - 1], b);
+    f.breakMs = b;
+    f.breakLeftMs = p.roundStart[r] - ms;
   } else {
     f.round = f.nextRound = r + 1;
-    f.roundLength = p.roundEnd[r] - p.roundStart[r];
-    f.roundClockMs = Math.min(f.roundLength, ms - p.roundStart[r]);
+    const fought = p.roundEnd[r] - p.roundStart[r];
+    f.roundLength = p.v3 ? p.roundMs : fought;
+    f.roundClockMs = Math.min(fought, ms - p.roundStart[r]);
     f.roundLeftMs = f.roundLength - f.roundClockMs;
-    f.phase = ms >= p.koStart ? "ko" : "fight";
+    f.phase = ms >= p.koStart ? (p.end.how === "ko" ? "ko" : "outro") : "fight";
     // the card fades out over the first moments of the round
     if (f.roundClockMs < CARD_OUT_MS) f.cardT = 1 - f.roundClockMs / CARD_OUT_MS;
   }
@@ -351,6 +710,27 @@ export function fightFrame(src: FightScript | FightScriptV1, ms: number): FightF
       const into = ms - e.start;
       f.down = { who: e.by, count: Math.max(0, Math.min(e.count, Math.floor((into - DOWN_COUNT.firstMs) / DOWN_COUNT.stepMs) + 1)), t: f.eventT };
     }
+    // v3: the wrestling and the flying moves
+    if ((e.k === "takedown" || e.k === "ground" || e.k === "pin" || e.k === "flying") && ms < e.end) {
+      f.move = {
+        i,
+        k: e.k,
+        by: e.by,
+        kind: e.k === "takedown" || e.k === "flying" ? e.kind : null,
+        out: e.k === "takedown" || e.k === "flying" ? e.out : null,
+        t: f.eventT,
+        at: (e.hit - e.start) / Math.max(1, e.d),
+        past: ms >= e.hit,
+        top: e.k === "flying" && !!e.top,
+        rope: e.k === "flying" && e.top ? ropePartAt((ms - e.start) / Math.max(1, e.hit - e.start)) : null,
+      };
+      if (e.k === "pin") {
+        const into = ms - e.start;
+        const count = Math.max(0, Math.min(e.count, Math.floor((into - PIN_COUNT.firstMs) / PIN_COUNT.stepMs) + 1));
+        f.pin = { by: e.by, who: 1 - e.by, count, of: e.count, kicked: e.count < 3 && ms >= e.hit, ms: into, t: f.eventT };
+      }
+    }
+    if (p.v3) f.mat = matAt(p, i, ms);
     // the latest callout still on screen
     for (let j = i; j >= 0 && j >= i - 3; j--) {
       const c = calloutOf(p, p.events[j]);
@@ -365,14 +745,16 @@ export function fightFrame(src: FightScript | FightScriptV1, ms: number): FightF
     for (let j = k; j >= 0; j--) {
       const x = p.events[j];
       if (x.hit < ms - 10_000) break;
-      if (x.k === "strike" && x.out === "hit") {
+      const dealt = damageOf(x);
+      if (dealt > 0 && "by" in x) {
         const wgt = 1 - (ms - x.hit) / 10_000;
-        if (x.by === 0) d0 += x.dmg * wgt;
-        else d1 += x.dmg * wgt;
+        if (x.by === 0) d0 += dealt * wgt;
+        else d1 += dealt * wgt;
       }
     }
     f.momentum = Math.max(-1, Math.min(1, (d0 - d1) / 24));
   }
+  if (ms >= p.koHit) f.end = p.end;
   if (f.phase === "ko") {
     const koMs = ms - p.koStart;
     f.koMs = koMs;
@@ -396,8 +778,56 @@ export function fightFrame(src: FightScript | FightScriptV1, ms: number): FightF
       f.koPart = "celebrate";
       f.koCount = 10;
     }
+    f.move = f.pin = f.mat = null;
+    f.outro = outroAt(p, ms);
+  } else if (f.phase === "outro") {
+    // v3: a pin's or a decision's outro
+    const om = ms - p.koStart;
+    const len = p.total - p.koStart;
+    f.koMs = om;
+    f.koT = Math.min(1, om / len);
+    f.hp = p.hpAfter[p.events.length - 1];
+    f.stats = p.statsAfter[p.events.length - 1];
+    f.event = p.events.length - 1;
+    f.eventT = 1;
+    f.callout = null;
+    f.move = f.pin = null;
+    f.outro = outroAt(p, ms);
+    if (p.end.how === "pin") {
+      const P = FIGHT_V3.pin;
+      const last = p.events[p.events.length - 1];
+      f.mat = last.k === "pin" ? { who: 1 - last.by, since: p.replayAt } : null;
+      if (f.outro.phase === "replay") {
+        const t = f.outro.t;
+        const e = t * t * (3 - 2 * t);
+        f.replay = { t, ms: p.replayAt + P.replayFrom + (P.replayTo - P.replayFrom) * (0.15 * t + 0.85 * e) };
+        // the replay's own frame decides who is down in it
+        f.mat = matAt(p, eventIndexAt(p, f.replay.ms), f.replay.ms);
+      }
+    } else f.mat = null;
   }
   return f;
+}
+
+/** v3: the outro's frame at show ms ≥ plan.koStart */
+function outroAt(p: FightPlan, ms: number): OutroFrame {
+  const om = ms - p.koStart;
+  let k = 0;
+  while (k < p.outro.length - 1 && ms >= p.outro[k].to) k++;
+  const part = p.outro[k];
+  const len = p.total - p.koStart;
+  let cardsShown = 0;
+  for (const at of p.cardAt) if (ms >= at) cardsShown++;
+  const ph = part.phase;
+  return {
+    kind: p.end.how,
+    phase: ph,
+    t: Math.max(0, Math.min(1, (ms - part.from) / Math.max(1, part.to - part.from))),
+    ms: om,
+    T: Math.min(1, om / len),
+    cardsShown,
+    split: p.end.how === "decision" && !!p.end.split && (ph === "suspense" || ph === "raise" || ph === "celebrate"),
+  };
 }
 
 const CARD_OUT_MS = 450;
@@ -447,7 +877,8 @@ const raceEnd = (s: RaceScript) => Math.max(...s.splits.map((l) => l[l.length - 
 export function raceFrame(s: RaceScript, ms: number): RaceFrame {
   const lanes = s.splits.length;
   const laps = s.laps ?? 1;
-  const u = (ms - RACE.introMs) / RACE.runMs;
+  const run = raceRunMs(s);
+  const u = (ms - RACE.introMs) / run;
   const progress = ms < RACE.introMs ? new Array<number>(lanes).fill(0) : s.splits.map((sp) => laneAt(sp, u));
   const finished = ms < RACE.introMs ? [] : s.order.filter((lane) => u >= s.splits[lane][s.splits[lane].length - 1]);
   const lap = progress.map((p) => Math.min(laps, Math.floor(p * laps) + 1));
@@ -457,6 +888,6 @@ export function raceFrame(s: RaceScript, ms: number): RaceFrame {
   const base = { progress, finished, laps, lap, leaderLap: lap[positions[0]] ?? 1, positions };
   if (ms < RACE.introMs) return { phase: "intro", outroT: 0, ...base };
   const last = raceEnd(s);
-  if (u >= last) return { phase: "finish", outroT: Math.min(1, ((u - last) * RACE.runMs) / RACE.outroMs), ...base };
+  if (u >= last) return { phase: "finish", outroT: Math.min(1, ((u - last) * run) / RACE.outroMs), ...base };
   return { phase: "run", outroT: 0, ...base };
 }

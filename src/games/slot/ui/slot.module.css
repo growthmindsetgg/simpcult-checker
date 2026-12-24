@@ -88,7 +88,7 @@
   padding: 30px 0 16px;
 }
 .sign {
-  font-family: var(--f-display);
+  font-family: var(--font-bodoni), Didot, Georgia, serif;
   font-style: italic;
   font-weight: 600;
   font-size: clamp(28px, 8vw, 38px);
@@ -307,12 +307,13 @@
   place-items: center;
   padding: 12px 8px 6px;
   font-family: var(--f-display);
-  font-style: italic;
   font-size: 17px;
   line-height: 1.3;
   color: var(--text);
   text-align: center;
   text-wrap: balance;
+  font-weight: 550;
+  letter-spacing: -0.005em;
 }
 .tray {
   height: 20px;
@@ -383,21 +384,18 @@
 }
 .bannerTitle {
   font-family: var(--f-display);
-  font-style: italic;
-  font-size: 18px;
+  font-size: 17px;
   color: var(--text);
+  font-weight: 600;
 }
 .bannerAmount {
   font-family: var(--f-display);
-  font-weight: 700;
-  font-size: 46px;
+  font-weight: 750;
+  font-size: 42px;
   line-height: 1;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
   font-variant-numeric: lining-nums tabular-nums;
-  background: linear-gradient(180deg, var(--gold-hi) 15%, var(--gold) 55%, var(--gold-lo) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--gold-hi);
 }
 
 /* ── HUD ────────────────────────────────────────────────── */
@@ -410,14 +408,16 @@
   margin: 0;
   max-width: 560px;
   font-family: var(--f-display);
-  font-style: italic;
-  font-size: clamp(17px, 2vw, 21px);
+  font-weight: 600;
+  font-size: 17px;
   line-height: 1.3;
   color: var(--text);
   text-align: center;
   text-wrap: balance;
   text-shadow: 0 1px 12px rgb(30 10 76 / 0.9);
   transition: opacity 0.2s var(--ease);
+  font-weight: 550;
+  letter-spacing: -0.005em;
 }
 .hudVoice[data-quiet] {
   opacity: 0;
@@ -457,16 +457,13 @@
 }
 .balance {
   font-family: var(--f-display);
-  font-weight: 650;
+  font-weight: 700;
   font-size: clamp(30px, 3.4vw, 44px);
   line-height: 1;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.025em;
   font-variant-numeric: lining-nums tabular-nums;
   white-space: nowrap;
-  background: linear-gradient(180deg, var(--gold-hi) 12%, var(--gold) 55%, #9a6c22 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--gold-hi);
 }
 .thisSpin {
   font-family: var(--f-mono);
@@ -531,12 +528,12 @@
   display: block;
   font-family: var(--f-mono);
   font-size: 19px;
-  font-weight: 600;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
   color: var(--text);
 }
 .betValue span {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-3);
   white-space: nowrap;
 }
@@ -583,8 +580,8 @@
   max-width: 560px;
   /* one line held open whether or not there's a hint, so the HUD doesn't jump when the intro's
      "Skip" line goes */
-  min-height: calc(12.5px * 1.45);
-  font-size: 12.5px;
+  min-height: calc(13px * 1.45);
+  font-size: 13px;
   line-height: 1.45;
   text-align: center;
   color: var(--text-3);
@@ -631,34 +628,30 @@
   position: absolute;
   top: -9px;
   right: 22px;
-  padding: 0 8px 2px;
-  border: 1.5px solid var(--stamp);
-  border-radius: 2px;
+  padding: 3px 9px;
+  border-radius: 4px;
   font-family: var(--f-display);
-  font-style: italic;
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.15;
-  color: var(--stamp);
-  background: var(--paper);
-  opacity: 0.92;
-  transform: rotate(-4deg);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.3;
+  color: #fff;
+  background: var(--stamp);
 }
 .slipText {
   min-width: 0;
 }
 .slipTitle {
   font-family: var(--f-display);
-  font-style: italic;
-  font-weight: 600;
-  font-size: 21px;
-  line-height: 1.15;
+  font-weight: 700;
+  font-size: 20px;
+  line-height: 1.25;
   text-wrap: balance;
+  letter-spacing: -0.015em;
 }
 .slipBody {
   margin-top: 4px;
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: 15px;
+  line-height: 1.5;
   color: var(--paper-ink-2);
   text-wrap: pretty;
 }
@@ -729,11 +722,11 @@
 }
 .sheetTitle {
   font-family: var(--f-display);
-  font-style: italic;
   font-weight: 600;
   font-size: 28px;
-  line-height: 1;
+  line-height: 1.1;
   color: var(--text);
+  letter-spacing: -0.012em;
 }
 .sheetBody {
   flex: 1;
@@ -761,20 +754,20 @@
 }
 .payKicker {
   font-family: var(--f-display);
-  font-style: italic;
   font-weight: 650;
-  font-size: 19px;
+  font-size: 18px;
+  letter-spacing: -0.012em;
 }
 .payBet {
   font-family: var(--f-mono);
-  font-size: 12px;
-  color: #7a5262;
+  font-size: 14px;
+  color: var(--paper-ink-2);
 }
 .payIntro {
   margin: 10px 0 6px;
-  font-size: 12.5px;
+  font-size: 14px;
   line-height: 1.5;
-  color: #563b49;
+  color: var(--paper-ink-2);
 }
 .payList {
   display: grid;
@@ -808,7 +801,7 @@
   box-shadow: 0 0 0 1.5px var(--gold), 0 0 0 2.5px var(--gold-lo);
 }
 .payLabel {
-  font-size: 13px;
+  font-size: 14px;
   color: var(--paper-ink);
   white-space: nowrap;
 }
@@ -822,21 +815,21 @@
   text-align: right;
   font-family: var(--f-mono);
   font-weight: 700;
-  font-size: 13.5px;
+  font-size: 15px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .payAmt small {
   display: block;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
-  color: #7a5262;
+  color: var(--paper-ink-2);
 }
 .payFoot {
   margin-top: 10px;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
-  color: #6a4f5d;
+  color: var(--paper-ink-2);
 }
 
 /* fairness: velvet with a paper receipt */
@@ -846,13 +839,13 @@
 }
 .fairIntro,
 .fairFoot {
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.55;
   color: var(--text-2);
 }
 .fairFoot {
   margin-top: 10px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-3);
 }
 .kv {
@@ -863,15 +856,15 @@
 }
 .kvLabel {
   font-family: var(--font-sans);
-  font-size: 12.5px;
-  font-weight: 500;
+  font-size: 14px;
+  font-weight: 600;
   line-height: 1.35;
   letter-spacing: 0;
-  color: var(--gold);
+  color: var(--gold-hi);
 }
 .hash {
   font-family: var(--f-mono);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
   color: var(--text-2);
   word-break: break-all;
@@ -914,21 +907,19 @@
   align-items: center;
   justify-content: space-between;
   font-family: var(--f-display);
-  font-style: italic;
   font-weight: 650;
-  font-size: 18px;
+  font-size: 17px;
+  letter-spacing: -0.01em;
 }
 .stamp {
-  padding: 0 8px 2px;
+  padding: 2px 8px;
   border: 1.5px solid currentColor;
-  border-radius: 2px;
+  border-radius: 4px;
   font-family: var(--f-display);
-  font-style: italic;
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.15;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.35;
   color: var(--paper-ink-2);
-  transform: rotate(-4deg);
 }
 .stamp[data-state="ok"] {
   color: var(--paper-ok);
@@ -938,8 +929,8 @@
 }
 .receiptNote {
   margin: 6px 0 10px;
-  font-size: 12.5px;
-  line-height: 1.45;
+  font-size: 14px;
+  line-height: 1.5;
   color: var(--paper-ink-2);
 }
 .receiptRows {
@@ -947,7 +938,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   gap: 3px 12px;
   font-family: var(--f-mono);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.45;
 }
 .receiptRows dt {
@@ -961,7 +952,7 @@
   display: grid;
   gap: 3px;
   font-family: var(--f-mono);
-  font-size: 12.5px;
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
 .recent li {
@@ -981,7 +972,7 @@
   position: relative;
   z-index: 3;
   padding: 6px 16px 14px;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
   text-align: center;
   color: var(--text-3);
@@ -1015,7 +1006,7 @@
     padding: 7px 12px 8px;
   }
   .balance {
-    font-size: 27px;
+    font-size: 26px;
   }
   .thisSpin {
     font-size: 17px;
@@ -1040,6 +1031,23 @@
   .side {
     justify-self: center;
     justify-content: center;
+    gap: 6px;
+  }
+  /* six keys on one row at 360px and up: a second row pushed the HUD up over the reels */
+  .side {
+    gap: 4px;
+  }
+  .side :global(.btn) {
+    padding-inline: 7px;
+    font-size: 13px;
+  }
+  @media (max-width: 379px) {
+    .side :global(.btn) {
+      padding-inline: 4px;
+    }
+  }
+  .side :global(.btn-icon) {
+    padding: 0;
   }
   .domWrap {
     padding-top: 96px;
@@ -1047,9 +1055,46 @@
   .room[data-mode="stage"] .hud {
     padding-top: 22px;
   }
+  /* the camera keeps the bottom 44% of a phone free for the HUD (casino/scene/Director.tsx), so the
+     first screen is the machine and its keys only: the art credits come after it, down the page */
+  .room[data-mode="stage"] {
+    display: grid;
+    grid-template-rows: minmax(100svh, auto) auto;
+  }
+  .room[data-mode="stage"] .stage {
+    inset: 0 0 auto;
+    height: 100svh;
+  }
+  .room[data-mode="stage"] .hud {
+    align-self: end;
+    grid-row: 1;
+  }
+  .room[data-mode="stage"] .credits {
+    grid-row: 2;
+  }
+  /* the slot has its own music key: the radio button shows here only while the radio plays, up by the sign */
+  :global(body):has(.room) :global(button[data-simp-radio][data-on="false"]) {
+    display: none;
+  }
+  :global(body):has(.room) :global(button[data-simp-radio]) {
+    left: auto;
+    right: 14px;
+    top: 76px;
+    bottom: auto;
+    width: 40px;
+    min-height: 40px;
+    padding: 0;
+    justify-content: center;
+  }
   .voiceSlot {
     min-height: 24px;
     margin-bottom: 8px;
+  }
+  /* a short phone: the guest card reaches up under the bar, so the machine keeps quiet over it */
+  @media (max-height: 800px) {
+    .hud:has([data-guest="used"], [data-guest="offer"] form) .voiceSlot {
+      visibility: hidden;
+    }
   }
   .hudVoice {
     font-size: 16px;
@@ -1063,11 +1108,11 @@
     padding: 13px 14px 12px 16px;
   }
   .slipTitle {
-    font-size: 19px;
+    font-size: 18px;
   }
   .slipBody {
-    font-size: 12.5px;
-    line-height: 1.4;
+    font-size: 14px;
+    line-height: 1.45;
   }
   .banner {
     gap: 10px;
@@ -1077,13 +1122,104 @@
     font-size: 15px;
   }
   .bannerAmount {
-    font-size: 36px;
+    font-size: 32px;
   }
   .room[data-mode="stage"] .credits {
     min-height: calc(4lh + 14px);
     padding: 4px 16px 10px;
-    font-size: 12px;
+    font-size: 13px;
     line-height: 1.4;
+  }
+}
+/* ── a phone on its side: the machine on the left, its keys in a column on the right ──
+   The stage is half as tall again as the screen, so it gets the upright phone's framing: the reels
+   in its top half, which is the part you see. */
+@media (max-height: 480px) and (min-aspect-ratio: 3/2) {
+  .room[data-mode="stage"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 46%);
+    grid-template-rows: minmax(100svh, auto) auto;
+  }
+  .room[data-mode="stage"] .stage {
+    inset: 0 auto auto 0;
+    width: min(54%, 100% - 320px);
+    height: 150svh;
+  }
+  .room[data-mode="stage"] .hud {
+    grid-area: 1 / 2;
+    align-self: end;
+    padding: 60px 10px 8px;
+    background: rgb(30 10 76 / 0.94);
+    min-height: 100svh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .room[data-mode="stage"] .credits {
+    grid-area: 2 / 1 / auto / -1;
+    position: relative;
+    z-index: 1;
+    background: var(--ink);
+  }
+  .room[data-mode="stage"] .hudRow {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: stretch;
+    gap: 8px;
+  }
+  .room[data-mode="stage"] .plaque {
+    justify-self: stretch;
+    grid-template-columns: 1fr 1fr;
+  }
+  .room[data-mode="stage"] .plaqueCell {
+    gap: 2px;
+    padding: 5px 12px 6px;
+  }
+  .room[data-mode="stage"] .balance {
+    font-size: 24px;
+  }
+  .room[data-mode="stage"] .thisSpin {
+    font-size: 16px;
+    line-height: 1.5;
+  }
+  .room[data-mode="stage"] .console {
+    justify-content: center;
+    gap: 8px;
+  }
+  .room[data-mode="stage"] .bet {
+    grid-template-columns: 36px minmax(52px, auto) 36px;
+    padding: 0 8px 3px;
+  }
+  .room[data-mode="stage"] .spin {
+    min-width: 0;
+    flex: 1;
+    max-width: 220px;
+  }
+  .room[data-mode="stage"] .side {
+    grid-column: auto;
+    justify-self: center;
+    justify-content: center;
+    gap: 3px;
+  }
+  .room[data-mode="stage"] .side :global(.btn) {
+    padding-inline: 3px;
+    font-size: 13px;
+  }
+  .room[data-mode="stage"] .side :global(.btn-icon) {
+    padding: 0;
+  }
+  .room[data-mode="stage"] .voiceSlot {
+    min-height: 20px;
+    margin-bottom: 6px;
+  }
+  .room[data-mode="stage"] .hudVoice {
+    font-size: 15px;
+  }
+  .room[data-mode="stage"] .hint {
+    margin-top: 6px;
+  }
+  /* the plaque shows the result, the bar above has the way back */
+  .room[data-mode="stage"] .hud > section[data-phone-off] {
+    display: none;
   }
 }
 /* touch: there's no space bar to mention, and the spin button explains itself */

@@ -10,9 +10,12 @@
  * taunts, knockdowns (fall, the count, back up), the corners between rounds and the KO outro
  * are all poses of the same clock.
  */
+import { NO_QUIRK, type Quirk } from "../looks";
 import type { BlowKind } from "../../../engine";
 import { FIGHT, fightFrame, type FightFrame, type FightPlan, type TimedEvent } from "../../timeline";
 import { stagingAt, type Staging } from "../fight/director";
+import { staminaAt } from "../fight/stamina";
+import { staminaV3 } from "./v3";
 import { EXPR, type Expression } from "./textures";
 
 export type Arm = { pitch: number; inward: number; spread: number; reach: number };
@@ -85,8 +88,8 @@ export const smooth = (a: number, b: number, x: number) => {
   const t = clamp01((x - a) / (b - a));
   return t * t * (3 - 2 * t);
 };
-const inOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-const outCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+export const inOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+export const outCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 
 /* ── idle stances ─────────────────────────────────────────────────────────────────────────── */
 
@@ -97,26 +100,27 @@ function blink(t: number, seed: number) {
 }
 
 /** betting: loose on their toes, breathing, glancing between the camera and the other chog */
-export function relax(o: Pose, t: number, side: number, picked: boolean) {
-  const ph = t * Math.PI * 1.55 + side * 1.9;
+export function relax(o: Pose, t: number, side: number, picked: boolean, q: Quirk = NO_QUIRK) {
+  const ph = t * Math.PI * 1.55 * q.tempo + side * 1.9;
   const bounce = Math.abs(Math.sin(ph));
   o.fwd = -0.2;
-  o.lift = 0.02 * bounce;
-  o.sq = 1 + 0.025 * (bounce - 0.6);
+  o.back = 0;
+  o.lift = 0.02 * bounce * q.bob;
+  o.sq = 1 + 0.025 * (bounce - 0.6) * q.bob;
   o.turn = 0.78;
-  o.lean = 0.04 * Math.sin(t * 1.6 + side);
+  o.lean = 0.04 * Math.sin(t * 1.6 + side) + q.lean;
   o.tilt = 0.035 * Math.sin(t * 0.9 + side * 2);
   const glance = smooth(-0.35, 0.35, Math.sin(t * 0.37 + side * 2.4));
   o.look = 0.1 + 0.45 * glance;
   o.hp = -0.05 + 0.04 * Math.sin(t * 1.1 + side);
   o.hy = 0.1 * Math.sin(t * 0.5 + side * 3);
-  o.hr = 0.06 * Math.sin(t * 0.7 + side);
+  o.hr = 0.06 * Math.sin(t * 0.7 + side) + q.tilt;
   const up = picked ? 1 : 0;
-  o.aN.pitch = -0.45 - 1.25 * up + 0.07 * Math.sin(ph * 0.5);
+  o.aN.pitch = -0.45 - 1.25 * up + 0.07 * Math.sin(ph * 0.5) - q.guard;
   o.aN.inward = 0.15 + 0.35 * up;
   o.aN.spread = 0.28 - 0.18 * up;
   o.aN.reach = 1;
-  o.aF.pitch = -0.4 - 1.45 * up + 0.07 * Math.sin(ph * 0.5 + 1);
+  o.aF.pitch = -0.4 - 1.45 * up + 0.07 * Math.sin(ph * 0.5 + 1) - q.guard;
   o.aF.inward = 0.15 + 0.45 * up;
   o.aF.spread = 0.3 - 0.2 * up;
   o.aF.reach = 1;
@@ -131,24 +135,28 @@ export function relax(o: Pose, t: number, side: number, picked: boolean) {
 }
 
 /** fight guard: gloves up, chin down, bouncing */
-export function guard(o: Pose, t: number, side: number) {
-  const ph = t * Math.PI * 2.3 + side * 1.1;
+export function guard(o: Pose, t: number, side: number, q: Quirk = NO_QUIRK) {
+  const ph = t * Math.PI * 2.3 * q.tempo + side * 1.1;
   const bounce = Math.abs(Math.sin(ph));
   o.fwd = 0;
-  o.lift = 0.035 * bounce;
-  o.sq = 1 + 0.045 * (bounce - 0.55);
+  // every key the beats add to starts from zero here each frame: `back` was never reset, so the
+  // neutral-corner step during a knockdown count added up frame after frame and walked the
+  // standing fighter clean out of the ring (the "invisible fighter" after a knockdown)
+  o.back = 0;
+  o.lift = 0.035 * bounce * q.bob;
+  o.sq = 1 + 0.045 * (bounce - 0.55) * q.bob;
   o.turn = 0.74;
-  o.lean = 0.12 + 0.02 * Math.sin(ph);
+  o.lean = 0.12 + 0.02 * Math.sin(ph) + q.lean;
   o.tilt = 0.03 * Math.sin(t * 2.1 + side);
   o.look = 0.42;
   o.hp = 0.06;
   o.hy = 0;
-  o.hr = 0.03 * Math.sin(t * 1.3 + side);
-  o.aN.pitch = -1.95 + 0.06 * Math.sin(ph + 0.4);
+  o.hr = 0.03 * Math.sin(t * 1.3 + side) + q.tilt;
+  o.aN.pitch = -1.95 + 0.06 * Math.sin(ph + 0.4) - q.guard;
   o.aN.inward = 0.42;
   o.aN.spread = 0.06;
   o.aN.reach = 0.92;
-  o.aF.pitch = -2.15 + 0.06 * Math.sin(ph + 1.2);
+  o.aF.pitch = -2.15 + 0.06 * Math.sin(ph + 1.2) - q.guard;
   o.aF.inward = 0.62;
   o.aF.spread = 0.02;
   o.aF.reach = 0.85;
@@ -186,12 +194,21 @@ export const powerOf = (e: { kind: BlowKind; dmg?: number; power?: number; down?
   return Math.min(1.3, Math.max(0.4, base) + (e.down || e.ko ? 0.25 : 0));
 };
 
-function attack(o: Pose, b: Blow, w: number, p: number) {
+export function attack(o: Pose, b: Blow, w: number, p: number) {
   const ant = inOut(clamp01(w / 0.3));
   const s = Math.pow(clamp01((w - 0.3) / (HIT_AT - 0.3)), 1.6);
   const rec = inOut(clamp01((w - HIT_AT) / 0.5));
   const ext = s * (1 - rec);
   const wind = ant * (1 - s);
+  // intent, read from across the ring: eyes lock on and narrow, chin tucks, the weight drops into
+  // the legs and the brows knit (the focus face) from the first frame of the wind-up to the contact
+  const load = smooth(0, 0.22, w) * (1 - smooth(HIT_AT, HIT_AT + 0.18, w));
+  o.look += load * (1 - o.look);
+  o.hp += 0.1 * load;
+  o.sq -= 0.03 * load * p;
+  o.lift -= 0.012 * load;
+  o.eyes = Math.min(o.eyes, 1 - 0.32 * load);
+  if (load > 0.2 && w < HIT_AT + 0.08) o.face = EXPR.focus;
   switch (b.kind) {
     case "jab": {
       o.aN.pitch += wind * 0.25 + ext * (-2.0 - o.aN.pitch);
@@ -257,10 +274,30 @@ function attack(o: Pose, b: Blow, w: number, p: number) {
  * knockback, eyes shut, the hurt face. `final`: the last blow, which never recovers (the KO
  * fall picks up from here).
  */
-function react(o: Pose, b: Blow, w: number, p: number, final: boolean) {
-  if (w < HIT_AT) return;
+export function react(o: Pose, b: Blow, w: number, p: number, final: boolean, fatigue = 0) {
+  if (w < HIT_AT) {
+    // sees it coming too late: the eyes go wide and the gloves start up, not in time
+    const read = smooth(0.18, HIT_AT, w);
+    o.look += read * (1 - o.look);
+    o.aN.pitch += 0.25 * read * (-2.35 - o.aN.pitch);
+    o.aF.pitch += 0.25 * read * (-2.4 - o.aF.pitch);
+    return;
+  }
   const k = clamp01((w - HIT_AT) / (1 - HIT_AT));
-  let r = Math.pow(1 - k, 2.2);
+  // a tired fighter shakes a blow off more slowly
+  let r = Math.pow(1 - k, 2.2 - 1.1 * fatigue);
+  // stagger: the feet step back under the knockback, a big shot buckles the knees
+  if (!final) {
+    const step = Math.sin(clamp01(k * 1.6) * Math.PI * 2) * 0.22 * p * (1 - k);
+    o.lN += step;
+    o.lF -= step;
+    if (p > 0.85) {
+      const buckle = Math.sin(clamp01(k * 1.4) * Math.PI) * (p - 0.75);
+      o.sq -= 0.14 * buckle;
+      o.lift -= 0.05 * buckle;
+      o.legSpread += 0.12 * buckle;
+    }
+  }
   if (final) r = Math.max(r, 0.8);
   const kbRise = 1 - Math.exp(-k * 22);
   const kb = final ? 0.13 * p * kbRise + 0.03 * outCubic(k) : 0.3 * p * kbRise * (1 - smooth(0.3, 0.95, k));
@@ -305,7 +342,7 @@ function react(o: Pose, b: Blow, w: number, p: number, final: boolean) {
 /* ── the other beats ──────────────────────────────────────────────────────────────────────── */
 
 /** the guard tightens: gloves together in front of the face, chin tucked; a shove on contact */
-function block(o: Pose, w: number, p: number) {
+export function block(o: Pose, w: number, p: number) {
   const up = smooth(0.12, 0.38, w) * (1 - smooth(0.7, 0.98, w));
   o.aN.pitch += up * (-2.3 - o.aN.pitch);
   o.aF.pitch += up * (-2.4 - o.aF.pitch);
@@ -325,7 +362,7 @@ function block(o: Pose, w: number, p: number) {
 }
 
 /** a slip: bob under a hook, sway off a jab or a kick; the smug look */
-function dodge(o: Pose, kind: BlowKind, w: number, side: number) {
+export function dodge(o: Pose, kind: BlowKind, w: number, side: number) {
   const k = smooth(HIT_AT - 0.22, HIT_AT - 0.02, w) * (1 - smooth(HIT_AT + 0.14, 0.92, w));
   if (kind === "hook" || kind === "slam") {
     o.sq -= 0.13 * k;
@@ -355,8 +392,8 @@ function whiff(o: Pose, w: number) {
 /** tied up: arms wrapped over the other's shoulders, heads down, leaning on each other */
 function clinch(o: Pose, close: number, t: number, side: number, leader: boolean) {
   const c = close;
-  o.fwd += 0.3 * c;
-  o.lean += 0.3 * c;
+  o.fwd += 0.17 * c;
+  o.lean += 0.18 * c;
   o.aN.pitch += c * (-1.45 - o.aN.pitch);
   o.aF.pitch += c * (-1.6 - o.aF.pitch);
   o.aN.inward += c * (1.05 - o.aN.inward);
@@ -406,7 +443,7 @@ function taunt(o: Pose, u: number, t: number) {
 }
 
 /** on the canvas (a knockdown or the KO): flat on the back, turned toward the camera */
-function floored(o: Pose, amount: number, t: number) {
+export function floored(o: Pose, amount: number, t: number) {
   const a = amount;
   o.fall += (1.38 - o.fall) * a;
   o.fallYaw += (0.75 - o.fallYaw) * a;
@@ -425,8 +462,8 @@ function floored(o: Pose, amount: number, t: number) {
   o.look *= 1 - a;
 }
 
-/** the corner between rounds: back on the ropes, arms along the top rope, breathing hard */
-function corner(o: Pose, c: number, t: number, side: number, tired: number) {
+/** the corner between rounds: back on the ropes, arms along the top rope, breathing hard (the ring walks end on it) */
+export function corner(o: Pose, c: number, t: number, side: number, tired: number) {
   const breath = Math.sin(t * (3.2 + 1.6 * tired) + side);
   o.fwd += c * (-0.8 - o.fwd);
   o.back += c * (0.78 - o.back);
@@ -454,6 +491,8 @@ export type ShowSample = {
   ev: TimedEvent | null;
   /** the current strike's warped progress (0 for other beats) */
   w: number;
+  /** 0..1 gas left per fighter */
+  stamina: [number, number];
 };
 
 const tmp = new Pose();
@@ -465,17 +504,20 @@ const flo = new Pose();
  * where the outro is. Returns the sample so the world drives the camera, flashes and HP from the
  * same numbers.
  */
-export function showPoses(out: [Pose, Pose], plan: FightPlan, winner: number, ms: number, t: number, pick: number, settle = false): ShowSample {
+export function showPoses(out: [Pose, Pose], plan: FightPlan, winner: number, ms: number, t: number, pick: number, settle = false, quirks: readonly [Quirk, Quirk] = [NO_QUIRK, NO_QUIRK]): ShowSample {
   const f = fightFrame(plan.script, Math.max(0, ms));
   const st = stagingAt(plan, f, ms);
-  const sample: ShowSample = { frame: f, stage: st, ev: st.ev, w: 0 };
+  // v3 (Chog Fight v3): the wrestling and the dives cost gas too (chog/v3.ts); v2 as it always was
+  const sample: ShowSample = { frame: f, stage: st, ev: st.ev, w: 0, stamina: plan.v3 ? staminaV3(plan, ms) : staminaAt(plan, ms) };
+  const fat: [number, number] = [0, 0];
+  for (const s of [0, 1] as const) fat[s] = clamp01(Math.max(st.tired[s] * 0.7, (0.85 - sample.stamina[s]) / 0.75));
 
   if (f.phase === "intro") {
     // out of the corners, gloves up, touch gloves in the middle
     const a = inOut(clamp01((ms - 900) / 1100));
     for (const s of [0, 1] as const) {
-      relax(out[s], t, s, pick === s);
-      guard(tmp, t, s);
+      relax(out[s], t, s, pick === s, quirks[s]);
+      guard(tmp, t, s, quirks[s]);
       out[s].lerp(tmp, a);
       out[s].fwd = -0.2 * (1 - a);
       corner(out[s], st.corner, t, s, 0);
@@ -492,18 +534,27 @@ export function showPoses(out: [Pose, Pose], plan: FightPlan, winner: number, ms
   }
 
   for (const s of [0, 1] as const) {
-    guard(out[s], t, s);
+    guard(out[s], t, s, quirks[s]);
     // tired: a heavier bounce and the guard sagging
     const tr = st.tired[s];
     out[s].aN.pitch += 0.4 * tr;
     out[s].aF.pitch += 0.35 * tr;
     out[s].lean += 0.05 * tr;
     out[s].hp -= 0.06 * tr;
+    // out of gas: flat-footed (less bounce), gloves drop, the chest heaves
+    const fg = fat[s];
+    const breath = Math.sin(t * (3.4 + 2.2 * fg) + s * 1.7);
+    out[s].lift *= 1 - 0.65 * fg;
+    out[s].sq += 0.028 * fg * breath;
+    out[s].aN.pitch += 0.45 * fg;
+    out[s].aF.pitch += 0.4 * fg;
+    out[s].hp += 0.05 * fg * breath - 0.04 * fg;
+    if (fg > 0.75) out[s].eyes = Math.min(out[s].eyes, 0.7);
   }
 
   if (f.phase === "break") {
     for (const s of [0, 1] as const) {
-      corner(out[s], st.corner, t, s, st.tired[s]);
+      corner(out[s], st.corner, t, s, Math.max(st.tired[s], fat[s]));
       if (st.corner > 0.5 && f.hp[s] < f.hp[1 - s] - 15) out[s].face = EXPR.hurt;
     }
     return sample;
@@ -524,7 +575,11 @@ export function showPoses(out: [Pose, Pose], plan: FightPlan, winner: number, ms
         dodge(out[def], "jab", w, def);
       } else {
         attack(out[e.by], e, w, p);
-        if (e.out === "hit") react(out[def], e, w, p, !!(e.ko || e.down));
+        if (e.out === "hit") react(out[def], e, w, p, !!(e.ko || e.down), fat[def]);
+        else if (w < HIT_AT) {
+          // reads it: the eyes track the wind-up
+          out[def].look += smooth(0.1, 0.3, w) * (1 - out[def].look);
+        }
         if (e.ko && ms >= e.hit) koFall(out[def], ms - e.hit, t);
         else if (e.out === "block") block(out[def], w, p);
         else dodge(out[def], e.kind, w, def);
@@ -612,7 +667,7 @@ function koPoses(out: [Pose, Pose], plan: FightPlan, f: FightFrame, winner: numb
 }
 
 /** the KO drop, from the contact on: over backwards, a bounce on landing, out cold */
-function koFall(L: Pose, fromHit: number, t: number) {
+export function koFall(L: Pose, fromHit: number, t: number) {
   const fallT = clamp01(fromHit / 900);
   floored(L, fallT * fallT, t);
   const landAt = 900;

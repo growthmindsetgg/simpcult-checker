@@ -1,7 +1,9 @@
 /**
- * Molandak, built in code: a round purple hedgehog under a dome of fine glossy quills, with an
- * original face (a soft lavender muzzle, a small pointed snout with a glossy button nose, round
- * open bead eyes with real clear-coat highlights) and a jockey cap in the racer's silks.
+ * Molandak, built in code after the community's Molandak: a tall purple dome of dense, fine
+ * spines (dark at the root, the tips catching the light) in one purple with the face, and the
+ * community art's attitude in an original face: big white eyes with small pupils under heavy,
+ * drooping lids (the unbothered half-lidded look), a broad flat muzzle with a wide closed mouth and
+ * a small wet nose, and a jockey cap in the racer's silks, banded in SIMPCULT (v0.6, capBandGeometry).
  *
  * Body-local axes: +x forward (the snout), +y up, z across. Origin: the body's centre.
  *
@@ -29,7 +31,7 @@ import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferG
 import { rng } from "./layout";
 
 /** the body's half-extents (m) */
-export const BODY = { a: 0.25, b: 0.19, c: 0.21 } as const;
+export const BODY = { a: 0.25, b: 0.205, c: 0.21 } as const;
 /** the eye centres' height: blinking squashes the eyes toward it */
 const EYE_Y = 0.012;
 
@@ -43,6 +45,7 @@ export const PART = {
   silk: 5,
   glint: 6,
   gold: 7,
+  sclera: 8,
 } as const;
 
 type Xf = {
@@ -103,20 +106,27 @@ export function bodyGeometry(detail: "high" | "mid"): BufferGeometry {
   parts.push(piece(new SphereGeometry(1, 40, 24), PART.fur, { p: [-0.02, -0.075, 0], s: [0.2, 0.095, 0.16] }));
   // the snout, a touch upturned at the tip
   parts.push(
-    piece(new SphereGeometry(1, 40, 24), PART.fur, { p: [0.282, -0.07, 0], s: [0.085, 0.052, 0.058] }, (v) => {
+    piece(new SphereGeometry(1, 40, 24), PART.fur, { p: [0.282, -0.074, 0], s: [0.088, 0.054, 0.082] }, (v) => {
       if (v.x > 0) {
-        const k = 1 - 0.32 * v.x;
-        v.y = v.y * k + 0.1 * v.x * v.x;
+        const k = 1 - 0.22 * v.x;
+        v.y = v.y * k + 0.05 * v.x * v.x;
         v.z *= k;
       }
     }),
   );
-  parts.push(piece(new SphereGeometry(0.024, 24, 16), PART.nose, { p: [0.363, -0.058, 0], s: [0.9, 0.82, 1.12] }));
+  parts.push(piece(new SphereGeometry(0.018, 24, 16), PART.nose, { p: [0.364, -0.062, 0], s: [0.9, 0.8, 1.35] }));
+  // the mouth: a wide closed line across the muzzle and a full lower lip under it
+  parts.push(piece(new SphereGeometry(1, 24, 12), PART.nose, { p: [0.329, -0.098, 0], s: [0.02, 0.0045, 0.07] }));
+  parts.push(piece(new SphereGeometry(1, 24, 12), PART.ear, { p: [0.322, -0.108, 0], s: [0.026, 0.012, 0.066] }));
   for (const z of [-1, 1]) {
-    // eyes: round, open, glossy beads (no lids), each with a small catch-light glint
-    parts.push(piece(new SphereGeometry(0.031, 28, 20), PART.eye, { p: [0.232, EYE_Y, z * 0.083], s: [0.85, 1.08, 0.9] }));
-    const d = new Vector3(0.72, 0.52, z * 0.46).normalize().multiplyScalar(0.027);
-    parts.push(piece(new SphereGeometry(0.0072, 10, 8), PART.glint, { p: [0.232 + d.x, EYE_Y + d.y, z * 0.083 + d.z] }));
+    // eyes: a big white with a small black pupil (glancing a little outward), a catch-light on it
+    parts.push(piece(new SphereGeometry(0.031, 24, 16), PART.sclera, { p: [0.222, EYE_Y, z * 0.086], s: [0.75, 1, 0.95] }));
+    parts.push(piece(new SphereGeometry(0.0125, 16, 12), PART.eye, { p: [0.243, EYE_Y - 0.004, z * 0.094], s: [0.55, 1, 1] }));
+    parts.push(piece(new SphereGeometry(0.0038, 8, 6), PART.glint, { p: [0.249, EYE_Y + 0.001, z * 0.092] }));
+    // the heavy upper lid: the top of a slightly bigger eyeball in the face fur, drooping to the front
+    parts.push(
+      piece(new SphereGeometry(0.035, 24, 10, 0, Math.PI * 2, 0, Math.PI * 0.46), PART.fur, { p: [0.221, EYE_Y + 0.002, z * 0.086], s: [0.8, 1, 1], r: [z * 0.12, 0, -0.32] }),
+    );
     // ears: small rounded petals at the edge of the quills
     parts.push(piece(new SphereGeometry(1, 16, 12), PART.ear, { p: [EAR_AT.x, EAR_AT.y, z * EAR_AT.z], s: [0.027, 0.034, 0.011], r: [z * -0.5, z * 0.55, 0] }));
   }
@@ -126,6 +136,58 @@ export function bodyGeometry(detail: "high" | "mid"): BufferGeometry {
   parts.push(piece(new SphereGeometry(0.015, 14, 10), PART.gold, { p: [CAP.x - 0.03, CAP.y + 0.08, 0] }));
   const g = mergeGeometries(parts, false)!;
   parts.forEach((p) => p.dispose());
+  g.computeBoundingSphere();
+  return g;
+}
+
+/* ── the SIMPCULT cap band (v0.6) ───────────────────────────────────────────────────────── */
+
+/**
+ * The band round the jockey cap's crown, from its rim up CAP_BAND.top (rad of latitude), standing
+ * CAP_BAND.out proud of the satin (its edges tucked in), in the cap's own transform (so it tips
+ * forward with it). Body space, one geometry for the whole field (Racers.tsx instances it on every
+ * body). It stays inside the quills' cap clearance (0.112 from CAP), so no quill spears it.
+ * u runs once round, clockwise from above: 0.5 over the peak (+x), 0.25 the right side (+z),
+ * 0.75 the left (−z), 0 / 1 the back; so text in it reads left to right from every side.
+ */
+export const CAP_BAND = { top: 0.52, out: 1.035, cols: 64 } as const;
+export function capBandGeometry(): BufferGeometry {
+  const m = new Matrix4().compose(CAP, new Quaternion().setFromEuler(new Euler(0, 0, -0.42)), new Vector3(1.04, 0.86, 0.98));
+  // rows bottom → top: [latitude, radial scale, v]
+  const rows: [number, number, number][] = [
+    [-0.06, 0.985, 0],
+    [0, CAP_BAND.out, 0],
+    [CAP_BAND.top, CAP_BAND.out, 1],
+    [CAP_BAND.top + 0.07, 0.985, 1],
+  ];
+  const N = CAP_BAND.cols;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  const v = new Vector3();
+  for (const [lat, k, vv] of rows)
+    for (let i = 0; i <= N; i++) {
+      const u = i / N;
+      const phi = Math.PI * (1 - 2 * u);
+      v.set(Math.cos(lat) * Math.cos(phi), Math.sin(lat), Math.cos(lat) * Math.sin(phi))
+        .multiplyScalar(0.1 * k)
+        .applyMatrix4(m);
+      pos.push(v.x, v.y, v.z);
+      uv.push(u, vv);
+    }
+  for (let j = 0; j < rows.length - 1; j++)
+    for (let i = 0; i < N; i++) {
+      const a = j * (N + 1) + i;
+      const b = a + 1;
+      const c = a + N + 1;
+      const d = c + 1;
+      idx.push(a, b, c, b, d, c);
+    }
+  const g = new BufferGeometry();
+  g.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute("uv", new BufferAttribute(new Float32Array(uv), 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
   g.computeBoundingSphere();
   return g;
 }
@@ -140,7 +202,8 @@ export function quillGeometry(radius: number): BufferGeometry {
   const col = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
     const y = pos.getY(i);
-    const k = y < 0.34 ? 0.38 + y * 1.3 : y < 0.7 ? 0.82 + (y - 0.34) * 0.9 : 1.14 - (y - 0.7) * 1.0;
+    // one purple like the community art: dark at the root, lighter toward the tip, the very tip dusky
+    const k = y < 0.35 ? 0.42 + y * 1.4 : y < 0.75 ? 0.91 + (y - 0.35) * 0.45 : 1.09 - (y - 0.75) * 1.4;
     col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = k;
   }
   g.setAttribute("color", new BufferAttribute(col, 3));
@@ -190,7 +253,7 @@ export function quillLayout(count: number) {
     dir.z += (r() - 0.5) * 0.25;
     dir.normalize();
     q.setFromUnitVectors(up, dir);
-    let len = (0.085 + 0.05 * top + r() * 0.03) * (d.y < -0.05 ? 0.75 : 1);
+    let len = (0.1 + 0.06 * top + r() * 0.035) * (d.y < -0.05 ? 0.75 : 1);
     // shorten (or drop) a quill that would spear through the cap: walk it base → tip
     let keep = 1;
     for (let k = 1; k <= 8; k++) {
@@ -310,7 +373,8 @@ export function racerLook(body: string, accent: string): RacerLook {
   const base = new Color(body).lerp(OG, 0.42);
   const skin = base.clone().multiplyScalar(0.55);
   const quill = base.clone().multiplyScalar(0.82);
-  const fur = base.clone().lerp(LAVENDER, 0.34);
+  // the face is nearly the body's own purple (the community Molandak is one colour), a touch lighter
+  const fur = base.clone().lerp(LAVENDER, 0.16);
   const ear = fur.clone().lerp(EAR, 0.3).multiplyScalar(0.9);
   const leg = fur.clone().lerp(skin, 0.45);
   return { skin, quill, fur, ear, leg, accent: new Color(accent) };
@@ -353,7 +417,7 @@ export function bodyMaterial() {
       "#include <begin_vertex>",
       `#include <begin_vertex>
         vPart = aPart;
-        if (aPart > 1.5 && aPart < 2.5 || aPart > 5.5 && aPart < 6.5) transformed.y = ${EYE_Y.toFixed(3)} + (transformed.y - ${EYE_Y.toFixed(3)}) * uBlink;`,
+        if (aPart > 1.5 && aPart < 2.5 || aPart > 5.5 && aPart < 6.5 || aPart > 7.5) transformed.y = ${EYE_Y.toFixed(3)} + (transformed.y - ${EYE_Y.toFixed(3)}) * uBlink;`,
     );
     s.fragmentShader = s.fragmentShader
       .replace(
@@ -367,12 +431,12 @@ export function bodyMaterial() {
         "#include <color_fragment>",
         `#include <color_fragment>
         diffuseColor.rgb = uSkin * pk(0.0) + uFur * pk(1.0) + vec3(0.006, 0.004, 0.01) * pk(2.0) + vec3(0.035, 0.012, 0.035) * pk(3.0)
-          + uEar * pk(4.0) + uAccent * pk(5.0) + vec3(1.0) * pk(6.0) + vec3(1.0, 0.71, 0.29) * pk(7.0);`,
+          + uEar * pk(4.0) + uAccent * pk(5.0) + vec3(1.0) * pk(6.0) + vec3(1.0, 0.71, 0.29) * pk(7.0) + vec3(0.86, 0.84, 0.8) * pk(8.0);`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
-        roughnessFactor = 0.6 * pk(0.0) + 0.68 * pk(1.0) + 0.06 * pk(2.0) + 0.22 * pk(3.0) + 0.55 * pk(4.0) + 0.34 * pk(5.0) + pk(6.0) + 0.2 * pk(7.0);`,
+        roughnessFactor = 0.6 * pk(0.0) + 0.68 * pk(1.0) + 0.06 * pk(2.0) + 0.22 * pk(3.0) + 0.55 * pk(4.0) + 0.34 * pk(5.0) + pk(6.0) + 0.2 * pk(7.0) + 0.18 * pk(8.0);`,
       )
       .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = pk(7.0);")
       .replace(
@@ -385,11 +449,11 @@ export function bodyMaterial() {
       .replace(
         "#include <lights_physical_fragment>",
         `#include <lights_physical_fragment>
-        material.clearcoat *= pk(2.0) + 0.85 * pk(3.0) + 0.45 * pk(5.0);
+        material.clearcoat *= pk(2.0) + 0.85 * pk(3.0) + 0.45 * pk(5.0) + pk(8.0);
         material.sheenColor *= 0.55 * pk(0.0) + pk(1.0) + 0.6 * pk(4.0) + 0.7 * uAccent * pk(5.0);`,
       );
   };
-  m.customProgramCacheKey = () => "molandak-body-v1";
+  m.customProgramCacheKey = () => "molandak-body-v2";
   return { material: m, uniforms: u };
 }
 

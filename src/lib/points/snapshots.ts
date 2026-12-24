@@ -76,6 +76,9 @@ declare global {
   var __simpSnapCheckedAt: number | undefined;
 }
 
+/** per store: the snapshots this instance has seen taken ("season:due"), so they aren't read again */
+const seenTaken = new WeakMap<object, string>();
+
 /**
  * Take every snapshot whose time has passed and isn't taken yet. Cheap when
  * nothing is due (one counter read, at most every 20s per instance unless
@@ -90,7 +93,12 @@ export async function maybeSnapshot(opts: { force?: boolean } = {}): Promise<Sna
   if (!sched) return [];
   const due = sched.filter((t) => t <= now).length;
   if (due === 0) return [];
-  if ((await store().num(K.snapCount(season))) >= due) return [];
+  const mark = `${season}:${due}`;
+  if (!opts.force && seenTaken.get(store()) === mark) return [];
+  if ((await store().num(K.snapCount(season))) >= due) {
+    seenTaken.set(store(), mark);
+    return [];
+  }
   if (!(await store().set(K.snapLock(season), "1", { nx: true, ex: 60 }))) return [];
   try {
     const taken = await store().num(K.snapCount(season));

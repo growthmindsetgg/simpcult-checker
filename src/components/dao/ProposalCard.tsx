@@ -3,52 +3,52 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { short } from "@/lib/config";
-import { type Proposal, type StateName, deriveState, fmtDate, timeLeft } from "@/lib/dao";
+import { fmtDate, RULES, STATE, timeLeft, whyDefeated, type Proposal } from "@/lib/dao";
 import { Item, Spotlight } from "@/components/motion";
+import { useActionLine } from "./Action";
 
-export const statePill: Record<StateName, string> = {
-  pending: "pill-warn",
-  active: "pill-simp",
-  canceled: "pill",
-  defeated: "pill-bad",
-  succeeded: "pill-ok",
+const LOOK: Record<number, { pill: string; label: string }> = {
+  [STATE.active]: { pill: "pill-simp", label: "Voting" },
+  [STATE.passed]: { pill: "pill-ok", label: "Passed" },
+  [STATE.defeated]: { pill: "pill-bad", label: "Not passed" },
+  [STATE.canceled]: { pill: "", label: "Canceled" },
+  [STATE.executed]: { pill: "pill-ok", label: "Carried out" },
+  [STATE.expired]: { pill: "pill-warn", label: "Ran out of time" },
 };
+
+export function StatePill({ state }: { state: number }) {
+  return <span className={`pill shrink-0 ${LOOK[state].pill}`}>{LOOK[state].label}</span>;
+}
 
 export function VoteBars({
   p,
-  quorum,
-  pendingChoice,
+  pending,
 }: {
   p: Proposal;
-  quorum: number;
-  /** optimistic overlay: bump the picked bar by +1 while the tx is unmined */
-  pendingChoice?: 0 | 1 | 2 | null;
+  /** the vote on its way: its bar grows by one before the chain has it */
+  pending?: boolean | null;
 }) {
-  // apply optimistic overlay (0 = against, 1 = for, 2 = abstain)
-  const forVotes = p.forVotes + (pendingChoice === 1 ? 1 : 0);
-  const againstVotes = p.againstVotes + (pendingChoice === 0 ? 1 : 0);
-  const abstainVotes = p.abstainVotes + (pendingChoice === 2 ? 1 : 0);
-  const total = forVotes + againstVotes + abstainVotes;
+  const yes = p.forVotes + (pending === true ? 1 : 0);
+  const no = p.againstVotes + (pending === false ? 1 : 0);
+  const total = yes + no;
   const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0);
+  const reached = total >= RULES.quorum;
   return (
     <div className="space-y-3 text-xs">
-      <Row label="for" n={forVotes} pct={pct(forVotes)} color="var(--ok)" flash={pendingChoice === 1} />
-      <Row label="against" n={againstVotes} pct={pct(againstVotes)} color="var(--bad)" flash={pendingChoice === 0} />
-      <Row label="abstain" n={abstainVotes} pct={pct(abstainVotes)} color="var(--text-mute)" flash={pendingChoice === 2} />
-      <div className="flex justify-between text-mute">
-        <span>
-          {total} vote{total === 1 ? "" : "s"}
-        </span>
-        <span>
-          quorum {Math.min(total, quorum)}/{quorum}
-        </span>
-      </div>
+      <Row label="For" value={`${yes} · ${pct(yes)}%`} pct={pct(yes)} color="var(--ok)" flash={pending === true} />
+      <Row label="Against" value={`${no} · ${pct(no)}%`} pct={pct(no)} color="var(--bad)" flash={pending === false} />
+      <Row
+        label={reached ? "Enough votes" : "Votes needed"}
+        value={`${total} of ${RULES.quorum}`}
+        pct={Math.min(100, (total / RULES.quorum) * 100)}
+        color={reached ? "var(--gold)" : "var(--lav)"}
+      />
     </div>
   );
 }
 
 /** bar rendered at 0% first, then animates to target pct via CSS transition */
-function Row({ label, n, pct, color, flash }: { label: string; n: number; pct: number; color: string; flash?: boolean }) {
+function Row({ label, value, pct, color, flash }: { label: string; value: string; pct: number; color: string; flash?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -69,7 +69,6 @@ function Row({ label, n, pct, color, flash }: { label: string; n: number; pct: n
     io.observe(el);
     return () => io.disconnect();
   }, []);
-  const width = visible ? `${pct}%` : "0%";
   return (
     <div ref={ref}>
       <div className="mb-1 flex justify-between">
@@ -77,39 +76,43 @@ function Row({ label, n, pct, color, flash }: { label: string; n: number; pct: n
           {label}
           {flash && <span className="ml-2 text-simp-2">· voting…</span>}
         </span>
-        <span className="text-text">
-          {n} · {pct}%
-        </span>
+        <span className="num text-text">{value}</span>
       </div>
       <div className="bar">
-        <span style={{ width, background: color }} />
+        <span style={{ width: visible ? `${pct}%` : "0%", background: color }} />
       </div>
     </div>
   );
 }
 
-export function ProposalCard({ p, quorum }: { p: Proposal; quorum: number }) {
-  const s = deriveState(p, quorum);
+function timing(p: Proposal): string {
+  if (p.state === STATE.active) return timeLeft(p.end);
+  if (p.state === STATE.executed) return `Carried out ${fmtDate(p.executedAt)}`;
+  if (p.state === STATE.defeated) return whyDefeated(p);
+  return p.state === STATE.canceled ? "Canceled before anyone voted" : `Ended ${fmtDate(p.end)}`;
+}
+
+export function ProposalCard({ p }: { p: Proposal }) {
+  const line = useActionLine(p.action);
   return (
     <Item className="h-full">
       <Spotlight className="h-full">
         <Link href={`/dao/${p.id}`} className="glass glass-hover flex h-full flex-col p-6">
           <div className="flex items-start justify-between gap-3">
-            <div>
+            <div className="min-w-0">
               <div className="mono text-mute">
                 #{p.id} · by {short(p.proposer)}
               </div>
-              <h3 className="t-h3 mt-2 text-[17px]">{p.title}</h3>
+              <h3 className="t-h3 mt-2 text-[17px] [overflow-wrap:anywhere]">{p.title}</h3>
             </div>
-            <span className={`pill ${statePill[s]}`}>{s}</span>
+            <StatePill state={p.state} />
           </div>
-          <p className="mt-3 line-clamp-2 text-[14px] leading-relaxed text-dim">{p.description}</p>
+          <p className="mt-3 line-clamp-2 text-[15px] leading-relaxed text-dim [overflow-wrap:anywhere]">{p.description}</p>
+          <p className="mt-3 text-[14px] text-text [overflow-wrap:anywhere]">{line}</p>
           <div className="mt-6 flex-1">
-            <VoteBars p={p} quorum={quorum} />
+            <VoteBars p={p} />
           </div>
-          <div className="mt-4 text-xs text-mute">
-            {s === "active" ? timeLeft(p.end) : s === "pending" ? `opens ${fmtDate(p.start)}` : `ended ${fmtDate(p.end)}`}
-          </div>
+          <div className="mt-4 text-xs text-mute">{timing(p)}</div>
         </Link>
       </Spotlight>
     </Item>

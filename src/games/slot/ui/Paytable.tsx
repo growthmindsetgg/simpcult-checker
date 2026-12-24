@@ -1,5 +1,6 @@
 "use client";
 
+import { sentence } from "@/lib/sentence";
 import { HOUSE_EDGE, LINE_RULES, LINES, SCATTER_PAYS, TARGET_RTP, type SymbolId } from "../config";
 import type { SymbolArtMap } from "./symbols";
 import { RULE_LABELS, isFace } from "./faces";
@@ -14,11 +15,11 @@ export function Paytable({ art, bet }: { art: SymbolArtMap; bet: number }) {
   return (
     <div className={styles.payCard}>
       <div className={styles.payHead}>
-        <span className={styles.payKicker}>pays on five lines</span>
-        <span className={styles.payBet}>at {fmt(bet)} a spin</span>
+        <span className={styles.payKicker}>Pays on five lines</span>
+        <span className={styles.payBet}>At {fmt(bet)} points a spin</span>
       </div>
       <p className={styles.payIntro}>
-        three rows and both diagonals. your points split evenly across them, and each line pays its best match.{" "}
+        Three rows and both diagonals. Your points split evenly across them, and each line pays its best match.{" "}
         <strong>{art.wild.label}</strong> stands in for anything except the {art.scatter.label.toLowerCase()}.
       </p>
       <ul className={styles.payList}>
@@ -60,13 +61,13 @@ export function Paytable({ art, bet }: { art: SymbolArtMap; bet: number }) {
         )}
       </ul>
       <p className={styles.payFoot}>
-        over many spins the machine gives back {(TARGET_RTP * 100).toFixed(1)}% of the points played and keeps{" "}
-        {(HOUSE_EDGE * 100).toFixed(1)}%. that number is set in the game config and checked against a million simulated
+        Over many spins, the machine gives back {(TARGET_RTP * 100).toFixed(1)}% of the points played and keeps{" "}
+        {(HOUSE_EDGE * 100).toFixed(1)}%. That number is set in the game config and checked against a million simulated
         spins.
       </p>
       <p className={styles.payFoot}>
         <strong>{art["founder-1"].label}</strong> is your own Simp Cult NFT once you&apos;re signed in.{" "}
-        {art["founder-2"].label.toLowerCase()} and {art["founder-3"].label.toLowerCase()} are fellow holders.
+        {art["founder-2"].label} and {art["founder-3"].label.toLowerCase()} are fellow holders.
       </p>
     </div>
   );
@@ -76,5 +77,5 @@ function labelFor(id: string, fallback: string, art: SymbolArtMap): string {
   const override = RULE_LABELS[id];
   if (override) return override;
   if (id in art) return `3 × ${art[id as SymbolId].label}`;
-  return fallback.toLowerCase();
+  return sentence(fallback);
 }

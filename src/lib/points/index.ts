@@ -5,14 +5,15 @@ import "server-only";
  *
  *   getBalance(addr)                         → number
  *   credit(addr, amount, reason, refId)      → Receipt   (house → user, idempotent)
- *   debit(addr, amount, reason, refId)       → Receipt   (atomic; throws PointsError "insufficient_balance")
+ *   debit(addr, amount, reason, refId, opts?) → Receipt  (atomic; throws PointsError "insufficient_balance")
+ *   countGameRound(addr, refId, at?)         → boolean   (weekly board: one round played, once per refId)
  *   ledger(addr, limit = 50)                 → LedgerEntry[] (newest first)
  *
  * Amounts are positive whole numbers. Addresses are case-insensitive.
  * refIds are scoped per address and per direction (credit vs debit).
  * Client-safe config + season maths: import from "@/lib/points/config".
  */
-export { getBalance, credit, debit, ledger, PointsError } from "./ledger";
+export { getBalance, credit, debit, countGameRound, ledger, PointsError } from "./ledger";
 export type { LedgerEntry, Receipt, PointsErrorCode } from "./ledger";
 /**
  * Production with no Upstash credentials throws an error with

@@ -67,8 +67,7 @@
   border: 0;
   background: none;
   color: #d9a845;
-  font: italic 500 15px/1 var(--display, "Bodoni Moda", Georgia, serif);
-  letter-spacing: 0.01em;
+  font: 600 15px/1 var(--font-sans, system-ui, sans-serif);
   text-decoration: underline;
   text-decoration-color: rgba(217, 168, 69, 0.35);
   text-decoration-thickness: 1px;

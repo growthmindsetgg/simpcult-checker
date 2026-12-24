@@ -8,6 +8,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { useReducedMotion } from "@/casino/quality";
 import { chipsFor, getScene, subscribeScene, T, emptyScene, type SceneCard, type SceneStack, type TableScene } from "./scene";
+import { MONAD_GLYPH_BOX, MONAD_GLYPH_PATH } from "@/lib/brand/marks";
+import { getBetPreview, subscribeBetPreview } from "./preview";
 import styles from "./blackjack.module.css";
 
 const SUIT_GLYPH: Record<string, string> = { S: "♠", H: "♥", D: "♦", C: "♣" };
@@ -20,9 +22,10 @@ const DISCARD = { x: 10, y: 14 };
 const handX = (hand: number, hands: number) => (hands === 1 ? 50 : hand === 0 ? 34 : 66);
 
 function cardPos(c: SceneCard, hands: number): { left: string; top: string } {
-  if (c.owner === "dealer") return { left: `calc(50% + ${(c.index - 0.5) * 5.4}cqi)`, top: "27%" };
+  if (c.owner === "dealer") return { left: `calc(50% + ${c.index - 0.5} * var(--gap))`, top: "var(--dealer-y)" };
   const x = handX(c.owner, hands);
-  return { left: `calc(${x}% + ${c.index * 3.3}cqi)`, top: `calc(60% - ${c.index * 2.6}cqi)` };
+  // each later card leaves the one under it its corner: the rank and the suit stay in view
+  return { left: `calc(${x}% + ${c.index} * var(--fan))`, top: `calc(var(--hand-y) - ${c.index * 2}cqi)` };
 }
 
 function stackPos(s: SceneStack, hands: number, now: number) {
@@ -30,7 +33,7 @@ function stackPos(s: SceneStack, hands: number, now: number) {
   if (s.leaveAt !== null && now >= s.leaveAt) {
     return s.leaveTo === "dealer" ? { left: "50%", top: "-2%", opacity: 0 } : { left: `${x}%`, top: "118%", opacity: 0 };
   }
-  return { left: `${x}%`, top: "84%", opacity: 1 };
+  return { left: `${x}%`, top: "var(--spot-y)", opacity: 1 };
 }
 
 const useScene = () => useSyncExternalStore(subscribeScene, getScene, emptyScene);
@@ -61,12 +64,17 @@ export function DomTable({ covered = false }: { covered?: boolean }) {
   const scene = useScene();
   const now = useSceneClock(scene);
   const reduced = useReducedMotion();
+  // the bet you're about to make, standing ready between hands
+  const ready = useSyncExternalStore(subscribeBetPreview, getBetPreview, () => null);
   const glow = (hand: number) => (scene.outcomeAt !== null && now >= scene.outcomeAt ? (scene.outcomes[hand] ?? undefined) : undefined);
   const discarding = scene.discard && now < scene.discard.at + T.sweep + 60 ? scene.discard : null;
 
   return (
     <div className={styles.domTable} data-covered={covered || undefined} aria-hidden={covered || undefined}>
       <div className={styles.felt} data-testid="bj-dom-table">
+        <Weave />
+        <span className={styles.mon} data-mon="chog" aria-hidden />
+        <span className={styles.mon} data-mon="moyaki" aria-hidden />
         <FeltPrint />
         <div className={styles.tray} aria-hidden>
           {[1000, 500, 100, 50, 10].map((d) => (
@@ -75,8 +83,13 @@ export function DomTable({ covered = false }: { covered?: boolean }) {
         </div>
         <div className={styles.shoe} aria-hidden />
         {Array.from({ length: scene.hands }, (_, i) => (
-          <span key={i} className={styles.spot} style={{ left: `${handX(i, scene.hands)}%`, top: "84%" }} data-glow={glow(i)} aria-hidden />
+          <span key={i} className={styles.spot} style={{ left: `${handX(i, scene.hands)}%`, top: "var(--spot-y)" }} data-glow={glow(i)} aria-hidden />
         ))}
+        {ready !== null && scene.stacks.length === 0 && (
+          <div className={styles.chips} style={{ left: "50%", top: "var(--spot-y)" }} aria-hidden>
+            <Chips amount={ready} />
+          </div>
+        )}
         {scene.stacks.map((s) => (
           <Stack key={s.key} stack={s} hands={scene.hands} now={now} reduced={reduced} />
         ))}
@@ -88,6 +101,28 @@ export function DomTable({ covered = false }: { covered?: boolean }) {
         ))}
       </div>
     </div>
+  );
+}
+
+const GLYPH = MONAD_GLYPH_BOX.join(" ");
+/** the cloth's quiet all-over: Monad's logomark, a half-drop repeat at one size on every screen */
+function Weave() {
+  return (
+    <svg className={styles.weave} aria-hidden>
+      <defs>
+        <pattern id="bj-weave" width="60" height="60" patternUnits="userSpaceOnUse">
+          {[
+            [8, 8],
+            [38, 38],
+          ].map(([x, y]) => (
+            <svg key={x} x={x} y={y} width="14" height="14" viewBox={GLYPH}>
+              <path d={MONAD_GLYPH_PATH} fill="#a493ff" fillRule="evenodd" />
+            </svg>
+          ))}
+        </pattern>
+      </defs>
+      <rect width="100%" height="100%" fill="url(#bj-weave)" />
+    </svg>
   );
 }
 
@@ -153,7 +188,11 @@ function Card({ card, hands, now, discardAt, reduced }: { card: SceneCard; hands
   return (
     <div ref={el} className={styles.card} style={style} data-sideways={card.sideways || undefined}>
       <CardFace code={card.code} />
-      <div className={styles.back} />
+      <div className={styles.back}>
+        <svg viewBox={GLYPH} aria-hidden>
+          <path d={MONAD_GLYPH_PATH} fill="#efe9ff" fillRule="evenodd" />
+        </svg>
+      </div>
     </div>
   );
 }
@@ -172,12 +211,8 @@ function CardFace({ code }: { code: string | null }) {
         {rank}
         <small>{glyph}</small>
       </span>
-      <span className={styles.pip} data-court={court || undefined}>
-        {court ? rank : glyph}
-      </span>
-      <span className={styles.idx} data-end>
-        {rank}
-        <small>{glyph}</small>
+      <span className={styles.pip} data-court={court ? r : undefined}>
+        {court ? null : glyph}
       </span>
     </div>
   );
@@ -185,7 +220,6 @@ function CardFace({ code }: { code: string | null }) {
 
 function Stack({ stack, hands, now, reduced }: { stack: SceneStack; hands: number; now: number; reduced: boolean }) {
   const el = useRef<HTMLDivElement>(null);
-  const chips = chipsFor(stack.amount);
   useLayoutEffect(() => {
     const node = el.current;
     if (!node?.animate || reduced) return;
@@ -203,9 +237,11 @@ function Stack({ stack, hands, now, reduced }: { stack: SceneStack; hands: numbe
   }, []);
   return (
     <div ref={el} className={styles.chips} style={stackPos(stack, hands, now)} aria-hidden>
-      {chips.map((d, i) => (
-        <i key={i} className={styles.chip} style={{ color: CHIP_COLOR[d], bottom: `${i * 0.55}cqi` }} />
-      ))}
+      <Chips amount={stack.amount} />
     </div>
   );
+}
+
+function Chips({ amount }: { amount: number }) {
+  return chipsFor(amount).map((d, i) => <i key={i} className={styles.chip} style={{ color: CHIP_COLOR[d], bottom: `${i * 0.7}cqi` }} />);
 }

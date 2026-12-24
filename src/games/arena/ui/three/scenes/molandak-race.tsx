@@ -1,6 +1,6 @@
 "use client";
 /**
- * Molandak Derby: six Molandaks, three laps of a floodlit oval, a grandstand of cheering fans.
+ * Molandak Derby: two to ten Molandaks, three laps of a floodlit oval, a grandstand of cheering fans.
  * The set, characters, camera, effects and the live race graphics live in ../molandak/; this file
  * wires them to the show: one snapshot of `arenaShow` per frame (before anything else reads it),
  * and the lineup (a coarse change) through a subscription.
@@ -13,7 +13,7 @@ import { Director } from "../molandak/Director";
 import { Fx } from "../molandak/Fx";
 import { makeFrame, updateFrame } from "../molandak/frame";
 import { Hud } from "../molandak/Hud";
-import { LANES } from "../molandak/layout";
+import { LANES, MAX_FIELD } from "../molandak/layout";
 import { Racers } from "../molandak/Racers";
 import { Track } from "../molandak/Track";
 import type { SceneProps } from "./types";
@@ -26,10 +26,10 @@ export default function Scene({ quality, constrained, reducedMotion }: SceneProp
     () => arenaShow.get().lineup,
     () => null,
   );
-  // the six on stage (the first six of the roster until a lineup arrives); keyed by id so a
-  // re-sent identical lineup doesn't rebuild the silks
+  // the field on stage, 2–10 (the first six of the roster until a lineup arrives); keyed by id so
+  // a re-sent identical lineup doesn't rebuild the silks
   const ids =
-    lineup && lineup.game === "molandak-race" && lineup.entrants.length === LANES
+    lineup && lineup.game === "molandak-race" && lineup.entrants.length >= 1 && lineup.entrants.length <= MAX_FIELD
       ? lineup.entrants.map((e) => `${e.id}:${e.colors.body}:${e.colors.accent}:${e.name}`).join("|")
       : ROSTER.slice(0, LANES)
           .map((c) => `${c.id}:${c.colors.body}:${c.colors.accent}:${c.name}`)

@@ -1,10 +1,13 @@
 /**
  * Procedural textures for the pit, all painted on small canvases at mount (no downloads):
  * a tileable feather-scale normal map, the body's belly and chest-hair detail, the eye, the
- * wattle's stripes, sand with straw, tufted velvet and the carpet outside the pit.
+ * wattle's stripes, sand with straw, tufted velvet and the carpet outside the pit; and (v0.6) the
+ * brand prints: the fighters' SIMPCULT headband and the pit's MONAD x SIMPCULT lockup (rail
+ * sleeves, wall banners) and corner pads, drawn with src/lib/brand/marks.ts.
  * Colour maps are sRGB; normal and bump maps stay linear.
  */
-import { CanvasTexture, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping, SRGBColorSpace, type Texture } from "three";
+import { CanvasTexture, ClampToEdgeWrapping, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping, SRGBColorSpace, type Texture } from "three";
+import { BRAND, HEART_PATH, brandLockupAspect, drawBrandLockup, drawMonadGlyph, drawTextPrint, onCalloutFont } from "@/lib/brand/marks";
 import { rng } from "./util";
 
 function canvas(w: number, h: number) {
@@ -145,9 +148,9 @@ export function bodyDetail(): Texture {
 }
 
 /**
- * The eye on a sphere's equirect UVs (+z, u = 0.25, looks forward): white sclera, a bold amber
- * iris (real roosters have orange eyes), a round black pupil and a crisp catchlight. Fully round
- * and open: no lid.
+ * The eye on a sphere's equirect UVs (+z, u = 0.25, looks forward): the community Moncock's eye,
+ * a big white with a small black pupil (the flat, unimpressed stare under a heavy lid), ringed by
+ * a thin amber iris as a real rooster's is, and a crisp catchlight.
  */
 export function eyeTexture(): Texture {
   const W = 256;
@@ -163,7 +166,7 @@ export function eyeTexture(): Texture {
   sh.addColorStop(1, "rgba(200,170,200,0.6)");
   ctx.fillStyle = sh;
   ctx.fillRect(0, 0, W, H);
-  const ir = 22;
+  const ir = 15;
   const ig = ctx.createRadialGradient(cx, cy, 4, cx, cy, ir);
   ig.addColorStop(0, "#ffd76a");
   ig.addColorStop(0.55, "#f39a1e");
@@ -179,20 +182,20 @@ export function eyeTexture(): Texture {
   for (let i = 0; i < 28; i++) {
     const a = (i / 28) * Math.PI * 2;
     ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(a) * 11, cy + Math.sin(a) * 11);
+    ctx.moveTo(cx + Math.cos(a) * 9, cy + Math.sin(a) * 9);
     ctx.lineTo(cx + Math.cos(a) * (ir - 2), cy + Math.sin(a) * (ir - 2));
     ctx.stroke();
   }
   ctx.fillStyle = "#0b0610";
   ctx.beginPath();
-  ctx.arc(cx, cy, 11.5, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 10.5, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = "#ffffff";
   ctx.beginPath();
-  ctx.arc(cx - 6, cy - 7, 4.2, 0, Math.PI * 2);
+  ctx.arc(cx - 4, cy - 4, 3, 0, Math.PI * 2);
   ctx.fill();
   ctx.beginPath();
-  ctx.arc(cx + 6, cy + 6, 1.8, 0, Math.PI * 2);
+  ctx.arc(cx + 4, cy + 4, 1.3, 0, Math.PI * 2);
   ctx.fill();
   const t = tex(c, true, false);
   return t;
@@ -334,4 +337,149 @@ export function carpetTexture(): Texture {
   ctx.arc(S / 2, S / 2, 6, 0, Math.PI * 2);
   ctx.fill();
   return tex(c, true);
+}
+
+/* ── v0.6 brand prints ──────────────────────────────────────────────────────────────────── */
+
+function heart(ctx: CanvasRenderingContext2D, cx: number, cy: number, w: number, fill: string) {
+  const s = w / 16;
+  ctx.save();
+  ctx.translate(cx - w / 2, cy - (14 * s) / 2);
+  ctx.scale(s, s);
+  ctx.fillStyle = fill;
+  ctx.fill(new Path2D(HEART_PATH));
+  ctx.restore();
+}
+
+/** text centred at (cx, cy) at `size` px: drawTextPrint with a box roomy enough to yield exactly that size */
+function printAt(ctx: CanvasRenderingContext2D, text: string, cx: number, cy: number, size: number, color: string) {
+  const h = size / 0.6;
+  const w = size * (text.length + 1);
+  drawTextPrint(ctx, text, cx - w / 2, cy - h / 2, w, h, color, 900);
+}
+
+/**
+ * The headband's print (shared by both fighters): a white terry band with Simp-pink edges and
+ * SIMPCULT in deep ink. u runs once round the head (u = 0.5 the forehead, u = 0 / 1 the back),
+ * v up the band. SIMPCULT is printed three times, centred on each temple (u = 0.5 ± HEADBAND_TEMPLE,
+ * where the main cameras see a fighter: they stand side-on, turned ~25° to the camera) and on the
+ * back of the head; the forehead between the brows carries the house heart.
+ */
+export const HEADBAND_TEMPLE = 80 / 360;
+export function headbandTexture(scale = 1): Texture {
+  const W = 1024;
+  const H = 64;
+  const { c, ctx } = canvas(W * scale, H * scale);
+  ctx.scale(scale, scale);
+  const paint = () => {
+    ctx.fillStyle = "#f7f3f8";
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = BRAND.simpPink;
+    ctx.fillRect(0, 0, W, 6);
+    ctx.fillRect(0, H - 6, W, 6);
+    // terry: faint ribs round the band, a row of thread inside each edge
+    ctx.fillStyle = "rgba(90,50,110,0.1)";
+    for (let y = 9; y < H - 9; y += 4) ctx.fillRect(0, y, W, 1.4);
+    ctx.strokeStyle = "rgba(255,79,163,0.7)";
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([5, 3]);
+    for (const y of [9, H - 9]) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y);
+      ctx.stroke();
+    }
+    // as big as the band takes (the pink edges leave 52 px): each copy spans ~63° of the head
+    const size = 50;
+    for (const u of [0.5 - HEADBAND_TEMPLE, 0.5 + HEADBAND_TEMPLE, 0, 1]) printAt(ctx, "SIMPCULT", u * W, H / 2 + 1, size, BRAND.simpInk);
+    heart(ctx, W / 2, H / 2, 26, BRAND.simpPink);
+  };
+  paint();
+  const t = tex(c, true, false);
+  t.wrapS = t.wrapT = ClampToEdgeWrapping;
+  t.anisotropy = 8;
+  onCalloutFont(() => {
+    paint();
+    t.needsUpdate = true;
+  });
+  return t;
+}
+
+/**
+ * One MONAD x SIMPCULT lockup row (W × H): ink ground, Simp-pink pinstripes top and bottom, and the
+ * shared lockup (marks.ts drawBrandLockup: Monad's logomark, MONAD, a pink ×, SIMPCULT), the same as
+ * on Chog's ropes. Drawn upright with its top at y0.
+ */
+function lockupRow(ctx: CanvasRenderingContext2D, y0: number, W: number, H: number) {
+  ctx.fillStyle = "#130a1b";
+  ctx.fillRect(0, y0, W, H);
+  ctx.fillStyle = BRAND.simpPink;
+  ctx.fillRect(0, y0 + H * 0.05, W, H * 0.025);
+  ctx.fillRect(0, y0 + H * 0.925, W, H * 0.025);
+  drawBrandLockup(ctx, W / 2, y0 + H / 2, Math.min(H * 0.62, (W * 0.9) / brandLockupAspect(ctx)));
+}
+
+/**
+ * The pit's MONAD x SIMPCULT print (`W` × W / 4): the top half is the lockup upright, the bottom
+ * half the same lockup turned 180°. A rail sleeve wraps the whole height round its tube (v = 1 −
+ * angle / 2π from the top), so the upright row faces out of the pit and the turned row faces in,
+ * and both read the right way up from their side. A wall banner uses the top half only.
+ */
+export function lockupTexture(W = 1024): Texture {
+  const H = W / 8;
+  const { c, ctx } = canvas(W, H * 2);
+  lockupRow(ctx, 0, W, H);
+  ctx.save();
+  ctx.translate(W, H * 2);
+  ctx.rotate(Math.PI);
+  lockupRow(ctx, 0, W, H);
+  ctx.restore();
+  const t = tex(c, true, false);
+  t.wrapS = t.wrapT = ClampToEdgeWrapping;
+  t.anisotropy = 8;
+  return t;
+}
+
+/**
+ * The corner pads (512 × 128, times `scale`): two cells, each one full turn round a pad (u = 0.5 the
+ * side that faces the pit, u = 0 / 1 the outside): Monad's logomark, and the house heart over
+ * SIMPCULT. The posts alternate them.
+ */
+export function padTexture(scale = 1): Texture {
+  const C = 256;
+  const H = 128;
+  const { c, ctx } = canvas(C * 2 * scale, H * scale);
+  ctx.scale(scale, scale);
+  const paint = () => {
+    for (let cell = 0; cell < 2; cell++) {
+      const x0 = cell * C;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x0, 0, C, H);
+      ctx.clip();
+      ctx.fillStyle = "#130a1b";
+      ctx.fillRect(x0, 0, C, H);
+      ctx.fillStyle = BRAND.simpPink;
+      ctx.fillRect(x0, 5, C, 4);
+      ctx.fillRect(x0, H - 9, C, 4);
+      for (const u of [0, 0.5, 1]) {
+        const cx = x0 + u * C;
+        if (cell === 0) drawMonadGlyph(ctx, cx - 42, H / 2 - 42, 84, 84, BRAND.monadLift);
+        else {
+          heart(ctx, cx, H / 2 - 16, 46, BRAND.simpPink);
+          printAt(ctx, "SIMPCULT", cx, H / 2 + 28, 19, "#ffffff");
+        }
+      }
+      ctx.restore();
+    }
+  };
+  paint();
+  const t = tex(c, true, false);
+  t.wrapS = t.wrapT = ClampToEdgeWrapping;
+  t.anisotropy = 8;
+  onCalloutFont(() => {
+    paint();
+    t.needsUpdate = true;
+  });
+  return t;
 }

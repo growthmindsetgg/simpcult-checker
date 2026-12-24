@@ -1,13 +1,18 @@
 /**
  * The race's story, worked out once per round from the script (pure, cached by script):
- *   events  what the commentator says and when (the off, lead changes, surges, the laps, the
- *           bell, the run-in, the finish with its true margin)
+ *   events  the HUD's caption: where the race is and who leads (the off, lead changes, surges,
+ *           the laps, the bell, the run-in, the finish with its true margin). The spoken, live
+ *           call is the commentary engine's (src/games/arena/commentary); this stays a terse
+ *           status line beside it, worded with the same lengths.
  *   shots   the camera plan: which shot is live when, keyed to where the leader is on the oval
  *           and to when the winner crosses, merged so no shot is shorter than MIN_SHOT
  * Both are sampled from the same functions the scene draws with, so the words and the pictures
  * always agree with the race.
  */
 import type { RaceScript } from "../../../engine";
+import { COMMENTARY } from "../../../commentary/config";
+import { lengthsShort, photoLengthsShort } from "../../../commentary/lengths";
+import { photoPlanOf } from "./photo";
 import { HOME_RUN, LAP, LAPS, LENGTH_M, S_END, distancesAt, lapOf, orderOf, planOf, segmentOf, type Seg } from "./layout";
 
 export type RaceEvent =
@@ -18,7 +23,9 @@ export type RaceEvent =
   | { ms: number; kind: "lap"; lap: number; lane: number }
   | { ms: number; kind: "bell"; lane: number; lengths: number }
   | { ms: number; kind: "runin"; lane: number; lengths: number }
-  | { ms: number; kind: "finish"; lane: number; lengths: number; second: number };
+  /** a v4 photo: on the line, before the judge's call (names nobody) */
+  | { ms: number; kind: "photo" }
+  | { ms: number; kind: "finish"; lane: number; lengths: number; second: number; /** called as a photo (the script's photo, or a tight v2/v3 finish) */ photo: boolean };
 
 export type ShotKind = "gate" | "stand" | "bend1" | "back" | "bend2" | "wide" | "headon" | "photo" | "winner";
 export type Shot = { kind: ShotKind; from: number; to: number };
@@ -36,7 +43,7 @@ const MIN_SHOT = 1700;
 const STEP = 50;
 const stories = [new WeakMap<RaceScript, Story>(), new WeakMap<RaceScript, Story>()];
 
-const PRIORITY: Record<RaceEvent["kind"], number> = { gate: 0, off: 5, surge: 1, lead: 2, lap: 3, bell: 4, runin: 4, finish: 9 };
+const PRIORITY: Record<RaceEvent["kind"], number> = { gate: 0, off: 5, surge: 1, lead: 2, lap: 3, bell: 4, runin: 4, photo: 8, finish: 9 };
 
 /** `calm` (reduced motion: the show runs 2.5× faster) keeps the camera on a few long shots */
 export function storyOf(s: RaceScript, winner: number, calm = false): Story {
@@ -104,7 +111,9 @@ export function storyOf(s: RaceScript, winner: number, calm = false): Story {
   const second = fin.find((l) => l !== winner) ?? winner;
   const margin = Math.max(0, (S_END - dist[second]) / LENGTH_M);
   const behind = dist.slice(0, n).map((d, l) => (l === winner ? 0 : Math.max(0, (S_END - d) / LENGTH_M)));
-  raw.push({ ms: wc, kind: "finish", lane: winner, lengths: margin, second });
+  // a v4 photo: the caption says "photo" on the line and names the winner only at the judge's call
+  const pp = photoPlanOf(s, winner);
+  raw.push({ ms: pp ? Math.max(wc, pp.resolve) : wc, kind: "finish", lane: winner, lengths: margin, second, photo: s.photo === true || margin < COMMENTARY.race.photoLengths });
 
   // thin the chatter: keep a line on air at least 1.4 s unless something bigger happens
   raw.sort((a, b) => a.ms - b.ms);
@@ -117,6 +126,11 @@ export function storyOf(s: RaceScript, winner: number, calm = false): Story {
       continue;
     }
     events.push(e);
+  }
+  if (pp) {
+    // the photo on the line, and nothing else until the call
+    for (let i = events.length - 1; i >= 0; i--) if (events[i].kind !== "finish" && events[i].ms >= wc) events.splice(i, 1);
+    events.splice(events.findIndex((e) => e.kind === "finish"), 0, { ms: wc, kind: "photo" });
   }
 
   /* ── camera plan ─────────────────────────────────────────────────────────────────────── */
@@ -215,38 +229,30 @@ export const eventAt = (st: Story, ms: number): RaceEvent | null => {
 
 const ordinal = (k: number) => `${k + 1}${k === 0 ? "st" : k === 1 ? "nd" : k === 2 ? "rd" : "th"}`;
 
-/** "1¾", "a neck", … for the commentary */
-export function lengthsText(l: number): string {
-  if (l < 0.08) return "a nose";
-  if (l < 0.25) return "a short head";
-  if (l < 0.45) return "a head";
-  if (l < 0.7) return "a neck";
-  const q = Math.round(l * 4) / 4;
-  const whole = Math.floor(q);
-  const frac = q - whole;
-  const f = frac === 0.25 ? "¼" : frac === 0.5 ? "½" : frac === 0.75 ? "¾" : "";
-  return `${whole > 0 ? whole : ""}${f} length${q > 1 ? "s" : ""}`;
-}
+/** "1¾ lengths", "a neck", … (the commentary's buckets, so the board, the card and the call agree) */
+export const lengthsText = (l: number): string => lengthsShort(l);
 
-/** the commentator's line (short on purpose: it has to fit a phone) */
+/** the HUD's status line: the lap and who leads, terse on purpose (the live call is the ticker's) */
 export function eventText(e: RaceEvent, name: (lane: number) => string): string {
   switch (e.kind) {
     case "gate":
-      return "They're in the gate…";
+      return "In the gate";
     case "off":
-      return "And they're off!";
+      return `Lap 1 of ${LAPS}`;
     case "lead":
-      return `${name(e.lane)} takes the lead!`;
+      return `${name(e.lane)} leads`;
     case "surge":
-      return `${name(e.lane)} surges into ${ordinal(e.place)}!`;
+      return `${name(e.lane)} up to ${ordinal(e.place)}`;
     case "lap":
-      return `Lap ${e.lap} · ${name(e.lane)} leads`;
+      return `Lap ${e.lap} of ${LAPS} · ${name(e.lane)} leads`;
     case "bell":
-      return `Bell! Final lap · ${name(e.lane)} in front`;
+      return `Final lap · ${name(e.lane)} leads`;
     case "runin":
-      return e.lengths >= 0.7 ? `Home straight · ${name(e.lane)} by ${lengthsText(e.lengths)}` : `Home straight · neck and neck!`;
+      return e.lengths >= COMMENTARY.race.levelLengths ? `Home straight · ${name(e.lane)} by ${lengthsText(e.lengths)}` : "Home straight · level";
+    case "photo":
+      return "Photo · too close to call";
     case "finish":
-      return e.lengths < 0.45 ? `Photo finish! ${name(e.lane)} by ${lengthsText(e.lengths)}` : `${name(e.lane)} wins by ${lengthsText(e.lengths)}!`;
+      return e.photo ? `Photo · ${name(e.lane)} by ${photoLengthsShort(e.lengths)}` : `${name(e.lane)} by ${lengthsText(e.lengths)}`;
   }
 }
 

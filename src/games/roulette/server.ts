@@ -60,11 +60,12 @@ const norm = (a: string) => a.toLowerCase();
 const spinIdFor = (commit: Commit) => `roulette-${commit.hash.slice(0, 32)}`;
 
 export class RouletteSpinError extends Error {
-  constructor(
-    public status: number,
-    public body: RouletteError,
-  ) {
+  status: number;
+  body: RouletteError;
+  constructor(status: number, body: RouletteError) {
     super(body.error);
+    this.status = status;
+    this.body = body;
   }
 }
 
@@ -89,7 +90,7 @@ async function currentCommit(address: string, addr: string): Promise<Commit | nu
   if (run) {
     if (Date.now() - run.at < RUN_ORPHAN_MS) return null;
     try {
-      await settleRun(address, addr, run);
+      if ((await settleRun(address, addr, run)).creditPending) throw new Error("win credit still pending");
     } catch (e) {
       if (await kv().get(K.run(addr))) {
         console.error("[roulette] could not finish interrupted spin", e);
@@ -164,6 +165,7 @@ async function settleRun(address: string, addr: string, run: Run): Promise<Settl
   const outcome = payout(bets, pocket);
 
   let creditPending = false;
+  let creditFinal = false;
   if (outcome.totalWin > 0) {
     try {
       await points.credit(address, outcome.totalWin, "game:roulette:win", spinId);
@@ -172,6 +174,8 @@ async function settleRun(address: string, addr: string, run: Run): Promise<Settl
         await points.credit(address, outcome.totalWin, "game:roulette:win", spinId); // idempotent per refId
       } catch (e) {
         creditPending = true;
+        // a refusal by the ledger itself won't change on a retry: don't hold the player's table for it
+        if (e instanceof points.PointsError) creditFinal = true;
         console.error("[roulette] credit failed", spinId, e);
         await kv()
           .set(K.pending(spinId), { address, amount: outcome.totalWin, at: Date.now() })
@@ -193,6 +197,11 @@ async function settleRun(address: string, addr: string, run: Run): Promise<Settl
     clientSeed,
     ...(creditPending ? { creditPending } : {}),
   };
+
+  // the win isn't paid yet: keep the run (no done record), so the next request or state load
+  // settles this same spin again and retries the credit (idempotent per refId). Marking it done
+  // here would leave the win unpaid for good: nothing reads the pending record.
+  if (creditPending && !creditFinal) return settled;
 
   // points have moved: bookkeeping below must never fail the spin
   try {
@@ -276,7 +285,7 @@ export async function spin(address: string, req: SpinRequest): Promise<RouletteS
     if (Date.now() - unfinished.at < RUN_ORPHAN_MS)
       throw new RouletteSpinError(409, { code: "busy", error: "a spin is already running", serverSeedHash: null });
     try {
-      await settleRun(address, addr, unfinished);
+      if ((await settleRun(address, addr, unfinished)).creditPending) throw new Error("win credit still pending");
     } catch (e) {
       if (await kv().get(K.run(addr))) {
         console.error("[roulette] previous spin still unsettled", e);

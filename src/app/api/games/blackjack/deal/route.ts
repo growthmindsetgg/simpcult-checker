@@ -1,3 +1,4 @@
+import { previewGuard } from "@/lib/server/previewGuard";
 import { NextResponse, type NextRequest } from "next/server";
 import { dealHand } from "@/games/blackjack/server";
 import { fail, getSession, noStore, readBody, unauthorized } from "@/games/blackjack/http";
@@ -10,6 +11,8 @@ export const dynamic = "force-dynamic";
  * Requires the SIWE session cookie. JSON-only, so cross-site form posts can't reach it.
  */
 export async function POST(req: NextRequest) {
+  const preview = previewGuard();
+  if (preview) return preview;
   const s = await getSession();
   if (!s) return unauthorized();
   const body = await readBody(req);

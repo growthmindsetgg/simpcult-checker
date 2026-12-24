@@ -46,14 +46,15 @@ export type BucketMeter = {
 export async function seasonOverview(season = seasonAt()) {
   const s = Math.max(1, season);
   const { start, end } = seasonBounds(s);
-  const [instant, endPaid, nftDays, stats, simps, snaps] = await Promise.all([
-    Promise.all(BUCKETS.map((b) => store().num(K.pool(s, b)))),
-    Promise.all(BUCKETS.map((b) => store().num(K.poolEnd(s, b)))),
-    store().num(K.nftDaysTotal(s)),
+  const [counters, stats, simps, snaps] = await Promise.all([
+    store().nums([K.nftDaysTotal(s), ...BUCKETS.map((b) => K.pool(s, b)), ...BUCKETS.map((b) => K.poolEnd(s, b))]),
     store().hgetall(K.stats(s)),
     store().zcard(K.lb(s)),
     snapshotCount(s),
   ]);
+  const nftDays = counters[0];
+  const instant = counters.slice(1, 1 + BUCKETS.length);
+  const endPaid = counters.slice(1 + BUCKETS.length);
   const buckets: BucketMeter[] = BUCKETS.map((bucket, i) => ({
     bucket,
     pool: BUCKET_POOL[bucket],
@@ -191,19 +192,23 @@ export async function projection(addr: string, season = seasonAt()): Promise<Pro
   const a = normAddr(addr);
   const earned: Projection["earned"] = {};
   const share: Projection["share"] = {};
-  const posters = (await store().smembers(K.seasonPosters(s))).filter((p) => p !== a);
+  const [allPosters, [nftDaysTotal, ...instants]] = await Promise.all([
+    store().smembers(K.seasonPosters(s)),
+    store().nums([K.nftDaysTotal(s), ...BUCKETS.map((b) => K.pool(s, b))]),
+  ]);
+  const posters = allPosters.filter((p) => p !== a);
   const ended = Date.now() >= seasonBounds(s).end;
   await Promise.all(
-    BUCKETS.map(async (b) => {
-      const [mine, instant] = await Promise.all([
-        store().zscore(b === "holding" ? K.nftDays(s) : K.lbBucket(s, b), a),
-        store().num(K.pool(s, b)),
-      ]);
+    BUCKETS.map(async (b, i) => {
+      const instant = instants[i];
+      const mine = await store().zscore(b === "holding" ? K.nftDays(s) : K.lbBucket(s, b), a);
       if (!mine || mine <= 0) return;
       let basis: number;
-      if (b === "holding") basis = await store().num(K.nftDaysTotal(s));
+      if (b === "holding") basis = nftDaysTotal;
       else if (posters.length > 0) {
-        const theirs = await Promise.all(posters.map((p) => store().zscore(K.lbBucket(s, b), p)));
+        // one command however many posters there are (it was one each: every view of the desk in the
+        // last 48 hours would have cost as many commands as there were posters)
+        const theirs = await store().zscores(K.lbBucket(s, b), posters);
         basis = mine + theirs.reduce((x: number, v) => x + Math.max(0, v ?? 0), 0);
       } else basis = instant;
       if (basis <= 0) return;

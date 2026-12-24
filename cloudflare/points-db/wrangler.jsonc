@@ -1,0 +1,12 @@
+{
+  // The free plan is enough: 100,000 requests and 100,000 rows written a day, reset at 00:00 UTC.
+  // Deploy with a name of your own (`--name`), so the address isn't guessable from this public file.
+  "name": "points-db",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": { "bindings": [{ "name": "DB", "class_name": "PointsDB" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PointsDB"] }],
+  "observability": { "enabled": true }
+}

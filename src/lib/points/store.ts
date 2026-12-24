@@ -1,5 +1,7 @@
 import "server-only";
-import { Redis } from "@upstash/redis";
+import type { Redis } from "@upstash/redis";
+import { redis } from "@/lib/server/redis";
+import { isLimitError, scriptCost } from "@/lib/server/usage";
 import { StorageUnconfiguredError } from "@/lib/server/store";
 
 /**
@@ -33,6 +35,11 @@ export { StorageUnconfiguredError };
 /** true for the production "no Upstash credentials" error, from any store */
 export function isStorageUnconfigured(e: unknown): boolean {
   return !!e && typeof e === "object" && (e as { code?: unknown }).code === "storage-unconfigured";
+}
+
+/** true when Upstash refuses commands because the plan's monthly command budget is used up */
+export function isStorageLimit(e: unknown): boolean {
+  return isLimitError(e);
 }
 
 export type ApplyArgs = {
@@ -93,6 +100,9 @@ export interface PointsStore {
   del(key: string): Promise<void>;
   incrby(key: string, by: number, ex?: number): Promise<number>;
   num(key: string): Promise<number>;
+  /** many keys in ONE command (MGET), in order: what `get` / `num` would return for each */
+  mget<T>(keys: string[]): Promise<(T | null)[]>;
+  nums(keys: string[]): Promise<number[]>;
   lrange<T>(key: string, start: number, stop: number): Promise<T[]>;
   lpush(key: string, value: unknown, keep?: number): Promise<void>;
   zadd(key: string, score: number, member: string): Promise<void>;
@@ -118,6 +128,12 @@ export interface PointsStore {
   zincrby(key: string, by: number, member: string): Promise<number>;
   smembers(key: string): Promise<string[]>;
   sismember(key: string, member: string): Promise<boolean>;
+  /**
+   * One atomic step: if `refKey` is absent, set it (expiring after `refTtl` s), add 1 to `member`
+   * on the zset `zkey` and keep that zset for `zTtl` s. True when this call counted. A repeat with
+   * the same refKey changes nothing (the weekly board's once-per-round count).
+   */
+  countOnce(a: { refKey: string; refTtl: number; zkey: string; member: string; zTtl: number }): Promise<boolean>;
   readonly persistent: boolean;
 }
 
@@ -131,12 +147,16 @@ export interface PointsStore {
  *       8 '1' = also count on the per-bucket lb (KEYS[7]), '' = don't,
  *       9 board member for KEYS[8] ('' = not a game transfer),
  *       10 board member for KEYS[9] ('' = none)
+ * Every redis.call is billed as a command (server/usage.ts), so nothing here runs without a need:
+ * one MGET reads the balance and the ref; the ledger list is trimmed once it is 50 over `keep`
+ * (readers ask for at most `keep`); a week board's TTL is set by a wallet's first entry on it.
  * Returns {code, balance, extra}: code 1 ok, 2 duplicate, 0 refused.
  * ARGV values arrive as strings — everything numeric goes through tonumber.
  */
-const APPLY_LUA = `
-local prev = redis.call('GET', KEYS[2])
-local bal = tonumber(redis.call('GET', KEYS[1]) or '0')
+const APPLY_LUA = `-- simp:apply
+local got = redis.call('MGET', KEYS[2], KEYS[1])
+local prev = got[1]
+local bal = tonumber(got[2] or '0')
 if prev then return {2, bal, prev} end
 local delta = tonumber(ARGV[1])
 if delta < 0 and bal + delta < 0 then return {0, bal, 'insufficient'} end
@@ -161,29 +181,53 @@ if ttl > 0 then
 else
   redis.call('SET', KEYS[2], ARGV[2])
 end
-redis.call('LPUSH', KEYS[3], ARGV[2])
-redis.call('LTRIM', KEYS[3], 0, tonumber(ARGV[5]) - 1)
+local len = redis.call('LPUSH', KEYS[3], ARGV[2])
+if len >= tonumber(ARGV[5]) + 50 then redis.call('LTRIM', KEYS[3], 0, tonumber(ARGV[5]) - 1) end
 if ARGV[4] ~= '' then redis.call('ZINCRBY', KEYS[5], delta, ARGV[4]) end
 if ARGV[4] ~= '' and ARGV[8] ~= '' then redis.call('ZINCRBY', KEYS[7], delta, ARGV[4]) end
 if ARGV[6] ~= '' then redis.call('HINCRBY', KEYS[6], ARGV[6], delta) end
 if ARGV[9] ~= '' then redis.call('ZINCRBY', KEYS[8], delta, ARGV[9]) end
 if ARGV[10] ~= '' then redis.call('ZINCRBY', KEYS[9], delta, ARGV[10]) end
 if ARGV[11] ~= '' then
-  redis.call('ZINCRBY', KEYS[10], delta, ARGV[11])
-  redis.call('EXPIRE', KEYS[10], 5184000)
+  local w = redis.call('ZINCRBY', KEYS[10], delta, ARGV[11])
+  if tonumber(w) == delta then redis.call('EXPIRE', KEYS[10], 5184000) end
   if ARGV[12] ~= '' then
-    redis.call('ZINCRBY', KEYS[11], 1, ARGV[11])
-    redis.call('EXPIRE', KEYS[11], 5184000)
+    local n = redis.call('ZINCRBY', KEYS[11], 1, ARGV[11])
+    if tonumber(n) == 1 then redis.call('EXPIRE', KEYS[11], 5184000) end
   end
 end
 return {1, bal, ''}
 `;
 
+/** what one run of APPLY_LUA is billed: the script itself plus the calls its branch makes */
+scriptCost(APPLY_LUA, (a, r) => {
+  const code = Number((r as unknown[] | undefined)?.[0] ?? 1);
+  if (code === 2) return 2;
+  const on = (i: number) => ((a[i - 1] ?? "") !== "" ? 1 : 0);
+  const capped = Number(a[2]) >= 0;
+  const revoke = capped && Number(a[0]) < 0 && on(4) ? 1 + on(8) : 0;
+  if (code === 0) return 2 + (capped ? 1 : 0) + revoke;
+  return 2 + (capped ? 2 : 0) + revoke + 3 + on(4) + (on(4) && on(8)) + on(6) + on(9) + on(10) + on(11) + (on(11) && on(12));
+});
+
+/** KEYS: 1 ref, 2 zset   ARGV: 1 ref ttl, 2 member, 3 zset ttl → 1 counted, 0 already counted */
+const COUNT_ONCE_LUA = `-- simp:count-once
+if not redis.call('SET', KEYS[1], '1', 'NX', 'EX', tonumber(ARGV[1])) then return 0 end
+redis.call('ZINCRBY', KEYS[2], 1, ARGV[2])
+redis.call('EXPIRE', KEYS[2], tonumber(ARGV[3]))
+return 1
+`;
+
+scriptCost(COUNT_ONCE_LUA, (_a, r) => (Number(r) === 1 ? 4 : 2));
+
 const asString = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
 
 export class UpstashStore implements PointsStore {
   readonly persistent = true;
-  constructor(private r: Redis) {}
+  private r: Redis;
+  constructor(r: Redis) {
+    this.r = r;
+  }
 
   async apply(a: ApplyArgs): Promise<ApplyResult> {
     const keys = [
@@ -221,8 +265,30 @@ export class UpstashStore implements PointsStore {
     return { status: "insufficient", balance };
   }
 
+  /**
+   * Reads asked for at the same moment travel as one MGET, which is billed as one command however
+   * many keys it names (a Points page visit asks for about twenty). Reads that run side by side have
+   * no order among themselves, so nothing can tell the difference; a read after an awaited write
+   * still comes after it.
+   */
+  private waiting: { keys: string[]; out: Promise<unknown[]> } | null = null;
+  private read(keys: string[]): Promise<unknown[]> {
+    if (!this.waiting) {
+      const all: string[] = [];
+      const out = new Promise<void>((r) => setImmediate(r)).then(async () => {
+        this.waiting = null;
+        return all.length === 1 ? [await this.r.get(all[0])] : await this.r.mget<unknown[]>(...all);
+      });
+      this.waiting = { keys: all, out };
+    }
+    const w = this.waiting;
+    const from = w.keys.length;
+    w.keys.push(...keys);
+    return w.out.then((v) => v.slice(from, from + keys.length));
+  }
+
   async get<T>(key: string) {
-    return ((await this.r.get<T>(key)) ?? null) as T | null;
+    return ((await this.read([key]))[0] ?? null) as T | null;
   }
   async set(key: string, value: unknown, opts?: { nx?: boolean; ex?: number }) {
     const v = typeof value === "string" ? value : JSON.stringify(value);
@@ -242,7 +308,15 @@ export class UpstashStore implements PointsStore {
     return n;
   }
   async num(key: string) {
-    return Number((await this.r.get<number | string>(key)) ?? 0);
+    return Number((await this.get<number | string>(key)) ?? 0);
+  }
+  async mget<T>(keys: string[]) {
+    if (keys.length === 0) return [];
+    const rows = await this.read(keys);
+    return keys.map((_, i) => (rows[i] ?? null) as T | null);
+  }
+  async nums(keys: string[]) {
+    return (await this.mget<number | string>(keys)).map((v) => Number(v ?? 0));
   }
   async lrange<T>(key: string, start: number, stop: number) {
     const rows = await this.r.lrange<unknown>(key, start, stop);
@@ -318,6 +392,9 @@ export class UpstashStore implements PointsStore {
   }
   async sismember(key: string, member: string) {
     return Number(await this.r.sismember(key, member)) === 1;
+  }
+  async countOnce(a: { refKey: string; refTtl: number; zkey: string; member: string; zTtl: number }) {
+    return Number(await this.r.eval<string[], number>(COUNT_ONCE_LUA, [a.refKey, a.zkey], [String(a.refTtl), a.member, String(a.zTtl)])) === 1;
   }
 }
 
@@ -437,6 +514,12 @@ export class MemoryStore implements PointsStore {
   async num(key: string) {
     return Number(this.read(key) ?? 0);
   }
+  async mget<T>(keys: string[]) {
+    return Promise.all(keys.map((k) => MemoryStore.prototype.get.call(this, k) as Promise<T | null>));
+  }
+  async nums(keys: string[]) {
+    return keys.map((k) => Number(this.read(k) ?? 0));
+  }
   async lrange<T>(key: string, start: number, stop: number) {
     const l = this.read<string[]>(key) ?? [];
     const end = stop < 0 ? l.length + stop + 1 : stop + 1;
@@ -519,6 +602,15 @@ export class MemoryStore implements PointsStore {
   async sismember(key: string, member: string) {
     return this.read<Set<string>>(key)?.has(member) ?? false;
   }
+  async countOnce(a: { refKey: string; refTtl: number; zkey: string; member: string; zTtl: number }) {
+    // no await between the check and the writes (atomic, like the Lua)
+    if (this.read(a.refKey) !== undefined) return false;
+    this.write(a.refKey, "1", a.refTtl);
+    const z = this.zset(a.zkey);
+    z.set(a.member, (z.get(a.member) ?? 0) + 1);
+    this.write(a.zkey, z, a.zTtl);
+    return true;
+  }
 }
 
 declare global {
@@ -527,10 +619,9 @@ declare global {
 
 export function store(): PointsStore {
   if (globalThis.__simpPointsStore) return globalThis.__simpPointsStore;
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (url && token) {
-    globalThis.__simpPointsStore = new UpstashStore(new Redis({ url, token }));
+  const r = redis();
+  if (r) {
+    globalThis.__simpPointsStore = new UpstashStore(r);
   } else {
     // called per request, never at import time, so `next build` is unaffected
     // production refuses to run on memory; routes turn this into a 503
