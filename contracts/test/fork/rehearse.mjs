@@ -1,0 +1,193 @@
+// The whole move with the site's own code (src/lib/treasury), on a private copy of Monad that runs
+// on this computer. Nothing is sent to the real chain and no real key is used: the copy hands the
+// collection to a made-up main wallet first.
+//   node --import ./scripts/test-hooks.mjs contracts/test/fork/rehearse.mjs
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+const PORT = 8571;
+const LOCAL = `http://127.0.0.1:${PORT}`;
+process.env.NEXT_PUBLIC_MONAD_RPC = process.env.MONAD_RPC = LOCAL; // before the site's modules load
+
+const { concat, createWalletClient, encodeFunctionData, http, parseAbi, parseEther, formatEther, getAddress, zeroHash } = await import("viem");
+const { generatePrivateKey, privateKeyToAccount } = await import("viem/accounts");
+const { CHAIN, NFT_ADDRESS } = await import("@/lib/config");
+const { simpDaoAbi } = await import("@/lib/abi/simpDao");
+const { moverAbi, nftAbi, safeAbi } = await import("@/lib/treasury/abi");
+const A = await import("@/lib/treasury/actions");
+const { checkTx } = await import("@/lib/treasury/check");
+const { findLaunch, readLaunch, readTreasury } = await import("@/lib/treasury/discover");
+const { launchOf, launchTx } = await import("@/lib/treasury/launcher");
+const { MULTISEND_CALL_ONLY, packSignatures, safeTypedData, toSafeTx } = await import("@/lib/treasury/safe");
+const { currentLaunch } = await import("@/lib/server/treasury");
+const { publicClient: chain } = await import("@/lib/server/chain");
+
+const LIVE_MAIN = "0xbb4d7477A43E26328cF4Cb811dCD6d03e6965786";
+const KEEP = 50n;
+const say = (ok, text) => console.log(ok ? "  ok " : "  -- ", text);
+
+const anvil = spawn(process.env.ANVIL ?? join(homedir(), ".foundry", "bin", "anvil"), ["--fork-url", "https://rpc.monad.xyz", "--port", String(PORT), "--silent"], { stdio: "ignore" });
+const stop = () => anvil.kill();
+process.on("exit", stop);
+
+const rpc = async (method, ...params) => {
+  const r = await (await fetch(LOCAL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).json();
+  if (r.error) throw new Error(`${method}: ${r.error.message}`);
+  return r.result;
+};
+for (let i = 0; ; i++) {
+  try {
+    await rpc("eth_chainId");
+    break;
+  } catch (e) {
+    if (i > 100) throw e;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}
+
+const wallet = () => createWalletClient({ account: privateKeyToAccount(generatePrivateKey()), chain: CHAIN, transport: http(LOCAL) });
+const [main, second, backup, stranger, friend] = Array.from({ length: 5 }, wallet);
+const addr = (w) => w.account.address;
+for (const w of [main, second, backup, stranger]) await rpc("anvil_setBalance", addr(w), "0x6b8" + "0".repeat(16));
+
+/** try it the way the site does, then send it with the limit the site picks */
+async function send(from, tx) {
+  const c = await checkTx(chain, addr(from), tx);
+  if (!c.ok) throw new Error(c.why);
+  const receipt = await chain.waitForTransactionReceipt({ hash: await from.sendTransaction({ ...tx, gas: c.gas }), pollingInterval: 50 });
+  assert.equal(receipt.status, "success");
+  return receipt;
+}
+const nft = (functionName, args = []) => chain.readContract({ address: NFT_ADDRESS, abi: nftAbi, functionName, args });
+const onNft = (functionName, args) => ({ to: NFT_ADDRESS, data: encodeFunctionData({ abi: nftAbi, functionName, args }) });
+
+// ------------------------------------------------------------ the made-up main wallet takes over
+assert.equal(await nft("owner"), LIVE_MAIN);
+assert.equal(await currentLaunch(), null);
+const asked = Date.now();
+say(true, "today a normal wallet owns the NFT contract, so the site has no treasury address (null)");
+
+const owned = [];
+for (let from = 1; from <= 421; from += 100) {
+  const ids = Array.from({ length: Math.min(100, 422 - from) }, (_, i) => BigInt(from + i));
+  const who = await chain.multicall({ allowFailure: false, contracts: ids.map((id) => ({ address: NFT_ADDRESS, abi: nftAbi, functionName: "ownerOf", args: [id] })) });
+  owned.push(...ids.filter((_, i) => who[i] === LIVE_MAIN));
+}
+await rpc("anvil_impersonateAccount", LIVE_MAIN);
+const asOwner = (tx) => rpc("eth_sendTransaction", { from: LIVE_MAIN, gas: "0x1c9c380", ...tx });
+const give = parseAbi(["function transferFrom(address from, address to, uint256 id)"]);
+await asOwner(onNft("setApprovalForAll", [MULTISEND_CALL_ONLY, true]));
+const gifts = owned.map((id) => ({ to: NFT_ADDRESS, value: 0n, data: encodeFunctionData({ abi: give, functionName: "transferFrom", args: [LIVE_MAIN, addr(main), id] }) }));
+await asOwner({ to: MULTISEND_CALL_ONLY, data: toSafeTx(gifts, 0n).data });
+await asOwner(onNft("transferOwnership", [addr(main)]));
+assert.equal(await nft("balanceOf", [addr(main)]), BigInt(owned.length));
+
+// ------------------------------------------------------------ step 3: create it
+const settings = { mainWallet: addr(main), secondKey: addr(second), backupKey: addr(backup), nft: getAddress(NFT_ADDRESS), keep: KEEP, salt: zeroHash };
+const launch = launchOf(settings);
+const made = await send(main, launchTx(settings));
+assert.deepEqual(await readLaunch(chain, launch.launcher), launch);
+for (const x of [launch.treasury, launch.guard, launch.dao, launch.mover]) assert.ok(((await chain.getCode({ address: x })) ?? "0x").length > 100);
+assert.equal(await findLaunch(chain), null);
+say(true, `created where the site said it would be (${made.gasUsed} gas); still null, because it doesn't own the NFT contract yet`);
+
+// ------------------------------------------------------------ step 4: every key signs a test
+const state = () => readTreasury(chain, launch);
+const signed = (tx, ...who) => Promise.all(who.map(async (w) => ({ signer: addr(w), signature: await w.account.signTypedData(safeTypedData(launch.treasury, tx)) })));
+const execTx = (tx, signatures) => ({
+  to: launch.treasury,
+  data: encodeFunctionData({ abi: safeAbi, functionName: "execTransaction", args: [tx.to, tx.value, tx.data, tx.operation, 0n, 0n, 0n, "0x0000000000000000000000000000000000000000", "0x0000000000000000000000000000000000000000", signatures] }),
+});
+/** signed on two devices, sent by a third wallet */
+async function carry(calls, a, b) {
+  const s = await state();
+  const tx = toSafeTx(calls, s.nonce);
+  const both = packSignatures(s, await signed(tx, a, b));
+  assert.ok(both, "both signatures are there");
+  return send(stranger, execTx(tx, both));
+}
+const take = onNft("setApprovalForAll", [launch.mover, true]);
+await carry([A.testCall(launch.treasury)], main, second);
+const early = await checkTx(chain, addr(main), { to: launch.mover, data: encodeFunctionData({ abi: moverAbi, functionName: "moveToTreasury", args: [owned.slice(0, -50), KEEP] }) });
+assert.equal(early.ok, false);
+await carry([A.testCall(launch.treasury)], main, backup);
+assert.equal((await state()).tested.length, 3);
+say(true, `all three keys tested; before that the NFT mover said: "${early.why}"`);
+
+// ------------------------------------------------------------ step 5: the NFT contract
+await send(main, onNft("transferOwnership", [launch.treasury]));
+assert.deepEqual(await findLaunch(chain), launch);
+await new Promise((r) => setTimeout(r, Math.max(0, asked + 30_100 - Date.now()))); // the server looks again after 30 seconds
+assert.equal((await currentLaunch())?.treasury, launch.treasury);
+const oldOwner = await checkTx(chain, addr(main), onNft("setBaseURI", ["ipfs://x/"]));
+assert.equal(oldOwner.ok, false);
+say(true, "the treasury owns the NFT contract; currentLaunch() now gives its address; the main wallet can't change the artwork any more");
+
+// ------------------------------------------------------------ a stranger pays it, like a customer would
+const before = await chain.getBalance({ address: launch.treasury });
+const paid = await send(stranger, { to: launch.treasury, data: "0x", value: parseEther("2") });
+assert.equal((await chain.getBalance({ address: launch.treasury })) - before, parseEther("2"));
+await assert.rejects(chain.call({ account: addr(stranger), to: launch.treasury, value: 1n, gas: 21_000n }));
+say(true, `a stranger's plain payment arrives (${paid.gasUsed} gas on this copy, about 41,000 on Monad; 21,000 is too little)`);
+
+// ------------------------------------------------------------ step 7: all NFTs but 50
+await send(main, take);
+await send(main, { to: launch.mover, data: encodeFunctionData({ abi: moverAbi, functionName: "moveToTreasury", args: [owned.slice(0, -50), KEEP] }) });
+await send(main, onNft("setApprovalForAll", [launch.mover, false]));
+assert.equal(await nft("balanceOf", [addr(main)]), KEEP);
+assert.equal(await nft("balanceOf", [launch.treasury]), BigInt(owned.length) - KEEP);
+assert.equal(await nft("isApprovedForAll", [addr(main), launch.mover]), false);
+say(true, `${owned.length - 50} NFTs moved, exactly ${KEEP} stayed, the mover's permission is gone`);
+
+// ------------------------------------------------------------ nobody alone
+const thing = [
+  ["MON", A.sendMon(addr(friend), parseEther("1"))],
+  ["an NFT", A.sendNft(NFT_ADDRESS, launch.treasury, addr(friend), owned[0])],
+  ["the artwork", A.setArtwork(NFT_ADDRESS, "ipfs://x/")],
+  ["the NFT contract", { value: 0n, ...onNft("transferOwnership", [addr(friend)]) }],
+];
+for (const [what, call] of thing) {
+  const s = await state();
+  const tx = toSafeTx([call], s.nonce);
+  for (const who of [[main], [second], [backup], [second, second], [second, backup]]) {
+    const list = await signed(tx, ...who);
+    assert.equal(packSignatures(s, list), null, "the site has nothing to send");
+    const sorted = list.sort((a, b) => (BigInt(a.signer) < BigInt(b.signer) ? -1 : 1));
+    const forced = await checkTx(chain, addr(who[0]), execTx(tx, concat(sorted.map((x) => x.signature))));
+    assert.equal(forced.ok, false, `${what} with ${who.length} of the wrong signatures`);
+  }
+}
+say(true, "MON, an NFT, the artwork and the NFT contract: refused for main alone, second alone, backup alone, second twice, second + backup");
+
+// ------------------------------------------------------------ a vote, and carrying it out
+const holders = new Map();
+for (const id of Array.from({ length: 421 }, (_, i) => BigInt(i + 1)).filter((id) => !owned.includes(id))) {
+  if (holders.size === 11) break;
+  const who = await nft("ownerOf", [id]);
+  if (![...holders.keys()].includes(who)) holders.set(who, id);
+}
+const as = async (who, tx) => {
+  await rpc("anvil_impersonateAccount", who);
+  await rpc("anvil_setBalance", who, "0x8ac7230489e80000");
+  const hash = await rpc("eth_sendTransaction", { from: who, gas: "0x4c4b40", ...tx });
+  return (await chain.waitForTransactionReceipt({ hash, pollingInterval: 50 })).status;
+};
+const onDao = (functionName, args) => ({ to: launch.dao, data: encodeFunctionData({ abi: simpDaoAbi, functionName, args }) });
+const [first] = holders;
+await rpc("evm_increaseTime", 3600);
+await rpc("evm_mine");
+const action = { kind: A.KIND.mon, target: "0x0000000000000000000000000000000000000000", to: addr(friend), amount: parseEther("0.5"), uri: "" };
+assert.equal(await as(first[0], onDao("propose", [first[1], "Pay a friend", "", action])), "success");
+for (const [who, id] of holders) assert.equal(await as(who, onDao("castVote", [1n, true, id])), "success");
+assert.equal(await as(first[0], onDao("castVote", [1n, true, first[1]])), "reverted", "one vote per wallet");
+assert.equal((await checkTx(chain, addr(stranger), onDao("castVote", [1n, true, first[1]]))).ok, false, "holders only");
+await rpc("evm_increaseTime", 3 * 86_400);
+await rpc("evm_mine");
+await carry(A.carryOut(launch.dao, 1n, A.actionCall(action, launch.treasury)), main, backup);
+assert.equal(await chain.getBalance({ address: addr(friend) }), parseEther("0.5"));
+say(true, "11 real holders voted, a second vote and a non-holder were refused, main + backup carried the payment out");
+console.log(`\nAll of it worked. The treasury holds ${formatEther(await chain.getBalance({ address: launch.treasury }))} MON on the copy.`);
+stop();
+process.exit(0);

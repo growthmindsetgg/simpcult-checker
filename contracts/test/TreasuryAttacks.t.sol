@@ -36,6 +36,14 @@ contract OpenDelegate {
     }
 }
 
+/// @dev Runs a batch the way a Safe without any agent would.
+contract BatchCaller {
+    function run(address to, bytes calldata data) external {
+        (bool ok,) = to.delegatecall(data);
+        require(ok);
+    }
+}
+
 /// @notice Attacks found by the independent review, and the neighbours of each.
 ///         All of them assume a batch that main and one other did sign, for example
 ///         because a page showed them something else.
@@ -130,6 +138,32 @@ contract TreasuryAttacksTest is TreasuryBase {
         bytes memory list = bytes.concat(abi.encode(harmless.length), harmless, new bytes(96 - harmless.length));
         list = bytes.concat(list, abi.encode(item.length), item, new bytes(31 - (item.length + 31) % 32));
         execBatchFails(bytes.concat(sel, abi.encode(uint256(0xa0)), list), BAD_BATCH);
+    }
+
+    /// @dev The second list sits inside the data of a harmless call, so every size
+    ///      is right and only the offset gives it away: 32 (length) + 32 (offset)
+    ///      + 85 (the front of the harmless call).
+    function test_NoSecondListInsideACall() public {
+        bytes memory hidden = _oneItem(thief, 1 ether);
+        bytes memory carrier = bytes.concat(abi.encode(hidden.length), hidden);
+        bytes memory list = abi.encodePacked(uint8(0), address(0xCAFE), uint256(0), carrier.length, carrier);
+        bytes memory pad = new bytes(31 - (list.length + 31) % 32);
+        bytes4 sel = 0x8d80ff0a;
+        bytes memory data = bytes.concat(sel, abi.encode(uint256(149)), abi.encode(list.length), list, pad);
+        uint256 before = thief.balance;
+
+        execBatchFails(data, BAD_BATCH);
+        assertEq(thief.balance, before);
+
+        // Without the agent it works: Safe's own batch contract pays the thief.
+        BatchCaller caller = new BatchCaller();
+        vm.deal(address(caller), 1 ether);
+        caller.run(SafeV141.MULTISEND_CALL_ONLY, data);
+        assertEq(thief.balance, before + 1 ether);
+    }
+
+    function _oneItem(address to, uint256 value) private pure returns (bytes memory) {
+        return abi.encodePacked(uint8(0), to, value, uint256(0));
     }
 
     function test_OnlyPlainBatchSizes() public {
