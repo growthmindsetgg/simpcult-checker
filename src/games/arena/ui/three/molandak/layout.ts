@@ -32,28 +32,41 @@ export const fieldOf = (s: Pick<RaceScript, "splits">) => s.splits.length;
 /* ── the oval ─────────────────────────────────────────────────────────────────────────── */
 
 /*
- * TRACK SIZE (tunable). The v4 Derby runs 1.5 × as long as v3 (DERBY_V4.runMs 49.5 s vs 33 s) at
- * the same pace, so the lap is 1.5 × the v3 oval's (14 m straights, 5 m bends: V3_LAP ≈ 59.4 m):
- * LAP ≈ 89.1 m. The bends grew more than the straights (8 m vs 5 m), so a runner wide on a bend
- * isn't whipped round much faster than one on the rail (distance is measured on the rail), and the
- * track is wide enough for ten abreast (lateral.ts needs (n - 1) × SEP_W between its lines). To
+ * TRACK SIZE (tunable). From Derby v5 the oval is 1.6 × the v4 one all round (that one had 8 m bends
+ * and 19.4 m straights: 89.1 m a lap), so three laps are about 427 m where they were 267, and the
+ * race runs 68 s where it ran 49.5 (DERBY_V5.runMs). The v4 oval was 1.5 × the v3 one (14 m
+ * straights, 5 m bends: V3_LAP ≈ 59.4 m). Only the oval grew: the track is as wide as before (ten
+ * abreast: lateral.ts needs (n - 1) × SEP_W between its lines) and the runners are the same size. To
  * resize: keep 2·STRAIGHT + 2π·BEND_R ≈ TRACK_SCALE × V3_LAP; everything else (rails, gate, stand,
  * infield, cameras, crowd) is laid out from these.
  */
 /** the v3 oval's lap (m), for reference */
 export const V3_LAP = 2 * 14 + 2 * Math.PI * 5;
-/** how much longer a lap is than the v3 oval's (the run is DERBY_V4.runMs / RACE.runMs = 1.5 × longer) */
-export const TRACK_SCALE = 1.5;
+/** how much longer the oval is than Derby v4's */
+export const OVAL_GROWTH = 1.6;
+/** how much longer a lap is than the v3 oval's */
+export const TRACK_SCALE = 1.5 * OVAL_GROWTH;
 /** inside rail radius on the bends (m) */
-export const BEND_R = 8;
+export const BEND_R = 12.8;
 /** length of each straight (m) */
-export const STRAIGHT = 19.4;
+export const STRAIGHT = 31;
 /** rail to outside rail: a ten-stall gate and ten abreast fit */
 export const TRACK_W = 7.6;
 /** the finish post's x on the home straight (the home straight runs +x at z = +BEND_R) */
-export const FINISH_X = 5.4;
+export const FINISH_X = 8.6;
 /** one lap along the inside rail */
 export const LAP = 2 * STRAIGHT + 2 * Math.PI * BEND_R;
+
+/* the infield, sized to the oval: what the cameras look across */
+/** the tote board, facing the stand */
+export const TOTE = { x: -7.2, z: -3.6, w: 12, h: 6, y: 1.9 } as const;
+/** the big LED board, on the tote's back: low enough that the whole of it is in the back straight's shots */
+export const TOTE_BOARD = { x: TOTE.x, z: TOTE.z - 0.56, w: TOTE.w, h: TOTE.w / 4, y: 1.15 } as const;
+/** the lakes: the long one past the post, a smaller one inside the last bend */
+export const LAKES = [
+  { x: 12.4, z: 0.6, rx: 8.4, rz: 4 },
+  { x: -19.6, z: 1.4, rx: 4.4, rz: 3 },
+] as const;
 
 /** segment boundaries, as distance from the post */
 const SEG_A = STRAIGHT / 2 - FINISH_X; // post → bend 1

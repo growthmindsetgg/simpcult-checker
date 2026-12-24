@@ -239,12 +239,12 @@ export const COMMENTARY = {
   race: {
     /**
      * The whole race (all laps) in lengths, for gaps and margins: the Molandak oval is 3 laps of
-     * about 89.1 m (1.5 × the v3 oval's 59.4 m) and a Molandak is 0.66 m nose to tail
-     * (molandak/layout.ts: (S_END − S_START) / LENGTH_M ≈ 405). The ticker passes the scene's own
+     * about 142.4 m (2.4 × the v3 oval's 59.4 m) and a Molandak is 0.66 m nose to tail
+     * (molandak/layout.ts: (S_END − S_START) / LENGTH_M ≈ 647.7). The ticker passes the scene's own
      * figure per show (`lengthsPerRace`), so the HUD board, the winner card and the commentary
      * always agree; this default only matters to callers that don't.
      */
-    lengthsPerRace: 405,
+    lengthsPerRace: 647.7,
     /** the race length (lengths) the move, closing and surge thresholds in race.ts were tuned on; they scale with lengthsPerRace / tunedLengths */
     tunedLengths: 270,
     /** the top two this far apart (lengths) or more get the ".wide" lines (nobody "poised" or "stalking" twenty lengths back) */
@@ -256,6 +256,8 @@ export const COMMENTARY = {
     levelLengths: 0.33,
     /** a lead change counts once held this long (ms): duels swap the lead on every stride */
     leadHoldMs: 500,
+    /** a pass is called only when the runner was at least this many lengths behind in the seconds before (a two-way tie for an instant is no pass) */
+    passLengths: 0.1,
     /** the leader's advantage is called as it opens past each of these (lengths) */
     gapSteps: [3, 6, 9, 13],
     /** a finish closer than this (lengths) is called as a photo even when the script doesn't say so (v2/v3) */

@@ -841,6 +841,12 @@ export const RACE_BANK: Bank = {
       "{a} wants to be handy. Sensible.",
       "Plenty of time yet. Long way to go, {pbp}.",
       "Clean start. Nobody lost ground there.",
+      "{a} looks sharp.",
+      "No nerves there, {pbp}.",
+      "That's a tidy break.",
+      "{a} means business.",
+      "Smart start, that.",
+      "Nice and relaxed, {a}.",
     ],
   },
   "colour.lead": {

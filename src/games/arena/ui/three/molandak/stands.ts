@@ -14,7 +14,7 @@ import type { Seat } from "../crowd/crowd";
 import { BEND_R, FINISH_X, LAP, SEGMENTS, STRAIGHT, TRACK_W, rng } from "./layout";
 
 /** the grandstand: along the home straight (and past both ends of it), outside the outer rail */
-export const STAND = { z0: BEND_R + TRACK_W + 5, step: 0.85, rise: 0.42, rows: 9, halfLen: 21 } as const;
+export const STAND = { z0: BEND_R + TRACK_W + 5, step: 0.85, rise: 0.42, rows: 9, halfLen: 25 } as const;
 
 const H = STRAIGHT / 2;
 /** a fan's size: a shade taller than a runner on all fours */
@@ -28,7 +28,7 @@ export const ENCLOSURE = { z0: BEND_R - 1.78, step: 0.58, rise: 0.2, rows: 3, ha
  * the last bend. For that shot (from one cut to the next) everyone in the infield from x0 to x1
  * keeps their head down behind the fence, `by` metres lower, and the runners stay in plain view.
  */
-export const DUCK = { x0: -17, x1: 4.5, by: 0.62 } as const;
+export const DUCK = { x0: -(H + BEND_R - 1.3), x1: FINISH_X - 0.9, by: 0.62 } as const;
 /** the insides of the bends: rows on an arc round each bend's centre, over these angles (0: toward the home straight) */
 export const INNER = { r0: BEND_R - 2.1, step: 0.62, rise: 0.16, rows: 2, from: 0.2, to: 1.85 } as const;
 /** the Quill End: a terrace round the outside of the second bend (angle 0: toward the home straight) */
@@ -37,11 +37,15 @@ export const QUILL_END = { cx: -H, r0: BEND_R + TRACK_W + 2, step: 0.82, rise: 0
 export type StandTier = "high" | "mid" | "low";
 export const standTier = (t: { quality: "high" | "mid"; constrained: boolean }): StandTier => (t.quality === "high" ? "high" : t.constrained ? "low" : "mid");
 
-/** per tier: how close people sit (m), how full each part is, how many are on the lawn */
+/**
+ * per tier: how close people sit (m; `row`, along the long rows of the grandstand and the Quill End),
+ * how full each part is, how many are on the lawn. The bigger the oval, the longer the rows: these
+ * keep a phone's crowd the size it was on the last one.
+ */
 const FILL = {
-  high: { gap: 0.5, stand: 0.97, enclosure: 0.96, inner: 0.9, end: 0.94, endRows: 5, lawn: 120 },
-  mid: { gap: 0.54, stand: 0.86, enclosure: 0.92, inner: 0.85, end: 0.84, endRows: 5, lawn: 84 },
-  low: { gap: 0.6, stand: 0.8, enclosure: 0.9, inner: 0.8, end: 0.76, endRows: 4, lawn: 48 },
+  high: { gap: 0.52, row: 0.58, stand: 0.96, enclosure: 0.95, inner: 0.9, end: 0.92, endRows: 5, lawn: 130 },
+  mid: { gap: 0.63, row: 0.71, stand: 0.88, enclosure: 0.92, inner: 0.85, end: 0.84, endRows: 5, lawn: 90 },
+  low: { gap: 0.74, row: 0.82, stand: 0.84, enclosure: 0.9, inner: 0.8, end: 0.8, endRows: 4, lawn: 50 },
 } as const;
 
 /** how far round the course the nearest point of the track is, in laps from the post (0..1) */
@@ -81,7 +85,7 @@ export function standSeats(tier: StandTier): Stands {
     const r = rng(31);
     const S = STAND;
     for (let k = 0; k < S.rows; k++)
-      for (let x = -S.halfLen + 0.35 + (k % 2) * F.gap * 0.5; x < S.halfLen - 0.3; x += F.gap) {
+      for (let x = -S.halfLen + 0.35 + (k % 2) * F.row * 0.5; x < S.halfLen - 0.3; x += F.row) {
         const jx = (r() - 0.5) * 0.14;
         const sc = 0.9 + r() * 0.17;
         const turn = (r() - 0.5) * 0.4;
@@ -137,7 +141,7 @@ export function standSeats(tier: StandTier): Stands {
     const Q = QUILL_END;
     for (let k = 0; k < F.endRows; k++) {
       const R = Q.r0 + k * Q.step;
-      const step = F.gap / R;
+      const step = F.row / R;
       for (let a = Q.from + 0.02 + (k % 2) * step * 0.5; a < Q.to - 0.01; a += step) {
         const ja = a + (r() - 0.5) * step * 0.3;
         const turn = (r() - 0.5) * 0.4;

@@ -126,9 +126,12 @@ describe("what a win pays", () => {
 });
 
 describe("follow the action", () => {
-  // a cycle well after Derby v4 (its gates at 1:54)
-  const C = LIVE.epoch + 2_000 * LIVE.cycleMs;
-  it("puts Chog's ring walks on once Moncock's result has had its moment", () => {
+  // a cycle between Derby v4 (its gates at 1:54, Moncock's bell at 2:56) and Derby v5
+  const OLD = LIVE.epoch + 1_500 * LIVE.cycleMs;
+  // and one well after Derby v5 (1:51 and 3:07)
+  const C = LIVE.epoch + 4_000 * LIVE.cycleMs;
+  it("before Derby v5: puts Chog's ring walks on once Moncock's result has had its moment", () => {
+    const C = OLD;
     const mon = slotInfo("moncock-fight", slotAt("moncock-fight", C + 200_000));
     const monEnd = mon.lockAt + showMaxOf("moncock-fight", mon.slot);
     assert.equal(followGame(C + 200_000), "moncock-fight", "Moncock's show is on");
@@ -139,19 +142,29 @@ describe("follow the action", () => {
     assert.equal(followGame(C + LIVE.cycleMs + 5_000), "chog-fight", "the bell: Chog is on stage anyway");
     assert.ok(C + LIVE.cycleMs - (monEnd + FOLLOW.resultHoldMs) >= 8_000, "a follower still catches some of the ring walks");
   });
+  it("from Derby v5: Moncock's fight and its result fill the time up to Chog's bell, and the ring walks stay on Chog's own tab", () => {
+    const mon = slotInfo("moncock-fight", slotAt("moncock-fight", C + 200_000));
+    const monEnd = mon.lockAt + showMaxOf("moncock-fight", mon.slot);
+    assert.ok(monEnd <= C + LIVE.cycleMs - 2_500, "its longest show still ends before Chog's bell");
+    for (let t = mon.lockAt; t < C + LIVE.cycleMs; t += 100) assert.equal(followGame(t), "moncock-fight", `${t - C} ms`);
+    assert.equal(followGame(C + LIVE.cycleMs), "chog-fight", "the bell");
+  });
   it("otherwise follows each show as its bell rings (no pre-show to catch)", () => {
-    assert.equal(followGame(C + 112_000), onStage(C + 112_000), "Chog's result until the Derby's gates");
-    assert.equal(followGame(C + 114_000 + 10_000), "molandak-race");
-    assert.equal(followGame(C + 176_000 + 1_000), "moncock-fight");
+    for (const [c, gates, bell] of [[OLD, 114_000, 176_000], [C, 111_000, 187_000]]) {
+      assert.equal(followGame(c + gates - 500), "chog-fight", "Chog's result until the Derby's gates");
+      assert.equal(followGame(c + gates), "molandak-race");
+      assert.equal(followGame(c + bell - 500), "molandak-race", "the race's result until Moncock's bell");
+      assert.equal(followGame(c + bell), "moncock-fight");
+    }
   });
   it("never takes a show off before its result, at any moment of a cycle", () => {
-    for (let t = C; t < C + LIVE.cycleMs; t += 250) {
+    for (const C0 of [OLD, C]) for (let t = C0; t < C0 + LIVE.cycleMs; t += 250) {
       const on = onStage(t);
       const g = followGame(t);
       if (g === on) continue;
       let cur = slotInfo(on, slotAt(on, t));
       if (cur.lockAt > t) cur = slotInfo(on, cur.slot - 1);
-      assert.ok(t >= cur.lockAt + showMaxOf(on, cur.slot) + FOLLOW.resultHoldMs, `cut ${on} at ${t - C}`);
+      assert.ok(t >= cur.lockAt + showMaxOf(on, cur.slot) + FOLLOW.resultHoldMs, `cut ${on} at ${t - C0}`);
       assert.equal(g, "chog-fight");
     }
   });

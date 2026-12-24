@@ -7,6 +7,7 @@
 import { BufferGeometry, CanvasTexture, Float32BufferAttribute, SRGBColorSpace } from "three";
 import { DAK, drawDak, drawDakFace, printText, spinePattern, type Ctx2D } from "../crowd/dakArt";
 import { repaintOnFaces } from "../crowd/faces";
+import { TOTE, TOTE_BOARD } from "./layout";
 import { ENCLOSURE, QUILL_END, STAND } from "./stands";
 
 const W = 1024;
@@ -19,8 +20,9 @@ const TALL = 4;
 const TALL_Y = LONG * LONG_H;
 
 /** the enclosure's fence, in panels read from the stand side; the finish line runs behind a painted one */
-const FENCE = Array.from({ length: 6 }, (_, i) => {
-  const w = (2 * ENCLOSURE.halfLen) / 6;
+const PANELS = 9;
+const FENCE = Array.from({ length: PANELS }, (_, i) => {
+  const w = (2 * ENCLOSURE.halfLen) / PANELS;
   return { led: i % 2 === 1, at: [-ENCLOSURE.halfLen + i * w, 0.02, ENCLOSURE.z0 + 0.36] as const, w: w - 0.06, h: w / 8 };
 });
 /** the panels that are LED boards */
@@ -136,7 +138,7 @@ export function bannerGeometry(): BufferGeometry {
   for (const { led, at, w, h } of FENCE) if (!led) strip(line(at[0], at[0] + w, at[2]), at[1], at[1] + h, 1, long(0), 0.5);
   // the Quill End's front wall, read from the track
   {
-    const n = 6;
+    const n = 8;
     const r = QUILL_END.r0 - 0.46;
     const da = (QUILL_END.to - QUILL_END.from) / n;
     for (let i = 0; i < n; i++) {
@@ -164,23 +166,27 @@ export function bannerGeometry(): BufferGeometry {
     strip(wall, 0.03 + L / 8, 0.03 + L / 4, 1, long(2), 0.5);
   }
   // over the big LED board, on the tote's back (the tote itself is Track.tsx's)
-  strip(line(-1.0, -8.6, -2.84), 4.4, 5.35, 1, long(0), 0.8);
+  {
+    const w = TOTE.w * 0.884;
+    const y = TOTE_BOARD.y + TOTE_BOARD.h + 1.2;
+    strip(line(TOTE.x + w / 2, TOTE.x - w / 2, TOTE.z - 0.24), y, y + w / 8, 1, long(0), 0.8);
+  }
   // the grandstand (read from across the course: left to right is +x to −x)
   {
     const L = 2 * STAND.halfLen;
-    const n = 8;
+    const n = Math.round(L / 5.1);
     for (let i = 0; i < n; i++) strip(line(STAND.halfLen - (i * L) / n - 0.05, STAND.halfLen - ((i + 1) * L) / n + 0.05, STAND.z0 - 0.215), 0.06, 0.7, 1, long(i), 0.75);
     // the fascia, either side of the neon
     for (const [x, k] of [
-      [20.4, 1],
-      [13.4, 0],
-      [-6.8, 0],
-      [-13.8, 1],
+      [STAND.halfLen - 0.6, 1],
+      [STAND.halfLen - 7.6, 0],
+      [14.2 - STAND.halfLen, 0],
+      [7.2 - STAND.halfLen, 1],
     ] as const)
       strip(line(x, x - 6.6, STAND.z0 - 1.43), 6.46, 7.24, 1, long(k), 0.8);
     // the back wall
     const back = STAND.z0 + STAND.rows * STAND.step - 0.03;
-    const m = 14;
+    const m = Math.round(L / 3);
     for (let i = 0; i < m; i++) {
       const x = STAND.halfLen - 1.5 - (i * (L - 3)) / (m - 1);
       strip(line(x + 0.66, x - 0.66, back), 4.95, 6.93, 1, tall(i), 0.95);

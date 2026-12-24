@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 import { ARENA_GAMES, DERBY_V4_ROSTER } from "../config";
-import { fightScript, fightScriptV1, lineupFor, lineupForDerbyV4, raceScriptV3, raceScriptV4, type Lineup, type RaceScript } from "../engine";
+import { fightScript, fightScriptV1, lineupFor, lineupForDerbyV4, raceScriptV3, raceScriptV4, raceScriptV5, type Lineup, type RaceScript } from "../engine";
 import { COMMENTARY, COMMENTARY_GAMES, callsFor, fightCalls, hasCommentary, lengthsWords, raceCalls, type Call } from "../commentary";
 import { RACE_LINES } from "../commentary/raceLines";
 import { FIGHT_LINES, KIND_WORD, SHOTS } from "../commentary/fightLines";
@@ -33,6 +33,11 @@ function v4Race(i: number): Race {
   return { s: raceScriptV4(bytesOf(`commentary-race:${i}`), winner, n, lu.entrants.map((e) => e.style ?? "stalker")), lu, winner };
 }
 const V4: Race[] = Array.from({ length: 260 }, (_, i) => v4Race(i));
+/** the same fields on the v5 oval (script version 8): longer races, tighter in fractions of the run */
+const V5: Race[] = Array.from({ length: 260 }, (_, i) => {
+  const { lu, winner } = V4[i];
+  return { s: raceScriptV5(bytesOf(`commentary-v5-race:${i}`), winner, lu.entrants.length, lu.entrants.map((e) => e.style ?? "stalker")), lu, winner };
+});
 const V3: Race[] = Array.from({ length: 60 }, (_, i) => {
   const lu = lineupFor("molandak-race", hexOf(`commentary-v3:${i}`));
   return { s: raceScriptV3(bytesOf(`commentary-v3-race:${i}`), i % 6, 6), lu, winner: i % 6 };
@@ -102,14 +107,14 @@ const sometime = (from: number, to: number, pred: (t: number) => boolean) => {
 const NO_WIN = /\b(wins|won|winning|winner|victor|victory)\b(?! (that|the|this) round)/i;
 
 describe("commentary: the Derby race call", () => {
-  it("every line is clear English, inside the show and spaced out (v4 and v3)", () => {
-    for (const [i, r] of [...V4, ...V3].entries()) assertWellFormed(raceCalls(r.s, r.lu), showDuration(r.s), `race ${i}`);
+  it("every line is clear English, inside the show and spaced out (v5, v4 and v3)", () => {
+    for (const [i, r] of [...V4, ...V3, ...V5].entries()) assertWellFormed(raceCalls(r.s, r.lu), showDuration(r.s), `race ${i}`);
   });
 
   it("says who leads truthfully at the moment it says it, and every overtake is real", () => {
     const leaderKinds = new Set(["lead", "lap", "bell", "turn", "straight", "nearLine", "order", "gap", "early"]);
     let checked = 0;
-    for (const [i, r] of [...V4, ...V3].entries()) {
+    for (const [i, r] of [...V4, ...V3, ...V5].entries()) {
       const names = r.lu.entrants.map((e) => e.name);
       for (const c of raceCalls(r.s, r.lu)) {
         const { f, r: rank } = ranks(r.s, c.at);
@@ -153,7 +158,7 @@ describe("commentary: the Derby race call", () => {
   });
 
   it("never names the winner before the line; the result names the true winner and margin", () => {
-    for (const [i, r] of [...V4, ...V3].entries()) {
+    for (const [i, r] of [...V4, ...V3, ...V5].entries()) {
       const calls = raceCalls(r.s, r.lu);
       const wc = crossMs(r.s);
       const w = r.s.order[0];
@@ -186,7 +191,7 @@ describe("commentary: the Derby race call", () => {
 
   it("calls a photo finish as a photo, and only then", () => {
     let photos = 0;
-    for (const [i, r] of V4.entries()) {
+    for (const [i, r] of [...V4, ...V5].entries()) {
       const calls = raceCalls(r.s, r.lu);
       const wc = crossMs(r.s);
       const atLine = calls.find((c) => Math.abs(c.at - wc) <= 150);
@@ -299,7 +304,7 @@ describe("commentary: the Derby race call", () => {
   it("agrees with the HUD's winner card (molandak/story.ts) on the margin", () => {
     const sceneL = typeof layout.S_END === "number" && typeof layout.LENGTH_M === "number" ? (layout.S_END - layout.S_START) / layout.LENGTH_M : null;
     if (sceneL === null) return;
-    for (const r of [...V4.slice(0, 80), ...V3.slice(0, 20)]) {
+    for (const r of [...V4.slice(0, 80), ...V3.slice(0, 20), ...V5.slice(0, 80)]) {
       const res = raceCalls(r.s, r.lu, { lengthsPerRace: sceneL }).find((c) => c.kind === "line" || c.kind === "result")!;
       assert.ok(Math.abs(storyOf(r.s, r.winner).margin - res.lengths!) < 0.02, `${storyOf(r.s, r.winner).margin} vs ${res.lengths}`);
     }

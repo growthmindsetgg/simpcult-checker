@@ -1,6 +1,6 @@
 /**
  * Arena RTP: exact per-lineup return (sum over entrants of p × multiplier) over many lineups for
- * each game (the live Derby's v4 lineups too: 2–10 runners, and 5–10 from LIVE.derbyField5.at), plus an HMAC Monte Carlo of real rounds.
+ * each game (the live Derby's own lineups too, drawn since v4 and the same in v5: 2–10 runners, and 5–10 from LIVE.derbyField5.at), plus an HMAC Monte Carlo of real rounds.
  *   node src/games/arena/sim/run.mjs [rounds]
  */
 import { webcrypto } from "node:crypto";
@@ -14,8 +14,8 @@ const rounds = Number(process.argv.find((a) => /^\d+$/.test(a)) ?? 200_000);
 let worst = 0;
 const tables: { game: (typeof ARENA_GAME_IDS)[number]; name: string; lineup: (hash: string) => Lineup }[] = [
   ...ARENA_GAME_IDS.map((game) => ({ game, name: ARENA_GAMES[game].name, lineup: (h: string) => lineupFor(game, h) })),
-  { game: "molandak-race", name: "Derby v4 (live)", lineup: (h: string) => lineupForDerbyV4(h) },
-  { game: "molandak-race", name: "Derby v4, 5+ runners (live)", lineup: (h: string) => lineupForDerbyV4(h, DERBY_FIELD5.fieldOdds, DERBY_FIELD5.minField) },
+  { game: "molandak-race", name: "Derby v4", lineup: (h: string) => lineupForDerbyV4(h) },
+  { game: "molandak-race", name: "Derby v4 and v5, 5+ runners (live)", lineup: (h: string) => lineupForDerbyV4(h, DERBY_FIELD5.fieldOdds, DERBY_FIELD5.minField) },
 ];
 for (const { game, name, lineup } of tables) {
   let maxPick = 0;
