@@ -11,6 +11,8 @@ import { celebrate, endCelebration, isBigWin } from "../../shared/bigWinRule";
 import { toast } from "@/components/Toast";
 import { GUEST_TRIAL, guestCanPlay, guestPhase, guestStoreOf } from "../../shared/guest";
 import { endGuestTryAfter, useGuestLock, useGuestSession, useSignedInAs } from "../../shared/useGuest";
+import { usePayWith } from "../../shared/PayWith";
+import { NO_PURSE, amountIn, answered, purseOf, spent as afterStake, type Purse } from "../../shared/purse";
 import { guestRoulette } from "./guestRoulette";
 
 /**
@@ -91,9 +93,10 @@ async function postSpin(
   seed: string,
   hash: string,
   nonce: number | null,
+  sp: boolean,
 ): Promise<{ r: ApiResult<RouletteSpinResponse>; commit: { hash: string; nonce: number | null } }> {
   const send = (clientSeed: string, serverSeedHash: string) =>
-    api<RouletteSpinResponse>("/api/games/roulette/spin", { method: "POST", body: JSON.stringify({ bets, clientSeed, serverSeedHash }) });
+    api<RouletteSpinResponse>("/api/games/roulette/spin", { method: "POST", body: JSON.stringify({ bets, clientSeed, serverSeedHash, ...(sp ? { sp: true } : {}) }) });
   let commit = { hash: hash.toLowerCase(), nonce };
   let r = await send(seed, hash);
   if (!r.ok && (r.status === 0 || r.status >= 500 || r.err.code === "busy")) {
@@ -132,8 +135,8 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
   const lineTurn = useRef(0);
 
   const [status, setStatus] = useState<Status>("loading");
-  const [balance, setBalance] = useState(0);
-  const [serverBalance, setServerBalance] = useState(0);
+  const [purse, setPurse] = useState<Purse>(NO_PURSE); // what the readout shows (lags during the win count-up)
+  const [serverPurse, setServerPurse] = useState<Purse>(NO_PURSE); // the balances the server last confirmed
   const [hash, setHash] = useState<string | null>(null);
   const [nonce, setNonce] = useState<number | null>(null);
   const [recent, setRecent] = useState<RecentRoulette[]>([]);
@@ -171,6 +174,11 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
   const guestUnlock = useRef<(() => void) | null>(null);
   useGuestLock("roulette", guest, guestShowing);
   useEffect(() => () => guestUnlock.current?.(), []);
+  /** Points or sPoints: which balance the next spin comes from (games/shared/PayWith.tsx) */
+  const pay = usePayWith(status === "ready" ? serverPurse : null, guestMode);
+  const balance = amountIn(purse, pay.sp);
+  const serverBalance = amountIn(serverPurse, pay.sp);
+  const money = pay.sp ? "sPoints" : "points";
   /** a guest between tries (the last result is still up) or out of them: the felt takes no chips */
   const guestDone = guestMode && guestPhase(guest) !== "ready";
 
@@ -206,8 +214,8 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     const r = guestRef.current ? await guestApi.state() : await api<RouletteState>("/api/games/roulette/state");
     if (!alive.current) return;
     if (r.ok) {
-      setBalance(r.data.balance);
-      setServerBalance(r.data.balance);
+      setPurse(purseOf(r.data));
+      setServerPurse(purseOf(r.data));
       setHash(r.data.serverSeedHash);
       setNonce(r.data.nonce);
       setRecent(r.data.recent);
@@ -322,7 +330,7 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
       return;
     }
     if (status === "ready" && total + add > serverBalance) {
-      setNotice("Not enough points for another chip.");
+      setNotice(`Not enough ${money} for another chip.`);
       sfx.error();
       return;
     }
@@ -378,7 +386,7 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     if (locked || !lastLayout || guestDone) return;
     const t = layoutTotal(lastLayout);
     if (status === "ready" && t > serverBalance) {
-      setNotice("Not enough points to repeat the last spin.");
+      setNotice(`Not enough ${money} to repeat the last spin.`);
       return;
     }
     setRemoving(false);
@@ -389,7 +397,7 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
   const double = () => {
     if (locked || total === 0 || guestDone) return;
     if (total * 2 > MAX_TOTAL) return setNotice(`Doubled, that’s over the ${fmt(MAX_TOTAL)} table maximum.`);
-    if (status === "ready" && total * 2 > serverBalance) return setNotice("Not enough points to double.");
+    if (status === "ready" && total * 2 > serverBalance) return setNotice(`Not enough ${money} to double.`);
     sfx.chip();
     commit(Object.fromEntries(Object.entries(layout).map(([k, v]) => [k, v * 2])));
   };
@@ -464,8 +472,8 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
         setGuestShowing(false);
         // the next try starts with the full pretend points
         if (s && guestPhase(s) === "ready") {
-          setBalance(s.balance);
-          setServerBalance(s.balance);
+          setPurse(purseOf(s));
+          setServerPurse(purseOf(s));
         }
       });
     };
@@ -487,8 +495,9 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     setSay(LINES.spinning);
     const w = document.getElementById(winId);
     if (w) w.textContent = "0";
-    const before = serverBalance;
-    setBalance(before - stake);
+    const before = serverPurse;
+    const sp = pay.sp;
+    setPurse(afterStake(before, stake, sp));
 
     const d = driverNow();
     d.highlight(null, false);
@@ -504,7 +513,7 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     // `commit` is what was locked in before the spin that settled: the reveal must match it
     const { r, commit } = guestRef.current
       ? { r: await guestApi.spin(bets, seedNow, hash), commit: { hash: hash.toLowerCase(), nonce } }
-      : await postSpin(bets, seedNow, hash, nonce);
+      : await postSpin(bets, seedNow, hash, nonce, sp);
     const tResponse = performance.now();
     if (!alive.current) return;
 
@@ -512,13 +521,13 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
       d.focus("bet");
       sfx.stop();
       sfx.error();
-      setBalance(before);
+      setPurse(before);
       setPhase("betting");
       busy.current = false;
       setGuestShowing(false);
       if (r.status === 401) setStatus("signedOut");
       else void loadState();
-      if (r.err.code === "insufficient") setSay("Not enough points for this spin. Remove some chips or earn more in the portal.");
+      if (r.err.code === "insufficient") setSay(sp ? "Not enough sPoints for this spin. Remove some chips or switch to Points." : "Not enough points for this spin. Remove some chips or earn more in the portal.");
       else {
         setSay(LINES.idle);
         toast.bad("That spin didn’t go through", r.err.error);
@@ -527,11 +536,11 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     }
 
     const res = r.data;
-    if (res.balance !== null) setServerBalance(res.balance);
+    setServerPurse((p) => answered(p, res));
     setHash(res.nextServerSeedHash);
     setNonce(res.nextNonce);
     setLastLayout(spunLayout);
-    if (!res.nextServerSeedHash || res.balance === null) void loadState();
+    if (!res.nextServerSeedHash || res.balance === null || (sp && typeof res.sPoints !== "number")) void loadState();
 
     // a driver that throws or never settles (a stage torn down mid-spin) must not hold the table:
     // the result shows anyway, on time
@@ -597,7 +606,7 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     const color = colorOf(res.pocket);
     const call = res.pocket === 0 ? "Zero, green." : `${res.pocket}, ${color}.`;
     const settleBalance = () => {
-      if (alive.current && res.balance !== null) setBalance(res.balance);
+      if (alive.current) setPurse((p) => answered(p, res));
     };
     // the camera stays on the wheel for a beat, then the board comes back
     if (focusTimer.current) clearTimeout(focusTimer.current);
@@ -640,6 +649,9 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     guest: { mode: guestMode, session: guest, phase: guestPhase(guest), showing: guestShowing },
     balance,
     serverBalance,
+    pay,
+    /** both balances, as the server last said */
+    purse: serverPurse,
     hash,
     nonce,
     recent,

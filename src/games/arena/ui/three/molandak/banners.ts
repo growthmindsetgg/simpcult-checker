@@ -1,7 +1,8 @@
 /**
- * The Derby's banners: long ones along the enclosure's fence, the Quill End's front wall, the
- * grandstand's front and its fascia, and tall ones hung down the grandstand's back wall. All
- * Molandak, one small canvas, one merged mesh (one draw call).
+ * The Derby's banners: long ones along the enclosure's fence (every other panel there is an LED
+ * board, board.ts), the Quill End's front wall, the grandstand's front and its fascia, over the big
+ * LED board, and tall ones hung down the grandstand's back wall. All Molandak, one small canvas, one
+ * merged mesh (one draw call).
  */
 import { BufferGeometry, CanvasTexture, Float32BufferAttribute, SRGBColorSpace } from "three";
 import { DAK, drawDak, drawDakFace, printText, spinePattern, type Ctx2D } from "../crowd/dakArt";
@@ -16,6 +17,14 @@ const LONG_H = 128;
 /** the tall ones: four across the lower half, 2 : 3 */
 const TALL = 4;
 const TALL_Y = LONG * LONG_H;
+
+/** the enclosure's fence, in panels read from the stand side; the finish line runs behind a painted one */
+const FENCE = Array.from({ length: 6 }, (_, i) => {
+  const w = (2 * ENCLOSURE.halfLen) / 6;
+  return { led: i % 2 === 1, at: [-ENCLOSURE.halfLen + i * w, 0.02, ENCLOSURE.z0 + 0.36] as const, w: w - 0.06, h: w / 8 };
+});
+/** the panels that are LED boards */
+export const FENCE_LED = FENCE.filter((f) => f.led).map(({ at, w, h }) => ({ at, w, h }));
 
 function teeth(ctx: Ctx2D, x: number, y: number, w: number, h: number, n: number, color: string) {
   ctx.fillStyle = color;
@@ -123,13 +132,8 @@ export function bannerGeometry(): BufferGeometry {
   const tall = (k: number) => [((k % TALL) * W) / TALL, TALL_Y, W / TALL, H - TALL_Y] as const;
   const line = (x0: number, x1: number, z: number) => (t: number) => [x0 + (x1 - x0) * t, z] as const;
 
-  // the enclosure's fence, read from the stand side (behind the runners, so only the dark ones)
-  {
-    const n = 6;
-    const x0 = -ENCLOSURE.halfLen;
-    const L = (2 * ENCLOSURE.halfLen) / n;
-    for (let i = 0; i < n; i++) strip(line(x0 + i * L, x0 + (i + 1) * L - 0.06, ENCLOSURE.z0 + 0.36), 0.02, 0.02 + L / 8, 1, long(i % 2 ? 0 : 2), 0.5);
-  }
+  // the enclosure's fence (behind the runners, so only the dark ones)
+  for (const { led, at, w, h } of FENCE) if (!led) strip(line(at[0], at[0] + w, at[2]), at[1], at[1] + h, 1, long(0), 0.5);
   // the Quill End's front wall, read from the track
   {
     const n = 6;
@@ -159,6 +163,8 @@ export function bannerGeometry(): BufferGeometry {
     strip(wall, 0.03, 0.03 + L / 8, 1, long(0), 0.62);
     strip(wall, 0.03 + L / 8, 0.03 + L / 4, 1, long(2), 0.5);
   }
+  // over the big LED board, on the tote's back (the tote itself is Track.tsx's)
+  strip(line(-1.0, -8.6, -2.84), 4.4, 5.35, 1, long(0), 0.8);
   // the grandstand (read from across the course: left to right is +x to −x)
   {
     const L = 2 * STAND.halfLen;

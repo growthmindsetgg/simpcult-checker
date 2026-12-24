@@ -10,14 +10,17 @@
  *    stakes were all cancelled, voided or refunded counts nothing. A stake still waiting for its
  *    result counts (it hasn't been handed back).
  *
+ * Anything played with sPoints (`sp`) stays off the boards, so it counts nothing here either.
+ *
  * `since`: only rounds whose first stake was taken at or after it (the week's start).
  */
-export type RoundEntry = { refId: string; amount: number; reason: string; ts: number };
+export type RoundEntry = { refId: string; amount: number; reason: string; ts: number; sp?: string };
 
 const LIVE_STAKE = /^(live-[a-z][a-z0-9-]*-\d+)(?::\d+)?$/;
 const HANDED_BACK = /^(.+):(cancel|void|refund)$/;
 
-function tally(entries: readonly RoundEntry[], since: number): { solo: number; live: string[] } {
+function tally(all: readonly RoundEntry[], since: number): { solo: number; live: string[] } {
+  const entries = all.filter((e) => !e.sp);
   const back = new Set<string>();
   for (const e of entries) {
     if (e.amount <= 0 || !String(e.reason).startsWith("game:")) continue;

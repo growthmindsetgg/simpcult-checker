@@ -129,7 +129,9 @@ for (const a of wallets) {
     fromLedger = 0;
     for (const e of entries) {
       if (e.pool === null || e.pool === undefined) {
-        if (String(e.reason).startsWith("game:") && e.season === season) fromLedger += e.amount;
+        // sPoints (`sp`): a stake moved the other balance, and its win is Points off the boards
+        if (e.sp === "stake") continue;
+        if (String(e.reason).startsWith("game:") && !e.sp && e.season === season) fromLedger += e.amount;
         else otherHouse += e.amount;
       } else if (e.season !== season) olderSeasons += e.amount;
     }
@@ -138,7 +140,7 @@ for (const a of wallets) {
   const weekCovered = complete || (entries.length > 0 && Number(entries[entries.length - 1].ts) < weekStart);
   let weekNet = 0;
   for (const e of entries) {
-    if (Number(e.ts) < weekStart || !String(e.reason).startsWith("game:")) continue;
+    if (Number(e.ts) < weekStart || !String(e.reason).startsWith("game:") || e.sp) continue;
     weekNet += e.amount;
   }
   const weekRounds = roundsPlayed(entries, weekStart);

@@ -3,6 +3,8 @@ import Link from "next/link";
 import { MONAD_CARD_ENABLED, POINTS_CONFIG, POOLS, seasonBudget, type PoolId } from "@/lib/points/config";
 import { LINKS } from "@/lib/config";
 import { Heart } from "@/components/Logo";
+import { STOPS, type StopId } from "@/tour/plan";
+import { TourLink } from "@/tour/TourLink";
 import { Dealt } from "./Dealt";
 import s from "./home.module.css";
 
@@ -12,6 +14,7 @@ import s from "./home.module.css";
  *   house   lavender     one cream pay-table card
  *   lore    Monad fill   one compact strip of dates
  *   wall    lavender     the collection, full bleed (the only plates on the page)
+ *   tour    night        one wide picture of the 3D casino, and ways into its rooms
  * The closing call lives in the footer.
  */
 
@@ -303,7 +306,46 @@ export function Portraits() {
   );
 }
 
-/* ── closing: folded into the footer (FooterCall). kept as an export for page.tsx ── */
+/* ── closing: the way into the 3D casino (the last call itself lives in the footer) ── */
+const ROOMS: readonly StopId[] = ["window", "tables", "screen", "office", "museum", "atm"];
+
 export function Finale() {
-  return null;
+  return (
+    <section id="tour" className={s.tour} aria-labelledby="tour-title">
+      {/* our own render of the room, without the team, the NFTs and the cards. Pre-encoded at its
+          final size like the hero's poster, so a plain <img> */}
+      <picture>
+        <source media="(max-width: 699px)" type="image/avif" srcSet="/tour/floor-tall.avif" width={1000} height={710} />
+        <source media="(max-width: 699px)" type="image/webp" srcSet="/tour/floor-tall.webp" width={1000} height={710} />
+        <source type="image/avif" srcSet="/tour/floor-wide.avif" />
+        <img
+          src="/tour/floor-wide.webp"
+          alt="The casino floor in 3D: Monanimals on a heart rug, the arena, a big screen, slot machines and a card table."
+          width={2000}
+          height={900}
+          loading="lazy"
+          decoding="async"
+          className={s.tourPic}
+        />
+      </picture>
+      <div className={`shell ${s.tourBody}`}>
+        <div>
+          <h2 id="tour-title" className={s.sectionTitle}>
+            Walk the casino
+          </h2>
+          <p className={s.tourLead}>A 3D house to look around in, with the games, the crew at work, and a museum of Monad Cards.</p>
+          <TourLink className={`btn btn-ghost ${s.tourGo}`}>Step inside</TourLink>
+        </div>
+        <ul className={s.tourRooms} aria-label="Start in one of the rooms">
+          {STOPS.filter((q) => ROOMS.includes(q.id)).map((q) => (
+            <li key={q.id}>
+              <TourLink at={q.id} className={s.tourRoom}>
+                {q.title}
+              </TourLink>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
 }

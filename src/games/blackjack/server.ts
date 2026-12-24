@@ -56,9 +56,10 @@ type Commit = { serverSeed: string; hash: string; nonce: number; at: number };
  * can't be turned into a different move.
  */
 type Pending = { seq: number; action: Action };
-type Live = { commit: Commit; clientSeed: string; nonce: number; bet: number; actions: Action[]; at: number; opened: boolean; pending?: Pending };
+/** `sp`: every bet of the hand is taken from sPoints; wins are paid in Points, a push goes back (missing: a Points hand) */
+type Live = { commit: Commit; clientSeed: string; nonce: number; bet: number; actions: Action[]; at: number; opened: boolean; pending?: Pending; sp?: true };
 /** a settled hand, minus the parts that change per response */
-type Settled = Omit<HandResponse, "balance" | "nextServerSeedHash" | "nextNonce" | "replayed">;
+type Settled = Omit<HandResponse, "balance" | "sPoints" | "nextServerSeedHash" | "nextNonce" | "replayed">;
 
 const K = {
   commit: (a: string) => `bj:commit:${a}`,
@@ -141,7 +142,7 @@ async function limit(scope: "deal" | "act", addr: string) {
 
 // ── views ──────────────────────────────────────────────────────────────────
 
-function liveView(live: Live, round: Round, balance: number | null, replayed = false): HandResponse {
+function liveView(live: Live, round: Round, purse: Awaited<ReturnType<typeof points.purseOrNull>>, replayed = false): HandResponse {
   return {
     handId: handIdFor(live.commit.hash),
     bet: live.bet,
@@ -149,23 +150,26 @@ function liveView(live: Live, round: Round, balance: number | null, replayed = f
     serverSeedHash: live.commit.hash,
     clientSeed: live.clientSeed,
     table: redact(round),
-    balance,
+    ...purse,
+    ...(live.sp ? { sp: live.sp } : {}),
     ...(replayed ? { replayed } : {}),
   };
 }
 
 async function finished(address: string, addr: string, settled: Settled, replayed: boolean): Promise<HandResponse> {
-  const [next, balance] = await Promise.all([
+  const [next, purse] = await Promise.all([
     nextCommit(addr).catch((e) => {
       console.error("[blackjack] next commit failed", e);
       return null;
     }),
-    points.getBalance(address).catch(() => null),
+    points.purseOrNull(address),
   ]);
-  return { ...settled, nextServerSeedHash: next?.hash ?? null, nextNonce: next?.nonce ?? null, balance, ...(replayed ? { replayed } : {}) };
+  return { ...settled, nextServerSeedHash: next?.hash ?? null, nextNonce: next?.nonce ?? null, ...purse, ...(replayed ? { replayed } : {}) };
 }
 
-const balanceOrNull = (address: string) => points.getBalance(address).catch(() => null);
+const balanceOrNull = points.purseOrNull;
+/** "points" or "sPoints", for a refusal */
+const named = (sp: boolean | undefined) => (sp ? "sPoints" : "points");
 
 // ── the money path ─────────────────────────────────────────────────────────
 
@@ -179,7 +183,7 @@ async function ensureOpened(address: string, addr: string, live: Live): Promise<
   if (live.opened) return true;
   const handId = handIdFor(live.commit.hash);
   try {
-    await points.debit(address, live.bet, "game:blackjack:bet", `${handId}:bet`);
+    await points.debit(address, live.bet, "game:blackjack:bet", `${handId}:bet`, { sp: live.sp });
   } catch (e) {
     if (points.isInsufficient(e)) {
       await kv().del(K.live(addr));
@@ -206,11 +210,13 @@ async function settle(address: string, addr: string, live: Live, round: Round): 
     if (payout <= 0) continue;
     const reason = outcome === "push" ? "game:blackjack:push" : "game:blackjack:win";
     const ref = `${handId}:p${i}`;
+    // an sPoints hand: a push hands the stake back to sPoints, a win is paid in Points
+    const side = live.sp ? { sp: outcome === "push" ? ("stake" as const) : ("win" as const) } : undefined;
     try {
-      await points.credit(address, payout, reason, ref);
+      await points.credit(address, payout, reason, ref, side);
     } catch {
       try {
-        await points.credit(address, payout, reason, ref);
+        await points.credit(address, payout, reason, ref, side);
       } catch (e) {
         creditPending = true;
         // a refusal by the ledger itself won't change on a retry: don't hold the player's table for it
@@ -232,6 +238,7 @@ async function settle(address: string, addr: string, live: Live, round: Round): 
     table: redact(round),
     serverSeed: live.commit.serverSeed,
     actions: [...round.actions],
+    ...(live.sp ? { sp: live.sp } : {}),
     ...(creditPending ? { creditPending } : {}),
   };
 
@@ -291,7 +298,7 @@ async function finishPending(address: string, addr: string, live: Live, round: R
   }
   const ref = `${handId}:a${p.seq}`;
   try {
-    await points.debit(address, actionCost(round, p.action), p.action === "split" ? "game:blackjack:split" : "game:blackjack:double", ref);
+    await points.debit(address, actionCost(round, p.action), p.action === "split" ? "game:blackjack:split" : "game:blackjack:double", ref, { sp: live.sp });
   } catch (e) {
     if (points.isInsufficient(e)) {
       // a repeated refId is recognised before the balance is checked: this move was never charged
@@ -348,15 +355,16 @@ export async function getState(address: string): Promise<BlackjackState> {
     serverSeedHash = next.hash;
     nonce = next.nonce;
   }
-  const [balance, recent] = await Promise.all([points.getBalance(address), kv().get<RecentHand[]>(K.recent(addr))]);
-  return { address, balance, serverSeedHash: hand ? null : serverSeedHash, nonce: hand ? null : nonce, hand, recent: recent ?? [] };
+  const [purse, recent] = await Promise.all([points.getPurse(address), kv().get<RecentHand[]>(K.recent(addr))]);
+  return { address, ...purse, serverSeedHash: hand ? null : serverSeedHash, nonce: hand ? null : nonce, hand, recent: recent ?? [] };
 }
 
-export type DealRequest = { bet: unknown; clientSeed: unknown; serverSeedHash: unknown; nonce: unknown };
+export type DealRequest = { bet: unknown; clientSeed: unknown; serverSeedHash: unknown; nonce: unknown; sp?: unknown };
 
 export async function dealHand(address: string, req: DealRequest): Promise<HandResponse> {
   const addr = norm(address);
   const { bet, clientSeed } = req;
+  const sp = req.sp === true;
   if (!isValidBet(bet)) throw new TableError(400, { code: "bad-request", error: "pick one of the listed bet sizes" });
   if (typeof clientSeed !== "string" || !CLIENT_SEED_RE.test(clientSeed))
     throw new TableError(400, { code: "bad-request", error: "your seed must be 8–64 letters, digits, - or _" });
@@ -381,7 +389,7 @@ export async function dealHand(address: string, req: DealRequest): Promise<HandR
       if (live.commit.hash === hash && same(live)) {
         const resumed = await resume(address, addr, live, true);
         if (resumed) return resumed;
-        throw new TableError(402, { code: "insufficient", error: "not enough points for that bet", serverSeedHash: hash, nonce: live.commit.nonce });
+        throw new TableError(402, { code: "insufficient", error: `not enough ${named(live.sp)} for that bet`, serverSeedHash: hash, nonce: live.commit.nonce });
       }
       const current = await resume(address, addr, live, false);
       throw new TableError(409, { code: "hand-live", error: "finish the hand on the table first", hand: current, serverSeedHash: null });
@@ -400,7 +408,8 @@ export async function dealHand(address: string, req: DealRequest): Promise<HandR
 
     let balance: number;
     try {
-      balance = await points.getBalance(address);
+      const purse = await points.getPurse(address);
+      balance = sp ? purse.sPoints : purse.balance;
     } catch (e) {
       await putBack();
       console.error("[blackjack] balance read failed", e);
@@ -408,14 +417,14 @@ export async function dealHand(address: string, req: DealRequest): Promise<HandR
     }
     if (balance < bet) {
       await putBack();
-      throw new TableError(402, { code: "insufficient", error: "not enough points for that bet", serverSeedHash: commit.hash, nonce: commit.nonce });
+      throw new TableError(402, { code: "insufficient", error: `not enough ${named(sp)} for that bet`, serverSeedHash: commit.hash, nonce: commit.nonce });
     }
 
     // from here the hand exists: any repeat of this request resumes it
-    const fresh: Live = { commit, clientSeed, nonce: commit.nonce, bet, actions: [], at: Date.now(), opened: false };
+    const fresh: Live = { commit, clientSeed, nonce: commit.nonce, bet, actions: [], at: Date.now(), opened: false, ...(sp ? { sp } : {}) };
     await kv().set(K.live(addr), fresh, LIVE_TTL);
     const view = await resume(address, addr, fresh, false);
-    if (!view) throw new TableError(402, { code: "insufficient", error: "not enough points for that bet", serverSeedHash: commit.hash, nonce: commit.nonce });
+    if (!view) throw new TableError(402, { code: "insufficient", error: `not enough ${named(sp)} for that bet`, serverSeedHash: commit.hash, nonce: commit.nonce });
     return view;
   });
 }
@@ -449,7 +458,7 @@ export async function takeAction(address: string, req: ActionRequest): Promise<H
       round = r.round;
       if (r.refused && hadPending.seq === seq && hadPending.action === a) {
         const hand = round.phase === "done" ? null : liveView(live, round, await balanceOrNull(address));
-        throw new TableError(402, { code: "insufficient", error: `not enough points to ${a}`, hand });
+        throw new TableError(402, { code: "insufficient", error: `not enough ${named(live.sp)} to ${a}`, hand });
       }
     }
     const view = async (replayed = false) =>
@@ -472,7 +481,7 @@ export async function takeAction(address: string, req: ActionRequest): Promise<H
       live.pending = { seq, action: a };
       await kv().set(K.live(addr), live, LIVE_TTL);
       const r = await finishPending(address, addr, live, round, req.fault ?? null);
-      if (r.refused) throw new TableError(402, { code: "insufficient", error: `not enough points to ${a}`, hand: await view() });
+      if (r.refused) throw new TableError(402, { code: "insufficient", error: `not enough ${named(live.sp)} to ${a}`, hand: await view() });
       next = r.round;
     } else {
       next = act(shoeFor(live), round, a);

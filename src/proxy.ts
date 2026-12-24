@@ -111,7 +111,7 @@ function pageCsp(nonce: string): string {
     "font-src 'self' data:",
     // dev only: a copy of the chain on this computer (anvil), to rehearse with
     `connect-src 'self'${dev ? " http://127.0.0.1:8545" : ""} https://*.monad.xyz https://rpc-mainnet.monadinfra.com https://*.walletconnect.com https://*.walletconnect.org wss://*.walletconnect.com wss://*.walletconnect.org https://*.reown.com wss://*.reown.com https://api.web3modal.org`,
-    "frame-src 'self' https://verify.walletconnect.com https://verify.walletconnect.org https://verify.reown.com",
+    "frame-src 'self' https://verify.walletconnect.com https://verify.walletconnect.org https://verify.reown.com https://open.spotify.com https://www.youtube-nocookie.com",
     "worker-src 'self' blob:",
     "frame-ancestors 'none'",
     "base-uri 'self'",

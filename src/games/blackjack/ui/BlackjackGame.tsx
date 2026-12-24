@@ -2,10 +2,10 @@
 
 import { sentence } from "@/lib/sentence";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import Link from "next/link";
 import { createPortal } from "react-dom";
 import { BET_STEPS } from "../config";
 import type { Action } from "../engine";
+import type { HandResponse } from "../types";
 import { sayTotal } from "../view";
 import { useReducedMotion, useTier } from "@/casino/quality";
 import { ThreeDToggle } from "@/casino/ThreeDToggle";
@@ -23,7 +23,9 @@ import { RoundResult } from "../../shared/RoundResult";
 import { BigWin } from "../../shared/BigWin";
 import { liveBus } from "./sound";
 import { GuestBadge, GuestOffer, GuestUsed, guestBetNote } from "../../shared/GuestTrial";
-import { NoPointsNote, cantCoverMin } from "../../shared/NoPoints";
+import { NoPointsNote, ShortNote, cantCoverMin } from "../../shared/NoPoints";
+import { PayWithLabel } from "../../shared/PayWith";
+import type { SpRound } from "../../shared/purse";
 
 type Drawer = "rules" | "fairness" | null;
 
@@ -214,7 +216,7 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
         ) : (
           <div className={styles.plaque}>
             <div className={styles.plaqueCell}>
-              <span className={`t-caps ${styles.engraved}`}>{guest.mode ? "Pretend points" : "Your points"}</span>
+              <PayWithLabel pay={game.pay} label={guest.mode ? "Pretend points" : "Your points"} locked={live || busy} className={`t-caps ${styles.engraved}`} />
               <span className={styles.balance} data-testid="bj-balance">
                 {ready ? fmt(game.balance) : "—"}
               </span>
@@ -317,7 +319,8 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
         <RoundResult
           unit="hand"
           net={!live && !busy ? net : null}
-          balance={ready ? game.serverBalance : null}
+          balance={ready ? game.purse.balance : null}
+          sp={spHand(game.lastHand, game.purse.sPoints)}
           roundKey={game.lastHand?.handId}
           againLabel={`Deal again · ${fmt(bet)}`}
           onAgain={() => void game.deal()}
@@ -336,15 +339,9 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
             {!live && !game.canAfford ? `That's more than your ${fmt(game.serverBalance)} pretend points: lower the bet.` : guestBetNote(guest.session)}
           </span>
         ) : broke ? (
-          <NoPointsNote balance={game.serverBalance} minStake={BET_STEPS[0]} />
+          <NoPointsNote balance={game.purse.balance} minStake={BET_STEPS[0]} pay={game.pay} />
         ) : ready && !live && !game.canAfford ? (
-          <>
-            Not enough points for this bet. Lower it, or earn more in the{" "}
-            <Link href="/portal" className="tap">
-              portal
-            </Link>
-            .
-          </>
+          <ShortNote what="bet" sp={game.pay.sp} />
         ) : ready && live ? (
           <span data-howto>Keys: H to hit, S to stand, D to double, P to split.</span>
         ) : ready ? (
@@ -355,6 +352,13 @@ function Hud({ game, onOpen }: { game: BlackjackApi; onOpen: (d: Drawer) => void
       </p>
     </div>
   );
+}
+
+/** what an sPoints hand moved: wins are paid in Points, a push hands its sPoints back */
+function spHand(h: HandResponse | null, left: number): SpRound | null {
+  if (!h?.sp) return null;
+  const played = h.table.hands.filter((x) => x.outcome !== "push");
+  return { stake: played.reduce((a, x) => a + x.bet, 0), win: played.reduce((a, x) => a + (x.payout ?? 0), 0), left };
 }
 
 const RANK_WORD: Record<string, string> = { A: "ace", T: "10", J: "jack", Q: "queen", K: "king" };

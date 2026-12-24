@@ -16,6 +16,10 @@ import type { BucketId } from "./config";
  */
 export const K = {
   bal: (a: string) => `${P}:bal:${a}`,
+  /** sPoints (bought points): a balance of their own, so they can never reach a board */
+  sbal: (a: string) => `${P}:sbal:${a}`,
+  /** wallet → sPoints it ever bought (src/lib/shop): who else the daily copy must hold */
+  spBuyers: () => `${P}:sbuyers`,
   ref: (dir: string, a: string, refId: string) => `${P}:ref:${dir}:${a}:${refId}`,
   ledger: (a: string) => `${P}:ledger:${a}`,
   pool: (season: number, bucket: BucketId) => `${P}:pool:${season}:${bucket}`,
@@ -98,6 +102,9 @@ export const K = {
   welcomeCheck: (a: string) => `${P}:welcome:chk:${a}`,
 
   xHandle: (a: string) => `${P}:x:addr:${a}`, // address → handle
+  /** follow rewards a wallet has had (target → time), and which wallet an X account claimed one for */
+  follows: (a: string) => `${P}:follows:${a.toLowerCase()}`,
+  followedBy: (handle: string, target: string) => `${P}:x:followed:${handle.toLowerCase()}:${target}`,
   xOwner: (handle: string) => `${P}:x:handle:${handle.toLowerCase()}`, // handle → address
   tweet: (id: string) => `${P}:tweet:${id}`, // status id → submission id
   /** a released handle: { by, at }; other wallets can't verify it until it expires */

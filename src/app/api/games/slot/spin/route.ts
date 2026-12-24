@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 const noStore = { "cache-control": "no-store" };
 
 /**
- * POST { bet, clientSeed, serverSeedHash } → spin result + revealed seed.
+ * POST { bet, clientSeed, serverSeedHash, sp? } → spin result + revealed seed.
  * Requires the SIWE session cookie. JSON-only, so cross-site form posts can't
  * reach it (and the session cookie is SameSite=Lax).
  */
@@ -36,6 +36,7 @@ export async function POST(req: NextRequest) {
       bet: body?.bet,
       clientSeed: body?.clientSeed,
       serverSeedHash: body?.serverSeedHash,
+      sp: body?.sp,
     });
     return NextResponse.json(result, { headers: noStore });
   } catch (e) {

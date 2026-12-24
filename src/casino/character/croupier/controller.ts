@@ -262,7 +262,7 @@ export class CroupierController {
     arm.shoulder.updateMatrixWorld(true);
     // elbow out to the side, down and back
     arm.shoulder.getWorldPosition(this.pole);
-    this.v3.set(side * 0.28, -0.5, -0.28).applyQuaternion(rig.root.quaternion);
+    this.v3.set(side * 0.28, -0.5, -0.28).applyQuaternion(rig.root.getWorldQuaternion(this.qA));
     this.pole.add(this.v3);
     const a = FD.upperArm;
     const b = FD.forearm + FD.handReach;

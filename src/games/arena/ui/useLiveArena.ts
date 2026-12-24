@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useSession } from "@/lib/useSession";
 import { finishGuestRound, guestPhase, guestStoreOf, stakeRefusal } from "../../shared/guest";
 import { useGuest } from "../../shared/useGuest";
+import { usePayWith } from "../../shared/PayWith";
+import { amountIn, moved, purseOf } from "../../shared/purse";
 import { guestLiveBet, guestLiveCancel, guestLiveMine, guestLiveMissed, guestLiveOutcome, guestLiveSettle, liveGuestId } from "./guestLive";
 import { DEFAULT_BET } from "../config";
 import { settle } from "../engine";
@@ -166,6 +168,10 @@ export function useLiveArena(game: LiveGame) {
   const guestNow = useCallback(() => !demoOn() && guestStore.get() !== null && sessionRef.current === null, [guestStore]);
   const guestMine = useMemo(() => (guestOn ? guestLiveMine(guest.session, game, 0) : null), [guestOn, guest.session, game]);
   const mine = guestOn ? guestMine : serverMine;
+  const purse = useMemo(() => (mine ? purseOf(mine) : null), [mine]);
+  /** Points or sPoints: what the next stake or boost is paid with (games/shared/PayWith.tsx) */
+  const pay = usePayWith(purse, guestOn || demo);
+  const balance = purse ? amountIn(purse, pay.sp) : null;
   const guestName = guest.session?.name ?? null;
 
   const serverNow = useCallback(() => liveNow(), []);
@@ -548,9 +554,10 @@ export function useLiveArena(game: LiveGame) {
       return;
     }
     const req = newReq();
-    const body = { game: pub.slot.game, slot: pub.slot.slot, pick: sent, stake, serverSeedHash: pub.serverSeedHash, req };
+    const side = pay.sp ? { sp: true as const } : {};
+    const body = { game: pub.slot.game, slot: pub.slot.slot, pick: sent, stake, serverSeedHash: pub.serverSeedHash, req, ...side };
     // optimistic: your bet shows now; the server's answer confirms or undoes it
-    const optimistic: LiveBetRecord = { slot: pub.slot.slot, game: pub.slot.game, hash: pub.serverSeedHash, pick: sent, stake, at: t, status: "placing", req };
+    const optimistic: LiveBetRecord = { slot: pub.slot.slot, game: pub.slot.game, hash: pub.serverSeedHash, pick: sent, stake, at: t, status: "placing", req, ...side };
     mineV.current++;
     setMine((m) => (m ? { ...m, bets: [optimistic, ...m.bets] } : m));
     if (demoOn()) {
@@ -584,8 +591,8 @@ export function useLiveArena(game: LiveGame) {
         // no balance in the answer: take the stake off here (only if this page hadn't already been
         // told about it, i.e. the stake shown is still our own optimistic one)
         const prev = m.bets.find((b) => sameStake(b, got.bet));
-        const balance = got.balance ?? (prev === optimistic && HOLDING.has(got.bet.status) ? Math.max(0, m.balance - got.bet.stake) : m.balance);
-        return { ...m, balance, bets: [got.bet, ...m.bets.filter((b) => !sameStake(b, got.bet))] };
+        const next = moved(m, got, !!got.bet.sp, prev === optimistic && HOLDING.has(got.bet.status) ? -got.bet.stake : 0);
+        return { ...next, bets: [got.bet, ...m.bets.filter((b) => !sameStake(b, got.bet))] };
       });
       done();
       void loadPublic(`mybet-${Date.now()}`);
@@ -602,7 +609,7 @@ export function useLiveArena(game: LiveGame) {
     }
     // reconcile with what the server actually holds
     await loadMine();
-  }, [pub, placing, pick, stake, limitFor, serverNow, loadMine, loadPublic, guestNow, guestStore]);
+  }, [pub, placing, pick, stake, pay.sp, limitFor, serverNow, loadMine, loadPublic, guestNow, guestStore]);
 
   /** take back one stake (inside its 5 s): the points come straight back */
   const cancel = useCallback(
@@ -655,9 +662,9 @@ export function useLiveArena(game: LiveGame) {
           // no balance in the answer: give the stake back here (once: only if this page still had it holding)
           const prev = m.bets.find(same);
           const back = (got.bet.status === "cancelled" || got.bet.status === "cancelling") && !!prev && HOLDING.has(prev.status);
-          return { ...m, balance: got.balance ?? (back ? m.balance + got.bet.stake : m.balance), bets: m.bets.map((y) => (same(y) ? got.bet : y)) };
+          return { ...moved(m, got, !!got.bet.sp, back ? got.bet.stake : 0), bets: m.bets.map((y) => (same(y) ? got.bet : y)) };
         });
-        setMessage(`Bet cancelled. ${got.bet.stake.toLocaleString()} points back.`);
+        setMessage(`Bet cancelled. ${got.bet.stake.toLocaleString()} ${got.bet.sp ? "sPoints" : "points"} back.`);
         done();
         void loadPublic(`mybet-${Date.now()}`);
         return;
@@ -715,13 +722,14 @@ export function useLiveArena(game: LiveGame) {
         signedIn,
         guest: guestOn,
         demo,
-        balance: mine?.balance ?? null,
+        balance,
+        sp: pay.sp,
         bettors: potRows,
         myBets,
         mine: myBoostName ? boosts.filter((b) => b.name === myBoostName).length : 0,
         floor: floorHere,
       }),
-    [game, pub, t, slot, reveal, signedIn, guestOn, demo, mine, potRows, myBets, myBoostName, boosts, floorHere],
+    [game, pub, t, slot, reveal, signedIn, guestOn, demo, balance, pay.sp, potRows, myBets, myBoostName, boosts, floorHere],
   );
   // while a fight with real bettors (or boosts) is on, re-read the round's boosts on shared buckets
   // (the same CDN-cached round everyone asks for; only its boosts are taken)
@@ -797,7 +805,8 @@ export function useLiveArena(game: LiveGame) {
           say(false, "Boosts use real SIMP Points: sign in with your wallet to boost.");
           return false;
         }
-        const body = { game: tag.game, slot: tag.slot, pick: p, requestId: newReq(), cost };
+        const sp = pay.sp;
+        const body = { game: tag.game, slot: tag.slot, pick: p, requestId: newReq(), cost, ...(sp ? { sp: true } : {}) };
         let res: Res<LiveBoostResponse> | null = null;
         for (let attempt = 0; attempt < 4; attempt++) {
           res = await get<LiveBoostResponse>("/api/games/arena/live/boost", { method: "POST", body: JSON.stringify(body) });
@@ -810,9 +819,9 @@ export function useLiveArena(game: LiveGame) {
           const got = res.data;
           mineV.current++;
           // no balance in the answer (a retry of one that went through): take the cost off here
-          setMine((m) => (m ? { ...m, balance: got.balance ?? Math.max(0, m.balance - got.boost.cost) } : m));
+          setMine((m) => (m ? moved(m, got, sp, -got.boost.cost) : m));
           add(got.boosts.length ? got.boosts : [got.boost]);
-          say(true, `Boost on: ${fighter} is powered up for everyone watching (−${got.boost.cost.toLocaleString()} points).`);
+          say(true, `Boost on: ${fighter} is powered up for everyone watching (−${got.boost.cost.toLocaleString()} ${sp ? "sPoints" : "points"}).`);
           return true;
         }
         if (res && !res.ok) {
@@ -834,7 +843,7 @@ export function useLiveArena(game: LiveGame) {
         setBoosting(null);
       }
     },
-    [pub, boosting, serverNow, loadMine, guestNow],
+    [pub, boosting, pay.sp, serverNow, loadMine, guestNow],
   );
   const boostMessage = boostNote && atSlot(boostNote) ? { ok: boostNote.ok, text: boostNote.text } : null;
 
@@ -937,6 +946,9 @@ export function useLiveArena(game: LiveGame) {
     now: t,
     reveal,
     mine,
+    pay,
+    /** what you have of what you're paying with */
+    balance,
     myBets,
     myPicks,
     backing,

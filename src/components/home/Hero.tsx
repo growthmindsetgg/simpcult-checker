@@ -5,6 +5,7 @@ import { MonadMark } from "@/components/brand/MonadMark";
 import { Heart } from "@/components/Logo";
 import { Icon } from "@/components/Icon";
 import { LINKS } from "@/lib/config";
+import { TourLink } from "@/tour/TourLink";
 import { CharacterCustomizer } from "./CharacterCustomizer";
 import { HeroPoster } from "./HeroPoster";
 import { HeroStart } from "./HeroStart";
@@ -82,6 +83,8 @@ export function Hero() {
         </p>
         <div className={s.heroActions}>
           <HeroStart />
+          {/* the 3D casino one can walk through: its code loads on the way there, never with this page */}
+          <TourLink className={s.quietCta}>Walk the casino</TourLink>
           {/* v0.6: the machine is the whole floor (/games, every table), not the slot alone */}
           <Link href="/games" className={s.quietCta}>
             See the games

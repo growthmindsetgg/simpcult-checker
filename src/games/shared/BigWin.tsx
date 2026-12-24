@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useTopLayer } from "@/lib/useTopLayer";
 import { croupierHere, endCelebration, getCheer, subscribeCheer, type Cheer } from "./bigWinRule";
 import { drawShow, heardAt, planShow, playClaps, playShow, showEnds, subBus, type Bus } from "./fireworks";
 import s from "./BigWin.module.css";
@@ -21,7 +22,8 @@ export function BigWin({ sound }: { sound: () => Bus | null }) {
   const layer = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [still, setStill] = useState(false);
-  const mounted = useSyncExternalStore(noop, yes, no);
+  const root = useTopLayer();
+  const mounted = !!root;
 
   useEffect(() => {
     if (!mounted) return;
@@ -116,16 +118,12 @@ export function BigWin({ sound }: { sound: () => Bus | null }) {
     };
   }, [mounted, sound]);
 
-  if (!mounted) return null;
+  if (!root) return null;
   return createPortal(
     <div ref={layer} className={s.layer} aria-hidden data-bigwin>
       <canvas ref={canvas} className={s.sky} width={0} height={0} />
       {still && <div className={s.still} />}
     </div>,
-    document.body,
+    root,
   );
 }
-
-const noop = () => () => {};
-const yes = () => true;
-const no = () => false;

@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ code: "bad-request", error: "invalid JSON" }, { status: 400, headers: noStore });
   }
   try {
-    const result = await spin(s.address, { bets: body.bets, clientSeed: body.clientSeed, serverSeedHash: body.serverSeedHash });
+    const result = await spin(s.address, { bets: body.bets, clientSeed: body.clientSeed, serverSeedHash: body.serverSeedHash, sp: body.sp });
     return NextResponse.json(result, { headers: noStore });
   } catch (e) {
     if (e instanceof RouletteSpinError) {

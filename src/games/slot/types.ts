@@ -16,6 +16,8 @@ export type RecentSpin = {
 export type SlotState = {
   address: string;
   balance: number;
+  /** bought points, the other balance a bet can come from */
+  sPoints?: number;
   /** sha256 of the server seed your next spin will use (null for a moment while a spin is in flight) */
   serverSeedHash: string | null;
   recent: RecentSpin[];
@@ -38,6 +40,9 @@ export type SpinResponse = {
   nextServerSeedHash: string | null;
   /** null if the balance couldn't be read back; fetch state to refresh */
   balance: number | null;
+  sPoints?: number | null;
+  /** the bet came from sPoints; the win was paid in Points */
+  sp?: true;
   /** true if the win could not be credited yet (it is logged for reconciliation) */
   creditPending?: boolean;
   /** true when this is the stored result of a spin you already made (a retried request) */

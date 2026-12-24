@@ -37,6 +37,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** the server's own name for what is wrong, when it gives one */
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -50,7 +52,10 @@ export async function api<T>(input: string, init?: RequestInit): Promise<T> {
     throw new ApiError("Can’t reach the site. Check your connection and try again.", 0);
   }
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new ApiError((data as { error?: string }).error ?? `Request failed (${r.status})`, r.status);
+  if (!r.ok) {
+    const { error, code } = data as { error?: string; code?: string };
+    throw new ApiError(error ?? `Request failed (${r.status})`, r.status, code);
+  }
   return data as T;
 }
 

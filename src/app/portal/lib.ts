@@ -38,6 +38,8 @@ export type Welcome =
 export type Me = {
   address: string;
   balance: number;
+  /** bought points; absent from older answers and design fixtures */
+  sPoints?: number;
   holder: boolean;
   nfts: number;
   monadCard: { enabled: boolean; holder: boolean };
@@ -283,13 +285,15 @@ export function reasonLabel(e: LedgerEntry): string {
   if (r === "alpha") return `Alpha approved${x3}`;
   if (r === "admin:grant") return `Bonus${e.meta?.note ? ` · ${String(e.meta.note)}` : ""}`;
   if (r === "admin:revoke") return `Correction${e.meta?.note ? ` · ${String(e.meta.note)}` : ""}`;
+  if (r === "shop:spoints") return `sPoints bought${e.meta?.mon ? ` · ${e.meta.mon} MON` : ""}`;
+  if (r === "follow") return `Follow on X · @${String(e.meta?.handle ?? "")}`;
   if (r.startsWith("game:")) {
     // v0.6 fight power boost: `game:arena-live:<game>:boost` → "Chog Fight · power boost"
     const boost = /^game:arena-live:([a-z-]+):boost$/.exec(r);
-    if (boost) return `${boost[1].split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ")} · power boost`;
+    if (boost) return `${boost[1].split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ")} · power boost${e.sp ? " · sPoints" : ""}`;
     const [, game, what] = r.split(":");
     const g = game.replace(/[-_]/g, " ");
-    return `${g.charAt(0).toUpperCase()}${g.slice(1)}${what ? ` · ${what}` : ""}`;
+    return `${g.charAt(0).toUpperCase()}${g.slice(1)}${what ? ` · ${what}` : ""}${e.sp === "win" ? " from sPoints" : e.sp ? " · sPoints" : ""}`;
   }
   return r;
 }

@@ -1,0 +1,208 @@
+"use client";
+
+import { useId, useState, type FormEvent } from "react";
+import { isAddressEqual } from "viem";
+import { useAccount, useBalance } from "wagmi";
+import { WalletButton } from "@/components/wallet/WalletButton";
+import { CHAIN_ID, explorerTx } from "@/lib/config";
+import { useBuy, useShop } from "@/lib/shop/client";
+import { CARD_EXTRA, FRIEND_OFF, HOLDER_EXTRA, isPackSize, MAX_MON, MIN_MON, NO_PERKS, OTHER_OFF, PACKS, priceOf, rateFor, SALE, toMon, worth } from "@/lib/shop/prices";
+import { useMounted } from "@/lib/useMounted";
+import { useSession } from "@/lib/useSession";
+import { gotLine, monText, STEP, whole } from "./words";
+import s from "./atm.module.css";
+
+const PAID_HASH = /^0x[0-9a-f]{64}$/i;
+
+/** sPoints for MON: pick a pack, read the receipt, pay from your own wallet */
+export function BuyDesk({ onNeedMon }: { onNeedMon: () => void }) {
+  const id = useId();
+  const mounted = useMounted();
+  const { session } = useSession();
+  const signedIn = !!session;
+  const { address } = useAccount();
+  const shop = useShop();
+  const { step, error, tx, got, buy, claim, reset } = useBuy();
+  const [now] = useState(() => Date.now());
+  const [pack, setPack] = useState<number | "own">(100);
+  const [own, setOwn] = useState("");
+  const [hash, setHash] = useState("");
+
+  const perks = shop.perks ?? NO_PERKS;
+  const mon = pack === "own" ? (/^\d{1,6}$/.test(own) ? Number(own) : NaN) : pack;
+  const ready = isPackSize(mon);
+  const price = ready ? priceOf(mon, perks) : 0n;
+  const gets = ready ? worth(price, perks, now) : null;
+  const inWallet = useBalance({ address, chainId: CHAIN_ID, query: { enabled: mounted && !!address, staleTime: 20_000 } });
+  const short = ready && inWallet.data !== undefined && inWallet.data.value < price;
+  const busy = step === "quoting" || step === "wallet" || step === "confirming" || step === "delivering";
+  const wrongWallet = mounted && !!session && (!address || !isAddressEqual(address, session.address));
+  const purse = got?.purse ?? shop.purse;
+
+  const pay = () => {
+    if (ready && gets) void buy({ product: "spoints", mon, shown: { price, total: gets.total } });
+  };
+  const collect = async (e: FormEvent) => {
+    e.preventDefault();
+    if (await claim(hash.trim() as `0x${string}`)) setHash("");
+  };
+  const pick = (p: number | "own") => {
+    if (busy) return;
+    setPack(p);
+    reset();
+  };
+
+  return (
+    <div className={s.split}>
+      <div className={s.controls}>
+        <fieldset className={s.set} disabled={busy}>
+          <legend className="t-label">Pick a pack</legend>
+          <div className={s.packs}>
+            {PACKS.map(({ mon: m, rate }) => (
+              <label key={m} className={s.pack}>
+                <input type="radio" name={`${id}-pack`} checked={pack === m} onChange={() => pick(m)} />
+                <b>{whole(worth(priceOf(m, perks), perks, now).total)}</b>
+                <span>sPoints</span>
+                <em>{monText(toMon(priceOf(m, perks)))} MON</em>
+                {m > MIN_MON && <i>{(rate / PACKS[0].rate).toLocaleString("en-US", { maximumFractionDigits: 1 })}× the rate</i>}
+              </label>
+            ))}
+          </div>
+          <label className={s.own}>
+            <input type="radio" name={`${id}-pack`} checked={pack === "own"} onChange={() => pick("own")} />
+            <span>Other MON</span>
+            <input
+              className="input"
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={6}
+              placeholder={`${MIN_MON} – ${whole(MAX_MON)}`}
+              aria-label="Another amount in MON, before any discount"
+              value={own}
+              onFocus={() => pick("own")}
+              onChange={(e) => setOwn(e.target.value.replace(/\D/g, ""))}
+            />
+          </label>
+        </fieldset>
+        <ul className={s.perks} aria-label="Extras for holders">
+          <li data-on={perks.holder || undefined}>
+            <b>+{HOLDER_EXTRA}%</b> with a Simp Cult NFT
+          </li>
+          <li data-on={perks.card || undefined}>
+            <b>+{CARD_EXTRA}%</b> with a Monad Card
+          </li>
+          <li data-on={perks.off === FRIEND_OFF || undefined}>
+            <b>{FRIEND_OFF}% off</b> with a r3tard or a Skrumpey
+          </li>
+          <li data-on={perks.off === OTHER_OFF || undefined}>
+            <b>{OTHER_OFF}% off</b> with another listed NFT or meme coin
+          </li>
+        </ul>
+        {signedIn && shop.perks === null && !shop.loading && <p className={s.small}>Monad didn’t say what your wallet holds, so extras aren’t in these prices yet. They are checked again before you pay.</p>}
+      </div>
+
+      <div className={s.printer}>
+        <div className={s.slot} aria-hidden />
+        <div className={s.receipt} key={`${mon}-${perks.off}-${gets?.total ?? 0}`}>
+          {gets ? (
+            <dl>
+              <div>
+                <dt>
+                  {whole(mon)} MON × {rateFor(BigInt(mon) * 10n ** 18n)}
+                </dt>
+                <dd>{whole(gets.base)}</dd>
+              </div>
+              {gets.sale > 0 && (
+                <div>
+                  <dt>
+                    {SALE.name} +{SALE.extra}%
+                  </dt>
+                  <dd>{whole(gets.sale)}</dd>
+                </div>
+              )}
+              {gets.holder > 0 && (
+                <div>
+                  <dt>Simp Cult holder +{HOLDER_EXTRA}%</dt>
+                  <dd>{whole(gets.holder)}</dd>
+                </div>
+              )}
+              {gets.card > 0 && (
+                <div>
+                  <dt>Monad Card +{CARD_EXTRA}%</dt>
+                  <dd>{whole(gets.card)}</dd>
+                </div>
+              )}
+              <div className={s.total}>
+                <dt>sPoints</dt>
+                <dd>{whole(gets.total)}</dd>
+              </div>
+              <div>
+                <dt>{perks.off > 0 ? `Price, ${perks.off}% off (${perks.offFor})` : "Price"}</dt>
+                <dd>{monText(toMon(price))} MON</dd>
+              </div>
+            </dl>
+          ) : (
+            <p>
+              Enter {MIN_MON} to {whole(MAX_MON)} MON, in whole MON.
+            </p>
+          )}
+        </div>
+
+        {!mounted || !signedIn ? (
+          <WalletButton className="btn-lg" label={shop.open || shop.loading ? "Sign in to buy" : "Sign in to see your price"} />
+        ) : (
+          <button type="button" className="btn btn-primary btn-lg" disabled={!shop.open || !ready || busy || short || wrongWallet} onClick={pay}>
+            {busy ? STEP[step] : ready ? `Pay ${monText(toMon(price))} MON` : "Pay"}
+          </button>
+        )}
+        <p className={s.small} role="status" data-tone={step === "error" ? "bad" : step === "done" ? "ok" : undefined}>
+          {step === "error" && error}
+          {step === "done" && got && `${gotLine(got)} Go and play.`}
+          {step !== "error" && step !== "done" && !busy && !shop.open && !shop.loading && shop.note}
+          {step !== "error" && step !== "done" && !busy && shop.open && wrongWallet && "Connect the wallet you signed in with to pay."}
+          {step !== "error" && step !== "done" && !busy && shop.open && !wrongWallet && short && (
+            <>
+              This wallet has {monText(toMon(inWallet.data!.value))} MON.{" "}
+              <button type="button" className="link" onClick={onNeedMon}>
+                Get MON
+              </button>
+            </>
+          )}
+          {tx && (
+            <>
+              {" "}
+              <a className="link" href={explorerTx(tx)} target="_blank" rel="noopener noreferrer">
+                See the payment
+              </a>
+            </>
+          )}
+        </p>
+        {purse && (
+          <p className={s.purse}>
+            You have <b>{whole(purse.balance)}</b> Points and <b>{whole(purse.sPoints)}</b> sPoints.
+          </p>
+        )}
+        <div className={s.rules}>
+          <p>Play any game with sPoints, one for one like Points. What a winning sPoints bet pays comes back as real Points, and those can be played again like any others.</p>
+          <p>Buying or playing sPoints never moves you up a leaderboard. A payment is final: sPoints can’t be turned back into MON.</p>
+        </div>
+        {signedIn && (
+          <details className={s.lost}>
+            <summary>Paid, but nothing arrived?</summary>
+            <form onSubmit={collect}>
+              <label className="t-label" htmlFor={`${id}-hash`}>
+                Transaction hash, from your wallet’s activity
+              </label>
+              <div className={s.amount}>
+                <input id={`${id}-hash`} className="input" autoComplete="off" spellCheck={false} placeholder="0x…" value={hash} onChange={(e) => setHash(e.target.value)} />
+                <button type="submit" className="btn btn-ghost btn-sm" disabled={busy || !PAID_HASH.test(hash.trim())}>
+                  Collect
+                </button>
+              </div>
+            </form>
+          </details>
+        )}
+      </div>
+    </div>
+  );
+}

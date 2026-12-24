@@ -25,6 +25,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 import { createPortal } from "react-dom";
 import { useDialog } from "@/components/motion";
 import { useMounted } from "@/lib/useMounted";
+import { useTopLayer } from "@/lib/useTopLayer";
 import { RULES_VERSION, rulesFor, rulesStorageKey, type RulesGame } from "@/lib/rules";
 import s from "./RulesGate.module.css";
 
@@ -130,6 +131,7 @@ function RulesDialog({ rules, step, onStep, onClose, again }: { rules: ReturnTyp
   const n = rules.steps.length;
   const last = step === n - 1;
   const cur = rules.steps[step];
+  const root = useTopLayer();
 
   // focus in, Tab trapped, Escape closes (and is remembered), the page inert, focus back after
   useDialog(true, panel, onClose, scrim);
@@ -142,6 +144,7 @@ function RulesDialog({ rules, step, onStep, onClose, again }: { rules: ReturnTyp
   const go = (to: number) => onStep(Math.max(0, Math.min(n - 1, to)));
   const forward = () => (last ? onClose() : go(step + 1));
 
+  if (!root) return null;
   return createPortal(
     <div className={s.portal}>
       <div ref={scrim} className={s.scrim} onClick={onClose} aria-hidden />
@@ -221,6 +224,6 @@ function RulesDialog({ rules, step, onStep, onClose, again }: { rules: ReturnTyp
         <p className={s.small}>Open these again any time with the {again} key.</p>
       </div>
     </div>,
-    document.body,
+    root,
   );
 }

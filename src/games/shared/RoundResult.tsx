@@ -10,6 +10,7 @@
 import { sentence } from "@/lib/sentence";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
+import type { SpRound } from "./purse";
 import s from "./RoundResult.module.css";
 
 const fmt = (n: number) => Math.abs(n).toLocaleString("en-US");
@@ -43,13 +44,18 @@ export type RoundResultProps = {
    * the way to the portal instead of a dead key; games/shared/NoPoints.tsx)
    */
   againLink?: { href: string; label: string } | null;
+  /** the round was staked with sPoints: a win is in Points, a loss is in sPoints (`net` only sets the tone) */
+  sp?: SpRound | null;
 };
 
-export function RoundResult({ net, balance, unit, roundKey, againLabel, onAgain, againDisabled, primary, focusOnResult, note, demo, idle, offOnPhone, againLink }: RoundResultProps) {
+export function RoundResult({ net, balance, unit, roundKey, againLabel, onAgain, againDisabled, primary, focusOnResult, note, demo, idle, offOnPhone, againLink, sp }: RoundResultProps) {
   const againRef = useRef<HTMLButtonElement>(null);
   const slipRef = useRef<HTMLElement>(null);
   const done = net !== null;
-  const tone = !done ? "idle" : net > 0 ? "up" : net < 0 ? "down" : "flat";
+  // an sPoints stake: show what moved, in its own unit (Points in, or sPoints out)
+  const shown = !sp ? net : sp.win > 0 ? sp.win : -sp.stake;
+  const word = demo ? "pretend points" : sp && (shown ?? 0) < 0 ? "sPoints" : "points";
+  const tone = !done ? "idle" : (shown ?? 0) > 0 ? "up" : (shown ?? 0) < 0 ? "down" : "flat";
 
   useEffect(() => {
     if (!done || !focusOnResult) return;
@@ -72,11 +78,12 @@ export function RoundResult({ net, balance, unit, roundKey, againLabel, onAgain,
           <>
             <span className={s.label}>Last {unit}</span>
             <strong className={s.net}>
-              {net > 0 ? "+" : net < 0 ? "−" : "±"}
-              {fmt(net)}
-              <small> {demo ? "pretend points" : "points"}</small>
+              {(shown ?? 0) > 0 ? "+" : (shown ?? 0) < 0 ? "−" : "±"}
+              {fmt(shown ?? 0)}
+              <small> {word}</small>
             </strong>
-            <span className={s.balance}>{balance === null ? "Balance updating…" : `Balance: ${fmt(balance)}`}</span>
+            <span className={s.balance}>{balance === null ? "Balance updating…" : sp ? `Balance: ${fmt(balance)} points · ${fmt(sp.left)} sPoints` : `Balance: ${fmt(balance)}`}</span>
+            {sp && sp.win > 0 && sp.stake > 0 ? <span className={s.note}>Won with {fmt(sp.stake)} sPoints, paid in points.</span> : null}
             {note ? <span className={s.note}>{sentence(note)}</span> : null}
           </>
         ) : (

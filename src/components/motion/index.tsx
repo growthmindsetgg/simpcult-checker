@@ -3,7 +3,7 @@
 import { motion, AnimatePresence, type Variants } from "motion/react";
 import { useEffect, useEffectEvent, useRef, useSyncExternalStore, type ReactNode, type MouseEvent, type ComponentProps, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { useMounted } from "@/lib/useMounted";
+import { useTopLayer } from "@/lib/useTopLayer";
 
 export { motion, AnimatePresence };
 
@@ -216,12 +216,12 @@ export function ModalShell({
   /** the dialog's accessible name */
   label?: string;
 }) {
-  const mounted = useMounted();
+  const root = useTopLayer();
   const coarse = useCoarsePointer();
   const asSheet = sheet && coarse;
   const panel = useRef<HTMLDivElement>(null);
   useDialog(open, panel, onClose);
-  if (!mounted) return null;
+  if (!root) return null;
   return createPortal(
     <AnimatePresence>
       {open && (
@@ -269,6 +269,6 @@ export function ModalShell({
         </motion.div>
       )}
     </AnimatePresence>,
-    document.body,
+    root,
   );
 }

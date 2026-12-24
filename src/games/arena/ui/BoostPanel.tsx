@@ -30,11 +30,14 @@ export type BoostPanelProps = {
   message: { ok: boolean; text: string } | null;
   onBoost: (pick: number, cost: number) => Promise<boolean> | boolean | void;
   demo?: boolean;
+  /** paying with sPoints */
+  sp?: boolean;
 };
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 
-export function BoostPanel({ view, boosting, message, onBoost, demo = false }: BoostPanelProps) {
+export function BoostPanel({ view, boosting, message, onBoost, demo = false, sp = false }: BoostPanelProps) {
+  const pts = sp ? "sPoints" : "points";
   /** the corner waiting for your confirm (-1: none) */
   const [confirming, setConfirming] = useState(-1);
   const open = view.state === "open";
@@ -63,12 +66,13 @@ export function BoostPanel({ view, boosting, message, onBoost, demo = false }: B
       ) : chosen ? (
         <div className={s.confirm} data-corner={chosen.corner} role="group" aria-label={`Confirm the boost for ${chosen.name}`}>
           <p className={s.ask}>
-            Boost <strong>{chosen.name}</strong> ({chosen.corner} corner) for <strong>{fmt(chosen.cost)}</strong> {demo ? "pretend " : ""}points?
+            Boost <strong>{chosen.name}</strong> ({chosen.corner} corner) for <strong>{fmt(chosen.cost)}</strong> {demo ? "pretend " : ""}
+            {pts}?
           </p>
           <p className={s.fair}>{view.back ? BOOST.backLine : BOOST.fairnessLine}</p>
           {demo || !view.back ? (
             <p className={s.small}>
-              {demo ? "Pretend points: no real points move." : "Counts as points spent in games this week. Points spent on a boost don\u2019t come back."}
+              {demo ? "Pretend points: no real points move." : sp ? "sPoints spent on a boost don\u2019t come back." : "Counts as points spent in games this week. Points spent on a boost don\u2019t come back."}
             </p>
           ) : null}
           {chosen.why ? (
@@ -109,7 +113,7 @@ export function BoostPanel({ view, boosting, message, onBoost, demo = false }: B
               >
                 <span className={s.cornerTag}>{o.corner}</span>
                 <span className={s.cornerName}>{o.name}</span>
-                <span className={s.cost}>{o.why ? "Can't boost" : `Boost · ${fmt(o.cost)} points`}</span>
+                <span className={s.cost}>{o.why ? "Can't boost" : `Boost · ${fmt(o.cost)} ${pts}`}</span>
                 {o.why ? (
                   <span className={s.cornerWhy} id={`boost-why-${o.pick}`}>
                     {sentence(o.why)}

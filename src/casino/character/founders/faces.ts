@@ -131,6 +131,8 @@ export const HAIRLINE: Record<string, (x: number) => number> = {
   james: (x) => 1.2 + 0.36 * (1 - Math.exp(-(((x + 0.12) / 0.34) ** 2))) - 0.42 * Math.max(0, Math.abs(x + 0.02) - 0.72) ** 1.2 * 2.2,
   // parted a little to the viewer's right, swept away to both sides
   eunice: (x) => 1.24 - (x > 0.28 ? 1.15 * (x - 0.28) ** 1.35 : 0.72 * (0.28 - x) ** 1.5),
+  // high and plain: the fringe hangs over it
+  emo: (x) => 1.22 - 0.16 * (x / 1.0) ** 2,
 };
 
 /** a made-up cartoon rich kid: plain round face, button nose, smug grin. Not modelled on anyone. */
@@ -162,4 +164,36 @@ export const RICHKID: Face = {
   nose: { root: 0.06, mid: 0.14, tip: 0.31, tipY: -0.44, baseY: -0.62, wRoot: 0.13, wMid: 0.15, wTip: 0.19, alaX: 0.18, alaY: -0.5, alaR: 0.1, ala: 0.12, nostrilX: 0.11, nostril: 0.05, },
   eye: { x: 0.55, y: 0, r: 0.27, z: 1.08, w: 0.27, up: 0.12, lo: 0.09, tilt: 0.0, peak: 0, crease: 0.05, hood: 0.03, iris: 0.13, irisHex: "#3f78c9" },
   mouth: { y: -1.08, w: 0.52, up: 0.05, lo: 0.09, curve: 0.13, skew: 0.07, bow: 0.1, pu: 0.05, pl: 0.07, open: 0.07 },
+};
+
+/** the Emo mask: a made-up porcelain doll, not a portrait of anyone. Fine jaw, big heavy eyes, a small sulk. */
+export const EMO: Face = {
+  id: "emo",
+  rings: [
+    ring([1.88, 1.88, 1.88], 0, 0, 0),
+    ring([1.8, 1.8, 1.76], 0.58, 0.58, 0.78),
+    ring([1.54, 1.54, 1.47], 0.95, 1.0, 1.22),
+    ring([1.15, 1.15, 1.06], 1.14, 1.3, 1.52),
+    ring([0.74, 0.74, 0.64], 1.21, 1.42, 1.66, 2.25),
+    ring([0.34, 0.34, 0.24], 1.225, 1.47, 1.68, 2.3),
+    ring([-0.04, -0.02, -0.08], 1.22, 1.45, 1.62, 2.25),
+    ring([-0.46, -0.4, -0.38], 1.22, 1.45, 1.5, 2.2),
+    ring([-0.88, -0.74, -0.64], 1.15, 1.45, 1.32, 2.1),
+    ring([-1.24, -1.0, -0.86], 1.03, 1.44, 1.14, 2.05),
+    ring([-1.55, -1.23, -1.03], 0.89, 1.4, 1.0, 2.0),
+    ring([-1.79, -1.42, -1.2], 0.76, 1.29, 0.9, 2.0),
+    ring([-1.92, -1.57, -1.34], 0.67, 1.02, 0.84, 2.0),
+    ring([-1.94, -1.72, -1.5], 0.62, 0.64, 0.82, 2.0),
+    ring([-2.2, -2.08, -1.9], 0.61, 0.52, 0.82, 2.0),
+    ring([-3.1, -3.0, -2.8], 0.72, 0.6, 0.86, 2.0),
+  ],
+  brushes: [
+    ...planes({ socket: 0.13, brow: 0.03, cheek: 0.09, cheekY: -0.5, chin: 0.1, chinY: -1.68, chinW: 0.25 }),
+    { x: 0, y: -1.42, rx: 0.28, ry: 0.07, d: [0, 0, -0.05] },
+  ],
+  strokes: [{ p: [[0.3, -0.19], [0.54, -0.28], [0.78, -0.22]], r: 0.04, d: -0.025 }],
+  nose: { root: 0.08, mid: 0.17, tip: 0.29, tipY: -0.54, baseY: -0.72, wRoot: 0.12, wMid: 0.125, wTip: 0.15, alaX: 0.15, alaY: -0.61, alaR: 0.085, ala: 0.1, nostrilX: 0.09, nostril: 0.05 },
+  // heavy lids, the outer corners a little low
+  eye: { x: 0.56, y: 0, r: 0.265, z: 1.09, w: 0.275, up: 0.118, lo: 0.088, tilt: -0.02, peak: 0.02, crease: 0.05, hood: 0.03, iris: 0.142, irisHex: "#5d6f94" },
+  mouth: { y: -1.17, w: 0.36, up: 0.075, lo: 0.115, curve: -0.055, skew: 0, bow: 0.22, pu: 0.07, pl: 0.1, open: 0 },
 };

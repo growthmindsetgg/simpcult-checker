@@ -51,7 +51,9 @@ describe("roulette croupier: choreography follows the wheel, never drives it", (
       const r = Math.hypot(o.l.x, o.l.z);
       assert.ok(Math.abs(r - PUSH.ringR) < 0.01, `on the ring (r=${r})`);
       assert.ok(Math.abs(o.l.y - PUSH.ringY) < 0.01, "at the ring's height");
-      const phi = Math.atan2(o.l.x, o.l.z);
+      // she stands at half a turn, where atan2 jumps from +π to −π: count on past it
+      let phi = Math.atan2(o.l.x, o.l.z);
+      if (phi < 0) phi += Math.PI * 2;
       assert.ok(phi >= prevPhi - 1e-9, "drags toward increasing phi (the rotor's direction)");
       prevPhi = phi;
     }

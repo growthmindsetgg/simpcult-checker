@@ -81,7 +81,8 @@ function sidesOf(bets: Record<string, LiveBetRecord>): Map<string, { pick: numbe
   const by = new Map<string, { net: number; on: Map<number, number> }>();
   for (const [field, b] of Object.entries(bets)) {
     if (!FINAL_STAKES.has(b.status)) return null;
-    if (b.status !== "settled") continue;
+    // sPoints stakes are off the weekly board, so they say nothing about who climbs it together
+    if (b.status !== "settled" || b.sp) continue;
     const { addr } = parseField(field);
     const w = by.get(addr) ?? { net: 0, on: new Map<number, number>() };
     w.net += (b.win ?? 0) - b.stake;
