@@ -41,6 +41,10 @@ export function DaoHome({ dao, polls, archive }: { dao: Address | null | undefin
   ].sort((a, b) => b.start - a.start);
   const live = all.filter((v) => v.live).map((v) => v.card);
   const past = all.filter((v) => !v.live).map((v) => v.card);
+  // two contracts to read: only say there is nothing once both have answered
+  const known = !!data && (!polls || own.data !== undefined);
+  const failed = !!error || !!own.error;
+  const waiting = failed ? "Couldn’t read the proposals from Monad. Trying again by itself." : "Loading proposals…";
   const older = (data?.total ?? 0) > (data?.list.length ?? 0) || (own.data?.total ?? 0) > (own.data?.list.length ?? 0);
 
   return (
@@ -97,10 +101,14 @@ export function DaoHome({ dao, polls, archive }: { dao: Address | null | undefin
 
       {/* it fades in once, so cards that arrive later (the list loads after the page) need a new one or they stay invisible */}
       <Stagger key={[tab, ...(tab === "live" ? live : tab === "past" ? past : []).map((c) => c.key)].join()} className="mt-7 grid gap-5 md:grid-cols-2">
-        {tab === "live" && (live.length ? live : <Empty text={dao === null ? "No proposals yet. They will appear here once voting opens." : !dao ? "Couldn’t read the proposals from Monad." : data ? "No live proposals right now." : error ? "Couldn’t read the proposals from Monad. Trying again by itself." : "Loading proposals…"} />)}
-        {tab === "past" && (past.length ? past : <Empty text="No proposals have closed yet." />)}
+        {tab === "live" && (live.length ? live : <Empty text={dao === null ? "No proposals yet. They will appear here once voting opens." : !dao ? "Couldn’t read the proposals from Monad." : known ? "No live proposals right now." : waiting} />)}
+        {tab === "past" && (past.length ? past : <Empty text={!dao || known ? "No proposals have closed yet." : waiting} />)}
         {tab === "archive" && (archive.length ? archive.map((a) => <ArchiveCard key={a.id} a={a} />) : <Empty text="Votes held before the on-chain DAO will be listed here." />)}
       </Stagger>
+
+      {tab !== "archive" && !known && failed && (tab === "live" ? live : past).length > 0 && (
+        <p className="mt-5 text-[14px] text-mute">Some proposals couldn’t be read from Monad. Trying again by itself.</p>
+      )}
 
       {tab !== "archive" && older && (
         <button type="button" className="btn btn-ghost mt-7" onClick={() => setLimit(limit + 30)}>Show older proposals</button>

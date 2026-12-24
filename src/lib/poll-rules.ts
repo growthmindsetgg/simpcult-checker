@@ -1,7 +1,7 @@
 // Votes with your own answers (contracts/src/SimpPolls.sol): what the pages and the form need to know
 // about them, without reading anything.
 import type { Address } from "viem";
-import { clean, cleanText } from "./text";
+import { cleanText } from "./text";
 
 /** the contract's fixed rules; the quorum, the days and the text lengths are the DAO's own (RULES in dao.ts) */
 export const POLL_RULES = { quorum: 11, answers: 100, answer: 100 } as const;
@@ -17,7 +17,7 @@ export type Poll = {
   state: number;
   title: string;
   description: string;
-  /** the answers by name, in the contract's order, each with its votes */
+  /** the answers in the contract's order, each named with its number in front ("2. Bangkok"), and its votes */
   answers: { name: string; votes: number }[];
   total: number;
   /** the number of the answer that won, once voting is over and one did */
@@ -30,16 +30,14 @@ export const bytes = (s: string) => new TextEncoder().encode(s.trim()).length;
 /** one line of somebody's text: emoji stay whole, characters nobody sees go */
 const line = (s: string) => cleanText(s.replace(/\s+/g, " ")).trim();
 /** what two answers that look the same have in common; empty when there is nothing to see (blank letters exist) */
-const look = (s: string) => clean(s).normalize("NFKC").replace(/[\u115f\u1160\u2800\s]/g, "").toLowerCase();
+const look = (s: string) => s.normalize("NFC").replace(/[\p{C}\p{Default_Ignorable_Code_Point}\u2800\s]/gu, "").toLowerCase();
 
 /**
- * Answers as people should read them. Someone else wrote them, so two that look the same, or one that
- * shows nothing at all, get their number, and nobody votes for the wrong one.
+ * Answers as people should read them. Someone else wrote them, and there are endless ways to make two
+ * look the same (hidden characters, letters of another alphabet) or to write a false number. So each one
+ * always starts with its real number, and nobody votes for the wrong one.
  */
-export function answerNames(options: readonly string[]): string[] {
-  const looks = options.map(look);
-  return options.map((o, i) => (!looks[i] ? `Answer ${i + 1}` : looks.indexOf(looks[i]) !== looks.lastIndexOf(looks[i]) ? `${line(o)} (answer ${i + 1})` : line(o)));
-}
+export const answerNames = (options: readonly string[]): string[] => options.map((o, i) => `${i + 1}. ${look(o) ? line(o) : "(nothing to read)"}`);
 
 /** the answers someone typed, ready to send, or the first thing still wrong with them; empty rows don't count */
 export function readAnswers(rows: readonly string[]): { answers: string[] } | { missing: string } {

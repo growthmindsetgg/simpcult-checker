@@ -125,6 +125,7 @@ decisions with other answers. It reads the DAO for everything they share.
 - Any holder can open one, with 2 to 100 answers of their own, up to 100 bytes each. The number is capped because every answer is stored on Monad and has to be read back in one go.
 - Same voters and same limits as the DAO: one wallet one vote, an NFT held since before the vote opened, 3 days, one opened a day (counted apart from the DAO's own proposals), cancel only while nobody has voted.
 - **Decided** means at least **11 votes** and one answer with more votes than any other. A tie at the top decides nothing.
+- The contract takes any text as an answer. The site always puts the real number in front of it, so answers made to look alike can be told apart.
 - It is a record of what holders want. It holds nothing, can't touch the treasury, and has no payment attached.
 
 It has one possible address per DAO, worked out from its code. Any wallet can put

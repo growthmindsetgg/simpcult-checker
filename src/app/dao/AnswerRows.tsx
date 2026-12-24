@@ -2,6 +2,7 @@
 
 import { useRef } from "react";
 import { Icon } from "@/components/Icon";
+import { toast } from "@/components/Toast";
 import { POLL_RULES } from "@/lib/poll-rules";
 
 /** the answers people can choose from: add as many as the contract takes, or paste a list, one per line */
@@ -46,7 +47,10 @@ export function AnswerRows({ rows, setRows }: { rows: string[]; setRows: (rows: 
                 const lines = e.clipboardData.getData("text").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
                 if (lines.length < 2) return;
                 e.preventDefault();
-                setRows([...rows.slice(0, i), ...(row.trim() ? [row] : []), ...lines, ...rows.slice(i + 1).filter((r) => r.trim())].slice(0, POLL_RULES.answers));
+                const next = [...rows.slice(0, i), ...(row.trim() ? [row] : []), ...lines, ...rows.slice(i + 1).filter((r) => r.trim())];
+                // never cut a list short in silence: an open vote can't be changed any more
+                if (next.length > POLL_RULES.answers) toast.bad("That list is too long", `It would make ${next.length} answers. A vote can have ${POLL_RULES.answers} at most, so nothing was added.`);
+                else setRows(next);
               }}
             />
             <button

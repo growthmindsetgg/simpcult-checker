@@ -33,7 +33,9 @@ test("what is wrong with the answers is said in words", () => {
   assert.match(missing(["", ""]), /at least two/);
   assert.match(missing(["Only one", HIDDEN]), /at least two/);
   assert.match(missing(["Yes", "No", "yes "]), /there twice/);
-  assert.match(missing(["Yes", "Y\u200bes"]), /there twice/, "a hidden character doesn't make it another answer");
+  for (const hidden of ["\u200b", "\u034f", "\ufe00", "\u17b4", "\u{e0100}"]) assert.match(missing(["Yes", `Y${hidden}es`]), /there twice/, "a hidden character doesn't make it another answer");
+  assert.match(missing(["Yes", "\u034f", "\ufe0f"]), /at least two/, "nor is one an answer by itself");
+  assert.equal(missing(["10 m²", "10 m2"]), "", "these are different to look at");
   assert.match(missing(["ok", "x".repeat(101)]), /too long/);
   assert.match(missing(["ok", "🎉".repeat(26)]), /too long/, "the contract counts bytes");
   assert.equal(missing(["ok", "🎉".repeat(25)]), "");
@@ -45,10 +47,10 @@ test("as many answers as the contract takes, and not one more", () => {
   assert.match((readAnswers(rows(POLL_RULES.answers + 1)) as { missing: string }).missing, /100 answers at most/);
 });
 
-test("answers that look the same, or show nothing, carry their number", () => {
-  assert.deepEqual(answerNames(["Red", "Blue"]), ["Red", "Blue"]);
-  assert.deepEqual(answerNames(["Red", "R\u200bed", "Blue", HIDDEN, "\u3164"]), ["Red (answer 1)", "Red (answer 2)", "Blue", "Answer 4", "Answer 5"]);
-  assert.deepEqual(answerNames(["Red\nVote for me", "Blue"]), ["Red Vote for me", "Blue"], "one line each");
+test("every answer starts with its real number, whatever its author wrote", () => {
+  assert.deepEqual(answerNames(["Red", "R\u200bed", "Blue", HIDDEN, "\u3164", "\u034f"]), ["1. Red", "2. Red", "3. Blue", "4. (nothing to read)", "5. (nothing to read)", "6. (nothing to read)"]);
+  assert.deepEqual(answerNames(["2. Yes", "Yes"]), ["1. 2. Yes", "2. Yes"], "a false number comes after the real one");
+  assert.deepEqual(answerNames(["\u202e\u2067Red\nVote for me", "Blue"]), ["1. Red Vote for me", "2. Blue"], "one line each, in reading order");
 });
 
 test("ranking, the top and why nothing was decided", () => {

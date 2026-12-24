@@ -132,7 +132,7 @@ function Form({ dao, polls, pollsLive, treasury, onClose, title, setTitle, text,
       <p className="mb-6 text-[14px] leading-relaxed text-dim">
         Voting opens right away and runs {RULES.votingDays} days.{" "}
         {poll ? `The answer with the most votes wins, once at least ${RULES.quorum} votes are in. A tie at the top decides nothing.` : `It passes with at least ${RULES.quorum} votes and more For than Against.`}{" "}
-        You can open one a day.
+        {poll ? "You can open one with your own answers a day." : "You can open one a day."}
       </p>
       <div className="space-y-3">
         <input className="input" name="title" aria-label="Proposal title" autoComplete="off" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={RULES.title} />
