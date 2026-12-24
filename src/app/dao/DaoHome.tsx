@@ -6,8 +6,11 @@ import { useAccount } from "wagmi";
 import type { Address } from "viem";
 import { explorerAddress, short } from "@/lib/config";
 import { RULES, STATE, useMyTokens, useProposals } from "@/lib/dao";
+import { POLL_STATE } from "@/lib/poll-rules";
+import { usePolls } from "@/lib/polls";
 import { useSession } from "@/lib/useSession";
 import { useMounted } from "@/lib/useMounted";
+import { PollCard } from "@/components/dao/PollCard";
 import { ProposalCard } from "@/components/dao/ProposalCard";
 import { WalletButton } from "@/components/wallet/WalletButton";
 import { Reveal, Stagger, Item, Spotlight } from "@/components/motion";
@@ -18,9 +21,11 @@ import type { ArchivedProposal } from "./page";
 
 const TABS = { live: "Live", past: "Closed", archive: "Voting history" } as const;
 
-export function DaoHome({ dao, archive }: { dao: Address | null | undefined; archive: ArchivedProposal[] }) {
+/** `polls`: the contract for votes with their own answers, which may not be on Monad yet */
+export function DaoHome({ dao, polls, archive }: { dao: Address | null | undefined; polls: Address | null; archive: ArchivedProposal[] }) {
   const [limit, setLimit] = useState(30);
   const { data, error } = useProposals(dao ?? null, limit);
+  const own = usePolls(polls, limit);
   const { session } = useSession();
   // proposing is a transaction, so it needs a connected wallet that holds an NFT; being signed in is not enough
   const { isConnected } = useAccount();
@@ -29,9 +34,14 @@ export function DaoHome({ dao, archive }: { dao: Address | null | undefined; arc
   const [tab, setTab] = useState<"live" | "past" | "archive">(dao ? "live" : "archive");
   const mounted = useMounted();
 
-  const all = data?.list ?? [];
-  const live = all.filter((p) => p.state === STATE.active);
-  const past = all.filter((p) => p.state !== STATE.active);
+  // both kinds in one list, the newest first ("active" is 0 in both contracts)
+  const all = [
+    ...(data?.list ?? []).map((p) => ({ start: p.start, live: p.state === STATE.active, card: <ProposalCard key={p.id} p={p} /> })),
+    ...(own.data?.list ?? []).map((p) => ({ start: p.start, live: p.state === POLL_STATE.active, card: <PollCard key={`poll${p.id}`} p={p} /> })),
+  ].sort((a, b) => b.start - a.start);
+  const live = all.filter((v) => v.live).map((v) => v.card);
+  const past = all.filter((v) => !v.live).map((v) => v.card);
+  const older = (data?.total ?? 0) > (data?.list.length ?? 0) || (own.data?.total ?? 0) > (own.data?.list.length ?? 0);
 
   return (
     <section className="page max-w-5xl">
@@ -86,18 +96,18 @@ export function DaoHome({ dao, archive }: { dao: Address | null | undefined; arc
       </div>
 
       <Stagger key={tab} className="mt-7 grid gap-5 md:grid-cols-2">
-        {tab === "live" && (live.length ? live.map((p) => <ProposalCard key={p.id} p={p} />) : <Empty text={dao === null ? "No proposals yet. They will appear here once voting opens." : !dao ? "Couldn’t read the proposals from Monad." : data ? "No live proposals right now." : error ? "Couldn’t read the proposals from Monad. Trying again by itself." : "Loading proposals…"} />)}
-        {tab === "past" && (past.length ? past.map((p) => <ProposalCard key={p.id} p={p} />) : <Empty text="No proposals have closed yet." />)}
+        {tab === "live" && (live.length ? live : <Empty text={dao === null ? "No proposals yet. They will appear here once voting opens." : !dao ? "Couldn’t read the proposals from Monad." : data ? "No live proposals right now." : error ? "Couldn’t read the proposals from Monad. Trying again by itself." : "Loading proposals…"} />)}
+        {tab === "past" && (past.length ? past : <Empty text="No proposals have closed yet." />)}
         {tab === "archive" && (archive.length ? archive.map((a) => <ArchiveCard key={a.id} a={a} />) : <Empty text="Votes held before the on-chain DAO will be listed here." />)}
       </Stagger>
 
-      {tab !== "archive" && data && data.total > all.length && (
+      {tab !== "archive" && older && (
         <button type="button" className="btn btn-ghost mt-7" onClick={() => setLimit(limit + 30)}>Show older proposals</button>
       )}
 
       <Balances />
 
-      {dao && <NewProposal dao={dao} open={creating} onClose={() => setCreating(false)} />}
+      {dao && polls && <NewProposal dao={dao} polls={polls} pollsLive={own.data === undefined ? undefined : own.data !== null} open={creating} onClose={() => setCreating(false)} />}
       {!session && (
         <p className="mt-12 text-[14px] text-mute">
           Not signed in yet?{" "}

@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-/** /dao/[id] for a proposal that doesn't exist: a real heading, lined up with the nav's left edge */
+/** for a proposal or poll that doesn’t exist: a real heading, lined up with the nav's left edge */
 export default function ProposalNotFound() {
   return (
     <section className="page max-w-[calc(1200px+var(--gutter)*2)]">

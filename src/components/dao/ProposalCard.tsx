@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { short } from "@/lib/config";
 import { fmtDate, RULES, STATE, timeLeft, whyDefeated, type Proposal } from "@/lib/dao";
 import { Item, Spotlight } from "@/components/motion";
@@ -48,7 +48,7 @@ export function VoteBars({
 }
 
 /** bar rendered at 0% first, then animates to target pct via CSS transition */
-function Row({ label, value, pct, color, flash }: { label: string; value: string; pct: number; color: string; flash?: boolean }) {
+export function Row({ label, value, pct, color, flash }: { label: ReactNode; value: string; pct: number; color: string; flash?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -71,12 +71,12 @@ function Row({ label, value, pct, color, flash }: { label: string; value: string
   }, []);
   return (
     <div ref={ref}>
-      <div className="mb-1 flex justify-between">
-        <span className="text-dim">
+      <div className="mb-1 flex justify-between gap-4">
+        <span className="min-w-0 text-dim [overflow-wrap:anywhere]">
           {label}
           {flash && <span className="ml-2 text-simp-2">· voting…</span>}
         </span>
-        <span className="num text-text">{value}</span>
+        <span className="num shrink-0 text-text">{value}</span>
       </div>
       <div className="bar">
         <span style={{ width: visible ? `${pct}%` : "0%", background: color }} />

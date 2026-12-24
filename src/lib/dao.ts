@@ -5,7 +5,7 @@ import { encodeFunctionData, getAddress, isAddressEqual, type Address, type Cont
 import { useAccount } from "wagmi";
 import { simpDaoAbi } from "@/lib/abi/simpDao";
 import { NFT_ADDRESS, short } from "@/lib/config";
-import { nftAbi } from "@/lib/treasury/abi";
+import { nftAbi, safeAbi } from "@/lib/treasury/abi";
 import { cleanText } from "@/lib/text";
 import { compareVotes, KIND, marks, type Context, type DaoAction, type Line } from "@/lib/treasury/actions";
 import { checkTx } from "@/lib/treasury/check";
@@ -186,6 +186,30 @@ export function useVoters(dao: Address, id: number, total: number) {
   });
 }
 
+/**
+ * Whether proposals that send something from the treasury are offered here: only to the wallets that hold
+ * a treasury key and to the site's admin. It decides what the form shows; what keeps the treasury safe is
+ * that nothing leaves it without two signatures.
+ */
+export function useMaySend(treasury: Address): boolean {
+  const { address } = useAccount();
+  const client = useMonad();
+  const { data: owners } = useQuery({
+    queryKey: ["treasury", treasury, "owners"],
+    staleTime: 60_000,
+    queryFn: () => client.readContract({ address: treasury, abi: safeAbi, functionName: "getOwners" }),
+  });
+  const { data: admin } = useQuery({
+    queryKey: ["dao", "admin", address],
+    staleTime: 60_000,
+    queryFn: async () => {
+      const r = await fetch("/api/admin/role");
+      return r.ok && ((await r.json()) as { admin: boolean }).admin === true;
+    },
+  });
+  return !!admin || (!!address && !!owners?.some((o) => isAddressEqual(o, address)));
+}
+
 /** the numbers of the Simp Cult NFTs in the connected wallet (from our server, up to a minute old) */
 export function useMyTokens() {
   const { address } = useAccount();
@@ -204,6 +228,7 @@ export function useMyTokens() {
 /**
  * How the connected wallet stands in one vote: what it voted (0 not yet, 1 against, 2 for), and an NFT it
  * may vote with. That has to be one it has held since before voting opened, so an NFT votes only once.
+ * Works for the polls contract too (voteOf there is the number of the answer, counted from 1).
  */
 export function useMyVote(dao: Address, p: { id: number; start: number } | undefined) {
   const { address } = useAccount();
@@ -227,7 +252,7 @@ export function useMyVote(dao: Address, p: { id: number; start: number } | undef
   return { data: q.data, error: error ?? q.error };
 }
 
-/** an NFT the connected wallet can open a proposal with now, or when it can open the next one */
+/** an NFT the connected wallet can open a proposal with now, or when it can open the next one (the polls contract counts its own) */
 export function useMyProposal(dao: Address) {
   const { address } = useAccount();
   const client = useMonad();
@@ -252,22 +277,24 @@ export function useMyProposal(dao: Address) {
 
 type Write = "propose" | "castVote" | "cancel";
 
-/** send something to the DAO from the connected wallet, after trying it on the live chain first */
-export function useDaoTx(dao: Address) {
+/** send something to one of the vote contracts from the connected wallet, after trying it on the live chain first */
+export function useCheckedTx(contract: Address) {
   const signer = useSigner();
-  return async <F extends Write>(
-    functionName: F,
-    args: ContractFunctionArgs<typeof simpDaoAbi, "nonpayable", F>,
-    onHash?: (hash: Hex) => void,
-  ): Promise<TransactionReceipt> => {
+  return async (data: Hex, onHash?: (hash: Hex) => void): Promise<TransactionReceipt> => {
     if (!signer.address) throw new Error("Connect your wallet first.");
-    const tx = { to: getAddress(dao), data: encodeFunctionData({ abi: simpDaoAbi, functionName, args } as Parameters<typeof encodeFunctionData>[0]) };
+    const tx = { to: getAddress(contract), data };
     const checked = await checkTx(signer.client, signer.address, tx);
     if (!checked.ok) throw new Error(checked.why);
     const receipt = await signer.send(tx, checked.gas, onHash);
     await signer.refresh();
     return receipt;
   };
+}
+
+export function useDaoTx(dao: Address) {
+  const send = useCheckedTx(dao);
+  return <F extends Write>(functionName: F, args: ContractFunctionArgs<typeof simpDaoAbi, "nonpayable", F>, onHash?: (hash: Hex) => void) =>
+    send(encodeFunctionData({ abi: simpDaoAbi, functionName, args } as Parameters<typeof encodeFunctionData>[0]), onHash);
 }
 
 /** what happens if it passes, in one line */
