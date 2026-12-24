@@ -23,6 +23,7 @@ import {
   liveScriptVersion,
   lockOffsetOf,
   phaseAt,
+  restsSlot,
   roundsAt,
   showMaxOf,
   slotAt,
@@ -151,7 +152,7 @@ describe("Derby v5: the cutover", () => {
 
   it("changes the Derby's script version and nobody else's", () => {
     for (const [slot, v] of [[K - 1, 4], [K, 8], [K + 5_000, 8]] as const) assert.equal(liveScriptVersion(D, slot), v);
-    for (const slot of [K - 1, K, K + 5_000]) {
+    for (const slot of [K - 1, K, restsSlot - 1]) {
       assert.equal(liveScriptVersion(M, slot), 3);
       assert.equal(liveScriptVersion(CH, slot), 7);
       assert.equal(lockOffsetOf(CH, slot), 0, "Chog's bell stays on the cycle");
@@ -198,7 +199,7 @@ describe("Derby v5: the timetable", () => {
 
   it("one event at a time, each game once every five minutes: never two shows at once", () => {
     for (let t = FROM; t < TO; t += 50) assert.ok(showing(t).length <= 1, `two shows at ${t - LIVE.derbyV5.at} ms`);
-    for (const g of LIVE_GAMES) for (let k = K; k < K + 300; k++) assert.equal(slotInfo(g, k + 1).lockAt - slotInfo(g, k).lockAt, LIVE.cycleMs);
+    for (const g of LIVE_GAMES) for (let k = K; k < restsSlot - 1; k++) assert.equal(slotInfo(g, k + 1).lockAt - slotInfo(g, k).lockAt, LIVE.cycleMs);
     const shows: [number, number, LiveGame][] = [];
     for (const g of LIVE_GAMES) for (let k = K - 2; k <= K + 4; k++) shows.push([slotInfo(g, k).lockAt, slotInfo(g, k).lockAt + showMaxOf(g, k), g]);
     shows.sort((a, b) => a[0] - b[0]);

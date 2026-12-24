@@ -19,6 +19,11 @@
  *              phase "outro"
  * Every v3 show fits LIVE.showMaxMs["chog-fight"] (110.2 s): at most 3.2 + 3 × 24 + 2 × 8 + 18 = 109.2 s.
  *
+ * The longer rests (scripts v9, Chog, and v10, Moncock, from LIVE.rests.at; config.FIGHT_RESTS):
+ * the same fights and outros with the script's own, longer breaks. In each one, once both are in
+ * their corners, the round's best moment plays again in slow motion (plan.rests, frame.replay as in
+ * the KO's replay; frame.rest says whose moment it is), then the corners finish their work.
+ *
  * Chog Fight v6 (script v6, from LIVE.chogV6.at) plays through exactly the same clock (plan.v3 is
  * true for it too; plan.v6 marks it, plan.spec has the two specialties): the same rounds, breaks and
  * outros, so the same longest show. What is new is in the beats: a flying move with `top` comes off
@@ -26,7 +31,7 @@
  * `rope`): to the corner, up the ropes, a moment on the top rope, the leap; the contact is HIT_AT
  * through the beat, as every flying move.
  */
-import { CHOG_V3, DERBY_V4, DERBY_V5, type ChogSpecialty } from "../config";
+import { CHOG_V3, DERBY_V4, DERBY_V5, FIGHT_RESTS, type ChogSpecialty } from "../config";
 import {
   FIGHT_FORMAT,
   GROUND_AT,
@@ -188,7 +193,12 @@ export type FightPlan = {
   outro: { phase: OutroPhase; from: number; to: number }[];
   /** a decision: show ms each judge's card is read (in `end.cards` order); else [] */
   cardAt: number[];
+  /** the look back in each corner rest (the longer rests only; null in a rest without one: nothing landed) */
+  rests: (RestReplay | null)[];
 };
+
+/** a rest's replay: shown over show ms [from, to), of event `i` (its moment at show ms `at`, which the slow motion reaches at show ms `hit`), landed by `by` */
+export type RestReplay = { from: number; to: number; at: number; hit: number; i: number; by: 0 | 1 };
 
 const zeroStats = (): FighterStats => ({ thrown: 0, landed: 0, big: 0, blocked: 0, dodged: 0, knockdowns: 0, damage: 0, takedowns: 0, stuffs: 0, flying: 0, nearFalls: 0 });
 
@@ -207,10 +217,10 @@ function upgrade(s: FightScriptV1): FightScript {
 }
 
 const upgraded = new WeakMap<FightScriptV1, FightScript>();
-/** the playable view of any fight script: v2, v3 (v5), v6 and v7 as they are, v1 upgraded to v2 (null for a race) */
+/** the playable view of any fight script: v2, v3 (v5), v6, v7 and the ones with longer rests (v9, v10) as they are, v1 upgraded to v2 (null for a race) */
 export function fightOf(s: AnyScript | null | undefined): AnyFight | null {
   if (!s || s.kind !== "fight") return null;
-  if (s.v === 2 || s.v === 5 || s.v === 6 || s.v === 7) return s;
+  if (s.v === 2 || s.v === 5 || s.v === 6 || s.v === 7 || s.v === 9 || s.v === 10) return s;
   const v1 = s as FightScriptV1;
   let u = upgraded.get(v1);
   if (!u) upgraded.set(v1, (u = upgrade(v1)));
@@ -237,14 +247,54 @@ export function damageOf(e: FightEventV3): number {
 /** an outro's length by ending (v2 fights end by KO) */
 export const outroMsOf = (how: FightEnding): number => (how === "decision" ? FIGHT_V3.decision.outroMs : how === "pin" ? FIGHT_V3.pin.outroMs : FIGHT.outroMs);
 
+/**
+ * The moment a rest looks back at: the round's biggest blow, slam or flying move, whoever landed
+ * it (a knockdown before anything; the later one when two did the same damage). It is over well
+ * before the next round's card, or there's none.
+ */
+function restReplay(events: readonly TimedEvent[], round: number, bell: number, breakMs: number): RestReplay | null {
+  let best: TimedEvent | null = null;
+  let most = 0;
+  for (const e of events) {
+    if (e.round !== round || e.k === "ground") continue;
+    const dmg = damageOf(e);
+    if (!dmg) continue;
+    const score = dmg + ((e.k === "strike" || e.k === "flying") && e.down ? 100 : 0);
+    if (score >= most) {
+      best = e;
+      most = score;
+    }
+  }
+  const from = bell + FIGHT_RESTS.replayAt;
+  const to = from + FIGHT_RESTS.replayMs;
+  return best && "by" in best && to <= bell + breakMs - FIGHT.cardMs ? { from, to, at: best.hit, hit: from + FIGHT_RESTS.replayMs * contactT(-FIGHT.replayFrom, restReplayTo(best)), i: best.i, by: best.by as 0 | 1 }
+    : null;
+}
+/** how long after the contact a rest's replay runs on, as in the finish's own (a blow, or a slam or flying move) */
+const restReplayTo = (e: TimedEvent): number => (e.k === "strike" ? FIGHT.replayTo : FIGHT_V3.pin.replayTo);
+/** the show moment a replay is at, `t` (0..1) through it: slow into the contact and out of it */
+const slowMoU = (t: number) => 0.15 * t + 0.85 * t * t * (3 - 2 * t);
+const slowMo = (at: number, before: number, after: number, t: number) => at + before + (after - before) * slowMoU(t);
+/** ... and how far through it (0..1) the contact comes, `before` ms in of `before + after` */
+function contactT(before: number, after: number): number {
+  let lo = 0;
+  let hi = 1;
+  for (let n = 0; n < 24; n++) {
+    const mid = (lo + hi) / 2;
+    if (slowMoU(mid) < before / (before + after)) lo = mid;
+    else hi = mid;
+  }
+  return hi;
+}
+
 const plans = new WeakMap<AnyFight, FightPlan>();
 export function fightPlan(src: AnyFight | FightScriptV1): FightPlan {
   const s = fightOf(src)!;
   const cached = plans.get(s);
   if (cached) return cached;
-  const v3 = s.v === 5 || s.v === 6 || s.v === 7;
-  const v6 = s.v === 6 || s.v === 7;
-  const breakMs = v3 ? s.breaks : s.rounds.slice(1).map(() => FIGHT.breakMs);
+  const v3 = s.v === 5 || s.v === 6 || s.v === 7 || s.v === 9;
+  const v6 = s.v === 6 || s.v === 7 || s.v === 9;
+  const breakMs = s.breaks ?? s.rounds.slice(1).map(() => FIGHT.breakMs);
   const end: FightEndV3 = v3 ? s.end : { how: "ko", round: s.rounds.length };
   const events: TimedEvent[] = [];
   const roundStart: number[] = [];
@@ -355,6 +405,7 @@ export function fightPlan(src: AnyFight | FightScriptV1): FightPlan {
     replayAt,
     outro,
     cardAt,
+    rests: breakMs.map((ms, r) => (s.v === 9 || s.v === 10 ? restReplay(events, r, roundEnd[r], ms) : null)),
   };
   plans.set(s, plan);
   return plan;
@@ -532,7 +583,7 @@ export type FightFrame = {
   koMs: number;
   koPart: "count" | "replay" | "celebrate" | null;
   koCount: number;
-  /** during the replay (a KO's, or a v3 pin's slam): 0..1 through it, and the (earlier) show ms to draw */
+  /** during a replay (a KO's, a v3 pin's slam, or a rest's look back): 0..1 through it, and the (earlier) show ms to draw */
   replay: { t: number; ms: number } | null;
   /* ── v3 (Chog Fight v3); in a v2 fight these stay at their neutral values but `end` and `outro` ── */
   /** how it ended, once it has (from plan.koHit: the KO contact, the third slap, the hand raise); null before */
@@ -552,6 +603,8 @@ export type FightFrame = {
   /** in a break: its length and the ms left until the bell (0 outside one) */
   breakMs: number;
   breakLeftMs: number;
+  /** in a rest with a look back: when it shows, and whose moment it is (null otherwise, and in every rest before the longer ones) */
+  rest: RestReplay | null;
 };
 
 const KIND_NAME: Record<BlowKind, string> = { jab: "JAB", hook: "HOOK", kick: "KICK", slam: "SLAM" };
@@ -659,6 +712,7 @@ export function fightFrame(src: AnyFight | FightScriptV1, ms: number): FightFram
     mat: null,
     breakMs: 0,
     breakLeftMs: 0,
+    rest: null,
   };
   // bells: every round start and end
   for (let r = 0; r < R; r++) {
@@ -685,6 +739,7 @@ export function fightFrame(src: AnyFight | FightScriptV1, ms: number): FightFram
     f.cardT = cardAt(ms - p.roundEnd[r - 1], b);
     f.breakMs = b;
     f.breakLeftMs = p.roundStart[r] - ms;
+    f.rest = p.rests[r - 1];
   } else {
     f.round = f.nextRound = r + 1;
     const fought = p.roundEnd[r] - p.roundStart[r];
@@ -755,6 +810,17 @@ export function fightFrame(src: AnyFight | FightScriptV1, ms: number): FightFram
     f.momentum = Math.max(-1, Math.min(1, (d0 - d1) / 24));
   }
   if (ms >= p.koHit) f.end = p.end;
+  // a rest's look back (HP, stats and the clock stay the rest's)
+  if (f.rest && ms >= f.rest.from && ms < f.rest.to) {
+    const t = (ms - f.rest.from) / (f.rest.to - f.rest.from);
+    const e = p.events[f.rest.i];
+    // only that round: never the walk-out before it, nor the corners after its bell
+    const at = slowMo(f.rest.at, FIGHT.replayFrom, restReplayTo(e), t);
+    f.replay = { t, ms: Math.max(p.roundStart[e.round], Math.min(p.roundEnd[e.round] - 1, at)) };
+    f.callout = null;
+    f.move = f.pin = f.down = null;
+    f.mat = p.v3 ? matAt(p, eventIndexAt(p, f.replay.ms), f.replay.ms) : null;
+  }
   if (f.phase === "ko") {
     const koMs = ms - p.koStart;
     f.koMs = koMs;
@@ -771,9 +837,7 @@ export function fightFrame(src: AnyFight | FightScriptV1, ms: number): FightFram
       f.koPart = "replay";
       f.koCount = 10;
       const t = (koMs - FIGHT.countMs) / FIGHT.replayMs;
-      // ease in and out of the slow motion
-      const e = t * t * (3 - 2 * t);
-      f.replay = { t, ms: p.koHit + FIGHT.replayFrom + (FIGHT.replayTo - FIGHT.replayFrom) * (0.15 * t + 0.85 * e) };
+      f.replay = { t, ms: slowMo(p.koHit, FIGHT.replayFrom, FIGHT.replayTo, t) };
     } else {
       f.koPart = "celebrate";
       f.koCount = 10;
@@ -799,8 +863,7 @@ export function fightFrame(src: AnyFight | FightScriptV1, ms: number): FightFram
       f.mat = last.k === "pin" ? { who: 1 - last.by, since: p.replayAt } : null;
       if (f.outro.phase === "replay") {
         const t = f.outro.t;
-        const e = t * t * (3 - 2 * t);
-        f.replay = { t, ms: p.replayAt + P.replayFrom + (P.replayTo - P.replayFrom) * (0.15 * t + 0.85 * e) };
+        f.replay = { t, ms: slowMo(p.replayAt, P.replayFrom, P.replayTo, t) };
         // the replay's own frame decides who is down in it
         f.mat = matAt(p, eventIndexAt(p, f.replay.ms), f.replay.ms);
       }

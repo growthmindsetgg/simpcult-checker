@@ -21,7 +21,7 @@
  * for it.
  */
 import { ARENA_GAMES, type ArenaGameId } from "./config";
-import { SCRIPT_VERSION, fightScript, fightScriptV1, fightScriptV3, fightScriptV6, fightScriptV7, lineupFor, raceScript, raceScriptV1, raceScriptV3, raceScriptV4, raceScriptV5, settle, specialtiesOf, winnerFromDigest, type AnyScript, type Lineup, type Script, type Settlement } from "./engine";
+import { SCRIPT_VERSION, fightScript, fightScriptV1, fightScriptV3, fightScriptRested, fightScriptV6, fightScriptV7, fightScriptV7Rested, lineupFor, raceScript, raceScriptV1, raceScriptV3, raceScriptV4, raceScriptV5, settle, specialtiesOf, winnerFromDigest, type AnyScript, type Lineup, type Script, type Settlement } from "./engine";
 import { isLiveGame, liveClientSeed, liveLineup, slotInfo } from "./live/schedule";
 
 const enc = new TextEncoder();
@@ -91,6 +91,9 @@ export async function scriptFor(game: ArenaGameId, lineup: Lineup, winner: numbe
   // Chog Fight v3 (version 5, live Chog rounds from LIVE.chogV3.at) and v6 (version 6, from
   // LIVE.chogV6.at) and v7 (version 7, from LIVE.chogV7.at); any other fight, and Chog before them, is v2
   if (fight) {
+    // the longer rests (from LIVE.rests.at): 9 is Chog's v7 fight, 10 is Moncock's v2 fight
+    if (game === "chog-fight" && version === 9) return fightScriptV7Rested(bytes, winner, specialtiesOf(lineup));
+    if (game === "moncock-fight" && version === 10) return fightScriptRested(bytes, winner);
     if (game === "chog-fight" && version === 7) return fightScriptV7(bytes, winner, specialtiesOf(lineup));
     if (game === "chog-fight" && version === 6) return fightScriptV6(bytes, winner, specialtiesOf(lineup));
     return version === 5 && game === "chog-fight" ? fightScriptV3(bytes, winner) : fightScript(bytes, winner);
@@ -102,7 +105,7 @@ export async function scriptFor(game: ArenaGameId, lineup: Lineup, winner: numbe
 }
 
 /** the generator version a stored script came from */
-export const scriptVersionOf = (s: AnyScript): number => (s.v === 8 ? 8 : s.v === 7 ? 7 : s.v === 6 ? 6 : s.v === 5 ? 5 : s.v === 4 ? 4 : s.v === 3 ? 3 : s.v === 2 ? 2 : 1);
+export const scriptVersionOf = (s: AnyScript): number => (s.v === 10 ? 10 : s.v === 9 ? 9 : s.v === 8 ? 8 : s.v === 7 ? 7 : s.v === 6 ? 6 : s.v === 5 ? 5 : s.v === 4 ? 4 : s.v === 3 ? 3 : s.v === 2 ? 2 : 1);
 
 export type VerifyInput = {
   game: ArenaGameId;

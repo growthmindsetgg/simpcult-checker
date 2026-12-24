@@ -83,13 +83,13 @@ export const FlatWheel = memo(function FlatWheel({ driverRef, tilted, live }: { 
         const o = ballOrbit.current;
         const b = ball.current;
         if (!r || !o || !b || !r.animate) return restAt(pocket);
-        const dur = short ? 900 : 4200;
+        const dur = short ? 900 : 6200;
         const from = angle.current;
-        const to = from + (short ? 180 : 540) + Math.random() * 120;
+        const to = from + (short ? 180 : 720) + Math.random() * 120;
         angle.current = to % 360;
         // the ball ends at the pocket's place on the rotor; it runs the other way first
         const ballEnd = to + wheelIndexOf(pocket) * SEG;
-        const ballStart = ballEnd + (short ? 540 : 1800);
+        const ballStart = ballEnd + (short ? 540 : 2520);
         b.style.opacity = "1";
         const easing = "cubic-bezier(0.15, 0.6, 0.25, 1)";
         const a1 = r.animate([{ transform: `rotate(${from}deg)` }, { transform: `rotate(${to}deg)` }], { duration: dur, easing, fill: "forwards" });

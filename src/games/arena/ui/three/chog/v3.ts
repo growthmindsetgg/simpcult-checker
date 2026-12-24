@@ -26,7 +26,7 @@
  */
 import { FIGHT, FIGHT_V3, eventIndexAt, type FightFrame, type FightPlan, type TimedEvent } from "../../timeline";
 import { PIN_COUNT } from "../../../engine";
-import { shotAt, traumaAt, type Shot } from "../fight/director";
+import { breakShot, shotAt, traumaAt, type Shot } from "../fight/director";
 import type { CrowdMood } from "../crowd/mood";
 import { AWARD, REF, awardAt, blank, clearOf, countBeat, lerpYaw, refereeAt, type Body, type RefPose } from "./ringside";
 import { STANCE_X } from "./palette";
@@ -458,11 +458,7 @@ function cutsV3(p: FightPlan): Cut[] {
 /** the v3 shot at show ms (`f` the frame at ms): v2's intro, round and KO shots, the new moves, the breaks at their own length, the endings */
 export function shotV3(p: FightPlan, f: FightFrame, ms: number, winner: number): ShotV3 {
   if (f.phase === "intro" || f.phase === "ko") return shotAt(p, f, ms, winner);
-  if (f.phase === "break") {
-    const into = f.breakMs - f.breakLeftMs;
-    if (f.cardT > 0) return { kind: "wide", focus: -1, since: into - (f.breakMs - FIGHT.cardMs), side: f.round % 2 ? 1 : -1, key: 100 + f.round * 2 + 1 };
-    return { kind: "corner", focus: f.round % 2 ? 0 : 1, since: into, side: 1, key: 100 + f.round * 2 };
-  }
+  if (f.phase === "break") return breakShot(f);
   if (f.phase === "outro" && f.outro) {
     const o = f.outro;
     const om = f.koMs;

@@ -1,6 +1,6 @@
 "use client";
 /**
- * The live arena: three live games, each with a shared round every 5 minutes, staggered so one
+ * The live arena: three live games, each with a shared round every cycle (schedule.ts), staggered so one
  * show is on while the other two take bets. A strip of the three games on top (pure clock maths:
  * what's live, what closes when); below it, one game's room: the stage, the lineup, the bets and
  * who's betting, from the server (useLiveArena). Following the action (the default) puts each

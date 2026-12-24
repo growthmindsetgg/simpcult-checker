@@ -22,7 +22,7 @@ import { PAYOUT } from "@/games/roulette/bets";
 import { BET_STEPS as SLOT_STEPS, HOUSE_EDGE as SLOT_EDGE, LINES, LINE_RULES, SCATTER_PAYS, TARGET_RTP as SLOT_RTP } from "@/games/slot/config";
 import { ARENA_GAMES, BET_STEPS as LIVE_STEPS, CHOG_SPECIALTY_KEYS, CHOG_V3, DERBY_V4, MIN_MULTIPLIER, SPECIALTY_INFO, TARGET_RTP as ARENA_RTP } from "@/games/arena/config";
 import { FIGHT_FORMAT, RACE_FORMAT } from "@/games/arena/engine";
-import { LIVE, LIVE_BETS, LIVE_GAMES, liveScriptVersion, slotAt, slotInfo, type LiveGame } from "@/games/arena/live/schedule";
+import { LIVE, LIVE_BETS, LIVE_GAMES, cycleMsOf, liveScriptVersion, slotAt, slotInfo, type LiveGame } from "@/games/arena/live/schedule";
 import { BOOST, BOOST_BACK, boostBackOn, boostChance, isBoostGame } from "@/games/arena/live/boost";
 import { GUEST_GAMES, GUEST_TRIAL } from "@/games/shared/guest";
 import { eligibleShort } from "@/lib/eligible";
@@ -280,7 +280,7 @@ function liveRules(game: LiveGame, now: number): GameRules {
       {
         title: "Betting",
         lines: [
-          `A new ${cfg.playUnit} every ${LIVE.cycleMs / 60_000} minutes. Everyone watches the same one.`,
+          `A new ${cfg.playUnit} every ${cycleMsOf(slotAt(game, now)) / 60_000} minutes. Everyone watches the same one.`,
           `Bets close ${seconds(LIVE.clientGraceMs)} before the start.`,
           `Stakes: ${listOf(LIVE_STEPS.map(fmt))} points.`,
           fight

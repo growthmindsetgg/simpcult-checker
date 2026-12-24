@@ -25,6 +25,17 @@ export type Cue = { at: number; name: string; play: () => void };
 
 const LATE_MS = 250;
 
+/** a long rest's replay: a rush of air as it starts, and the blow again, softer, as the slow motion reaches it */
+function restCues(p: FightPlan): Cue[] {
+  return p.rests.flatMap((r, i) => {
+    if (!r) return [];
+    return [
+      { at: r.from, name: `rest-replay:${i + 1}`, play: () => sfx.whiff(false) },
+      { at: r.hit, name: `rest-replay-hit:${i + 1}`, play: () => sfx.hit(0.3) },
+    ];
+  });
+}
+
 export function fightCues(script: AnyScript, game: ArenaGameId, won: boolean | null): Cue[] {
   const p = fightPlan(fightOf(script)!);
   if (p.v3) return fightCuesV3(p, won);
@@ -32,6 +43,7 @@ export function fightCues(script: AnyScript, game: ArenaGameId, won: boolean | n
   cues.push({ at: p.roundStart[0], name: "bell:open", play: () => sfx.fightStart() });
   p.roundStart.forEach((t, r) => r > 0 && cues.push({ at: t, name: `bell:r${r + 1}`, play: () => sfx.roundBell() }));
   p.roundEnd.forEach((t, r) => r < p.roundEnd.length - 1 && cues.push({ at: t, name: `round-end:${r + 1}`, play: () => sfx.roundEnd() }));
+  cues.push(...restCues(p));
   for (const e of p.events) {
     if (e.k === "strike") {
       if (e.ko) continue; // the KO has its own cue
@@ -82,6 +94,7 @@ function fightCuesV3(p: FightPlan, won: boolean | null): Cue[] {
     if (r < p.roundEnd.length - 1) cues.push({ at: t, name: `round-end:${r + 1}`, play: () => sfx.roundEnd() });
     else if (decision) cues.push({ at: t, name: "final-bell", play: () => sfx.finalBell() });
   });
+  cues.push(...restCues(p));
   for (const e of p.events) {
     if (e.k === "strike" || e.k === "flying") {
       // v6: the climb and the leap (a dive that ends it too: the KO's own cue is its contact)

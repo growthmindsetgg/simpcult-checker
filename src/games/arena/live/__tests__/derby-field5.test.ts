@@ -36,6 +36,8 @@ describe("the switch times never move", () => {
     // v0.9.1: set at its release, then never moved
     assert.equal(LIVE.derbyV5.at, Date.UTC(2026, 11, 24, 9, 30, 0), "Derby v5: 09:30 UTC 2026-12-24");
     assert.equal(derbyV5SlotFor(LIVE.derbyV5.at), 1842);
+    // the longer rests and the six-minute cycle: set at their release, then never moved
+    assert.equal(LIVE.rests.at, Date.UTC(2026, 11, 24, 14, 0, 0), "longer rests: 14:00 UTC 2026-12-24");
   });
   it("the first five-runner race opens at 14:58:02 and goes at 15:01:54; the one before is the last v4 field", () => {
     const first = slotInfo(G, derbyField5Slot);
