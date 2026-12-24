@@ -4,8 +4,8 @@
  *
  * Three live games, each with its own round every 5 minutes, staggered so their shows follow one
  * another: Chog Fight's bell at 0:00 of the cycle (a 110 s show), the Molandak Derby's gates at
- * 2:03 (≤ 40 s; from Derby v4, 1:54 and ≤ 57.5 s; from Derby v5, 1:51 and ≤ 74.5 s), Moncock
- * Fight's bell at 2:56 (110 s; from Derby v5, 3:07). A game whose times changed keeps them by era
+ * 2:03 (≤ 40 s; from Derby v4, 1:54 and ≤ 57.5 s; from Derby v5, 1:50.5 and ≤ 78.3 s), Moncock
+ * Fight's bell at 2:56 (110 s; from Derby v5, 3:09). A game whose times changed keeps them by era
  * (ERAS below). Each game's betting opens 10–15 s after its own show ends (the result stays up that
  * long), so at most one show is on at a time and, while it runs, the other two games are both
  * taking bets (bar a short handover: since v4, Chog reopens 11–14 s into the Derby's show). No scheduler to fail: any
@@ -124,20 +124,20 @@ export const LIVE = {
    */
   boostBackAt: Date.UTC(2026, 11, 23, 14, 30, 0),
   /**
-   * Derby v5 (script version 8, config.DERBY_V5): the oval is 1.6 × as long and the race runs 68 s
-   * (from 49.5). Lineup, field, odds and the winner's draw stay v4's. Two fights (≤ 110.2 s each)
+   * Derby v5 (script version 8, config.DERBY_V5): the oval is 1.5 × as long and the race runs 72 s
+   * (from 49.5), so the runners keep v4's pace. Lineup, field, odds and the winner's draw stay v4's. Two fights (≤ 110.2 s each)
    * and this race fill the five minutes, so the timetable moves with it, both games from the same
-   * cycle (`derbyV5Slot`): the Derby's gates to 1:51 and Moncock's bell to 3:07 (its fight and
-   * its rules don't change). That leaves 0.8 s after Chog's longest show, 1.5 s after the last
-   * Derby runner's result and 2.8 s after Moncock's; every result is up ≥ 10 s in its own tab.
+   * cycle (`derbyV5Slot`): the Derby's gates to 1:50.5 and Moncock's bell to 3:09 (its fight
+   * and its rules don't change). That leaves 0.3 s after Chog's longest show, 0.2 s after the
+   * Derby's and 0.8 s after Moncock's (nearly every show is shorter than its longest); every result is up ≥ 10 s in its own tab.
    * `at` is the start of a cycle (Chog's bell). Never earlier than the deploy that ships v5 (a
    * round's times and show must be derived by the code that shows it), and never moved once a v5
    * race has aired (pinned in derby-field5.test.ts).
    */
   derbyV5: {
     at: Date.UTC(2026, 11, 24, 9, 30, 0),
-    "molandak-race": { lockOffsetMs: 111_000, betMs: 215_000, showMaxMs: 74_500 },
-    "moncock-fight": { lockOffsetMs: 187_000, betMs: 179_000, showMaxMs: 110_200 },
+    "molandak-race": { lockOffsetMs: 110_500, betMs: 211_000, showMaxMs: 78_300 },
+    "moncock-fight": { lockOffsetMs: 189_000, betMs: 179_000, showMaxMs: 110_200 },
   },
   boostTag: "simp-arena-boost:v1",
 } as const;

@@ -31,8 +31,8 @@ import {
 } from "../schedule";
 
 /**
- * Derby v5 (script version 8, from LIVE.derbyV5.at): the oval is 1.6 × as long, the race runs 68 s
- * where it ran 49.5, and the five-minute timetable makes room for it. The lineups, the odds and the
+ * Derby v5 (script version 8, from LIVE.derbyV5.at): the oval is 1.5 × as long, the race runs 72 s
+ * where it ran 49.5 (the same pace), and the five-minute timetable makes room for it. The lineups, the odds and the
  * winner's draw are v4's, and every round before the cutover keeps its times and its show.
  */
 const SECRET = "pin-secret-pin-secret-pin-secret-0001";
@@ -84,8 +84,8 @@ describe("Derby v5: the race", () => {
     assert.equal(seen.size, 9, "all field sizes raced");
   });
 
-  it("runs about 1.4 × as long as v4's, and every show fits its window, by count and by bound", () => {
-    assert.ok(DERBY_V5.runMs / DERBY_V4.runMs > 1.35 && DERBY_V5.runMs / DERBY_V4.runMs < 1.4);
+  it("runs about 1.45 × as long as v4's, and every show fits its window, by count and by bound", () => {
+    assert.ok(DERBY_V5.runMs / DERBY_V4.runMs > 1.45 && DERBY_V5.runMs / DERBY_V4.runMs < 1.5);
     const cap = LIVE.derbyV5[D].showMaxMs;
     let max = 0;
     for (const { script } of races) max = Math.max(max, showDuration(script));
@@ -123,7 +123,7 @@ describe("Derby v5: the race", () => {
     let b = 0;
     for (const r of races.slice(0, 1500)) {
       a += back(r.v4, 1);
-      b += back(r.script, 1.6);
+      b += back(r.script, 1.5);
     }
     assert.ok(b / a > 0.9 && b / a < 1.2, `v5 packs are ${(b / a).toFixed(2)}× v4's, first to last`);
   });
@@ -145,8 +145,8 @@ describe("Derby v5: the cutover", () => {
     for (const g of [D, M]) assert.ok(slotInfo(g, K).lockAt > LIVE.derbyV5.at && slotInfo(g, K - 1).lockAt < LIVE.derbyV5.at);
     assert.equal(slotInfo(D, K - 1).lockAt, LIVE.derbyV5.at - LIVE.cycleMs + 114_000, "the last v4 race keeps its time");
     assert.equal(slotInfo(M, K - 1).lockAt, LIVE.derbyV5.at - LIVE.cycleMs + 176_000, "and so does the last Moncock before it");
-    assert.equal(slotInfo(D, K).lockAt, LIVE.derbyV5.at + 111_000);
-    assert.equal(slotInfo(M, K).lockAt, LIVE.derbyV5.at + 187_000);
+    assert.equal(slotInfo(D, K).lockAt, LIVE.derbyV5.at + 110_500);
+    assert.equal(slotInfo(M, K).lockAt, LIVE.derbyV5.at + 189_000);
   });
 
   it("changes the Derby's script version and nobody else's", () => {
@@ -202,10 +202,10 @@ describe("Derby v5: the timetable", () => {
     const shows: [number, number, LiveGame][] = [];
     for (const g of LIVE_GAMES) for (let k = K - 2; k <= K + 4; k++) shows.push([slotInfo(g, k).lockAt, slotInfo(g, k).lockAt + showMaxOf(g, k), g]);
     shows.sort((a, b) => a[0] - b[0]);
-    for (let i = 1; i < shows.length; i++) assert.ok(shows[i][0] - shows[i - 1][1] >= 800, `${shows[i - 1][2]} → ${shows[i][2]}: ${shows[i][0] - shows[i - 1][1]} ms`);
+    for (let i = 1; i < shows.length; i++) assert.ok(shows[i][0] - shows[i - 1][1] >= 200, `${shows[i - 1][2]} → ${shows[i][2]}: ${shows[i][0] - shows[i - 1][1]} ms`);
   });
 
-  it("at every moment at least one game takes bets; during a show, at most one other game sits out, for ≤ 14.5 s", () => {
+  it("at every moment at least one game takes bets; during a show, at most one other game sits out, for ≤ 15 s", () => {
     for (let t = FROM; t < TO; t += 100) {
       const rounds = roundsAt(t);
       const open = rounds.filter((r) => phaseAt(r, t) === "betting" && t < r.lockAt - LIVE.clientGraceMs);
@@ -217,8 +217,8 @@ describe("Derby v5: the timetable", () => {
       assert.ok(next.length <= 1);
       const closed = rounds.filter((r) => r.game !== on.game && !open.includes(r) && !next.includes(r));
       assert.ok(closed.length <= 1, `${closed.map((r) => r.game)} closed during the ${on.game} show at ${t - LIVE.derbyV5.at} ms`);
-      // (the last Moncock on the old times runs while the first v5 Derby round waits to open: 20 s, once)
-      if (closed.length) assert.ok(t - on.lockAt < (on.game === M && on.slot === K - 1 ? 20_100 : 14_500), `${closed[0].game} closed ${t - on.lockAt} ms into the ${on.game} show`);
+      // (the last Moncock on the old times runs while the first v5 Derby round waits to open: 23.5 s, once)
+      if (closed.length) assert.ok(t - on.lockAt < (on.game === M && on.slot === K - 1 ? 23_600 : 15_000), `${closed[0].game} closed ${t - on.lockAt} ms into the ${on.game} show`);
     }
   });
 });

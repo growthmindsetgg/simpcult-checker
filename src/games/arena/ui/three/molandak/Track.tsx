@@ -15,7 +15,7 @@
  * News and adverts run on the course's LED boards (board.ts): the big one on the back of the tote,
  * a strip across the gate's crown, and four panels in the enclosure's fence.
  *
- * The venue is laid out from layout.ts's oval (the v5 track, 1.6 × the v4 lap). The gate has one
+ * The venue is laid out from layout.ts's oval (the v5 track, 1.5 × the v4 lap). The gate has one
  * stall per runner in the lineup on stage (2–10, against the inside rail), rebuilt only when the
  * field size changes; the rest of the venue is built once per quality tier.
  */
