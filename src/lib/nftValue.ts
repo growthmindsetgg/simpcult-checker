@@ -7,7 +7,7 @@
  * lives on; nobody holds that money, so the page always shows the two parts apart.
  */
 export const QUALITY_FACTOR = 10_000_000;
-/** every Simp Cult NFT there is; the contract can't make more */
+/** every Simp Cult NFT there is today */
 export const SUPPLY = 421;
 
 export type NftValue = {

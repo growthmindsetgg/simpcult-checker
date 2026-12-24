@@ -134,6 +134,7 @@ function Rules({ launch, state }: { launch: Launch; state: TreasuryState }) {
         <Fact ok={state.threshold === 2}>Two signatures are needed.</Fact>
         <Fact ok={state.ownsNft}>The treasury owns the NFT contract, with the rights to its metadata and images.</Fact>
       </ul>
+      <p className="mt-4 text-[14.5px]"><Link href="/treasury/nfts" className="link tap">Update the NFTs, or see what was changed</Link></p>
       <details className="mt-5 text-[14px]">
         <summary className="link tap cursor-pointer">The contracts</summary>
         <div className="mt-4 space-y-5">

@@ -58,6 +58,10 @@ const nextConfig: NextConfig = {
           { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
         ],
       },
+      // the NFTs' details and pictures: read by marketplaces and wallets on their own pages
+      { source: "/nft/:path*", headers: [{ key: "Access-Control-Allow-Origin", value: "*" }] },
+      // a changed picture gets a new folder, so these can be kept
+      { source: "/nft/v1/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
     ];
   },
 };

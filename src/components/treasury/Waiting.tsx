@@ -6,6 +6,8 @@ import { Icon } from "@/components/Icon";
 import { toast } from "@/components/Toast";
 import { NFT_ADDRESS } from "@/lib/config";
 import { useVoteLines } from "@/lib/dao";
+import { useNoteNfts } from "@/lib/nft/hooks";
+import { readUpdate } from "@/lib/nft/update";
 import { describe, isTest } from "@/lib/treasury/actions";
 import { safeAbi } from "@/lib/treasury/abi";
 import type { Launch, TreasuryState } from "@/lib/treasury/state";
@@ -44,6 +46,7 @@ export function WaitingList({ launch, state, tokens, empty }: { launch: Launch; 
 
 function Item({ w, launch, state, tokens, rivals, ask }: { w: Waiting; launch: Launch; state: TreasuryState; tokens?: Token[]; rivals: number; ask: (a: Ask) => void }) {
   const { address, signText, refresh } = useSigner();
+  const noteNfts = useNoteNfts();
   const [busy, setBusy] = useState(false);
   const has = (a: Address) => w.signed.some((s) => isAddressEqual(s.signer, a));
   const able = partners(w.tx, launch, state);
@@ -117,6 +120,7 @@ function Item({ w, launch, state, tokens, rivals, ask }: { w: Waiting; launch: L
                   }),
                 },
                 done: test ? "The test went through" : "The treasury did it",
+                onDone: readUpdate(w.tx, launch.treasury) ? (r) => noteNfts(r.transactionHash) : undefined,
               })
             }
           >

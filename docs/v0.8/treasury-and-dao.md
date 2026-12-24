@@ -233,5 +233,5 @@ Votes with your own answers have their one possible address at
 
 ## Later, not in this version
 
-- **v0.8.5:** replacing the images of all NFTs.
+- **v0.8.5:** replacing the images of all NFTs. Built in v0.9.12: [the NFT update](../v0.9/treasury-value-and-nft-update.md).
 - The **50 NFTs** left in the main wallet are for KOLs. Handing them out is not part of this build.
