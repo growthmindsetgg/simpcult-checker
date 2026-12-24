@@ -4,6 +4,7 @@ import { useId, useState, type FormEvent } from "react";
 import { isAddressEqual } from "viem";
 import { useAccount, useBalance } from "wagmi";
 import { WalletButton } from "@/components/wallet/WalletButton";
+import { WalletLink } from "@/components/wallet/WalletLink";
 import { CHAIN_ID, explorerAddress, explorerTx, short as shortAddress } from "@/lib/config";
 import { useBuy, useShop } from "@/lib/shop/client";
 import { CARD_EXTRA, FRIEND_OFF, HOLDER_EXTRA, isPackSize, MAX_MON, MIN_MON, NO_PERKS, OTHER_OFF, PACKS, priceOf, rateFor, SALE, toMon, worth } from "@/lib/shop/prices";
@@ -180,7 +181,11 @@ export function BuyDesk({ onNeedMon }: { onNeedMon: () => void }) {
           {step === "error" && error}
           {step === "done" && got && `${gotLine(got)} Go and play.`}
           {step !== "error" && step !== "done" && !busy && !shop.open && !shop.loading && shop.note}
-          {step !== "error" && step !== "done" && !busy && shop.open && wrongWallet && "Connect the wallet you signed in with to pay."}
+          {step !== "error" && step !== "done" && !busy && shop.open && wrongWallet && (
+            <>
+              <WalletLink>Connect the wallet you signed in with</WalletLink> to pay.
+            </>
+          )}
           {step !== "error" && step !== "done" && !busy && shop.open && !wrongWallet && short && (
             <>
               This wallet has {monText(toMon(inWallet.data!.value))} MON.{" "}
