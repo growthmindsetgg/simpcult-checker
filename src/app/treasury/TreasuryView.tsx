@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { formatUnits, isAddressEqual } from "viem";
 import { useAccount } from "wagmi";
+import { useWorth, Worth } from "@/components/dao/Balances";
 import { ActionFields, useDraft } from "@/components/treasury/ActionFields";
 import { Addr, Fact, Note, roleOf } from "@/components/treasury/Bits";
 import { Confirm, type Ask } from "@/components/treasury/Confirm";
@@ -45,7 +46,7 @@ function Loaded({ launch, state, official }: { launch: Launch; state: TreasurySt
         </Note>
       )}
       {!state.agentOn && <Note tone="bad">The agent is off, so two signatures without the main wallet would be enough. This can&apos;t be turned back on.</Note>}
-      <Holds launch={launch} />
+      <Holds launch={launch} official={official} />
       <Rules launch={launch} state={state} />
       <section aria-labelledby="waiting">
         <h2 id="waiting" className="t-h2 text-[24px]">Waiting for signatures</h2>
@@ -70,26 +71,37 @@ function Loaded({ launch, state, official }: { launch: Launch; state: TreasurySt
 
 type Sign = (title: string, calls: Call[], tokens?: Token[], onDone?: () => void) => void;
 
-function Holds({ launch }: { launch: Launch }) {
-  const { data: money, error } = useBalances(launch.treasury);
-  const { data: nfts } = useNfts(launch.treasury);
+function Holds({ launch, official }: { launch: Launch; official: boolean }) {
+  const { data: worth } = useWorth();
+  // only the official treasury has a value; until it is there, and for a trial one, the plain amounts
+  const h = official && worth?.treasury && isAddressEqual(worth.treasury, launch.treasury) ? worth : null;
   return (
     <section aria-labelledby="holds">
       <h2 id="holds" className="t-h2 text-[24px]">What it holds</h2>
+      {h ? <Worth h={h} /> : <Amounts launch={launch} />}
+      <div className="mt-5"><Addr a={launch.treasury} name="Address" /></div>
+    </section>
+  );
+}
+
+function Amounts({ launch }: { launch: Launch }) {
+  const { data: money, error } = useBalances(launch.treasury);
+  const { data: nfts } = useNfts(launch.treasury);
+  return (
+    <>
       {error && !money && <div className="mt-4"><Note tone="bad">Couldn&apos;t read the balances. Trying again by itself.</Note></div>}
       <dl className="mt-4 grid gap-px overflow-hidden rounded-[var(--r-lg)] border border-line sm:grid-cols-2">
         <Amount name="MON">{money ? mon(money.mon) : "…"}</Amount>
         <Amount name="Simp Cult NFTs">{nfts ? nfts.ids.length : "…"}</Amount>
         {money?.tokens.map(({ token, amount }) => <Amount key={token.address} name={token.symbol}>{formatUnits(amount, token.decimals)}</Amount>)}
       </dl>
-      <div className="mt-5"><Addr a={launch.treasury} name="Address" /></div>
       {nfts && nfts.ids.length > 0 && (
         <details className="mt-4 text-[14px] text-dim">
           <summary className="link tap cursor-pointer">Which NFTs</summary>
           <p className="num mt-2 leading-relaxed">{nfts.ids.map((id) => `#${id}`).join(", ")}</p>
         </details>
       )}
-    </section>
+    </>
   );
 }
 

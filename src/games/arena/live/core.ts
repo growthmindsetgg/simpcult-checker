@@ -39,7 +39,8 @@ import { randomHex, scriptFor, sha256Hex, winnerFor } from "../fair";
 import { showDuration } from "../ui/timeline";
 import { FORM_WINDOW, formGuide, summarize, type FormGuide, type PastRound } from "./form";
 import { LIVE, LIVE_BETS, LIVE_GAMES, botBets, isLiveGame, liveClientSeed, liveLineup, liveRoundId, liveScriptVersion, roundKey, shortAddr, slotAt, slotInfo, upcomingLocks, type LiveGame, type SlotInfo } from "./schedule";
-import type { LiveBetRecord, LiveBetResponse, LiveCancelResponse, LiveError, LiveMine, LivePayout, LivePublic } from "./types";
+import type { LiveBetRecord, LiveBetResponse, LiveBettor, LiveCancelResponse, LiveError, LiveMine, LivePayout, LivePublic } from "./types";
+import type { PublicName } from "@/lib/points/names";
 import type { LiveBoost, LiveBoostRecord, LiveBoostResponse, LiveBoostSeal } from "./types";
 import { BOOST, BOOST_BACK, BOOST_REQ_RE, BOOST_STAKE, boostBackOn, boostChance, boostCost, boostField, boostFieldOwner, boostName, boostReason, boostRef, boostRoll, boostSealOf, boostWindow, cornerOf, isBoostGame, potAndOwn, publicBoosts, type BoostGame } from "./boost";
 
@@ -77,6 +78,8 @@ export type LiveDeps = {
   seed(game: LiveGame, slot: number): Promise<string>;
   /** the round's boost seed (hex): deterministic too, unrelated to `seed`, secret until the show is over */
   boostSeed(game: LiveGame, slot: number): Promise<string>;
+  /** the public names of these wallets (null: the short address stands); only ever for show, so a failure is ignored */
+  names?(addresses: string[]): Promise<(PublicName | null)[]>;
   now(): number;
   log(msg: string, ...rest: unknown[]): void;
 };
@@ -425,7 +428,8 @@ export function liveArena(d: LiveDeps) {
           d.log(`[live] settle ${game} round ${slot} ${field} failed; will retry`, e);
         }
       }
-      for (const row of mine.values()) payouts.push({ name: shortAddr(row.addr), bot: false, pick: row.pick, stake: row.stake, win: row.win, ...(row.saved ? { saved: true as const } : {}) });
+      const users = await usersOf([...mine.values()].map((row) => row.addr));
+      for (const row of mine.values()) payouts.push({ name: shortAddr(row.addr), ...userOf(users, row.addr), bot: false, pick: row.pick, stake: row.stake, win: row.win, ...(row.saved ? { saved: true as const } : {}) });
       // the boosts: back in full on a winner (or a second chance, or a refunded round), else spent
       for (const [key, g] of boosts.groups) {
         if (boosts.undecided.has(g.addr)) continue;
@@ -473,6 +477,24 @@ export function liveArena(d: LiveDeps) {
     }
   }
 
+  /** the wallets' public names, in one read; an empty map if that fails (the short addresses stand) */
+  async function usersOf(addresses: string[]): Promise<Map<string, PublicName>> {
+    const all = [...new Set(addresses)].sort();
+    const out = new Map<string, PublicName>();
+    if (!d.names || !all.length) return out;
+    try {
+      const found = await d.names(all);
+      all.forEach((a, i) => found[i] && out.set(a, found[i]));
+    } catch (e) {
+      d.log("[live] names read failed", e);
+    }
+    return out;
+  }
+  const userOf = (users: ReadonlyMap<string, PublicName>, addr: string) => {
+    const user = users.get(addr);
+    return user ? { user } : {};
+  };
+
   async function publicState(game: LiveGame, opts: { sweep: boolean } = { sweep: true }): Promise<LivePublic> {
     const now = d.now();
     const slot = slotAt(game, now);
@@ -488,19 +510,20 @@ export function liveArena(d: LiveDeps) {
     // v0.6: the fight's power boosts, read only while a fight with real stakes is on (a boost needs
     // a confirmed stake, so a round without one has none: a quiet round costs nothing extra)
     let boosts: LiveBoost[] = [];
+    const users = await usersOf(Object.entries(bets).flatMap(([field, b]) => (SHOWN.has(b.status) ? [parseField(field).addr] : [])));
     if (isBoostGame(game) && now >= r.info.lockAt && now < settlesAt(r) && Object.values(bets).some((b) => BOOST_STAKE.has(b.status)))
       try {
-        boosts = publicBoosts(await d.kv.hgetall<LiveBoostRecord>(K.boosts(game, slot)), now);
+        boosts = publicBoosts(await d.kv.hgetall<LiveBoostRecord>(K.boosts(game, slot)), now, users);
       } catch (e) {
         d.log("[live] boosts read failed", e);
       }
     // one row per wallet and contestant: its confirmed stakes added up, from the first one's time
-    const rows = new Map<string, { name: string; pick: number; stake: number; at: number }>();
+    const rows = new Map<string, LiveBettor>();
     for (const [field, b] of Object.entries(bets)) {
       if (!SHOWN.has(b.status)) continue;
       const { addr } = parseField(field);
       const key = `${addr}:${b.pick}`;
-      const row = rows.get(key) ?? { name: shortAddr(addr), pick: b.pick, stake: 0, at: b.at - r.info.openAt };
+      const row = rows.get(key) ?? { name: shortAddr(addr), ...userOf(users, addr), pick: b.pick, stake: 0, at: b.at - r.info.openAt };
       row.stake += b.stake;
       row.at = Math.min(row.at, b.at - r.info.openAt);
       rows.set(key, row);

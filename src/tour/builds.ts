@@ -11,6 +11,7 @@ export type Art = "wheel" | "derby" | "swap" | "podium";
 export type Shipped = { version: string; day: string; line: string; art?: Art };
 
 export const SHIPPED: readonly [Shipped, ...Shipped[]] = [
+  { version: "0.9.10", day: "2026-12-24", line: "Play under your Telegram or X name, and see what the whole treasury is worth.", art: "podium" },
   { version: "0.9.9", day: "2026-12-24", line: "Simp mode on the front page, and swapping to MON inside the ATM.", art: "swap" },
   { version: "0.9.8", day: "2026-12-24", line: "Pages keep loading when a Monad server is busy, and votes name the network fee." },
   { version: "0.9.7", day: "2026-12-24", line: "DAO votes can carry answers of your own, once the team opens them.", art: "podium" },

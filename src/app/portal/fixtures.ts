@@ -298,7 +298,7 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
       const row = { rank: i + 1, address: i === 6 ? ME_ADDR : addr(i + 3), points, games: g, total: points + g };
       // the show-your-Telegram fixtures: a few wallets chose to show their @handle
       const shownName = name === "tgshown" && i === 6 ? "simpmaxxing_tg" : name.startsWith("tg") && i % 3 === 0 && i !== 6 ? `simp_${i + 1}` : null;
-      return shownName ? { ...row, name: shownName, nameVerified: i % 2 === 0 } : row;
+      return shownName ? { ...row, name: shownName, nameVerified: i % 2 === 0, nameVia: i % 6 === 0 && i !== 6 ? ("x" as const) : ("telegram" as const) } : row;
     });
     if (board === "games") rows = [...rows].sort((a, b) => b.total - a.total).map((r, i) => ({ ...r, rank: i + 1 }));
     return { season, board, rows, ...(name === "limit" || name === "limitout" ? { copyAt: Date.now() - 9 * HOUR } : {}) } as T;
@@ -324,6 +324,12 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
         name === "punched"
           ? { enabled: true, active: true, multiplier: 2, endsAt: nextUtcMidnight(), since: Date.now() - 3 * HOUR }
           : { enabled: true, active: false, multiplier: 2, endsAt: null, since: null },
+      name: {
+        shown: name === "tgshown" ? { name: "simpmaxxing_tg", verified: true, via: "telegram" as const } : null,
+        ask: name === "tghidden",
+        telegram: s.tg ? "simpmaxxing_tg" : null,
+        x: s.x?.verified ? s.x.handle : null,
+      },
       telegram:
         name === "tgshown" || name === "tghidden"
           ? {

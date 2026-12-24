@@ -3,11 +3,12 @@
  * the same for every visitor). No React, no CSS, no I/O, so it runs in `npm test` as well as in
  * TableBots. Bots never touch SIMP Points: nothing here is sent to or read from the server.
  */
-import { BOTS } from "@/games/arena/live/schedule";
+import { BOTS, BOT_ADDRESS_SHARE, madeUpAddress } from "@/games/arena/live/schedule";
 
 export type SoloGame = "slot" | "roulette" | "blackjack";
 
-export type Play = { at: number; bot: (typeof BOTS)[number]; stake: number; text: string; net: number };
+/** `name`: what the bot goes by in this play, its own name or a made-up wallet-style one (always shown with the "Bot" tag) */
+export type Play = { at: number; bot: (typeof BOTS)[number]; name: string; stake: number; text: string; net: number };
 
 /** one possible play per bucket of this many ms */
 export const BUCKET = 6000;
@@ -30,6 +31,14 @@ const RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 
 
 /** the play in bucket `k` (null: the picked bot sat this one out) */
 export function playAt(game: SoloGame, k: number): Play | null {
+  const p = plainPlay(game, k);
+  if (!p) return null;
+  let i = 8; // numbers the play itself doesn't use, so plays are the same as before
+  const r = () => hash(k, i++ + game.length * 101);
+  return { ...p, name: r() < BOT_ADDRESS_SHARE ? madeUpAddress(r) : p.bot.name };
+}
+
+function plainPlay(game: SoloGame, k: number): Omit<Play, "name"> | null {
   const r = (i: number) => hash(k, i + game.length * 101);
   const bot = BOTS[Math.floor(r(1) * BOTS.length)];
   const habit = HABIT[bot.style] ?? HABIT.steady;

@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { describe, it } from "node:test";
 import { MemoryKV } from "@/lib/server/store";
 import { LiveBetError, liveArena, type LiveDeps } from "../core";
-import { BOOST, boostCost, boostView, boostWindow, potAndOwn, publicBoosts, quoteFor } from "../boost";
+import { BOOST, boostCost, boostView, boostWindow, mergeBoosts, potAndOwn, publicBoosts, quoteFor } from "../boost";
 import { LIVE, LIVE_BETS, slotInfo, type LiveGame } from "../schedule";
 import type { LiveBetRecord, LiveBoostRecord } from "../types";
 
@@ -197,6 +197,40 @@ describe("boost on the live core", () => {
     await assert.rejects(go(A, 0, "late-1"), code("closed"), "the last 5 s");
     assert.equal(r.debits.filter((d) => d.ref.includes(":boost:")).length, 0, "nothing charged");
     assert.equal(await r.mem.hgetall(`live:${GAME}:boosts:${SLOT}`), null, "nothing written");
+  });
+
+  it("shows public names beside the short address, and a failed name read changes nothing else", async () => {
+    const r = rig(info.openAt);
+    for (const w of [A, B]) r.bal.set(w, 10_000);
+    let down = false;
+    const asked: string[][] = [];
+    const arena = liveArena({
+      ...r.deps,
+      names: async (list) => {
+        asked.push(list);
+        if (down) throw new Error("simulated redis timeout");
+        return list.map((w) => (w === A ? { name: "teller", verified: true, via: "telegram" as const } : null));
+      },
+    });
+    const named = { ...r, arena };
+    await staked(named, [[A, 0, 100], [B, 1, 50], [A, 1, 25]]);
+    await arena.boost(A, { game: GAME, slot: SLOT, pick: 0, requestId: "named-boost-1" });
+    asked.length = 0;
+    const pub = await arena.publicState(GAME, { sweep: false });
+    assert.equal(asked.length, 1, "one read for the whole room");
+    assert.deepEqual([...asked[0]].sort(), [A, B], "each wallet once");
+    assert.deepEqual(pub.bettors.map((b) => [b.name, b.user?.name ?? null]), [["0x0000…00aa", "teller"], ["0x0000…00bb", null], ["0x0000…00aa", "teller"]]);
+    assert.deepEqual(pub.boosts?.map((b) => [b.name, b.user?.name]), [["0x0000…00aa", "teller"]]);
+    // the answer to a purchase has no @name; merged with the round's list, the name stays
+    const bare = pub.boosts!.map(({ name, pick, at }) => ({ name, pick, at }));
+    assert.equal(mergeBoosts(pub.boosts, bare)[0].user?.name, "teller");
+    down = true;
+    const dark = await arena.publicState(GAME, { sweep: false });
+    assert.deepEqual(dark.bettors.map((b) => b.name), pub.bettors.map((b) => b.name));
+    assert.ok(dark.bettors.every((b) => !b.user));
+    r.setNow(info.lockAt + (await arena.round(GAME, SLOT)).showMs + 1_000);
+    assert.ok(await arena.settleSlot(GAME, SLOT), "the round settles without the names");
+    assert.equal((await arena.publicState(GAME, { sweep: false })).results?.filter((p) => !p.bot).length, 3);
   });
 
   it("refuses a stake that was cancelled before the lock", async () => {

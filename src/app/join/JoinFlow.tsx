@@ -755,7 +755,9 @@ function TelegramForm({
     >
       <p className="text-sm leading-relaxed text-dim">
         Add your Telegram for <span className="text-text">3× points on every activity</span>.
-        {holder ? " Holders also use it for the holders’ chat." : ""} It&rsquo;s optional, and you can add it later.
+        {holder ? " Holders also use it for the holders’ chat." : ""} It&rsquo;s optional, and you can add it later.{" "}
+        <span className="text-text">Your username becomes your name on the site</span>, on the leaderboard and in the live
+        arena. You can switch to your X name or your wallet address in your profile.
       </p>
       <div role="note" className="rounded-lg border border-[var(--bad,#e5484d)]/40 bg-[var(--bad,#e5484d)]/10 p-3 text-[14px] leading-relaxed text-text">
         <b>Use your real username.</b> If the username is wrong, or isn&rsquo;t a member of the Simp Cult Telegram group, this
@@ -860,7 +862,8 @@ function XHandleForm({ onDone, onSkip }: { onDone: () => void; onSkip: () => voi
           points page
         </Link>
         )? Add your X (Twitter) username. No Telegram
-        needed.
+        needed. Once it&rsquo;s verified, <span className="text-text">it becomes your name on the site</span>; you can switch
+        to your wallet address in your profile.
       </p>
       <label htmlFor={`${ids}-x`} className="t-label block">
         X username
