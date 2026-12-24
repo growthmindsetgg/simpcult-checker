@@ -13,7 +13,7 @@
 import { createHmac, randomBytes, webcrypto } from "node:crypto";
 import { settle } from "../engine";
 import { verifyRound } from "../fair";
-import { BOT_MAX, BOT_MIN, LIVE, LIVE_BETS, LIVE_GAMES, roundsAt, type LiveGame } from "../live/schedule";
+import { BOT_MAX, BOT_MIN, LIVE, LIVE_BETS, LIVE_GAMES, cycleMsOf, roundsAt, type LiveGame } from "../live/schedule";
 import type { FormGuide } from "../live/form";
 import type { LiveBetResponse, LiveCancelResponse, LiveMine, LivePublic } from "../live/types";
 
@@ -200,5 +200,5 @@ await sleep(3_500);
 const done = await pub();
 ok(Array.isArray(done.results), "results published for the round");
 
-console.log(`\n${passed} passed, ${failed} failed (${p.slot.game} round ${p.slot.slot}; ${LIVE_GAMES.length} games, each every ${LIVE.cycleMs / 60000} min)`);
+console.log(`\n${passed} passed, ${failed} failed (${p.slot.game} round ${p.slot.slot}; ${LIVE_GAMES.length} games, each every ${cycleMsOf(p.slot.slot) / 60000} min)`);
 if (failed) process.exit(1);

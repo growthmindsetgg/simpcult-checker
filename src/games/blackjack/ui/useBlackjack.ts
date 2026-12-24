@@ -29,7 +29,7 @@ export type Verification = "none" | "checking" | "ok" | "fail";
 type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; err: BlackjackError };
 
 const RETRY_DELAY_MS = 450;
-const MAX_PRESENT_MS = 9000;
+const MAX_PRESENT_MS = 15000;
 const BET_KEY = "simp-21-bet";
 
 export const fmt = (n: number) => n.toLocaleString("en-US");

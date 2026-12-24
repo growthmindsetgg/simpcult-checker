@@ -58,13 +58,17 @@ export type TableScene = {
 
 /** dealing rhythm (ms) */
 export const T = {
-  cadence: 300,
-  dealerCadence: 520,
-  flight: 400,
-  flip: 380,
+  cadence: 440,
+  /** the dealer looks at the total before each draw */
+  dealerCadence: 900,
+  flight: 440,
+  /** a beat before the hole card turns, and one to read it */
+  beforeHole: 480,
+  flip: 440,
+  afterHole: 380,
   chipStagger: 45,
   chipFlight: 360,
-  collectAfter: 1800,
+  collectAfter: 2600,
   sweep: 420,
 } as const;
 
@@ -246,8 +250,8 @@ function finishScene(s: TableScene, view: TableView, from: number, quick: boolea
   const hole = cards.find((c) => c.owner === "dealer" && c.index === 1);
   if (hole && hole.code === null) {
     hole.code = view.dealer.cards[1];
-    hole.flipAt = t + (quick ? 0 : 160);
-    t += quick ? 0 : 160 + T.flip + 120;
+    hole.flipAt = t + (quick ? 0 : T.beforeHole);
+    t += quick ? 0 : T.beforeHole + T.flip + T.afterHole;
   }
   view.dealer.cards.forEach((code, index) => {
     if (cards.some((c) => c.owner === "dealer" && c.index === index)) return;

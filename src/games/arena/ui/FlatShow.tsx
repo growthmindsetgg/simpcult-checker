@@ -133,7 +133,9 @@ export function FlatShow() {
               ? f.nextRound === f.rounds
                 ? "FINAL ROUND"
                 : `ROUND ${f.nextRound}`
-              : `END OF ROUND ${f.round}`
+              : plan?.rests[f.round - 1]
+                ? `END OF ROUND ${f.round} · ${Math.ceil(f.breakLeftMs / 1000)}`
+                : `END OF ROUND ${f.round}`
             : f.phase === "ko"
               ? "K.O.!"
               : f.down && f.down.count > 0

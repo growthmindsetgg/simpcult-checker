@@ -109,6 +109,9 @@ const chog = build("chog-fight", {
     ...["flying.climb", "flying.top", "flying.top.cover", "flying.top.miss"].map((k) => [k, "verdict"]),
     // the two-person booth (v0.6): the play-by-play's hand-over and the analyst's pools (woven in by booth.ts)
     ...BOOTH_CHOG.map((k) => [k, "verdict"]),
+    // the long breaks between rounds: the replay, and the corners clearing
+    ["rest.replay", "roundEnd.even"],
+    ["rest.out", "roundEnd.even"],
   ],
 });
 
@@ -125,6 +128,9 @@ const moncock = build("moncock-fight", {
     ["card.level", "roundEnd.even"],
     // the two-person booth (v0.6)
     ...BOOTH_MONCOCK.map((k) => [k, "verdict"]),
+    // the long breaks between rounds: the replay, and the corners clearing
+    ["rest.replay", "roundEnd.even"],
+    ["rest.out", "roundEnd.even"],
   ],
   dropPools: new Set(["body", "rail", "decision"]),
   drop: new Set([

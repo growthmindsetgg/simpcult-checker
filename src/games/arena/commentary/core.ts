@@ -66,6 +66,8 @@ export type CallKind =
   | "down"
   | "up"
   | "roundEnd"
+  // the long breaks between rounds: the replay of the round's best moment, and the corners clearing
+  | "rest"
   | "ko"
   | "winner"
   | "replay"

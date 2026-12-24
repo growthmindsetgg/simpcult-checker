@@ -6,7 +6,7 @@
  * browser verifier and the RTP sim run this exact code. (The one clock read: a payout asked for
  * without the round's time is priced by the rule in force now; see winOf.)
  */
-import { ARENA_GAMES, CHOG_V3, CHOG_V6, CHOG_V7, DERBY_V4, DERBY_V4_ROSTER, DERBY_V5, EXACT_PAYOUT_AT, FORM_SPREAD, MIN_MULTIPLIER, TARGET_RTP, specialtyOf, type ArenaGameId, type ChogSpecialty, type ChogStyleV6, type Contestant, type RunStyle } from "./config";
+import { ARENA_GAMES, CHOG_V3, CHOG_V6, CHOG_V7, DERBY_V4, DERBY_V4_ROSTER, DERBY_V5, EXACT_PAYOUT_AT, FIGHT_RESTS, FORM_SPREAD, MIN_MULTIPLIER, TARGET_RTP, specialtyOf, type ArenaGameId, type ChogSpecialty, type ChogStyleV6, type Contestant, type RunStyle } from "./config";
 
 export type Entrant = {
   id: string;
@@ -280,9 +280,12 @@ export type FightRound = { ms: number; events: FightEvent[] };
 export type FightStory = "domination" | "comeback" | "seesaw" | "slugfest";
 export type FightScript = {
   kind: "fight";
-  v: 2;
+  /** 10: the same fight with the longer rests (config.FIGHT_RESTS) */
+  v: 2 | 10;
   story: FightStory;
   rounds: FightRound[];
+  /** v10: the corner rests (ms) after rounds 1 and 2; v2's are all FIGHT.breakMs (ui/timeline.ts) */
+  breaks?: number[];
   /** HP at the end (the loser's is 0) */
   hp: [number, number];
   /** the landed blows in the v1 shape: only for clients that predate v2 */
@@ -362,7 +365,8 @@ export type FightRoundV3 = { ms: number; events: FightEventV3[] };
  */
 export type FightScriptV3 = {
   kind: "fight";
-  v: 5 | 6 | 7;
+  /** 9: v7's fight with the longer rests (config.FIGHT_RESTS) */
+  v: 5 | 6 | 7 | 9;
   /** from v6: each fighter's specialty (lineup order; config.CHOG_SPECIALTY by its id) */
   spec?: [ChogSpecialty, ChogSpecialty];
   story: FightStory;
@@ -1184,6 +1188,28 @@ export function fightScriptV6(bytes: Uint8Array, winner: number, spec: readonly 
  */
 export function fightScriptV7(bytes: Uint8Array, winner: number, spec: readonly [ChogSpecialty, ChogSpecialty]): FightScriptV3 {
   return fightScriptStyled(bytes, winner, spec, 7);
+}
+
+/**
+ * Chog Fight's longer rests (script version 9, live Chog rounds from LIVE.rests.at): v7's fight, blow
+ * for blow, each rest's own draw stretched from CHOG_V3.breakMs to FIGHT_RESTS.chogMs.
+ */
+export function fightScriptV7Rested(bytes: Uint8Array, winner: number, spec: readonly [ChogSpecialty, ChogSpecialty]): FightScriptV3 {
+  const s = fightScriptV7(bytes, winner, spec);
+  const [a, b] = CHOG_V3.breakMs;
+  const [c, d] = FIGHT_RESTS.chogMs;
+  return { ...s, v: 9, breaks: s.breaks.map((ms) => c + Math.round(((ms - a) * (d - c)) / (b - a))) };
+}
+
+/**
+ * Moncock Fight's longer rests (script version 10, live Moncock rounds from LIVE.rests.at): v2's
+ * fight, blow for blow, with a rest of its own after each round but the last (FIGHT_RESTS.moncockMs,
+ * two bytes of the round's digest each).
+ */
+export function fightScriptRested(bytes: Uint8Array, winner: number): FightScript {
+  const s = fightScript(bytes, winner);
+  const [a, b] = FIGHT_RESTS.moncockMs;
+  return { ...s, v: 10, breaks: s.rounds.slice(1).map((_, i) => a + (((bytes[2 * i] << 8) | bytes[2 * i + 1]) % (b - a + 1))) };
 }
 
 function fightScriptStyled(bytes: Uint8Array, winner: number, spec: readonly [ChogSpecialty, ChogSpecialty], v: 6 | 7): FightScriptV3 {
