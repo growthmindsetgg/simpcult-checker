@@ -6,7 +6,7 @@ import { isAddressEqual, type Address } from "viem";
 import { useAccount } from "wagmi";
 import { ActionDetails } from "@/components/dao/Action";
 import { StatePill, VoteBars } from "@/components/dao/ProposalCard";
-import { ONE_VOTE, useStanding, useSteps } from "@/components/dao/voting";
+import { useStanding, useSteps, VoteTerms } from "@/components/dao/voting";
 import { Icon } from "@/components/Icon";
 import { Reveal } from "@/components/motion";
 import { toast } from "@/components/Toast";
@@ -190,7 +190,7 @@ function VotePanel({ dao, p, pending, setPending }: { dao: Address; p: Proposal;
             })}
           </div>
           <p className="mt-3 text-[13px] leading-relaxed text-mute">
-            {voted === null ? ONE_VOTE : `You voted ${voted ? "For" : "Against"}. Votes can’t be changed.`}
+            {voted === null ? <VoteTerms contract={dao} /> : `You voted ${voted ? "For" : "Against"}. Votes can’t be changed.`}
           </p>
         </>
       )}

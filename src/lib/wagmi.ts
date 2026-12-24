@@ -1,6 +1,7 @@
-import { createConfig, createConnector, http, cookieStorage, createStorage } from "wagmi";
+import { createConfig, createConnector, cookieStorage, createStorage } from "wagmi";
 import { injected, walletConnect } from "wagmi/connectors";
 import { CHAIN, RPC_URL, SITE } from "./config";
+import { PUBLIC_SERVERS, servers } from "./rpc";
 
 /**
  * Wallet config — security posture:
@@ -8,9 +9,9 @@ import { CHAIN, RPC_URL, SITE } from "./config";
  *    switch to another chain.
  *  - Connectors are limited to injected (EIP-6963 discovered) wallets and
  *    WalletConnect. No custom / unknown providers.
- *  - Holders are never asked for an approval. Their only on-chain writes are
- *    DAO propose/vote/cancel and the optional 0-value self-transaction used
- *    for verification.
+ *  - Visitors are never asked for an approval. Their on-chain writes are DAO
+ *    propose/vote/cancel, the optional 0-value self-transaction used for
+ *    verification, and paying MON for sPoints or an advert.
  *  - The one approval on the site is on the owner's own /treasury/setup page:
  *    the main wallet lets the NFT mover, which can only send to the treasury,
  *    move its NFTs, and takes that back once they have moved.
@@ -102,7 +103,8 @@ export const wagmiConfig = createConfig({
   ssr: true,
   storage: createStorage({ storage: cookieStorage }),
   // CHAIN is mainnet or testnet (picked at build time); only that one gets a transport
-  transports: { [CHAIN.id]: http(RPC_URL) } as Record<typeof CHAIN.id, ReturnType<typeof http>>,
+  // a visitor's own line can be slow: ten seconds before the next server is asked, not the site's five
+  transports: { [CHAIN.id]: servers([RPC_URL, ...PUBLIC_SERVERS], 10_000) } as Record<typeof CHAIN.id, ReturnType<typeof servers>>,
 });
 
 declare module "wagmi" {
