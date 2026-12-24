@@ -2800,6 +2800,12 @@ a flying knee
 0 {a} wants to be handy. Sensible.
 0 Plenty of time yet. Long way to go, {pbp}.
 0 Clean start. Nobody lost ground there.
+0 {a} looks sharp.
+0 No nerves there, {pbp}.
+0 That's a tidy break.
+0 {a} means business.
+0 Smart start, that.
+0 Nice and relaxed, {a}.
 
 -- colour.lead | needs: a, b, pbp | fires: booth: after a lead change before the final turn ({a} the new leader, {b} the old)
 1 Bold move from {a}, {pbp}. Going early.
