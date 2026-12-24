@@ -41,6 +41,7 @@ export const K = {
   gameWeek: (week: string) => `${P}:gweek:${week}`,
   gameWeekRounds: (week: string) => `${P}:gweekn:${week}`,
   gameWeekClose: (week: string) => `${P}:gweekclose:${week}`,
+  gameWeekLock: (week: string) => `${P}:gweeklock:${week}`,
   /** admin: Telegram handle confirmed as a Simp Cult group member ({ handle, at, by }) */
   tgConfirmed: (a: string) => `${P}:tgok:${a.toLowerCase()}`,
   /** admin removed the wallet's handle ({ handle, reason, at, by }); the wallet sees it */

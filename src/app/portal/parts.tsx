@@ -37,6 +37,7 @@ import {
   rovingKeyDown,
   shares,
   sharesLabel,
+  signed,
   slipNo,
   stamp,
   useNow,
@@ -1811,7 +1812,6 @@ function timeLeft(t: number, now: number) {
 }
 
 const BOARD_LABEL: Record<BoardKind, string> = { games: "Combined", season: "Season points", week: "Weekly games" };
-const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${fmt(Math.abs(n))}`;
 /** a board name: @handle with a ✓ when proven, a quieter style when typed; otherwise the short address */
 function who(r: { address: string; name?: string; nameVerified?: boolean }) {
   if (!r.name) return short(r.address);
@@ -1891,10 +1891,11 @@ function WeekPanel({ mine, warming }: { mine?: string; warming?: boolean }) {
           Last week: {d.lastWeek.winners.map((w, i) => `${i + 1}. ${whoText(w)} +${fmt(w.prize)}`).join(" · ")}
         </p>
       )}
+      {d?.lastWeek?.checking && <p className={s.weekLast}>Last week’s top 5 are being checked. Their bonuses are paid after that.</p>}
       <p className={s.boardFoot}>
         Net profit from the games this week (wins minus bets). To place you need a profit, at least {min} rounds in the week and a
-        wallet that earns points. The top 5 get their bonus automatically after the Monday reset; ties go to whoever played more
-        rounds.
+        wallet that earns points. After the Monday reset we check the top 5, then pay their bonus; if a wallet is left out, its bonus
+        goes to the next one. Ties go to whoever played more rounds.
       </p>
     </>
   );
