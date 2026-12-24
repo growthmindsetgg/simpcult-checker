@@ -95,7 +95,7 @@ function Steps({ live }: { live: Launch | null }) {
           {launch && state && main && <Ownership launch={launch} state={state} main={main} ask={setAsk} />}
         </Step>
         <Step n={6} step={step} title="Move the funds" summary="Moved what you chose to move.">
-          {launch && main && <Funds launch={launch} main={main} ask={setAsk} done={() => save({ fundsDone: true })} />}
+          {launch && state && main && <Funds launch={launch} state={state} main={main} held={nfts.data} ask={setAsk} done={() => save({ fundsDone: true })} />}
         </Step>
         <Step n={7} step={step} title={`Move the NFTs, keep ${RESERVED}`} summary={nfts.data && `${nfts.data.ids.length} stay in the main wallet.`}>
           {launch && main && nfts.data && <Nfts launch={launch} main={main} held={nfts.data} ask={setAsk} />}

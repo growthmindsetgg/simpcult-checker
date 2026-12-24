@@ -15,6 +15,8 @@ import { nextNonce, useWaiting } from "@/lib/treasury/hooks";
 import { toSafeTx } from "@/lib/treasury/safe";
 import type { Launch, TreasuryState } from "@/lib/treasury/state";
 import { NeedWallet } from "./Before";
+import { Part } from "./Part";
+import { Trial } from "./Trial";
 
 type Asking = { ask: (a: Ask) => void };
 
@@ -32,7 +34,8 @@ export function Tests({ launch, state }: { launch: Launch; state: TreasuryState 
   return (
     <>
       <p className="text-[14.5px] text-dim">
-        Before anything valuable goes in, every key signs a test that moves nothing. The NFT mover refuses to work until all of them have.
+        Before anything valuable goes in, every key signs a test that moves nothing. The NFT mover refuses to work until all of them have. Signing is free,
+        so the second and the backup key need no MON. Only Send costs a small fee, and the main wallet pays that.
       </p>
       <ul className="space-y-2">
         {state.owners.map((o) => (
@@ -121,7 +124,7 @@ export function Ownership({ launch, state, main, ask }: { launch: Launch; state:
 
 const LEAVE = "12";
 
-export function Funds({ launch, main, ask, done }: { launch: Launch; main: Address; done: () => void } & Asking) {
+export function Funds({ launch, state, main, held, ask, done }: { launch: Launch; state: TreasuryState; main: Address; held?: Held; done: () => void } & Asking) {
   const [leave, setLeave] = useState(LEAVE);
   const [text, setText] = useState("");
   const [extra, setExtra] = useState<Address[]>([]);
@@ -148,6 +151,7 @@ export function Funds({ launch, main, ask, done }: { launch: Launch; main: Addre
     <>
       <NeedWallet who={main} />
       {error && <Note tone="bad">Couldn&apos;t read the balances. Trying again by itself.</Note>}
+      <Trial launch={launch} state={state} main={main} held={held} ask={ask} />
       <div className="rounded-[var(--r-lg)] border border-line p-4">
         <p className="t-caps">MON</p>
         <p className="mt-1 text-[14.5px] text-dim">
@@ -327,15 +331,6 @@ function Picture({ id }: { id: number }) {
         <img src={`/api/face?id=${id}`} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" onLoad={() => setIs("here")} onError={() => setIs("none")} />
       )}
     </span>
-  );
-}
-
-function Part({ n, text, done, off, children }: { n: number; text: string; done?: boolean; off?: boolean; children?: React.ReactNode }) {
-  return (
-    <li className={off ? "text-mute" : ""}>
-      <span className="num">{n}.</span> {text} {done && <span className="text-ok">Done.</span>}
-      {!done && !off && children && <div className="mt-2">{children}</div>}
-    </li>
   );
 }
 

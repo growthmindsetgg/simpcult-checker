@@ -50,7 +50,8 @@ for (let i = 0; ; i++) {
 const wallet = () => createWalletClient({ account: privateKeyToAccount(generatePrivateKey()), chain: CHAIN, transport: http(LOCAL) });
 const [main, second, backup, stranger, friend] = Array.from({ length: 5 }, wallet);
 const addr = (w) => w.account.address;
-for (const w of [main, second, backup, stranger]) await rpc("anvil_setBalance", addr(w), "0x6b8" + "0".repeat(16));
+const fund = (...who) => Promise.all(who.map((w) => rpc("anvil_setBalance", addr(w), "0x6b8" + "0".repeat(16))));
+await fund(main, stranger); // the second and the backup key hold nothing: signing is free
 
 /** try it the way the site does, then send it with the limit the site picks */
 async function send(from, tx) {
@@ -64,24 +65,30 @@ const nft = (functionName, args = []) => chain.readContract({ address: NFT_ADDRE
 const onNft = (functionName, args) => ({ to: NFT_ADDRESS, data: encodeFunctionData({ abi: nftAbi, functionName, args }) });
 
 // ------------------------------------------------------------ the made-up main wallet takes over
+const LIVE_OWNER = await nft("owner"); // the treasury, since 2026-12-24
+for (const a of new Set([LIVE_MAIN, LIVE_OWNER])) {
+  await rpc("anvil_impersonateAccount", a);
+  await rpc("anvil_setBalance", a, "0x6b8" + "0".repeat(16));
+}
+const sendAs = (from, tx) => rpc("eth_sendTransaction", { from, gas: "0x1c9c380", ...tx });
+await sendAs(LIVE_OWNER, onNft("transferOwnership", [LIVE_MAIN]));
 assert.equal(await nft("owner"), LIVE_MAIN);
 assert.equal(await currentLaunch(), null);
 const asked = Date.now();
-say(true, "today a normal wallet owns the NFT contract, so the site has no treasury address (null)");
+say(true, "with a normal wallet as the NFT contract's owner the site has no treasury address (null)");
 
-const owned = [];
+const held = []; // the project's own NFTs, wherever they are by now
 for (let from = 1; from <= 421; from += 100) {
   const ids = Array.from({ length: Math.min(100, 422 - from) }, (_, i) => BigInt(from + i));
   const who = await chain.multicall({ allowFailure: false, contracts: ids.map((id) => ({ address: NFT_ADDRESS, abi: nftAbi, functionName: "ownerOf", args: [id] })) });
-  owned.push(...ids.filter((_, i) => who[i] === LIVE_MAIN));
+  ids.forEach((id, i) => [LIVE_MAIN, LIVE_OWNER].includes(who[i]) && held.push({ id, from: who[i] }));
 }
-await rpc("anvil_impersonateAccount", LIVE_MAIN);
-const asOwner = (tx) => rpc("eth_sendTransaction", { from: LIVE_MAIN, gas: "0x1c9c380", ...tx });
 const give = parseAbi(["function transferFrom(address from, address to, uint256 id)"]);
-await asOwner(onNft("setApprovalForAll", [MULTISEND_CALL_ONLY, true]));
-const gifts = owned.map((id) => ({ to: NFT_ADDRESS, value: 0n, data: encodeFunctionData({ abi: give, functionName: "transferFrom", args: [LIVE_MAIN, addr(main), id] }) }));
-await asOwner({ to: MULTISEND_CALL_ONLY, data: toSafeTx(gifts, 0n).data });
-await asOwner(onNft("transferOwnership", [addr(main)]));
+for (const a of new Set([LIVE_MAIN, LIVE_OWNER])) await sendAs(a, onNft("setApprovalForAll", [MULTISEND_CALL_ONLY, true]));
+const gifts = held.map(({ id, from }) => ({ to: NFT_ADDRESS, value: 0n, data: encodeFunctionData({ abi: give, functionName: "transferFrom", args: [from, addr(main), id] }) }));
+await sendAs(LIVE_MAIN, { to: MULTISEND_CALL_ONLY, data: toSafeTx(gifts, 0n).data });
+await sendAs(LIVE_MAIN, onNft("transferOwnership", [addr(main)]));
+const owned = held.map((x) => x.id);
 assert.equal(await nft("balanceOf", [addr(main)]), BigInt(owned.length));
 
 // ------------------------------------------------------------ step 3: create it
@@ -125,6 +132,22 @@ const oldOwner = await checkTx(chain, addr(main), onNft("setBaseURI", ["ipfs://x
 assert.equal(oldOwner.ok, false);
 say(true, "the treasury owns the NFT contract; currentLaunch() now gives its address; the main wallet can't change the artwork any more");
 
+// ------------------------------------------------------------ the small trial of step 6: 1 MON and one NFT in, and out again
+const delegated = await chain.getCode({ address: LIVE_MAIN }); // the live main wallet runs its wallet app's code (EIP-7702) when it is paid
+if (delegated) await rpc("anvil_setCode", addr(main), delegated);
+const trial = owned.at(-1);
+await send(main, A.sendMon(launch.treasury, parseEther("1")));
+await send(main, A.sendNft(NFT_ADDRESS, addr(main), launch.treasury, trial));
+assert.equal(await nft("ownerOf", [trial]), launch.treasury);
+assert.equal(await chain.getBalance({ address: launch.treasury }), parseEther("1"));
+const had = await chain.getBalance({ address: addr(main) });
+await carry([A.sendMon(addr(main), parseEther("1")), A.sendNft(NFT_ADDRESS, launch.treasury, addr(main), trial)], main, second);
+assert.equal(await nft("ownerOf", [trial]), addr(main));
+assert.equal((await chain.getBalance({ address: addr(main) })) - had, parseEther("1"));
+assert.equal(await chain.getBalance({ address: launch.treasury }), 0n);
+for (const k of [second, backup]) assert.equal(await chain.getBalance({ address: addr(k) }), 0n);
+say(true, `1 MON and NFT #${trial} went in and came back to the main wallet${delegated ? ", with the live wallet's own code on it" : ""}; the other two keys never held any MON`);
+
 // ------------------------------------------------------------ a stranger pays it, like a customer would
 const before = await chain.getBalance({ address: launch.treasury });
 const paid = await send(stranger, { to: launch.treasury, data: "0x", value: parseEther("2") });
@@ -142,6 +165,7 @@ assert.equal(await nft("isApprovedForAll", [addr(main), launch.mover]), false);
 say(true, `${owned.length - 50} NFTs moved, exactly ${KEEP} stayed, the mover's permission is gone`);
 
 // ------------------------------------------------------------ nobody alone
+await fund(second, backup); // so that a refusal is about the signatures, not about the fee
 const thing = [
   ["MON", A.sendMon(addr(friend), parseEther("1"))],
   ["an NFT", A.sendNft(NFT_ADDRESS, launch.treasury, addr(friend), owned[0])],
