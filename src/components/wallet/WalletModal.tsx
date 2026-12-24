@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAccount, useConnect, useConnectors, useDisconnect, useSwitchChain, type Connector } from "wagmi";
 import { motion } from "motion/react";
-import { CHAIN, CHAIN_ID, short, explorerAddress, LINKS, SITE } from "@/lib/config";
+import { CHAIN, CHAIN_ID, CHAIN_LABEL, short, explorerAddress, LINKS, SITE } from "@/lib/config";
 import {
   useSession,
   useVerifyBySignature,
@@ -110,7 +110,7 @@ type Eip1193 = { request(args: { method: string }): Promise<unknown> };
 function Connect({ onClose }: { onClose: () => void }) {
   return (
     <>
-      <Header title="Sign in with your wallet" sub="Monad mainnet only. No approvals, ever." />
+      <Header title="Sign in with your wallet" sub={`${CHAIN_LABEL} only. No approvals, ever.`} />
       <div className="mt-6">
         <WalletList onClose={onClose} />
       </div>

@@ -1,3 +1,4 @@
+import { previewGuard } from "@/lib/server/previewGuard";
 import { NextResponse, type NextRequest } from "next/server";
 import { getSession } from "@/lib/server/session";
 import { spin, RouletteSpinError } from "@/games/roulette/server";
@@ -14,6 +15,8 @@ const MAX_BODY = 16_384;
  * can't reach it (and the session cookie is SameSite=Lax); a foreign Origin is refused too.
  */
 export async function POST(req: NextRequest) {
+  const preview = previewGuard();
+  if (preview) return preview;
   const s = await getSession();
   if (!s) {
     return NextResponse.json({ code: "unauthorized", error: "sign in with your wallet to play" }, { status: 401, headers: noStore });

@@ -81,6 +81,28 @@ Server-only (secrets):
 - `POINTS_ADMINS`: admin wallets, comma separated. `ADMIN_PASSWORD` (optional): opens `/portal/admin` without a
   wallet for 12 hours; use a long one. Changing it signs everyone out, deleting it turns it off
 
+## 2b. run on Monad testnet (chain 10143)
+
+Set `NEXT_PUBLIC_CHAIN=testnet` at build time. The site, wallet modal,
+sign-in and server reads then use Monad testnet (`testnet-rpc.monad.xyz`,
+explorer `testnet.monadexplorer.com`). Unset, it stays on mainnet (143).
+
+A testnet deploy needs:
+
+- its own points database (`POINTS_DB_URL` or Upstash): never point it at
+  production's, or testnet rounds would move real points
+- `NEXT_PUBLIC_NFT_ADDRESS` set to a testnet copy of the collection (there
+  is no default on testnet)
+- `MONAD_RPC` either unset or set to a testnet RPC
+
+Vercel previews refuse every game round (arena, slot, roulette, blackjack),
+because previews share production's points database.
+
+Still mainnet-only for now: staking addresses (`src/lib/staking/config.ts`),
+the Monad card and "50+ Monad txs" eligibility checks (`src/lib/points/`),
+`contracts/foundry.toml`, and the treasury's token list. The treasury setup and
+the DAO have not been tried on testnet.
+
 ## 3. create the treasury and the DAO (Monad mainnet, chain 143)
 
 Nothing is deployed from the command line. The owner of the NFT contract opens

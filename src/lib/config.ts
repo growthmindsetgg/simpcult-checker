@@ -1,19 +1,31 @@
-import { monad } from "viem/chains";
+import { monad, monadTestnet } from "viem/chains";
 import type { Address } from "viem";
 
 /**
  * Single source of truth for addresses & links.
  * Everything here is PUBLIC (NEXT_PUBLIC_*). Secrets live only in server code.
  */
-export const CHAIN = monad; // id 143, MON
-export const CHAIN_ID = monad.id;
+/**
+ * NEXT_PUBLIC_CHAIN=testnet runs the whole site on Monad testnet (10143);
+ * anything else (or unset) is Monad mainnet (143). Baked in at build time.
+ * A testnet deploy needs its own Upstash database and testnet addresses.
+ */
+export const IS_TESTNET = process.env.NEXT_PUBLIC_CHAIN === "testnet";
+export const CHAIN = IS_TESTNET ? monadTestnet : monad;
+export const CHAIN_ID = CHAIN.id;
+export const CHAIN_LABEL = IS_TESTNET ? "Monad testnet" : "Monad mainnet";
 
 export const RPC_URL =
-  process.env.NEXT_PUBLIC_MONAD_RPC ?? "https://rpc.monad.xyz";
+  process.env.NEXT_PUBLIC_MONAD_RPC ?? CHAIN.rpcUrls.default.http[0];
 
-/** Monad Simp Cult NFT (ERC-721) — confirm before mainnet use. */
+const ZERO = "0x0000000000000000000000000000000000000000";
+
+/**
+ * Monad Simp Cult NFT (ERC-721). The default is the mainnet collection; on
+ * testnet set NEXT_PUBLIC_NFT_ADDRESS to a testnet copy (no default there).
+ */
 export const NFT_ADDRESS = (process.env.NEXT_PUBLIC_NFT_ADDRESS ??
-  "0xd8830709f8527033e03f44217ad093624997e60f") as Address;
+  (IS_TESTNET ? ZERO : "0xd8830709f8527033e03f44217ad093624997e60f")) as Address;
 
 /** Overrides the DAO contract. Normally unset: the site finds the DAO through the NFT contract's owner (lib/server/treasury.ts). */
 export const DAO_ADDRESS = (process.env.NEXT_PUBLIC_DAO_ADDRESS ??
@@ -39,7 +51,7 @@ export const LINKS = {
   telegramBot: process.env.NEXT_PUBLIC_TELEGRAM_BOT
     ? `https://t.me/${process.env.NEXT_PUBLIC_TELEGRAM_BOT}`
     : "",
-  explorer: "https://monadvision.com",
+  explorer: IS_TESTNET ? "https://testnet.monadexplorer.com" : "https://monadvision.com",
   pocketUniverse: "https://www.pocketuniverse.app/",
 };
 
