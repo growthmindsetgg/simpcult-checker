@@ -17,6 +17,7 @@ function num(wei: string, decimals = 18) {
 /** a price for one coin can be tiny, so it keeps four figures: 0.007897 */
 const each = (wei: string) => Number(formatUnits(BigInt(wei), 18)).toLocaleString("en-US", { maximumSignificantDigits: 4 });
 const time = (at: number) => new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+const day = (at: number) => new Date(at).toLocaleDateString("en-US", { day: "numeric", month: "short" });
 const many = (n: number, one: string) => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
 
 /** what the Simp Cult treasury holds, and what each part is worth in MON */
@@ -94,7 +95,7 @@ function Filled({ h }: { h: Holds }) {
         </Card>
         <Card title="NFTs">
           {h.nfts.map((n) => (
-            <Row key={n.address} name={n.name} url={n.url} note={`${many(n.count, "NFT")}${n.price ? ` at ${each(n.price)} MON each` : ""}`} value={n.value}>
+            <Row key={n.address} name={n.name} url={n.url} note={`${many(n.count, "NFT")}${n.price ? ` at about ${num(n.price)} MON each` : ""}${n.soldAt ? `, last sold ${day(n.soldAt)}` : ""}`} value={n.value}>
               <Names name={n.name} ids={n.ids} count={n.count} />
             </Row>
           ))}
@@ -103,8 +104,8 @@ function Filled({ h }: { h: Holds }) {
       </div>
 
       <p className="mt-5 max-w-[72ch] text-[14px] leading-relaxed text-mute">
-        Estimates: meme coins at their pool price (<a className="link" href="https://dexscreener.com/monad" target="_blank" rel="noreferrer">DEX Screener</a>), NFTs at their
-        floor price once we have a source for it. Balances from {time(h.at)}{h.pricedAt ? `, prices from ${time(h.pricedAt)}` : ""}.
+        Estimates: meme coins at their pool price (<a className="link" href="https://dexscreener.com/monad" target="_blank" rel="noreferrer">DEX Screener</a>), NFTs at
+        the middle price of their latest sales on OpenSea (up to nine), read from Monad. Selling many at once would bring less. Balances from {time(h.at)}{h.pricedAt ? `, prices from ${time(h.pricedAt)}` : ""}.
       </p>
     </>
   );

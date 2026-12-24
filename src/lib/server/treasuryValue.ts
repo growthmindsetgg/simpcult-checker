@@ -20,7 +20,7 @@ export type Prices = ReadonlyMap<string, bigint>;
 
 /** amounts are wei as text; `price` and `value` are null when there is no price */
 export type CoinRow = Coin & { amount: string; price: string | null; value: string | null };
-export type NftRow = Collection & { count: number; ids: string[]; price: string | null; value: string | null };
+export type NftRow = Collection & { count: number; ids: string[]; price: string | null; value: string | null; soldAt?: number };
 export type Valued = { mon: string; wmon: string; coins: CoinRow[]; nfts: NftRow[]; total: string; unpriced: { coins: number; nfts: number } };
 
 const byValue = (a: { value: string | null }, b: { value: string | null }) => {

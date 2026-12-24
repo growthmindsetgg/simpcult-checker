@@ -26,6 +26,6 @@ Written 2026-12-24.
 - **Until the treasury exists** it says so and shows no other wallet in its place.
 - **Once it exists:** MON, wrapped MON, each approved meme coin with its amount, price and value in MON, each NFT by name, and the total.
 - **Prices of coins** come from DEX Screener, from the deepest MON pool with at least 200,000 MON in it. No price is shown as "No price", never as 0, and the total says what it leaves out.
-- **NFTs have no value in MON yet.** No free source of floor prices on Monad works without a key.
+- **Prices of NFTs** (since v0.9.3) are what the collection has been selling for: the middle one of its last nine sales on OpenSea, read from the sales written on Monad (`src/lib/server/nftSales.ts`), so no account or key is needed. It needs at least three sales in 180 days, else it says "No price". It is read about once an hour and shared by all servers; if Monad doesn't answer, the last price stands for up to three days. It is not the floor (the cheapest one for sale).
 - Only the coins and collections on the site's approved list are counted, so junk sent to the treasury doesn't show.
 - **Code:** `src/lib/server/treasuryValue.ts` (sums), `treasuryHoldings.ts` (reading), `kept.ts` (keeps an answer for a while), `src/app/api/dao/balances/route.ts`, `src/components/dao/Balances.tsx`.
