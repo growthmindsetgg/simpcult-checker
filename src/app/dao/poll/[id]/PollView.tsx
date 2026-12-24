@@ -5,7 +5,7 @@ import Link from "next/link";
 import { isAddressEqual, type Address } from "viem";
 import { useAccount } from "wagmi";
 import { AnswerBar, PollPill, QuorumBar } from "@/components/dao/PollCard";
-import { ONE_VOTE, useStanding, useSteps } from "@/components/dao/voting";
+import { useStanding, useSteps, VoteTerms } from "@/components/dao/voting";
 import { Icon } from "@/components/Icon";
 import { Reveal } from "@/components/motion";
 import { toast } from "@/components/Toast";
@@ -113,7 +113,7 @@ function Answers({ polls, p }: { polls: Address; p: Poll }) {
       <div className="mb-5">
         {standing ?? (
           <p className="text-[14px] leading-relaxed text-dim [overflow-wrap:anywhere]">
-            {voted === null ? <>Pick one answer. {ONE_VOTE}</> : <>You voted <b className="text-text">{p.answers[voted]?.name}</b>. Votes can’t be changed.</>}
+            {voted === null ? <>Pick one answer. <VoteTerms contract={polls} /></> : <>You voted <b className="text-text">{p.answers[voted]?.name}</b>. Votes can’t be changed.</>}
           </p>
         )}
         {status}

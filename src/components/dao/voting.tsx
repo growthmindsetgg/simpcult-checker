@@ -1,14 +1,23 @@
 "use client";
 
 import { useState } from "react";
+import type { Address } from "viem";
 import { useAccount } from "wagmi";
 import { toast } from "@/components/Toast";
 import { WalletButton } from "@/components/wallet/WalletButton";
-import { explorerTx } from "@/lib/config";
+import { explorerAddress, explorerTx, short } from "@/lib/config";
 import { StillGoing } from "@/lib/treasury/hooks";
 import { humanError } from "@/lib/useSession";
 
-export const ONE_VOTE = "One wallet, one vote, however many NFTs you hold. It can’t be changed later. Your NFT stays where it is, and there is nothing to approve.";
+/** what a vote is and what the wallet is about to ask, said before it opens. `contract`: the one the vote goes to */
+export function VoteTerms({ contract }: { contract: Address }) {
+  return (
+    <>
+      One wallet, one vote, however many NFTs you hold. It can’t be changed later. Your NFT stays where it is, and there is nothing to approve. Your wallet will ask for one transaction to the contract{" "}
+      <a className="link mono" href={explorerAddress(contract)} target="_blank" rel="noreferrer">{short(contract)}</a>, which costs only the network fee.
+    </>
+  );
+}
 
 /** one transaction at a time on a vote's page: the link to it while it is on its way, and what went wrong */
 export function useSteps() {

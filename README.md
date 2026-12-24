@@ -63,7 +63,7 @@ persist between requests.
 Public (safe, build-time baked):
 
 - `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_SITE_DOMAIN`
-- `NEXT_PUBLIC_MONAD_RPC`
+- `NEXT_PUBLIC_MONAD_RPC` (optional: asked first by the browser; Monad's public servers are asked one after the other when it is busy)
 - `NEXT_PUBLIC_NFT_ADDRESS` (ERC-721, Monad Simp Cult)
 - `NEXT_PUBLIC_DAO_ADDRESS` (optional: the site finds the DAO through the NFT contract's owner; this overrides it)
 - `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` (optional — enables QR / mobile)
