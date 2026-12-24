@@ -11,7 +11,7 @@ const PORT = 8571;
 const LOCAL = `http://127.0.0.1:${PORT}`;
 process.env.NEXT_PUBLIC_MONAD_RPC = process.env.MONAD_RPC = LOCAL; // before the site's modules load
 
-const { concat, createWalletClient, encodeFunctionData, http, parseAbi, parseEther, formatEther, getAddress, zeroHash } = await import("viem");
+const { concat, createPublicClient, createWalletClient, encodeFunctionData, http, parseAbi, parseEther, formatEther, getAddress, zeroHash } = await import("viem");
 const { generatePrivateKey, privateKeyToAccount } = await import("viem/accounts");
 const { CHAIN, NFT_ADDRESS } = await import("@/lib/config");
 const { simpDaoAbi } = await import("@/lib/abi/simpDao");
@@ -25,7 +25,10 @@ const { readTokens, sweep } = await import("@/lib/treasury/sweep");
 const { TOKENS } = await import("@/lib/treasury/tokens");
 const { MULTISEND_CALL_ONLY, packSignatures, safeTypedData, toSafeTx } = await import("@/lib/treasury/safe");
 const { currentLaunch } = await import("@/lib/server/treasury");
-const { publicClient: chain } = await import("@/lib/server/chain");
+const chain = createPublicClient({ chain: CHAIN, transport: http(LOCAL, { timeout: 60_000 }) });
+// the site's server code asks Monad's own servers when one is slow; here that would mix the real chain into the copy
+const realFetch = globalThis.fetch;
+globalThis.fetch = (url, init) => (String(url?.url ?? url).startsWith(LOCAL) ? realFetch(url, init) : Promise.reject(new Error("only the copy may be asked")));
 
 const LIVE_MAIN = "0xbb4d7477A43E26328cF4Cb811dCD6d03e6965786";
 const KEEP = 50n;

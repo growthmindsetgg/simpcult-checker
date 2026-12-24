@@ -145,28 +145,36 @@ test("a payment that leaves less than 10 MON is only let through where Monad all
   assert.ok(!poor.ok && poor.later);
 });
 
-const answer = (...pages: unknown[]) => {
-  const asked: unknown[] = [];
+/** Monad's list, asked in bundles: each entry is what one bundle gets, and after the last one it is down */
+const NO = { error: { code: -32601, message: "Method not found" } };
+const answer = (...bundles: unknown[][]) => {
+  const asked: unknown[][] = [];
   const ask = (async (_: string, init: { body: string }) => {
-    asked.push(JSON.parse(init.body).params);
-    const p = pages.shift();
-    if (p instanceof Error) throw p;
-    return { json: async () => p };
+    asked.push(JSON.parse(init.body).map((q: { params: unknown }) => q.params));
+    const b = bundles.shift();
+    if (!b) throw new Error("down");
+    return { json: async () => b };
   }) as unknown as typeof fetch;
-  return { ask, asked };
+  return { find: () => findTokens(me, ask, async () => {}), asked };
 };
 const held = (contractAddress: string, tokenBalance: string | null) => ({ contractAddress, tokenBalance });
+const page = (tokenBalances: unknown[], pageKey?: string) => ({ result: { tokenBalances, pageKey } });
 
 test("the list of tokens is read page by page, without empty ones, and says when it isn't complete", async () => {
-  const two = answer(
-    { result: { tokenBalances: [held(junk, `0x${"0".repeat(63)}a`), held(a(8), zeroHash), held(a(9), null), held("nonsense", "0x1")], pageKey: "k" } },
-    { result: { tokenBalances: [held(odd, "0x01")] } },
-  );
-  assert.deepEqual(await findTokens(me, two.ask), { found: [junk, odd], all: true });
-  assert.deepEqual(two.asked, [[me, "erc20"], [me, "erc20", { pageKey: "k" }]]);
-  assert.deepEqual(await findTokens(me, answer({ error: { code: 1 } }).ask), { found: [], all: false });
-  assert.deepEqual(await findTokens(me, answer(new Error("down")).ask), { found: [], all: false });
-  assert.deepEqual(await findTokens(me, answer({ result: { tokenBalances: [held(junk, "0x1")], pageKey: "k" } }, new Error("down")).ask), { found: [junk], all: false });
+  const two = answer([page([held(junk, `0x${"0".repeat(63)}a`), held(a(8), zeroHash), held(a(9), null), held("nonsense", "0x1")], "k")], [page([held(odd, "0x01")])]);
+  assert.deepEqual(await two.find(), { found: [junk, odd], all: true });
+  assert.deepEqual(two.asked.map((q) => q[0]), [[me, "erc20"], [me, "erc20", { pageKey: "k" }]]);
+  assert.deepEqual(await answer([page([held(junk, "0x1")], "k")]).find(), { found: [junk], all: false });
+});
+
+test("the list is asked again while the machines that answer don't know the question, but not for ever", async () => {
+  const late = answer([NO, NO], [NO, page([held(junk, "0x1")]), NO]);
+  assert.deepEqual(await late.find(), { found: [junk], all: true });
+  assert.equal(late.asked.length, 2);
+  const never = answer(...Array.from({ length: 50 }, () => [NO]));
+  assert.deepEqual(await never.find(), { found: [], all: false });
+  assert.equal(never.asked.length, 8);
+  assert.deepEqual(await answer().find(), { found: [], all: false });
 });
 
 test("only real tokens are offered: no NFT collection, and never the Simp Cult one as a token", async () => {

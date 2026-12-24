@@ -128,7 +128,13 @@ export type Everything = {
 /** MON and every token a wallet holds, wherever they come from */
 export function useEverything(wallet: Address, extra: Address[]) {
   const client = useMonad();
-  const { data: list } = useQuery({ queryKey: ["tokensOf", wallet], queryFn: () => findTokens(wallet), staleTime: 60_000 });
+  const { data: list } = useQuery({
+    queryKey: ["tokensOf", wallet],
+    queryFn: () => findTokens(wallet),
+    staleTime: 60_000,
+    // an incomplete list is asked for a few more times
+    refetchInterval: (q) => (q.state.data?.all === false && q.state.dataUpdateCount < 6 ? 15_000 : false),
+  });
   return useQuery({
     queryKey: ["holdings", "everything", wallet, list, extra.join()],
     enabled: !!list,

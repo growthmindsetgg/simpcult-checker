@@ -153,7 +153,7 @@ function Contents({ launch, state, main, wallet }: { launch: Launch; state: Trea
     <div className="space-y-4">
       <Addr a={wallet} name={signs ? `Connected now: the ${role.toLowerCase()}` : "The other wallet, connected now"} />
       {signs && <Note>This wallet signs for the treasury. Only go on if this is really the wallet you want to empty.</Note>}
-      {!data.all && <Note>Monad&apos;s list of tokens didn&apos;t answer, so some may be missing here. Add those by their address below, or load the page again.</Note>}
+      {!data.all && <Note>Monad&apos;s list of tokens didn&apos;t answer, so some may be missing here. It is asked again by itself. You can also add a token by its address below.</Note>}
       {all.length === 0 ? (
         <Note tone="ok">There is nothing left to move in this wallet{data.mon > 0n && ` (${mon(data.mon)} MON stay${data.kind === "smart" ? "" : " from the fees"})`}.</Note>
       ) : (

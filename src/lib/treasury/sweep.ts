@@ -12,6 +12,33 @@ import { listed, TOKENS, type Token } from "./tokens";
 /** Monad's own public server; the only one of them that can list which tokens a wallet has */
 const LIST = "https://rpc2.monad.xyz";
 const PAGES = 10;
+/**
+ * Several machines answer at that address, and only some of them know the question; the others say
+ * "Method not found". So it is asked several times at once, and again if none of them knew.
+ */
+const [AT_ONCE, ROUNDS] = [8, 8];
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+type Listed = { tokenBalances: { contractAddress: string; tokenBalance: string | null }[]; pageKey?: string };
+async function askList(params: unknown[], ask: typeof fetch, pause: (ms: number) => Promise<unknown>): Promise<Listed | undefined> {
+  for (let round = 0; round < ROUNDS; round++) {
+    if (round) await pause(400);
+    try {
+      const r = await ask(LIST, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(Array.from({ length: AT_ONCE }, (_, id) => ({ jsonrpc: "2.0", id, method: "alchemy_getTokenBalances", params }))),
+        signal: AbortSignal.timeout(8_000),
+      });
+      const answers = (await r.json()) as { result?: Listed }[];
+      const known = answers.find((a) => Array.isArray(a.result?.tokenBalances));
+      if (known) return known.result;
+    } catch {
+      // no answer, or not one that can be read
+    }
+  }
+}
 /** what a collection of NFTs answers yes to */
 const ERC721 = "0x80ac58cd";
 
@@ -19,27 +46,17 @@ const ERC721 = "0x80ac58cd";
  * Every token contract Monad's server knows a balance of for this wallet. `all` is false when it didn't
  * answer or had more to say. Only a hint where to look: the balances are read from the chain itself.
  */
-export async function findTokens(wallet: Address, ask: typeof fetch = fetch): Promise<{ found: Address[]; all: boolean }> {
+export async function findTokens(wallet: Address, ask: typeof fetch = fetch, pause = wait): Promise<{ found: Address[]; all: boolean }> {
   const found = new Set<Address>();
   let pageKey: string | undefined;
-  try {
-    for (let page = 0; page < PAGES; page++) {
-      const r = await ask(LIST, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "alchemy_getTokenBalances", params: [wallet, "erc20", ...(pageKey ? [{ pageKey }] : [])] }),
-        signal: AbortSignal.timeout(15_000),
-      });
-      const { result } = (await r.json()) as { result?: { tokenBalances: { contractAddress: string; tokenBalance: string | null }[]; pageKey?: string } };
-      if (!result) return { found: [...found], all: false };
-      for (const t of result.tokenBalances) {
-        if (/[1-9a-f]/i.test((t.tokenBalance ?? "").slice(2)) && isAddress(t.contractAddress)) found.add(getAddress(t.contractAddress));
-      }
-      if (!result.pageKey) return { found: [...found], all: true };
-      pageKey = result.pageKey;
+  for (let page = 0; page < PAGES; page++) {
+    const list = await askList([wallet, "erc20", ...(pageKey ? [{ pageKey }] : [])], ask, pause);
+    if (!list) break;
+    for (const t of list.tokenBalances) {
+      if (/[1-9a-f]/i.test((t.tokenBalance ?? "").slice(2)) && isAddress(t.contractAddress)) found.add(getAddress(t.contractAddress));
     }
-  } catch {
-    // no answer, or not one that can be read
+    if (!list.pageKey) return { found: [...found], all: true };
+    pageKey = list.pageKey;
   }
   return { found: [...found], all: false };
 }
@@ -134,7 +151,7 @@ const TRIES = 20;
  * for its fee. Something its contract refuses is skipped. Anything else that goes wrong (a "no" in the
  * wallet, no answer from Monad) throws and ends it, and what has moved until then has moved.
  */
-export async function sweep({ client, from, treasury, main, items, send, on, going = () => true, pause = (ms) => new Promise((r) => setTimeout(r, ms)) }: Sweep): Promise<{ refused: number; monKept: boolean }> {
+export async function sweep({ client, from, treasury, main, items, send, on, going = () => true, pause = wait }: Sweep): Promise<{ refused: number; monKept: boolean }> {
   if (isAddressEqual(from, main)) throw new Error("The main wallet's own MON and tokens stay with it.");
   if (isAddressEqual(from, treasury)) throw new Error("This is the treasury itself.");
   const order = { nft: 0, token: 1, mon: 2 };
