@@ -176,9 +176,16 @@ export async function proxy(req: NextRequest) {
   if (codedApi(path)) return refuse(404, "not found");
   if (path.startsWith("/api/")) return guardApi(req) ?? guardPace(req) ?? (await guardGames(req)) ?? NextResponse.next();
 
+  const headers = new Headers(req.headers);
+  // page view counts go on to PostHog (rewrites in next.config.ts): never with a visitor's cookies
+  if (path === "/ingest" || path.startsWith("/ingest/")) {
+    headers.delete("cookie");
+    headers.delete("authorization");
+    return NextResponse.next({ request: { headers } });
+  }
+
   const nonce = btoa(crypto.randomUUID());
   const csp = pageCsp(nonce);
-  const headers = new Headers(req.headers);
   headers.set("x-nonce", nonce);
   headers.set("content-security-policy", csp);
   const res = NextResponse.next({ request: { headers } });
@@ -189,6 +196,8 @@ export async function proxy(req: NextRequest) {
 export const config = {
   matcher: [
     "/api/:path*",
+    // all of it, whatever the file ending: its cookies are taken off above
+    "/ingest/:path*",
     {
       // pages only: not static files, images and icons, nor what Next's own links fetch ahead (data, not a page).
       // A page that the browser fetches ahead is a page like any other: without the number its scripts don't run

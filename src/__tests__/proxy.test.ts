@@ -131,3 +131,13 @@ test("proxy: a move in an open hand and the collecting of a paid order are never
   for (const path of ["/api/games/blackjack/action", "/api/shop/claim"])
     for (let i = 0; i < 7_000; i++) if (status(await post(path, { ...own, "x-real-ip": "192.0.2.20" })) !== "next") assert.fail(`${path} refused at ${i}`);
 });
+
+test("page view counts go on to PostHog without cookies", async () => {
+  assert.ok(config.matcher.includes("/ingest/:path*"), "whatever the file ending");
+  const res = await proxy(new NextRequest("https://simpcult.com/ingest/flags/?v=2", { method: "POST", headers: { cookie: "a=1; b=2", authorization: "x", "user-agent": "ua" } }));
+  const kept = (res.headers.get("x-middleware-override-headers") ?? "").split(",");
+  assert.ok(kept.includes("user-agent"));
+  assert.equal(kept.includes("cookie") || kept.includes("authorization"), false);
+  const page = await proxy(new NextRequest("https://simpcult.com/ingestion", { headers: { cookie: "a=1" } }));
+  assert.ok((page.headers.get("x-middleware-override-headers") ?? "").split(",").includes("cookie"), "a page keeps them");
+});
