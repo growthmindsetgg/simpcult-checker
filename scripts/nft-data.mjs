@@ -4,8 +4,8 @@
  *
  *   node scripts/nft-data.mjs "<collection folder>" [founders whose picture may be shown, e.g. 1,3]
  *
- * The founders' three are left out until each of them has said yes to their picture. A number that is
- * missing from the table is shown behind a closed curtain.
+ * The founders' three are left out until each of them has said yes to their picture (all of them have, so
+ * the list is 1,2,3). A number that is missing from the table is shown behind a closed curtain.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -25,6 +25,8 @@ for (let id = 1; id <= 421; id++) {
   if (id <= 3 && !agreed.has(id)) continue;
   const row = [at(colours, m.background_color)];
   for (const { trait_type, value } of m.attributes) {
+    // who a founder's mask shows is for them to tell, not for a public table
+    if (trait_type === "Face") continue;
     const t = at(traits, trait_type);
     values[t] ??= [];
     row.push(t, at(values[t], value));

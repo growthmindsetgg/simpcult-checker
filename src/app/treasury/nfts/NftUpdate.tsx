@@ -8,13 +8,13 @@ import { Confirm, type Ask } from "@/components/treasury/Confirm";
 import { WaitingList } from "@/components/treasury/Waiting";
 import { WalletButton } from "@/components/wallet/WalletButton";
 import { explorerAddress, explorerTx, NFT_ADDRESS } from "@/lib/config";
-import { useBase, useDetails, useFileCheck, useNoteNfts, useUnused, useUpdates } from "@/lib/nft/hooks";
+import { useBase, useDetails, useFileCheck, useNoteNfts, useOldOnes, useUnused, useUpdates } from "@/lib/nft/hooks";
 import { FIRST_BASE, FOUNDERS, FOUNDER_STYLE, NFT_BASE, traitOf } from "@/lib/nft/media";
 import { KEEP, MOST_MOVES, readMoves, readUpdate, updateCalls, type Move } from "@/lib/nft/update";
 import { parseAddress, setArtwork } from "@/lib/treasury/actions";
 import { useNfts } from "@/lib/treasury/holdings";
-import { nextNonce, useTreasury, useWaiting, type Waiting } from "@/lib/treasury/hooks";
-import { toSafeTx, type Call } from "@/lib/treasury/safe";
+import { nextNonce, partners, useTreasury, useWaiting, type Waiting } from "@/lib/treasury/hooks";
+import { packSignatures, toSafeTx, type Call } from "@/lib/treasury/safe";
 import type { Launch, TreasuryState } from "@/lib/treasury/state";
 import { useMounted } from "@/lib/useMounted";
 import { BeforeAfter, CollectionPicture, Everything } from "./Pictures";
@@ -42,19 +42,31 @@ function Loaded({ launch, state, base }: { launch: Launch; state: TreasuryState;
   const { address } = useAccount();
   const { data: waiting } = useWaiting(launch);
   const isSigner = !!address && state.owners.some((o) => isAddressEqual(o, address));
-  const done = base === NFT_BASE;
-  const under = (waiting ?? []).filter((w) => w.tx.nonce >= state.nonce).some((w) => readUpdate(w.tx, launch.treasury));
+  const under = (waiting ?? []).filter((w) => w.tx.nonce >= state.nonce && readUpdate(w.tx, launch.treasury));
+  const signed = under.filter((w) => packSignatures(state, w.signed, partners(w.tx, launch, state)));
   return (
     <div className="mt-10 space-y-12">
       <ul className="space-y-2">
         <Fact ok={state.ownsNft}>The treasury owns the NFT contract, so only its signers can change the collection.</Fact>
-        <Fact ok={done}>{done ? "All 421 NFTs show the new artwork." : under ? "An update is waiting for its second signature." : "The NFTs still show their first artwork."}</Fact>
+        {base === NFT_BASE ? (
+          <AllNew isSigner={isSigner} />
+        ) : (
+          <Fact ok={false}>
+            {signed.some((w) => w.tx.nonce === state.nonce)
+              ? "Both signatures are there. “Send” below finishes the update."
+              : under.length > signed.length
+                ? "An update is waiting for its second signature."
+                : under.length
+                  ? "An update has both signatures and waits for its turn below."
+                  : "The NFTs still show their first artwork."}
+          </Fact>
+        )}
       </ul>
       <Section id="waiting" title="Waiting for signatures">
         <div className="mt-4"><WaitingList launch={launch} state={state} empty="Nothing is waiting." /></div>
       </Section>
       {isSigner && waiting ? (
-        <Prepare launch={launch} state={state} waiting={waiting} base={base} under={under} />
+        <Prepare launch={launch} state={state} waiting={waiting} base={base} under={under.length > 0} />
       ) : (
         <p className="flex flex-wrap items-center gap-3 border-y border-line py-6 text-[14px] text-mute">
           {address ? "The connected wallet is not a signer of the treasury." : "Are you one of the treasury’s signers?"}
@@ -63,6 +75,25 @@ function Loaded({ launch, state, base }: { launch: Launch; state: TreasuryState;
       )}
       <Record />
     </div>
+  );
+}
+
+/** the new artwork is on: "all 421" is only said once each of them has been read */
+function AllNew({ isSigner }: { isSigner: boolean }) {
+  const { data: old, error } = useOldOnes();
+  if (!old) return <Fact ok={undefined}>The new artwork is on. {error ? "Monad didn’t answer for all 421. Trying again…" : "Reading all 421 NFTs to make sure…"}</Fact>;
+  if (old.length)
+    return (
+      <Fact ok={false}>
+        The new artwork is on, but {old.length} of the 421 {old.length === 1 ? "doesn’t" : "don’t"} show it yet: {old.slice(0, 6).map((id) => `#${id}`).join(", ")}
+        {old.length > 6 && " and more"}. Reading them again…
+      </Fact>
+    );
+  return (
+    <Fact ok>
+      All 421 NFTs show the new artwork: each one was just read from Monad.
+      {isSigner && <> Left to do by hand: <a href="#collection" className="link">the pictures on the marketplaces</a>.</>}
+    </Fact>
   );
 }
 
@@ -122,7 +153,7 @@ function Prepare({ launch, state, waiting, base, under }: { launch: Launch; stat
             {odd.length > 0 && <div className="mt-3"><Note>These don&apos;t have the founder style: {odd.map((id) => `#${id}`).join(", ")}. The main wallet&apos;s NFTs changed since the pictures were made.</Note></div>}
             <h3 className="t-h3 mt-8 text-[17px]">The three founder gifts</h3>
             <p className="mt-2 max-w-[62ch] text-[15px] leading-relaxed text-dim">
-              Each one shows a closed curtain until its founder has said yes to the portrait. Opening a curtain later needs no signature.
+              Each one is the only one of its kind, and all three founders have said yes to their portrait.
             </p>
             <ul className="mt-3 grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 sm:grid-cols-3">{FOUNDERS.map((id) => <BeforeAfter key={id} id={id} d={all[id - 1]} before={artwork} />)}</ul>
             <Everything all={all} />
@@ -192,7 +223,7 @@ function Prepare({ launch, state, waiting, base, under }: { launch: Launch; stat
           <li>{artwork ? "All 421 NFTs get their new name, traits, picture and video." : "The artwork stays as it is: it is updated already."}</li>
           <li>{moves.length ? `${moves.length} ${moves.length === 1 ? "NFT goes to its new owner" : "NFTs go to their new owners"}: ${moves.map((m) => `#${m.id}`).join(", ")}.` : "No NFT changes hands."}</li>
         </ul>
-        {under && <div className="mt-4"><Note>An update is waiting for a signature already. Finish that one first, or take it off the list.</Note></div>}
+        {under && <div className="mt-4"><Note>An update is on the list above already. Finish that one first, or take it off.</Note></div>}
         <button
           type="button"
           className="btn btn-primary mt-5"
