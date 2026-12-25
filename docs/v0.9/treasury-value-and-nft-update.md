@@ -25,13 +25,13 @@ intrinsic value per NFT = (treasury + (Monad TVL + MON market cap) / 10,000,000)
 
 ## 2. The NFT update page, `/treasury/nfts`
 
-Anybody can see whether the NFTs show the new artwork, what is waiting for signatures and what was changed. The steps below appear for a connected signer of the treasury.
+Anybody can see whether the NFTs show the new artwork, what is waiting for signatures and what was changed. "All 421 NFTs show the new artwork" is only said once each of them has been read from the chain. The steps below appear for a connected signer of the treasury.
 
 1. **Look at the pictures.** The main wallet's five (#86 to #90) in the founder style, the three founder gifts, and all 421, each with its moving picture and traits.
 2. **Check the files.** Reads the details of all 421 and looks up every picture and video. Signing stays closed until this passes and simpcult.com serves the new details.
 3. **Say who gets what.** An address for each founder gift, and a list for other NFTs (`12 0x…`, one on each line). Wrong addresses, NFTs the treasury doesn't hold and doubles are refused. A wallet that never sent anything on Monad gets a warning. An empty field leaves that NFT where it is.
 4. **Sign it.** One treasury transaction holds the new artwork and up to 35 NFTs. The window lists every change and tries the transaction on the live chain first. The main wallet signs, the second key signs, then any wallet sends it.
-5. **Change the collection picture.** The NFT contract has no place for one, so no transaction can change it. The logo and banner are there to save, with the steps for the marketplaces.
+5. **Change the collection picture.** The NFT contract has no place for one, so no transaction can change it. The logo and both banners are there to save, with the steps for OpenSea (see [below](#the-collections-picture-on-the-marketplaces)).
 
 Under that, **What was changed** keeps each finished update: its day, transaction, artwork and new owners. It is read back from the chain, so nobody can write something into it that didn't happen. "Put the first artwork back" undoes the artwork with one more transaction. A sent NFT can't be taken back.
 
@@ -55,21 +55,22 @@ Under that, **What was changed** keeps each finished update: its day, transactio
 |---|---|
 | `/nft/<number>` | the details of one NFT |
 | `/nft/all` | all 421 |
-| `/nft/v1/<NNN>.webp`, `s/<NNN>.webp`, `<NNN>.mp4` | picture (1000 px), small picture (320 px), moving picture (720 px, 5 seconds, no sound) |
-| `/nft/v1/collection-logo.png`, `collection-banner.png` | for the marketplaces |
+| `/nft/v1/<NNN>.webp`, `s/<NNN>.webp`, `<NNN>.mp4` | picture (1000 px), small picture (320 px), moving picture (720 px, 5 seconds, no sound). #1 to #3 are called `founder-1` to `founder-3` |
+| `/nft/v1/collection-logo.png` | the collection's logo (1000 px) |
+| `/nft/v1/collection-banner-wide.jpg`, `collection-banner-phone.jpg` | its banner for computers (2800x1050) and for phones (1920x1080). `collection-banner.png` is the older one, cut like the banner on X |
 
 The files are on our own site, so they last as long as the site does. IPFS would be more permanent; moving there later is one more `setBaseURI`. After the update, never rename or remove anything under `/nft`.
 
 ### The three founder NFTs
 
-#1, #2 and #3 show a closed curtain until each founder has said yes to their portrait. To open one:
+#1, #2 and #3 showed a closed curtain until each founder had said yes to their portrait. All three have, and the curtains are open since 25 December 2026. Their files are `/nft/v1/founder-1.webp`, `s/founder-1.webp` and `founder-1.mp4` (and 2 and 3): names that never showed a curtain, because browsers and marketplaces keep a picture for a year.
 
 ```
-node scripts/nft-data.mjs "<collection folder>" 1
-node scripts/nft-media.mjs "<collection folder>" 1
+node scripts/nft-data.mjs "<collection folder>" 1,2,3
+node scripts/nft-media.mjs "<collection folder>" 1,2,3
 ```
 
-Name every founder who agreed (`1,3`), then release the site. It needs no signature.
+Leaving a number out closes its curtain again; take its three `founder-…` files away with it (the tests ask for that). Opening or closing one needs no signature, only a release of the site. The details don't say whose face a founder's mask shows.
 
 ### Settings and limits
 
@@ -84,14 +85,46 @@ There are no new environment variables. The record is one new key in the points 
 
 ### After the update
 
-The front page's portrait wall and the faces next to players change to the new pictures by themselves: the wall within about ten minutes, a face that a browser has kept within about a day. If Monad doesn't answer, the front page simply shows the pictures it knows.
+The front page's portrait wall and the faces next to players change to the new pictures by themselves: the wall within about ten minutes, the faces within about a day, because kept copies of the old ones have to run out first. If Monad doesn't answer, the front page simply shows the pictures it knows.
+
+### The collection's picture on the marketplaces
+
+The NFT contract has no field for a collection picture and announces no changes, so this part is done by hand on each marketplace. What their own pages said on 25 December 2026:
+
+**OpenSea**
+
+- The treasury can't sign in there: OpenSea [doesn't support wallets that need several signatures](https://support.opensea.io/en/articles/8867089-what-crypto-wallets-can-i-use-with-opensea).
+- Only the collection's owner or somebody they added [may edit it](https://docs.opensea.io/reference/update_collection_metadata). OpenSea [reads the owner from the contract](https://docs.opensea.io/docs/contract-level-metadata), and that is the treasury since 24 December 2026. The main wallet owned it before, so try that one first. No page says whether a former owner keeps the right to edit.
+- [Banners](https://support.opensea.io/en/articles/8867024): studio.opensea.io, the collection, "Overview Page", the pencil, one banner for computers and one for phones, "Publish Changes".
+- [Name, text and links](https://support.opensea.io/en/articles/8867025-how-do-i-edit-my-collection-details): "Collection Details". "Add collaborator" there lets another wallet edit too. No page says where the square logo is changed; look there first.
+- [Sizes](https://support.opensea.io/en/articles/8867028-creator-faq): banner 8:3, on phones 16:9, up to 50 MB.
+- If the main wallet can't edit, ask support.opensea.io to let it.
+- An NFT that shows its old picture: "More", then "Refresh Metadata" on its page. For all of them at once OpenSea [sends you to its support](https://support.opensea.io/en/articles/9981745-why-is-my-nft-content-unavailable).
+- OpenSea [advises pictures of 3000 px](https://docs.opensea.io/docs/metadata-standards). Ours are 1000 px, which keeps the site light. The artwork exists in 3000 px, should that ever be wanted.
+
+**Magic Eden** [closed its markets for Ethereum-style chains](https://decrypt.co/359422/magic-eden-pulls-plug-bitcoin-ethereum-doubles-down-solana) in March 2026. Monad is one of those, though the reports don't name it, so there is most likely nothing to change there.
 
 ## 3. How it was tested
 
-On a private copy of Monad with throwaway wallets, through the real page:
+On a private copy of Monad with throwaway wallets, every one of the 421 read back from the copied chain after each step.
 
-- new artwork and four gifts in one transaction: two signatures, sent by a third wallet, checked on the chain;
-- the first artwork put back, then the new artwork again with 35 gifts at once; 36 refused;
-- #86 to #90 stayed with the main wallet; a made-up transaction was refused for the record.
+Through the real page:
+
+- the main wallet signed the artwork and three gifts, the second key signed on a phone, the main wallet sent it: all 421 new, only #1 to #3 changed hands, the record right;
+- a later gift, signed by the main wallet and the backup key, sent by a visitor: only that one moved;
+- 36 gifts, wrong addresses and numbers that don't exist were refused;
+- a made-up transaction was refused for the record.
+
+By script (`scripts/nft-rehearse.mjs`, about a minute; its head says how to start the copy):
+
+- the artwork alone changes all 421 and moves nobody's NFT, and holders can still send theirs on;
+- the same transaction can't be sent twice; signing and sending the artwork again changes nothing; gifts can't be given twice;
+- the first artwork can be put back, and the new one again;
+- the most the page allows, 35 gifts and the artwork at once, fits;
+- one gift to a contract that takes no NFTs stops the whole transaction, and the page says so before anybody signs.
+
+On Monad's own server, only as a trial that changes nothing: the real transaction goes through with two signatures and is refused without them. Fee: about 0.034 MON for the artwork alone, about 0.061 MON with three gifts, at the price of 25 December 2026.
 
 Not done: the real transaction. Only the treasury's two signers can do that.
+
+**Is it done, and done right?** `node --import ./scripts/test-hooks.mjs scripts/nft-verify.mjs` answers that at any time, in about a minute: all 421 on the real chain, who holds the gifts, the waiting signatures, the record against the chain, every file on the live site, the front page's portraits. It only reads.
