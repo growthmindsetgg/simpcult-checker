@@ -134,6 +134,9 @@ await chapter(async () => {
   assert.equal((await state()).tested.length, 3);
   say("made-up signers are in place, and each of the three keys signed a test");
 
+  // the real collection has the new artwork since 25 December 2026: the copy goes back to the first one
+  if ((await look()).uris[0] !== FIRST_BASE + 1) await send(await sign([setArtwork(NFT_ADDRESS, FIRST_BASE)], main, second));
+
   before = await look();
   const held = IDS.filter((id) => before.owners[id - 1] === treasury);
   assert.deepEqual(before.uris, IDS.map((id) => FIRST_BASE + id));

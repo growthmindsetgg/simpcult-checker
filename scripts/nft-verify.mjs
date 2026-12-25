@@ -11,7 +11,7 @@ const { createPublicClient, http, isAddressEqual, parseAbi, parseEventLogs } = a
 const { CHAIN, NFT_ADDRESS, RPC_URL } = await import("@/lib/config");
 const { detailsOf } = await import("@/lib/nft/details");
 const { FIRST_BASE, FOUNDERS, FOUNDER_STYLE, IDS, MEDIA, NFT_BASE, NFT_HOST, smallOf, traitOf } = await import("@/lib/nft/media");
-const { readUpdate } = await import("@/lib/nft/update");
+const { planned, readUpdate } = await import("@/lib/nft/update");
 const { noteUpdate } = await import("@/lib/server/nftUpdates");
 const { nftAbi } = await import("@/lib/treasury/abi");
 const { findLaunch, readTreasury } = await import("@/lib/treasury/discover");
@@ -148,16 +148,16 @@ const signing = part("Signatures", async ({ ok, note, bad }) => {
   const [{ waiting }, { open }] = await Promise.all([json(`/api/treasury/txs?launcher=${launch.launcher}`), json("/api/treasury/nfts")]);
   if (open) ok("The page lets the signers sign: the site gives out the new details.");
   else bad("The page doesn't let anybody sign: the site couldn't read its own new details.");
-  let under = 0;
-  for (const p of waiting) {
-    const tx = fromWire(p.tx);
-    const update = tx && tx.nonce >= state.nonce && readUpdate(tx, treasury);
+  const listed = waiting.map((p) => ({ ...p, tx: fromWire(p.tx) })).filter((p) => p.tx && p.tx.nonce >= state.nonce);
+  const { next, copies } = planned(uris[0].slice(0, -1), listed, treasury, IDS.filter((id) => isTreasury(owners[id - 1])));
+  for (const p of listed) {
+    const { tx } = p;
+    const update = readUpdate(tx, treasury);
     if (!update) continue;
-    under++;
     const who = await Promise.all(p.signatures.map(async (s) => nameOf(await safeTxSigner(treasury, tx, s.signature))));
-    note(`Treasury transaction #${tx.nonce} is waiting: ${what(update)}. Signed by ${who.join(" and ") || "nobody yet"}.`);
+    note(`Treasury transaction #${tx.nonce} is waiting: ${what(update)}. Signed by ${who.join(" and ") || "nobody yet"}.${copies.includes(p) ? " It is a copy and isn't needed: take it off the list on the page." : ""}`);
   }
-  if (!under) note(`No change to the NFTs is waiting for a signature. The treasury's next transaction is #${state.nonce}.`);
+  if (!next) note(`No change to the NFTs is waiting for a signature. The treasury's next transaction is #${state.nonce}.`);
 });
 
 const record = part("What was changed", async ({ ok, note, bad }) => {

@@ -25,12 +25,16 @@ intrinsic value per NFT = (treasury + (Monad TVL + MON market cap) / 10,000,000)
 
 ## 2. The NFT update page, `/treasury/nfts`
 
+**The new artwork is on since 25 December 2026, 12:17 UTC:** treasury transaction #3, [`0x5554…6cb2`](https://monadvision.com/tx/0x5554cfded977f78c2d7f00e8e994a76fea7783dd271c583da831cbc1f4596cb2). All 421 show it, and no NFT changed hands. The founder gifts #1 to #3 are still in the treasury.
+
 Anybody can see whether the NFTs show the new artwork, what is waiting for signatures and what was changed. "All 421 NFTs show the new artwork" is only said once each of them has been read from the chain. The steps below appear for a connected signer of the treasury.
 
 1. **Look at the pictures.** The main wallet's five (#86 to #90) in the founder style, the three founder gifts, and all 421, each with its moving picture and traits.
 2. **Check the files.** Reads the details of all 421 and looks up every picture and video. Signing stays closed until this passes and simpcult.com serves the new details.
 3. **Say who gets what.** An address for each founder gift, and a list for other NFTs (`12 0x…`, one on each line). Wrong addresses, NFTs the treasury doesn't hold and doubles are refused. A wallet that never sent anything on Monad gets a warning. An empty field leaves that NFT where it is.
 4. **Sign it.** One treasury transaction holds the new artwork and up to 35 NFTs. The window lists every change and tries the transaction on the live chain first. The main wallet signs, the second key signs, then any wallet sends it.
+   - **What comes next** stands above the waiting signatures: which wallet has to sign now, with a button to change to it, or "Send" once both signatures are there.
+   - A change that waits already isn't prepared a second time. One that only repeats another is called a copy; a signer can take it off the list, or every later treasury transaction has to wait behind it.
 5. **Change the collection picture.** The NFT contract has no place for one, so no transaction can change it. The logo and both banners are there to save, with the steps for OpenSea (see [below](#the-collections-picture-on-the-marketplaces)).
 
 Under that, **What was changed** keeps each finished update: its day, transaction, artwork and new owners. It is read back from the chain, so nobody can write something into it that didn't happen. "Put the first artwork back" undoes the artwork with one more transaction. A sent NFT can't be taken back.
@@ -125,6 +129,11 @@ By script (`scripts/nft-rehearse.mjs`, about a minute; its head says how to star
 
 On Monad's own server, only as a trial that changes nothing: the real transaction goes through with two signatures and is refused without them. Fee: about 0.034 MON for the artwork alone, about 0.061 MON with three gifts, at the price of 25 December 2026.
 
-Not done: the real transaction. Only the treasury's two signers can do that.
+After the first real signing, which put the same change on the list three times because nothing on the page named the next wallet:
+
+- the page names the next wallet for each of the three keys, and doesn't offer a waiting change again, neither the artwork nor a gift;
+- copies are named, before and after the update, and can be taken off.
+
+**The real transaction**, read back from Monad on 25 December 2026: all 421 show the new artwork, every owner is the same as before, 0 MON left the treasury, fee 0.042 MON.
 
 **Is it done, and done right?** `node --import ./scripts/test-hooks.mjs scripts/nft-verify.mjs` answers that at any time, in about a minute: all 421 on the real chain, who holds the gifts, the waiting signatures, the record against the chain, every file on the live site, the front page's portraits. It only reads.

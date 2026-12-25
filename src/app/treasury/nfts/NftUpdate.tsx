@@ -1,16 +1,17 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { isAddressEqual } from "viem";
-import { useAccount } from "wagmi";
-import { Fact, Note } from "@/components/treasury/Bits";
+import { isAddressEqual, type Address } from "viem";
+import { useAccount, useDisconnect } from "wagmi";
+import { Fact, Note, roleOf } from "@/components/treasury/Bits";
 import { Confirm, type Ask } from "@/components/treasury/Confirm";
 import { WaitingList } from "@/components/treasury/Waiting";
 import { WalletButton } from "@/components/wallet/WalletButton";
-import { explorerAddress, explorerTx, NFT_ADDRESS } from "@/lib/config";
+import { WalletList } from "@/components/wallet/WalletModal";
+import { explorerAddress, explorerTx, NFT_ADDRESS, short } from "@/lib/config";
 import { useBase, useDetails, useFileCheck, useNoteNfts, useOldOnes, useUnused, useUpdates } from "@/lib/nft/hooks";
 import { FIRST_BASE, FOUNDERS, FOUNDER_STYLE, NFT_BASE, traitOf } from "@/lib/nft/media";
-import { KEEP, MOST_MOVES, readMoves, readUpdate, updateCalls, type Move } from "@/lib/nft/update";
+import { KEEP, MOST_MOVES, planned, readMoves, updateCalls, type Move } from "@/lib/nft/update";
 import { parseAddress, setArtwork } from "@/lib/treasury/actions";
 import { useNfts } from "@/lib/treasury/holdings";
 import { nextNonce, partners, useTreasury, useWaiting, type Waiting } from "@/lib/treasury/hooks";
@@ -41,9 +42,11 @@ function Section({ id, title, children }: { id: string; title: string; children:
 function Loaded({ launch, state, base }: { launch: Launch; state: TreasuryState; base: string }) {
   const { address } = useAccount();
   const { data: waiting } = useWaiting(launch);
+  const { data: ours } = useNfts(waiting?.length ? launch.treasury : undefined);
   const isSigner = !!address && state.owners.some((o) => isAddressEqual(o, address));
-  const under = (waiting ?? []).filter((w) => w.tx.nonce >= state.nonce && readUpdate(w.tx, launch.treasury));
-  const signed = under.filter((w) => packSignatures(state, w.signed, partners(w.tx, launch, state)));
+  const plan = planned(base, (waiting ?? []).filter((w) => w.tx.nonce >= state.nonce), launch.treasury, ours?.ids);
+  const { next, copies } = plan;
+  const both = !!next && !!packSignatures(state, next.signed, partners(next.tx, launch, state));
   return (
     <div className="mt-10 space-y-12">
       <ul className="space-y-2">
@@ -52,21 +55,30 @@ function Loaded({ launch, state, base }: { launch: Launch; state: TreasuryState;
           <AllNew isSigner={isSigner} />
         ) : (
           <Fact ok={false}>
-            {signed.some((w) => w.tx.nonce === state.nonce)
-              ? "Both signatures are there. “Send” below finishes the update."
-              : under.length > signed.length
+            {!next
+              ? "The NFTs still show their first artwork."
+              : !both
                 ? "An update is waiting for its second signature."
-                : under.length
-                  ? "An update has both signatures and waits for its turn below."
-                  : "The NFTs still show their first artwork."}
+                : next.tx.nonce === state.nonce
+                  ? "Both signatures are there. “Send” below finishes the update."
+                  : "An update has both signatures and waits for its turn below."}
           </Fact>
         )}
       </ul>
       <Section id="waiting" title="Waiting for signatures">
+        {next && <WhoIsNext w={next} both={both} launch={launch} state={state} isSigner={isSigner} />}
+        {copies.length > 0 && (
+          <div className="mt-4">
+            <Note>
+              {new Intl.ListFormat("en").format(copies.map((w) => `#${w.tx.nonce}`))} {copies.length === 1 ? "is a copy and isn’t" : "are copies and aren’t"} needed.
+              {isSigner && ` Take ${copies.length === 1 ? "it" : "them"} off the list: every new treasury transaction has to wait behind ${copies.length === 1 ? "it" : "them"}.`}
+            </Note>
+          </div>
+        )}
         <div className="mt-4"><WaitingList launch={launch} state={state} empty="Nothing is waiting." /></div>
       </Section>
       {isSigner && waiting ? (
-        <Prepare launch={launch} state={state} waiting={waiting} base={base} under={under.length > 0} />
+        <Prepare launch={launch} state={state} waiting={waiting} base={base} plan={plan} />
       ) : (
         <p className="flex flex-wrap items-center gap-3 border-y border-line py-6 text-[14px] text-mute">
           {address ? "The connected wallet is not a signer of the treasury." : "Are you one of the treasury’s signers?"}
@@ -74,6 +86,44 @@ function Loaded({ launch, state, base }: { launch: Launch; state: TreasuryState;
         </p>
       )}
       <Record />
+    </div>
+  );
+}
+
+/** whose turn it is: a signer who is done can't see from the list alone that another wallet has to be connected now */
+function WhoIsNext({ w, both, launch, state, isSigner }: { w: Waiting; both: boolean; launch: Launch; state: TreasuryState; isSigner: boolean }) {
+  const { address } = useAccount();
+  const { disconnect } = useDisconnect();
+  const [pick, setPick] = useState(false);
+  if (pick && !address) return <div className="mt-4 max-w-xl"><WalletList showSend={false} /></div>;
+  if (!address || !isSigner || (both && w.tx.nonce !== state.nonce)) return null;
+
+  const has = (a: Address) => w.signed.some((s) => isAddressEqual(s.signer, a));
+  const missing = has(state.mainWallet) ? partners(w.tx, launch, state) : [state.mainWallet];
+  const id = `#${w.tx.nonce}`;
+  const mine = missing.some((a) => isAddressEqual(a, address));
+  return (
+    <div className="mt-4 max-w-[62ch] text-[15px] leading-relaxed" role="status">
+      <p>
+        <b>Next:</b>{" "}
+        {both
+          ? `press “Send” on ${id}. Both signatures are there, and nothing changes until it is sent.`
+          : mine
+            ? `press “Sign” on ${id} with this wallet. Signing is free.`
+            : `${missing.map((a) => `the ${roleOf(a, launch, state).toLowerCase()} (${short(a)})`).join(" or ")} has to sign ${id}. ${has(address) ? "This wallet has signed already. " : ""}Switch to that one in your wallet app or connect it here, then press “Sign” on ${id}.`}
+      </p>
+      {!both && !mine && (
+        <button
+          type="button"
+          className="btn btn-primary btn-sm mt-3"
+          onClick={() => {
+            setPick(true);
+            disconnect();
+          }}
+        >
+          Connect the other wallet
+        </button>
+      )}
     </div>
   );
 }
@@ -97,7 +147,7 @@ function AllNew({ isSigner }: { isSigner: boolean }) {
   );
 }
 
-function Prepare({ launch, state, waiting, base, under }: { launch: Launch; state: TreasuryState; waiting: Waiting[]; base: string; under: boolean }) {
+function Prepare({ launch, state, waiting, base, plan }: { launch: Launch; state: TreasuryState; waiting: Waiting[]; base: string; plan: ReturnType<typeof planned<Waiting>> }) {
   const [ask, setAsk] = useState<Ask | null>(null);
   const [gifts, setGifts] = useState<Record<number, string>>({});
   const [text, setText] = useState("");
@@ -106,25 +156,29 @@ function Prepare({ launch, state, waiting, base, under }: { launch: Launch; stat
   const { data: ours } = useNfts(launch.treasury);
   const { data: main, error: mainError } = useNfts(state.mainWallet);
   const { check, run } = useFileCheck();
-  const artwork = base !== NFT_BASE;
+  const isOn = base === NFT_BASE;
+  const artwork = !isOn && plan.base !== NFT_BASE;
 
   const held = ours?.ids ?? [];
-  const founders = FOUNDERS.filter((id) => held.includes(id));
+  const free = held.filter((id) => !plan.ids.includes(id));
+  const founders = FOUNDERS.filter((id) => free.includes(id));
   const given: Move[] = founders.flatMap((id) => {
     const to = parseAddress(gifts[id] ?? "");
     return to && !isAddressEqual(to, launch.treasury) ? [{ id, to }] : [];
   });
   const badGift = founders.some((id) => gifts[id]?.trim() && !given.some((g) => g.id === id));
   const { data: unused = [] } = useUnused(given.map((g) => g.to));
-  const others = readMoves(text, held, launch.treasury, given.map((g) => g.id));
+  const others = readMoves(text, held, launch.treasury, given.map((g) => g.id), plan.ids);
   const moves = [...given, ...others.moves];
-  const left = held.length - moves.length;
+  const left = free.length - moves.length;
 
   const checked = check && !check.running && !check.problems.length;
   const stop = !ours
     ? "Reading the treasury’s NFTs…"
     : !artwork && !moves.length
-      ? "Fill in who gets an NFT first."
+      ? isOn
+        ? "Fill in who gets an NFT first."
+        : "The new artwork waits already, so there is nothing to sign here."
       : badGift || others.problems.length
         ? "Fix the wallet addresses above first."
         : moves.length > MOST_MOVES
@@ -148,14 +202,14 @@ function Prepare({ launch, state, waiting, base, under }: { launch: Launch; stat
         {all && (
           <>
             <h3 className="t-h3 mt-6 text-[17px]">The main wallet&apos;s NFTs, in the founder style</h3>
-            <ul className="mt-3 grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 sm:grid-cols-3">{five.map((id) => <BeforeAfter key={id} id={id} d={all[id - 1]} before={artwork} />)}</ul>
+            <ul className="mt-3 grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 sm:grid-cols-3">{five.map((id) => <BeforeAfter key={id} id={id} d={all[id - 1]} before={!isOn} />)}</ul>
             {!five.length && <p className="mt-2 text-[15px] text-mute">{main ? "The main wallet holds no Simp Cult NFT." : mainError ? "The chain didn’t answer. Trying again." : "Looking up what the main wallet holds…"}</p>}
             {odd.length > 0 && <div className="mt-3"><Note>These don&apos;t have the founder style: {odd.map((id) => `#${id}`).join(", ")}. The main wallet&apos;s NFTs changed since the pictures were made.</Note></div>}
             <h3 className="t-h3 mt-8 text-[17px]">The three founder gifts</h3>
             <p className="mt-2 max-w-[62ch] text-[15px] leading-relaxed text-dim">
               Each one is the only one of its kind, and all three founders have said yes to their portrait.
             </p>
-            <ul className="mt-3 grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 sm:grid-cols-3">{FOUNDERS.map((id) => <BeforeAfter key={id} id={id} d={all[id - 1]} before={artwork} />)}</ul>
+            <ul className="mt-3 grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 sm:grid-cols-3">{FOUNDERS.map((id) => <BeforeAfter key={id} id={id} d={all[id - 1]} before={!isOn} />)}</ul>
             <Everything all={all} />
           </>
         )}
@@ -189,8 +243,8 @@ function Prepare({ launch, state, waiting, base, under }: { launch: Launch; stat
           {FOUNDERS.map((id) => (
             <label key={id} className="block text-[14px] text-dim">
               Founder gift, No. {id}
-              {ours && !held.includes(id) ? (
-                <span className="mt-1.5 block text-[14px] text-ok">Not in the treasury any more</span>
+              {ours && !free.includes(id) ? (
+                <span className="mt-1.5 block text-[14px] text-ok">{held.includes(id) ? "In a waiting transaction already" : "Not in the treasury any more"}</span>
               ) : (
                 <input
                   className="input mono mt-1.5 text-[13px]"
@@ -220,10 +274,16 @@ function Prepare({ launch, state, waiting, base, under }: { launch: Launch; stat
 
       <Section id="sign" title="4. Sign it">
         <ul className="mt-4 space-y-2 text-[15px] text-dim">
-          <li>{artwork ? "All 421 NFTs get their new name, traits, picture and video." : "The artwork stays as it is: it is updated already."}</li>
+          <li>{artwork ? "All 421 NFTs get their new name, traits, picture and video." : isOn ? "The artwork stays as it is: it is updated already." : "The new artwork is not part of this: it waits already."}</li>
           <li>{moves.length ? `${moves.length} ${moves.length === 1 ? "NFT goes to its new owner" : "NFTs go to their new owners"}: ${moves.map((m) => `#${m.id}`).join(", ")}.` : "No NFT changes hands."}</li>
         </ul>
-        {under && <div className="mt-4"><Note>An update is on the list above already. Finish that one first, or take it off.</Note></div>}
+        {plan.next && (
+          <div className="mt-4">
+            <Note>
+              #{String(plan.next.tx.nonce)} waits at the <a href="#waiting" className="link">top of this page</a> already. Finish that one first: it says there what comes next.
+            </Note>
+          </div>
+        )}
         <button
           type="button"
           className="btn btn-primary mt-5"
@@ -242,7 +302,7 @@ function Prepare({ launch, state, waiting, base, under }: { launch: Launch; stat
           After your signature it waits at the top of this page. The other key signs it there, and then anybody can send it. Marketplaces may show the old pictures until
           you press “refresh metadata” on an NFT there.
         </p>
-        {!artwork && (
+        {isOn && plan.base === NFT_BASE && (
           <details className="mt-5 text-[14px] text-dim">
             <summary className="link tap cursor-pointer">Something is wrong with the new artwork</summary>
             <p className="mt-2 max-w-[62ch] leading-relaxed">This puts the first artwork back for all 421. It needs both signatures too, and can be undone the same way.</p>
