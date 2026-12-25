@@ -8,6 +8,7 @@ import Link from "next/link";
 import { eligibleSentence } from "@/lib/eligible";
 import { MONAD_CARD_ENABLED, POINTS_CONFIG } from "@/lib/points/config";
 import { useShop } from "@/lib/shop/client";
+import { useOfferOn } from "@/lib/shop/useOffer";
 import { fmtPoints } from "./guest";
 import type { Pay } from "./PayWith";
 
@@ -19,6 +20,7 @@ export function cantCoverMin(balance: number | null | undefined, minStake: numbe
 /** the Dirol ATM, once sales are open (src/lib/shop/client.ts) */
 export function BuySPoints({ lead, linkClass = "tap" }: { lead: string; linkClass?: string }) {
   const { open } = useShop();
+  const double = useOfferOn();
   if (!open) return null;
   return (
     <>
@@ -27,7 +29,7 @@ export function BuySPoints({ lead, linkClass = "tap" }: { lead: string; linkClas
       <Link href="/atm" className={linkClass}>
         Dirol ATM
       </Link>
-      .
+      {double ? ", each with a real Point on top." : "."}
     </>
   );
 }

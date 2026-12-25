@@ -7,7 +7,7 @@ import { StillGoing, useSigner } from "@/lib/treasury/hooks";
 import { mon as inMon } from "@/lib/treasury/check";
 import { api, humanError, useSession } from "@/lib/useSession";
 import type { Purse } from "@/games/shared/purse";
-import { payIsFor, type ShopProduct } from "./pay";
+import { asGoodAs, payIsFor, type Deal, type ShopProduct } from "./pay";
 import { NO_PERKS, toMon, type Perks, type Worth } from "./prices";
 import { collect, forget, remember, unclaimed, type ClaimAnswer, type Done, type Unclaimed } from "./settle";
 
@@ -23,8 +23,8 @@ export type BuyOrder = {
   mon: number;
   /** billboard: the saved advert's id */
   ref?: string;
-  /** what the button promised, in wei and sPoints: a worse quote is never sent to the wallet */
-  shown: { price: bigint; total: number };
+  /** what the button promised, in wei, sPoints and Points on top: a worse quote is never sent to the wallet */
+  shown: Deal;
   /** the shop the page said the payment goes to: no other address is ever put to the wallet */
   shop: Address;
 };
@@ -125,13 +125,14 @@ export function useBuy(): Buy {
         const quote = await api<Quote>("/api/shop/quote", { method: "POST", body: JSON.stringify({ product: order.product, mon: order.mon, ref: order.ref }) });
         const value = BigInt(quote.value);
         const total = quote.worth?.total ?? 0;
+        const points = quote.worth?.points ?? 0;
         if (!payIsFor(quote, order)) {
           void refresh();
           throw new Error("The payment that came back isn’t the one this page showed, so it stops here. Nothing was paid. Load the page again.");
         }
-        if (value > order.shown.price || total < order.shown.total) {
+        if (!asGoodAs({ price: value, total, points }, order.shown)) {
           void refresh();
-          throw new Error(`For this wallet it’s ${total.toLocaleString("en-US")} sPoints for ${toMon(value).toLocaleString("en-US")} MON now. Load the page again, then buy.`);
+          throw new Error(`For this wallet it’s ${total.toLocaleString("en-US")} sPoints${order.shown.points > 0 ? ` and ${points.toLocaleString("en-US")} Points` : ""} for ${toMon(value).toLocaleString("en-US")} MON now. Load the page again, then buy.`);
         }
         // Monad charges for the gas limit, not for what is used: the limit is the estimate and a little more
         const balance = await signer.client.getBalance({ address: wallet });

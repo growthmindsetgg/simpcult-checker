@@ -7,6 +7,7 @@ import { Nav } from "@/components/Nav";
 import { SimpMusic } from "@/components/SimpMusic";
 import { Footer } from "@/components/Footer";
 import { Toaster } from "@/components/Toast";
+import { offerNow, stripClosed } from "@/components/offer/where";
 import { SITE } from "@/lib/config";
 
 /* The three game faces (v0.7.5), all SIL OFL 1.1, Latin cuts as published by Fontsource:
@@ -81,12 +82,14 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       .split(/;\s*/)
       .filter((c) => c.startsWith("wagmi."))
       .join("; ") || null;
+  // decided here, so the page has room for the offer's strip from its first paint; no advert while sales are paused
+  const offer = offerNow() && process.env.SHOP_PAUSED !== "1";
   return (
     <html lang="en" className={`${callout.variable} ${ui.variable} ${body.variable} ${bodoni.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col">
         <a href="#main" className="skip-link">Skip to content</a>
         <Providers cookie={cookie}>
-          <Nav />
+          <Nav offer={offer} offerClosed={offer && stripClosed(raw)} />
           <main id="main" className="flex flex-1 flex-col">{children}</main>
           <Footer />
           <Toaster />

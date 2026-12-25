@@ -4,9 +4,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { LINKS } from "@/lib/config";
+import { useOfferOn } from "@/lib/shop/useOffer";
 import { WalletButton } from "./wallet/WalletButton";
 import { Logo } from "./Logo";
 import { inertOutside } from "./motion";
+import { OfferChip, OfferStrip, OfferTag } from "./offer/OfferStrip";
+import { hasStrip, keepClosed } from "./offer/where";
 import s from "./chrome.module.css";
 
 function subscribeScroll(cb: () => void) {
@@ -26,12 +29,29 @@ export const NAV_ITEMS = [
 
 const isActive = (path: string, match: string) => path === match || path.startsWith(`${match}/`);
 
-export function Nav() {
+/** `offer`: it ran when the server answered; `offerClosed`: this visitor has closed its strip before */
+export function Nav({ offer = false, offerClosed = false }: { offer?: boolean; offerClosed?: boolean }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const scrolled = useSyncExternalStore(subscribeScroll, () => window.scrollY > 8, () => false);
   const firstLink = useRef<HTMLAnchorElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
+
+  // the offer: a strip under the bar, or a pill in it where the page has no strip or it was closed
+  const header = useRef<HTMLElement>(null);
+  const live = useOfferOn(offer) && offer;
+  const [closed, setClosed] = useState(offerClosed);
+  const strip = live && !closed && hasStrip(path);
+  const chip = live && !strip && !isActive(path, "/atm");
+  const closeStrip = () => {
+    keepClosed();
+    setClosed(true);
+    // its button is gone: the focus moves to whatever says it now
+    requestAnimationFrame(() => {
+      const marks = header.current?.querySelectorAll<HTMLElement>("[data-offer]") ?? [];
+      [...marks].find((mark) => mark.getClientRects().length)?.focus({ preventScroll: true });
+    });
+  };
 
   // close the menu on navigation
   const [lastPath, setLastPath] = useState(path);
@@ -81,11 +101,13 @@ export function Nav() {
   const clear = !scrolled && !open;
 
   return (
-    <header className={s.nav} data-clear={clear} data-open={open}>
+    <header ref={header} className={s.nav} data-clear={clear} data-open={open} data-strip={strip ? (path === "/" ? "over" : "push") : undefined}>
       <div className={s.bar}>
         <Link href="/" className={s.brand} aria-label="Simp Machine, home">
           <Logo />
         </Link>
+
+        {chip && <OfferChip />}
 
         <nav aria-label="Main" className={s.links}>
           {NAV_ITEMS.map((i) => (
@@ -94,8 +116,10 @@ export function Nav() {
               href={i.href}
               className={s.link}
               aria-current={isActive(path, i.match) ? "page" : undefined}
+              data-offer={(chip && i.href === "/atm") || undefined}
             >
               {i.label}
+              {chip && i.href === "/atm" && <OfferTag />}
             </Link>
           ))}
         </nav>
@@ -120,6 +144,8 @@ export function Nav() {
         </button>
       </div>
 
+      {strip && <OfferStrip onClose={closeStrip} />}
+
       {/* the mobile menu: a drinks card, not a drawer */}
       <div id="site-menu" ref={menu} className={s.menu} data-open={open} inert={!open}>
         <div className={s.menuCard}>
@@ -135,7 +161,9 @@ export function Nav() {
                 >
                   <span className={s.menuName}>{i.label}</span>
                   <span className={s.menuLeader} aria-hidden />
-                  <span className={s.menuNote}>{i.note}</span>
+                  <span className={s.menuNote} data-on={(live && i.href === "/atm") || undefined}>
+                    {live && i.href === "/atm" ? "Buy sPoints, get as many real Points" : i.note}
+                  </span>
                 </Link>
               </li>
             ))}

@@ -9,7 +9,8 @@ import { freshStores, wallet } from "@/lib/server/__tests__/harness";
 const points = await import("@/lib/points");
 const { K } = await import("@/lib/points/keys");
 const { gameWeekId, ledger } = await import("@/lib/points/ledger");
-const { seasonAt } = await import("@/lib/points/config");
+const { BUCKETS, seasonAt } = await import("@/lib/points/config");
+const { seasonOverview } = await import("@/lib/points/season");
 const { store } = await import("@/lib/points/store");
 const { fullCopy } = await import("@/lib/points/mirror");
 
@@ -28,6 +29,8 @@ async function boards(addr: string) {
   };
 }
 const NONE = { season: 0, net: 0, total: 0, week: 0, rounds: 0 };
+/** what the season has counted: sales, the games' in and out, what the pools paid */
+const tallies = () => store().hgetall(K.stats(seasonAt()));
 
 test("bought sPoints land in their own balance, once per purchase, off every board", async () => {
   freshStores();
@@ -97,4 +100,48 @@ test("the daily copy holds a wallet that only ever bought sPoints", async () => 
     copy.wallets.map((w) => [w.address, w.balance, w.sPoints]),
     [[a, 0, 750]],
   );
+});
+
+/* the Points that come with bought sPoints (shop/prices.ts, OFFER) */
+const withSPoints = (addr: string, n: number, ref: string) => points.credit(addr, n, "shop:bonus", ref, { keepRef: true });
+
+test("the Points that come with sPoints move no board and no pool, and are counted on their own", async () => {
+  freshStores();
+  const a = wallet(0x5a07);
+  await points.creditSPoints(a, 750, "shop:1");
+  for (const again of [1, 2]) assert.equal((await withSPoints(a, 750, "shop:1:points")).balance, 750, `time ${again}`);
+  assert.deepEqual(await points.getPurse(a), { balance: 750, sPoints: 750 });
+  assert.deepEqual(await boards(a), NONE);
+  const season = seasonAt();
+  for (const b of BUCKETS) assert.equal((await store().zscore(K.lbBucket(season, b), a)) ?? 0, 0, `earned board: ${b}`);
+  assert.deepEqual(await store().nums(BUCKETS.flatMap((b) => [K.pool(season, b), K.poolEnd(season, b)])), BUCKETS.flatMap(() => [0, 0]), "no pool paid them");
+  assert.deepEqual(await tallies(), { sp_sold: 750, shop_bonus: 750 });
+  assert.deepEqual((await fullCopy()).wallets.map((w) => [w.address, w.balance, w.sPoints]), [[a, 750, 750]], "the daily copy has both");
+});
+
+test("once there they are Points like any others: a bet with them counts, and so do the games' in and out", async () => {
+  freshStores();
+  const a = wallet(0x5a08);
+  await withSPoints(a, 750, "shop:1:points");
+  await points.debit(a, 500, "game:slot:bet", "spin-1");
+  await points.credit(a, 800, "game:slot:win", "spin-1");
+  assert.deepEqual(await points.getPurse(a), { balance: 1_050, sPoints: 0 });
+  assert.deepEqual(await boards(a), { season: 0, net: 300, total: 300, week: 300, rounds: 1 });
+  // any other house credit is counted where it always was
+  await points.credit(a, 10, "test:fund", "fund");
+  assert.deepEqual(await tallies(), { shop_bonus: 750, house_out: 810, house_in: -500 });
+});
+
+test("the admin sees the sPoints sold and the Points given with them, apart from the games", async () => {
+  freshStores();
+  const a = wallet(0x5a09);
+  assert.deepEqual((await seasonOverview()).shop, { sPoints: 0, points: 0 });
+  await points.creditSPoints(a, 16_500, "shop:1");
+  await points.creditSPoints(a, 750, "shop:2");
+  await withSPoints(a, 750, "shop:2:points");
+  await points.debit(a, 100, "game:slot:bet", "spin-1", { sp: true });
+  await points.debit(a, 40, "game:slot:bet", "spin-2");
+  const { shop, house } = await seasonOverview();
+  assert.deepEqual(shop, { sPoints: 17_250, points: 750 });
+  assert.deepEqual(house, { out: 0, in: 40 });
 });

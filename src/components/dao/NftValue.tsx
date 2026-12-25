@@ -31,7 +31,7 @@ export function NftValue({ h }: { h: Holds }) {
   const missing = treasury === null ? "the dollar price of MON" : error && !size ? "Monad’s figures" : size && !tvl ? "Monad’s TVL" : size && !cap ? "MON’s market cap" : null;
 
   return (
-    <aside className="glass overflow-hidden rounded-[var(--r-lg)] [@media(min-width:1024px)_and_(min-height:1000px)]:sticky [@media(min-width:1024px)_and_(min-height:1000px)]:top-24" aria-labelledby="nft-value">
+    <aside className="glass overflow-hidden rounded-[var(--r-lg)] [@media(min-width:1024px)_and_(min-height:1000px)]:sticky [@media(min-width:1024px)_and_(min-height:1000px)]:top-[calc(6rem_+_var(--offer-strip,0px))]" aria-labelledby="nft-value">
       <div className="px-5 pb-6 pt-5 sm:px-6">
         <p className="flex items-center gap-2 text-[13.5px] text-dim">
           <span className="size-2 rounded-full bg-[var(--gold-hi)] motion-safe:animate-pulse" aria-hidden />

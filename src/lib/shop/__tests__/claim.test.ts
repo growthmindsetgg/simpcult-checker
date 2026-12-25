@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { encodeAbiParameters, encodeEventTopics, getAddress, type Address, type Hex, type TransactionReceipt } from "viem";
 import { freshStores, wallet } from "@/lib/server/__tests__/harness";
@@ -6,7 +6,7 @@ import { freshStores, wallet } from "@/lib/server/__tests__/harness";
 /** Handing over what was paid for: only from Monad's own receipt, only to the wallet that paid, only once. */
 const { claim } = await import("@/lib/shop/server");
 const { PRODUCT_ID, shopAbi, shopAddress } = await import("@/lib/shop/contract");
-const { SALE, worth, NO_PERKS } = await import("@/lib/shop/prices");
+const { OFFER, QUOTE_MS, SALE, worth, NO_PERKS } = await import("@/lib/shop/prices");
 const { store } = await import("@/lib/points/store");
 const points = await import("@/lib/points");
 const ads = await import("@/lib/billboard/ads");
@@ -44,13 +44,16 @@ const chain = (lines: Line[], over: { status?: "success" | "reverted"; block?: b
 });
 const order = (over: Record<string, unknown> = {}) => store().set(`shop:o:${REF}`, { wallet: buyer.toLowerCase(), shop: shop.address, at: AT - 60_000, until: AT + 60_000, perks: NO_PERKS, ...over });
 const refused = (code: string) => (e: unknown) => (e as { code?: string }).code === code;
+/** a purchase during the Christmas double: as many Points as sPoints, each on its own balance */
+const both = (mon: number, n: number) => ({ status: "done", items: [{ product: "spoints", mon, sPoints: n, points: n }], purse: { balance: n, sPoints: n } });
+const entries = async () => (await points.ledger(buyer, 10)).map((e) => [e.reason, e.amount]).sort();
 
 test("a payment is handed over once, however often it is claimed", async () => {
   freshStores();
   await order();
   const c = chain([{ amount: 50n * MON }]);
   const first = await claim(buyer, TX, { shop, chain: c });
-  assert.deepEqual(first, { status: "done", items: [{ product: "spoints", mon: 50, sPoints: 7_500 }], purse: { balance: 0, sPoints: 7_500 } });
+  assert.deepEqual(first, both(50, 7_500));
   const all = await Promise.all([claim(buyer, TX, { shop, chain: c }), claim(buyer, TX.toUpperCase().replace("0X", "0x") as Hex, { shop, chain: c })]);
   for (const again of all) assert.deepEqual(again, first);
 });
@@ -105,6 +108,9 @@ test("two payments in one transaction are two purchases, and only the buyer's ow
   assert.ok(out.status === "done");
   assert.deepEqual(out.items.map((i) => i.sPoints), [750, 7_500]);
   assert.equal(out.purse.sPoints, 8_250);
+  assert.deepEqual(out.items.map((i) => i.points), [750, 7_500], "each brings its own Points");
+  assert.equal(out.purse.balance, 8_250);
+  assert.deepEqual(await points.getPurse(other), { balance: 0, sPoints: 0 });
 });
 
 test("a quote made in the sale stands for its half hour, bonuses included", async () => {
@@ -175,4 +181,155 @@ test("an advert takes its payment, too little is written down to send back", asy
     ["short", cheap, 0, String(9_999n * MON + 1n)],
     ["twice", TX, 1, String(12_000n * MON)],
   ]);
+});
+
+/* ───────────── the Christmas double: as many Points as sPoints ───────────── */
+
+test("two claims of a new payment at the same moment bring the sPoints and the Points once", async () => {
+  freshStores();
+  await order();
+  const c = chain([{ amount: 50n * MON }]);
+  for (const out of await Promise.all([1, 2, 3].map(() => claim(buyer, TX, { shop, chain: c })))) assert.deepEqual(out, both(50, 7_500));
+  assert.deepEqual(await entries(), [["shop:bonus", 7_500], ["shop:spoints", 7_500]]);
+});
+
+test("claimed again a year later, a payment still adds nothing", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: AT });
+  freshStores();
+  await order();
+  const c = chain([{ amount: 50n * MON }]);
+  // a game's receipts are kept for 30 days, a purchase's for ever
+  for (const days of [0, 31, 400]) {
+    t.mock.timers.setTime(AT + days * DAY);
+    assert.deepEqual(await claim(buyer, TX, { shop, chain: c }), both(50, 7_500), `${days} days later`);
+  }
+});
+
+/** the Points fail once: nothing was written down, or it was and only the answer got lost */
+function breakPoints(pts: ReturnType<typeof freshStores>["pts"], written: boolean) {
+  const apply = pts.apply.bind(pts);
+  let broke = false;
+  pts.apply = async (a) => {
+    if (broke || JSON.parse(a.entry).reason !== "shop:bonus") return apply(a);
+    broke = true;
+    if (written) await apply(a);
+    throw new Error("simulated redis timeout");
+  };
+}
+
+test("a claim that broke off between the two is finished by the next one, with only what is missing", async () => {
+  for (const written of [false, true]) {
+    const { pts } = freshStores();
+    breakPoints(pts, written);
+    await order();
+    const c = chain([{ amount: 50n * MON }]);
+    await assert.rejects(claim(buyer, TX, { shop, chain: c }), /simulated/);
+    assert.deepEqual(await points.getPurse(buyer), { balance: written ? 7_500 : 0, sPoints: 7_500 });
+    for (const again of [1, 2]) assert.deepEqual(await claim(buyer, TX, { shop, chain: c }), both(50, 7_500), `time ${again}`);
+    assert.deepEqual(await entries(), [["shop:bonus", 7_500], ["shop:spoints", 7_500]]);
+  }
+  // no sPoints, no Points: the first of the two failed
+  const { pts } = freshStores();
+  pts.failCredits = 1;
+  await order();
+  const c = chain([{ amount: 50n * MON }]);
+  await assert.rejects(claim(buyer, TX, { shop, chain: c }), /simulated/);
+  assert.deepEqual(await points.getPurse(buyer), { balance: 0, sPoints: 0 });
+  assert.deepEqual(await claim(buyer, TX, { shop, chain: c }), both(50, 7_500));
+});
+
+test("sPoints handed out by a version of the site without the offer: handed in again, the missing Points are added", async () => {
+  freshStores();
+  await order();
+  // what 0.9.12 wrote down for 50 MON
+  await points.creditSPoints(buyer, 7_500, `shop:${TX}:0`, { mon: 50 });
+  const c = chain([{ amount: 50n * MON }]);
+  for (const again of [1, 2]) assert.deepEqual(await claim(buyer, TX, { shop, chain: c }), both(50, 7_500), `time ${again}`);
+});
+
+test("finished after its order ran out, the Points still match the sPoints that had arrived", async () => {
+  const { pts } = freshStores();
+  breakPoints(pts, false);
+  await order({ perks: { ...NO_PERKS, holder: true } });
+  const c = chain([{ amount: 50n * MON }]);
+  await assert.rejects(claim(buyer, TX, { shop, chain: c }), /simulated/);
+  await store().del(`shop:o:${REF}`);
+  assert.deepEqual(await claim(buyer, TX, { shop, chain: c }), both(50, 5_000 + 2_500 + 1_250));
+});
+
+/** [sPoints, Points] for 100 MON quoted at `quoted` (null: no order), paid at `paid` and handed in at `now` */
+function hundred(t: TestContext) {
+  t.mock.timers.enable({ apis: ["Date"], now: OFFER.from });
+  return async (quoted: number | null, paid: number, now = paid) => {
+    freshStores();
+    t.mock.timers.setTime(now);
+    if (quoted !== null) await order({ at: quoted, until: quoted + QUOTE_MS });
+    const out = await claim(buyer, TX, { shop, chain: chain([{ amount: 100n * MON }], { at: paid }) });
+    assert.ok(out.status === "done");
+    const [{ sPoints, points: extra }] = out.items;
+    assert.deepEqual(out.purse, { balance: extra ?? 0, sPoints });
+    return [sPoints, extra];
+  };
+}
+
+test("a quote made before the end keeps its Points for its half hour, and not a second longer", async (t) => {
+  const got = hundred(t);
+  const quoted = OFFER.until - 1_000;
+  assert.deepEqual(await got(quoted, OFFER.until), [16_500, 16_500]);
+  assert.deepEqual(await got(quoted, quoted + QUOTE_MS), [16_500, 16_500]);
+  assert.deepEqual(await got(quoted, quoted + QUOTE_MS + 1_000), [11_000, undefined]);
+  // no order: the payment's own time decides
+  assert.deepEqual(await got(null, OFFER.until - 1_000), [16_500, 16_500]);
+  assert.deepEqual(await got(null, OFFER.until), [11_000, undefined]);
+  assert.deepEqual(await got(OFFER.until, OFFER.until + 60_000), [11_000, undefined]);
+});
+
+test("a payment from before the start brings no Points, however late it is handed in", async (t) => {
+  const got = hundred(t);
+  const paid = OFFER.from - 1_000;
+  for (const quoted of [null, paid - 60_000, paid - 2 * DAY])
+    for (const now of [paid, OFFER.from + 3_600_000, OFFER.from + 3 * DAY]) assert.deepEqual(await got(quoted, paid, now), [16_500, undefined], `quoted ${quoted}, handed in ${now}`);
+});
+
+test("a payment made after the start brings them, also with a quote from just before it", async (t) => {
+  const got = hundred(t);
+  const quoted = OFFER.from - 60_000;
+  for (const paid of [OFFER.from, quoted + QUOTE_MS, quoted + QUOTE_MS + 1_000]) assert.deepEqual(await got(quoted, paid), [16_500, 16_500], `paid ${paid}`);
+});
+
+test("a payment made while it ran brings them, also when it is handed in long after the end", async (t) => {
+  const got = hundred(t);
+  const paid = OFFER.until - DAY;
+  for (const quoted of [paid - 60_000, null]) for (const days of [2, 30, 400]) assert.deepEqual(await got(quoted, paid, paid + days * DAY), [16_500, 16_500], `${days} days later`);
+});
+
+test("a payment for an advert brings no Points, and takes none from the sPoints beside it", async () => {
+  freshStores();
+  const ad = await ads.saveDraft(buyer, { text: "Come and play the slots with us", link: "https://example.com" });
+  await store().set(`shop:o:${REF}`, { wallet: buyer.toLowerCase(), shop: shop.address, at: AT, until: AT + 60_000, ad: ad.id, price: String(10_000n * MON) });
+  const advert = { product: PRODUCT_ID.billboard, amount: 10_000n * MON };
+  const out = await claim(buyer, TX, { shop, chain: chain([advert]) });
+  assert.deepEqual(out, { status: "done", items: [{ product: "billboard", mon: 10_000, advert: "paid" }], purse: { balance: 0, sPoints: 0 } });
+  const two = await claim(buyer, `0x${"cd".repeat(32)}`, { shop, chain: chain([{ ...advert, amount: 5n * MON }, { ref: `0x${"33".repeat(32)}`, amount: 10n * MON }]) });
+  assert.ok(two.status === "done");
+  assert.deepEqual(two.items, [{ product: "billboard", mon: 5, advert: "small" }, { product: "spoints", mon: 10, sPoints: 750, points: 750 }]);
+  assert.deepEqual(two.purse, { balance: 750, sPoints: 750 });
+});
+
+test("the line under a purchase names both amounts, and only the sPoints when no Points came", async () => {
+  const line = async (at: number, ...amounts: bigint[]) => {
+    freshStores();
+    const out = await claim(buyer, TX, { shop, chain: chain(amounts.map((amount) => ({ amount })), { at }) });
+    assert.ok(out.status === "done");
+    return gotLine(out);
+  };
+  const during = await line(OFFER.from, 100n * MON);
+  assert.match(during, /\b16,500 sPoints\b/);
+  assert.match(during, /\b16,500 Points\b/);
+  const two = await line(OFFER.from, 100n * MON, 10n * MON);
+  assert.match(two, /\b17,250 sPoints\b/);
+  assert.match(two, /\b17,250 Points\b/);
+  const after = await line(OFFER.until, 100n * MON);
+  assert.match(after, /\b11,000 sPoints\b/);
+  assert.doesNotMatch(after, /\bPoints\b/);
 });

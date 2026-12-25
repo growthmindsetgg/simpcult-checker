@@ -20,6 +20,19 @@ export const MAX_MON = 50_000;
 /** the Christmas sale: `extra` percent on top until the end of 2026, UTC */
 export const SALE = { name: "Christmas sale", extra: 50, until: Date.UTC(2027, 0, 1) } as const;
 export const saleOn = (at: number): boolean => at < SALE.until;
+/**
+ * The Christmas double: sPoints bought between `from` and `until` bring the same amount again in
+ * ordinary Points. A payment from before `from` brings none, however late it is handed in.
+ */
+export const OFFER = { name: "Christmas double", from: Date.UTC(2026, 11, 25, 6), until: SALE.until } as const;
+export const offerOn = (at: number): boolean => at >= OFFER.from && at < OFFER.until;
+
+/** the price shown is the price paid, for a payment that lands within this long */
+export const QUOTE_MS = 30 * 60_000;
+
+/** the moments a price changes, and the last one that has passed: as good as the time itself for every price */
+export const EDGES: readonly number[] = [OFFER.from, OFFER.until, SALE.until];
+export const priceTime = (now = Date.now()): number => Math.max(0, ...EDGES.filter((at) => at <= now));
 
 /** percent of extra sPoints for holders; the two add up */
 export const HOLDER_EXTRA = 25;
@@ -65,6 +78,8 @@ export type Worth = {
   holder: number;
   card: number;
   total: number;
+  /** ordinary Points on top: as many as `total` while the offer runs, otherwise none */
+  points: number;
 };
 
 /**
@@ -76,7 +91,8 @@ export function worth(paid: bigint, perks: Perks, at: number): Worth {
   const base = Number((list * BigInt(rateFor(list))) / MON);
   const extra = (on: boolean, percent: number) => (on ? Math.floor((base * percent) / 100) : 0);
   const parts = { base, sale: extra(saleOn(at), SALE.extra), holder: extra(perks.holder, HOLDER_EXTRA), card: extra(perks.card, CARD_EXTRA) };
-  return { ...parts, total: parts.base + parts.sale + parts.holder + parts.card };
+  const total = parts.base + parts.sale + parts.holder + parts.card;
+  return { ...parts, total, points: offerOn(at) ? total : 0 };
 }
 
 /** whole MON in wei */

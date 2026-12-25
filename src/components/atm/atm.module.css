@@ -41,6 +41,20 @@
   font-size: var(--fs-xs);
   font-weight: 700;
 }
+/* beside a bigger offer the sale only says that its extra is in the prices */
+.sale[data-quiet] {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--gold-hi);
+}
+@container (max-width: 459.98px) {
+  .sale[data-quiet] {
+    padding-inline: 6px;
+  }
+  .sale[data-quiet] .saleName {
+    display: none;
+  }
+}
 .close {
   margin-left: auto;
 }
@@ -81,6 +95,11 @@
 .split {
   display: grid;
   gap: 26px;
+}
+/* the offer card fills the top of the desk from edge to edge */
+.offer {
+  grid-column: 1 / -1;
+  margin: -20px -16px 0;
 }
 .controls,
 .out,
@@ -182,6 +201,35 @@
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--gold-hi);
+}
+/* the Points that come on top: the foot of the key, on one line all along the row */
+.pack:has(small) {
+  grid-template-rows: auto auto auto 1fr auto;
+  align-content: stretch;
+}
+.pack small {
+  grid-row: 5;
+  margin: 8px -14px -12px;
+  padding: 6px 4px 6px 14px;
+  border-top: 1px solid var(--line-strong);
+  border-radius: 0 0 calc(var(--key-radius) - 1px) calc(var(--key-radius) - 1px);
+  background: rgb(217 168 69 / 0.18);
+  font-family: var(--display);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--gold-hi);
+}
+/* phones up to 383px wide: room for the biggest pack's Points on that one line */
+@container (max-width: 351.98px) {
+  .pack small {
+    padding-inline: 8px 0;
+    letter-spacing: -0.01em;
+  }
+}
+.pack:has(input:checked) small {
+  background: var(--gold);
+  color: var(--deep);
 }
 .set:disabled .pack,
 .set:disabled .coin,
@@ -317,17 +365,95 @@
   font-size: 30px;
   line-height: 1;
 }
+/* the Points on top: the receipt's one highlighted line */
+.receipt .bonus {
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 4px;
+  margin-inline: -8px;
+  padding: 8px;
+  border-radius: var(--r-sm);
+  background: rgb(217 168 69 / 0.34);
+  font-weight: 700;
+}
+.receipt .bonus small {
+  display: block;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--paper-ink-2);
+}
+.receipt .bonus dd {
+  font-size: 26px;
+  line-height: 1;
+}
 /* on a phone the amount goes under its words instead of squeezing them */
 @container (max-width: 399.98px) {
   .receipt .total {
     flex-wrap: wrap;
     row-gap: 4px;
   }
-  .receipt .total dt {
+  .receipt .total dt,
+  .receipt .bonus dt {
     flex: 1 0 100%;
   }
 }
 
+.both {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.both b {
+  font-family: var(--display);
+  color: var(--gold-hi);
+}
+/* what a purchase brought. While empty it takes no room, but it is there already, so its words are read out when they come */
+.thanks {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--ok);
+  border-radius: var(--r-md);
+  background: rgb(127 224 176 / 0.09);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--text-2);
+  scroll-margin: 96px 0 24px;
+}
+.thanks:empty {
+  position: absolute;
+  padding: 0;
+  border: 0;
+}
+.thanks b {
+  font-family: var(--display);
+  color: var(--text);
+}
+.thanksHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--display);
+  font-size: var(--fs-base);
+  font-weight: 700;
+  color: var(--ok);
+}
+.sums {
+  display: grid;
+}
+.sums b {
+  font-size: 22px;
+  line-height: 1.3;
+}
+.sums b + b {
+  color: var(--gold-hi);
+}
+.next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin-top: 2px;
+}
 .small {
   font-size: var(--fs-sm);
   line-height: 1.5;
@@ -456,5 +582,14 @@
   .split {
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
     gap: 40px;
+  }
+  .offer {
+    margin: -28px -28px -12px;
+  }
+}
+/* two columns side by side leave a third pack too little room for its Points */
+@container (min-width: 760px) and (max-width: 939.98px) {
+  .packs:has(small) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

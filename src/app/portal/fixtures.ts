@@ -592,6 +592,7 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
         season,
         pools: POOLS.map((pool) => ({ pool, budget: poolBudget(pool, season), emitted: pool === "active" ? 4_000_000 : 0 })),
         house: { out: 120_400, in: 151_900 },
+        shop: { sPoints: 41_250, points: 24_750 },
         simps: 212,
       },
       seasonBudget: POOLS.reduce((a, p) => a + poolBudget(p, season), 0),

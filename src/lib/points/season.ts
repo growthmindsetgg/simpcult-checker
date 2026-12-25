@@ -88,6 +88,8 @@ export async function seasonOverview(season = seasonAt()) {
     today,
     telegramMultiplier: POINTS_CONFIG.telegramMultiplier,
     house: { out: stats.house_out ?? 0, in: -(stats.house_in ?? 0) },
+    /** sPoints sold this season, and the ordinary Points given with them (shop/prices.ts, OFFER) */
+    shop: { sPoints: stats.sp_sold ?? 0, points: stats.shop_bonus ?? 0 },
     simps,
   };
 }

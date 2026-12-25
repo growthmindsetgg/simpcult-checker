@@ -31,14 +31,20 @@ export const SWAP_STEP: Partial<Record<SwapStep, string>> = {
   taking: "Taking the permission back…",
 };
 
+/** the sPoints a payment brought, and the Points that came with them */
+export const broughtBy = (got: Done) => ({
+  sPoints: got.items.reduce((n, i) => n + (i.sPoints ?? 0), 0),
+  points: got.items.reduce((n, i) => n + (i.points ?? 0), 0),
+});
+
 /** what a payment brought, in one line */
 export function gotLine(got: Done): string {
-  const sPoints = got.items.reduce((n, i) => n + (i.sPoints ?? 0), 0);
+  const { sPoints, points } = broughtBy(got);
   const advert = got.items.some((i) => i.advert === "paid");
   const wait = waitingAdvert(got)?.wait;
   const stray = strayAdvert(got);
   return [
-    sPoints && `${whole(sPoints)} sPoints added.`,
+    sPoints && `${whole(sPoints)} sPoints${points ? ` and ${whole(points)} Points` : ""} added.`,
     advert && "Your billboard advert is paid for.",
     wait && waitLine(wait),
     stray?.advert === "small" && `We got ${monText(stray.mon)} MON. An advert costs ${whole(PRICE_MON)} MON, so this bought nothing. Message us on X about it.`,

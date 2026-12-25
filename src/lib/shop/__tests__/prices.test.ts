@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { discountFor, isPackSize, NO_PERKS, PACKS, priceOf, SALE, saleOn, toMon, worth, type Perks } from "@/lib/shop/prices";
+import { discountFor, isPackSize, NO_PERKS, OFFER, offerOn, PACKS, priceOf, SALE, saleOn, toMon, worth, type Perks } from "@/lib/shop/prices";
 
 const MON = 10n ** 18n;
 const during = SALE.until - 1;
@@ -32,8 +32,46 @@ test("the Christmas sale adds half again, up to the last moment of 2026 UTC", ()
 
 test("holder and Monad Card extras add up with the sale", () => {
   const both: Perks = { ...NO_PERKS, holder: true, card: true };
-  assert.deepEqual(worth(100n * MON, both, during), { base: 11_000, sale: 5_500, holder: 2_750, card: 1_650, total: 20_900 });
+  assert.deepEqual(worth(100n * MON, both, during), { base: 11_000, sale: 5_500, holder: 2_750, card: 1_650, total: 20_900, points: 20_900 });
   assert.equal(total(100, both, after), 15_400);
+});
+
+test("the Christmas double runs from 25 December 2026, 06:00 UTC, to the last moment of the sale", () => {
+  assert.equal(new Date(OFFER.from).toISOString(), "2026-12-25T06:00:00.000Z");
+  assert.equal(new Date(OFFER.until).toISOString(), "2027-01-01T00:00:00.000Z");
+  assert.equal(OFFER.until, SALE.until);
+  for (const on of [OFFER.from, OFFER.from + 1, OFFER.until - 1]) assert.ok(offerOn(on), new Date(on).toISOString());
+  for (const off of [0, OFFER.from - 1, OFFER.until, OFFER.until + 1]) assert.ok(!offerOn(off), new Date(off).toISOString());
+});
+
+test("while it runs, every payment brings as many Points as sPoints, extras included", () => {
+  const everyone: Perks[] = [NO_PERKS, { ...NO_PERKS, holder: true }, { ...NO_PERKS, card: true }, { holder: true, card: true, off: 15, offFor: "r3tards" }, { ...NO_PERKS, off: 5, offFor: "Chog" }];
+  for (const at of [OFFER.from, OFFER.until - 1])
+    for (const perks of everyone)
+      for (const mon of [...PACKS.map((p) => p.mon), 11, 99, 4_999, 50_000]) {
+        const { total, points } = worth(priceOf(mon, perks), perks, at);
+        assert.ok(total > 0 && Number.isSafeInteger(total + points));
+        assert.equal(points, total, `${mon} MON`);
+      }
+  assert.deepEqual(PACKS.map((p) => worth(priceOf(p.mon, NO_PERKS), NO_PERKS, during).points), [750, 7_500, 16_500, 90_000, 195_000, 1_050_000]);
+});
+
+test("a millisecond before it and from its end on there are no Points, and the sPoints stay as they were", () => {
+  const perks: Perks = { ...NO_PERKS, holder: true, card: true };
+  for (const p of PACKS) {
+    const paid = priceOf(p.mon, perks);
+    const inside = worth(paid, perks, OFFER.from);
+    // the sale already ran before the double: only the Points are new
+    assert.deepEqual(worth(paid, perks, OFFER.from - 1), { ...inside, points: 0 });
+    for (const at of [OFFER.until, OFFER.until + 1, OFFER.until + 86_400_000]) assert.deepEqual(worth(paid, perks, at), { ...inside, sale: 0, total: inside.total - inside.sale, points: 0 });
+  }
+});
+
+test("a payment too small for an sPoint brings no Points either", () => {
+  for (const dust of [0n, 1n, MON / 100n]) {
+    const got = worth(dust, NO_PERKS, during);
+    assert.deepEqual([got.total, got.points], [0, 0], `${dust} wei`);
+  }
 });
 
 test("a discount lowers the price and buys the same pack", () => {
