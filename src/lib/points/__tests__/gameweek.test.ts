@@ -11,7 +11,7 @@ const { store } = await import("../store");
 const { K } = await import("../keys");
 const { POINTS_CONFIG, seasonAt } = await import("../config");
 const { emitInSeason, getBalance, ledger } = await import("../ledger");
-const { approveGameWeek, closeDueGameWeeks, GameWeekError, prepareGameWeek, openPrizeWeeks, previousWeek, refreshGameWeek, skipGameWeek, weekEndMs, weekReadyMs, weekStartMs, weekWaiting, weekWinners } = await import("../gameweek");
+const { approveGameWeek, closeDueGameWeeks, GameWeekError, prepareGameWeek, openPrizeWeeks, previousWeek, refreshGameWeek, skipGameWeek, weekBoard, weekEndMs, weekReadyMs, weekStartMs, weekWaiting, weekWinners } = await import("../gameweek");
 const settlement = await import("../settlement");
 type WeekClose = import("../gameweek").WeekClose;
 
@@ -406,5 +406,69 @@ describe("closing a season waits for its weekly prizes", () => {
     assert.equal(await settlement.getSettlement(1), null);
     away.mock.restore();
     assert.equal((await freezeSeason(1, ADMIN)).season, 1);
+  });
+});
+
+describe("a prize is never higher than what the wallet bet that week", () => {
+  const limitFrom: string = POINTS_CONFIG.gameWeek.limitFrom;
+  const DUE = weekReadyMs(limitFrom);
+  /** what wallet n bet that week */
+  const bet = (n: number, points: number, week = limitFrom) => store().zincrby(K.gameWeekStaked(week), -points, w(n));
+  const prizes = (p: WeekClose | null) => weekWinners(p!).map((x) => x.prize);
+
+  it("starts with a week that hasn't begun when it's announced; the weeks before keep whole prizes", async () => {
+    assert.equal(limitFrom, "2026-12-28");
+    await board(6);
+    for (let i = 1; i <= 6; i++) await bet(i, 10, WEEK);
+    const plan = await prepareGameWeek(WEEK);
+    assert.deepEqual(prizes(plan), [...PRIZES]);
+    assert.equal(plan!.candidates!.some((c) => "staked" in c), false);
+    assert.deepEqual((await weekBoard(WEEK)).some((r) => "staked" in r), false);
+  });
+
+  it("cuts only the prizes above the stake, keeps the places, and pays what the list says", async () => {
+    await board(6, limitFrom);
+    for (const [n, points] of [[1, 30_000], [2, 50_000], [3, 24_999], [4, 9_000_000], [5, 1], [6, 70_000]]) await bet(n, points);
+    mock.timers.setTime(DUE);
+    const plan = await prepareGameWeek(limitFrom);
+    const want = [30_000, 50_000, 24_999, 10_000, 1];
+    assert.deepEqual(names(plan), first(5), "the order is by net profit, as before");
+    assert.deepEqual(prizes(plan), want);
+    assert.equal((await approveGameWeek(limitFrom, first(5), ADMIN)).done, true);
+    assert.deepEqual(await balances(6), [...want, 0], "what the limit takes off goes to nobody");
+    await closeDueGameWeeks();
+    assert.deepEqual(await balances(6), [...want, 0]);
+  });
+
+  it("a skipped wallet's place goes to the next one, limited by its own bets", async () => {
+    await board(6, limitFrom);
+    for (let i = 1; i <= 6; i++) await bet(i, i * 1000);
+    mock.timers.setTime(DUE);
+    await prepareGameWeek(limitFrom);
+    await skipGameWeek(limitFrom, w(1), true, ADMIN);
+    const plan = await store().get<WeekClose>(K.gameWeekClose(limitFrom));
+    assert.deepEqual(names(plan), [2, 3, 4, 5, 6].map(w));
+    assert.deepEqual(prizes(plan), [2000, 3000, 4000, 5000, 6000]);
+  });
+
+  it("a stake of nothing pays nothing and holds nobody up; without a count the prize stays whole", async () => {
+    await board(3, limitFrom);
+    await bet(1, 0);
+    await bet(2, 500);
+    mock.timers.setTime(DUE);
+    assert.deepEqual(prizes(await prepareGameWeek(limitFrom)), [0, 500, PRIZES[2]]);
+    assert.equal((await approveGameWeek(limitFrom, first(3), ADMIN)).done, true);
+    assert.deepEqual(await balances(3), [0, 500, PRIZES[2]]);
+  });
+
+  it("the public board shows the limited prize, and nobody's stake", async () => {
+    mock.timers.setTime(weekStartMs(limitFrom) + 86_400_000);
+    await board(6, limitFrom);
+    for (let i = 1; i <= 6; i++) await bet(i, 20_000);
+    const { boardView } = await import("../shared");
+    const v = (await boardView(1, "week")) as { limitFrom: string; rows: { prize?: number }[] };
+    assert.equal(v.limitFrom, limitFrom);
+    assert.deepEqual(v.rows.map((r) => r.prize ?? 0), [20_000, 20_000, 20_000, 10_000, 10_000, 0]);
+    assert.equal(JSON.stringify(v).includes("staked"), false);
   });
 });

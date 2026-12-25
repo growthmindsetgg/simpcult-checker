@@ -186,6 +186,8 @@ export type WeekBoard = {
   endsAt: number;
   prizes: number[];
   minRounds: number;
+  /** the first week in which a prize is never higher than what its wallet bet that week */
+  limitFrom?: string;
   rows: WeekRow[];
   /** `checking`: the list waits for an admin's approval, so it has no winners yet; `readyAt`: it's only made then */
   lastWeek: { week: string; winners: ({ address: string; net: number; rounds: number; prize: number } & NameFields)[]; checking?: boolean; readyAt?: number } | null;

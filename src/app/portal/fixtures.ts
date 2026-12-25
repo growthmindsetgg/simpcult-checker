@@ -66,6 +66,7 @@ export const FIXTURE_NAMES = [
   "tgremoved",
   "limit",
   "limitout",
+  "prizelimit",
 ] as const;
 export type FixtureName = (typeof FIXTURE_NAMES)[number];
 
@@ -277,7 +278,8 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
         .map((r) => ({ ...r, qualifies: r.net > 0 && r.rounds >= POINTS_CONFIG.gameWeek.minRounds }))
         .sort((x, y) => Number(y.qualifies) - Number(x.qualifies) || y.net - x.net)
         .map((r, i) => {
-          const prize = r.qualifies && place < prizes.length ? prizes[place++] : 0;
+          const whole = r.qualifies && place < prizes.length ? prizes[place++] : 0;
+          const prize = name === "prizelimit" ? Math.min(whole, r.rounds * 400) : whole;
           return { rank: i + 1, ...r, ...(prize ? { prize } : {}), ...(i === 0 ? { name: "lucky_simp" } : {}) };
         });
       const now = new Date();
@@ -288,6 +290,7 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
         endsAt: monday + 7 * 24 * HOUR,
         prizes,
         minRounds: POINTS_CONFIG.gameWeek.minRounds,
+        limitFrom: name === "prizelimit" ? "2026-01-05" : POINTS_CONFIG.gameWeek.limitFrom,
         rows,
         lastWeek: name === "fresh" ? { week: "", winners: [], checking: true } : { week: "", winners: prizes.map((prize, i) => ({ address: addr(i + 40), net: 30_000 - i * 5_000, rounds: 60, prize })) },
       } as T;
@@ -580,7 +583,7 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
       return { ...w, prize, skipped, paid: !!demoPrizes.approved && prize > 0 };
     });
     const week = (at: number) => ({ week: new Date(at).toISOString().slice(0, 10), endsAt: at + 7 * 24 * HOUR, approval: true, approved: null, liveUpToDate: true });
-    return { weeks: [{ ...week(monday - 7 * 24 * HOUR), status: demoPrizes.approved ? "paid" : "waiting", approved: demoPrizes.approved, wallets: last }], current: { ...week(monday), status: "running", wallets: wallets.slice(2, 5).map((w, i) => ({ ...w, prize: prizes[i], skipped: false, paid: false })) } } as T;
+    return { weeks: [{ ...week(monday - 7 * 24 * HOUR), status: demoPrizes.approved ? "paid" : "waiting", approved: demoPrizes.approved, wallets: last }], current: { ...week(monday), status: "running", wallets: wallets.slice(2, 5).map((w, i) => ({ ...w, prize: i ? prizes[i] : 41_200, ...(i ? {} : { full: prizes[0], staked: 41_200 }), skipped: false, paid: false })) } } as T;
   }
   if (path === "/api/admin/points/member") {
     const on = body.action === "double_day";

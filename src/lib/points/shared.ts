@@ -1,5 +1,5 @@
 import "server-only";
-import { POINTS_CONFIG, seasonAt } from "./config";
+import { POINTS_CONFIG, seasonAt, weekPrize } from "./config";
 import { leaderboard, seasonOverview } from "./season";
 import { publicNameInfo, type PublicName } from "./telegram";
 import { forfeitedSet } from "./forfeit";
@@ -45,7 +45,7 @@ export async function boardView(season: number, kind: BoardKind) {
     const [rows, plan] = await Promise.all([weekBoard(week, 20), store().get<WeekClose>(K.gameWeekClose(last))]);
     const winners = plan?.winners ?? [];
     const names = await publicNameInfo([...rows.map((r) => r.address), ...winners.map((w) => w.address)]);
-    const { prizes, minRounds } = POINTS_CONFIG.gameWeek;
+    const { prizes, minRounds, limitFrom } = POINTS_CONFIG.gameWeek;
     let paidPlace = 0;
     return {
       season,
@@ -54,14 +54,16 @@ export async function boardView(season: number, kind: BoardKind) {
       endsAt: weekEndMs(week),
       prizes,
       minRounds,
-      rows: rows.map((r, i) => {
-        const prize = r.qualifies && paidPlace < prizes.length ? prizes[paidPlace++] : 0;
+      /** the first week in which a prize is never higher than what its wallet bet that week */
+      limitFrom,
+      rows: rows.map(({ staked, ...r }, i) => {
+        const prize = r.qualifies && paidPlace < prizes.length ? weekPrize(week, paidPlace++, staked) : 0;
         return { ...r, ...nameOf(names[i]), ...(prize ? { prize } : {}) };
       }),
       lastWeek: plan
         ? {
             week: last,
-            winners: winners.map((w, i) => ({ ...w, ...nameOf(names[rows.length + i]) })),
+            winners: winners.map(({ address, net, rounds, prize }, i) => ({ address, net, rounds, prize, ...nameOf(names[rows.length + i]) })),
             // no names before an admin has approved the list: it can still change
             ...(weekWaiting(plan) ? { checking: true } : {}),
           }

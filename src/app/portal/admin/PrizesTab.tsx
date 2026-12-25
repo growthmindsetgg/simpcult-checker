@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { toast } from "@/components/Toast";
 import { short } from "@/lib/config";
+import { POINTS_CONFIG, prizeLimitDay } from "@/lib/points/config";
 import type { PrizeCheck, PrizeWallet, PrizeWeek, PrizeWeeks } from "@/lib/server/prizeWeeks";
 import { adminError, api, fmt, post, retryPolicy, signed } from "../lib";
 import s from "../portal.module.css";
@@ -56,6 +57,10 @@ export function PrizesTab({ q }: { q: UseQueryResult<PrizeWeeks, unknown> }) {
         <h2 className={s.panelTitle}>Weekly prizes</h2>
         <p className={s.outText} style={{ margin: "10px 0 0", fontSize: 15 }}>
           Nobody gets a weekly prize until you approve the list here. If you skip a wallet, its prize goes to the next one.
+        </p>
+        <p className={s.standNote}>
+          {current.week < POINTS_CONFIG.gameWeek.limitFrom ? `From ${prizeLimitDay()}, a` : "A"} prize is never higher than what the wallet bet that
+          week. The rest isn’t paid to anybody.
         </p>
         <p className={s.standNote}>
           <b>Often opposite</b> marks two wallets that bet on different fighters in at least 10 fights, and in at least 3 of every 4 fights they
@@ -141,9 +146,10 @@ function Week({ w, title, refreshing, onRefresh }: { w: PrizeWeek; title: string
                 Made {signed(x.net)} in {times(x.rounds, "round")}
                 {x.error ? (x.error === "forfeited" ? " · not paid: its Points were taken away" : ` · couldn’t pay: ${x.error}`) : ""}
               </p>
+              {x.full !== undefined && <p className={p.facts}>Limited to what it bet that week. The whole prize for this place is {fmt(x.full)}.</p>}
               {x.forfeited && <p className={p.facts}>Its Points were taken away. It gets no prize, the next one moves up.</p>}
               {x.check ? (
-                <Check c={x.check} />
+                <Check c={x.check} staked={x.staked} />
               ) : (
                 (w.status === "running" || waiting || w.status === "paying") && <p className={p.facts}>Its purchases and bets couldn’t be read. Open the page again.</p>
               )}
@@ -202,7 +208,8 @@ function Week({ w, title, refreshing, onRefresh }: { w: PrizeWeek; title: string
 }
 
 /** what to look at before paying this wallet: what it bought, how new it is, what it bet */
-function Check({ c }: { c: PrizeCheck }) {
+/** `staked`: what it bet that week, counted bet by bet; without it the kept records say how much, at least */
+function Check({ c, staked }: { c: PrizeCheck; staked?: number }) {
   const least = c.complete ? "" : "at least ";
   return (
     <>
@@ -210,8 +217,8 @@ function Check({ c }: { c: PrizeCheck }) {
         {c.bought ? `Bought in the shop: ${fmt(c.bought)} sPoints` : "Never bought"} · First day: {c.firstDay ? dayOf(c.firstDay) : "not on record"}
       </p>
       <p className={p.facts}>
-        Bet this week: {least}
-        {fmt(c.staked)} · Biggest single payout: {least}
+        Bet this week: {staked === undefined ? least : ""}
+        {fmt(staked ?? c.staked)} · Biggest single payout: {least}
         {fmt(c.biggestWin)}
         {c.complete ? "" : ". Its records don’t reach back to Monday."}
       </p>

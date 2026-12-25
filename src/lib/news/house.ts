@@ -1,6 +1,6 @@
 import { liveGames } from "@/games/registry";
 import { BOARD_DAYS, PRICE_MON } from "@/lib/billboard/rules";
-import { POINTS_CONFIG, seasonAt } from "@/lib/points/config";
+import { POINTS_CONFIG, prizeLimitDay, seasonAt } from "@/lib/points/config";
 import type { NewsItem } from "./types";
 
 const n = (v: number) => v.toLocaleString("en-US");
@@ -34,7 +34,11 @@ export function houseLines(now: number): NewsItem[] {
   const out = [line("games", `${games} games are open, all played with SIMP Points`, "/games")];
   // earning is closed before the first season opens
   if (seasonAt(now) >= 1) {
-    out.push(line("week", `First place on the weekly game board: ${n(POINTS_CONFIG.gameWeek.prizes[0])} SIMP Points`, "/portal"));
+    const { prizes, limitFrom } = POINTS_CONFIG.gameWeek;
+    const limited = now >= Date.parse(`${limitFrom}T00:00:00Z`);
+    out.push(line("week", `First place on the weekly game board: ${limited ? "up to " : ""}${n(prizes[0])} SIMP Points`, "/portal"));
+    // a rule change is told before its first week begins
+    if (!limited) out.push(line("limit", `From ${prizeLimitDay()}, a weekly prize is never higher than what you bet that week`, "/portal"));
     const days = Math.round(c.maxStreakBonus / c.streakBonusPerDay) + 1;
     out.push(line("streak", `Check in ${days} days in a row and each check-in counts ${1 + c.maxStreakBonus}×`, "/portal"));
   }

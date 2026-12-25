@@ -1,11 +1,11 @@
 import "server-only";
 import { isLiveGame, slotInfo } from "@/games/arena/live/schedule";
 import { sharedRounds, type SharedReport, type SharedWith } from "@/games/arena/live/sharedRounds";
-import { POINTS_CONFIG } from "@/lib/points/config";
+import { POINTS_CONFIG, weekPrize } from "@/lib/points/config";
 import { forfeitedSet } from "@/lib/points/forfeit";
 import { FIRST_APPROVED_WEEK, prepareGameWeek, previousWeek, refreshGameWeek, weekBoard, weekEndMs, weekReadyMs, weekShort, weekStartMs, weekWaiting, weekWinners, type WeekClose } from "@/lib/points/gameweek";
 import { K } from "@/lib/points/keys";
-import { gameWeekId, ledger, type LedgerEntry } from "@/lib/points/ledger";
+import { gameWeekId, HANDED_BACK, ledger, type LedgerEntry } from "@/lib/points/ledger";
 import { store } from "@/lib/points/store";
 import { publicNameInfo } from "@/lib/points/telegram";
 import { kv } from "./store";
@@ -35,6 +35,10 @@ export type PrizeWallet = {
   rounds: number;
   /** what it gets as the list stands (0: next in line, or skipped) */
   prize: number;
+  /** its place's whole prize, when the limit (what it bet that week) makes its own smaller */
+  full?: number;
+  /** Points it bet that week, counted bet by bet (absent: a week before the limit) */
+  staked?: number;
   skipped: boolean;
   /** its Points were taken away since the list was made: it gets no prize, the next one moves up */
   forfeited?: boolean;
@@ -81,19 +85,26 @@ const owed = (p: WeekClose, banned: Set<string>) => p.failed.some((f) => f.error
 const statusOf = (p: WeekClose, banned: Set<string>): PrizeWeek["status"] =>
   weekWaiting(p) ? "waiting" : !p.winners.length && !p.approved ? "empty" : p.done && !owed(p, banned) ? "paid" : "paying";
 
+/** a wallet's prize, with the whole one next to it when the limit cut it */
+const prizeOf = (w: { prize: number; full: number } | undefined, staked?: number): Pick<PrizeWallet, "prize" | "full" | "staked"> => ({
+  prize: w?.prize ?? 0,
+  ...(w && staked !== undefined && w.prize < w.full ? { full: w.full } : {}),
+  ...(staked === undefined ? {} : { staked }),
+});
+
 function walletsOf(plan: WeekClose, banned: Set<string>): PrizeWallet[] {
-  const prizes = new Map(weekWinners(plan, banned).map((w) => [w.address, w.prize]));
+  const winners = new Map(weekWinners(plan, banned).map((w, i) => [w.address, { prize: w.prize, full: POINTS_CONFIG.gameWeek.prizes[i] ?? 0 }]));
   const skipped = new Set((plan.skipped ?? []).map((x) => x.address));
   const failed = new Map(plan.failed.map((x) => [x.address, x.error]));
   const list = plan.candidates ?? plan.winners;
   let next = 0;
   return list
-    .filter((c) => prizes.has(c.address) || skipped.has(c.address) || banned.has(c.address) || (weekWaiting(plan) && next++ < NEXT_ROWS))
+    .filter((c) => winners.has(c.address) || skipped.has(c.address) || banned.has(c.address) || (weekWaiting(plan) && next++ < NEXT_ROWS))
     .map((c) => ({
       address: c.address,
       net: c.net,
       rounds: c.rounds,
-      prize: prizes.get(c.address) ?? 0,
+      ...prizeOf(winners.get(c.address), c.staked),
       skipped: skipped.has(c.address),
       ...(banned.has(c.address) ? { forfeited: true } : {}),
       paid: plan.paid.includes(c.address),
@@ -101,7 +112,6 @@ function walletsOf(plan: WeekClose, banned: Set<string>): PrizeWallet[] {
     }));
 }
 
-const HANDED_BACK = /:(cancel|void|refund|back)$/;
 const LIVE_REF = /^live-(.+?)-(\d+)(?=:|$)/;
 
 /** the part of a line's ref that its bet's stake line has too: a live stake's own ref, else the hand or the spin */
@@ -243,7 +253,7 @@ export async function prizeWeeks(now = Date.now()): Promise<PrizeWeeks> {
     status: "running",
     approval: true,
     approved: null,
-    wallets: rows.map((r, i) => ({ address: r.address, net: r.net, rounds: r.rounds, prize: r.qualifies ? (prizes[i] ?? 0) : 0, skipped: false, paid: false })),
+    wallets: rows.map((r, i) => ({ address: r.address, net: r.net, rounds: r.rounds, ...prizeOf(r.qualifies ? { prize: weekPrize(week, i, r.staked), full: prizes[i] ?? 0 } : undefined, r.staked), skipped: false, paid: false })),
   };
 
   const all = [...weeks, current];

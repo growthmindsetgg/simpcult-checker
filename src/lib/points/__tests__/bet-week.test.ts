@@ -238,3 +238,36 @@ describe("a stake taken back before midnight and placed again after it", () => {
     assert.deepEqual([await rounds(r.old, a), await rounds(r.next, a)], [1, null]);
   });
 });
+
+describe("what a wallet bet in a week", () => {
+  const a = wallet(7);
+  const staked = async (week: string) => 0 - ((await store().zscore(K.gameWeekStaked(week), a)) ?? 0);
+  it("counts every stake once, in the week it was placed; wins don't count", async () => {
+    await credit(a, 10_000, "admin", "seed");
+    await debit(a, 300, "game:x:bet", "b1");
+    await debit(a, 300, "game:x:bet", "b1");
+    await debit(a, 200, "game:x:double", "b1:double", { at: MONDAY - MIN });
+    await credit(a, 900, "game:x:win", "b1:win");
+    assert.equal(await staked(NEW), 300);
+    assert.equal(await staked(OLD), 200);
+    assert.equal(await net(NEW, a), 600, "the board itself is as it was");
+  });
+  it("a stake that was handed back is taken off its own week again", async () => {
+    await credit(a, 10_000, "admin", "seed");
+    await debit(a, 400, "game:x:bet", "l1", { at: MONDAY - MIN });
+    await debit(a, 100, "game:x:bet", "l2");
+    for (const end of ["cancel", "cancel"]) await credit(a, 400, "game:x:refund", `l1:${end}`, { at: MONDAY - MIN });
+    assert.equal(await staked(OLD), 0);
+    assert.equal(await staked(NEW), 100);
+    await credit(a, 100, "game:x:refund", "l2:void");
+    assert.equal(await staked(NEW), 0);
+  });
+  it("only games count, and the season's own boards don't change by it", async () => {
+    await credit(a, 1000, "admin", "seed");
+    await debit(a, 250, "shop:x", "s1");
+    assert.equal(await staked(NEW), 0);
+    await debit(a, 250, "game:x:bet", "b9");
+    assert.equal(await store().zscore(K.lb(1), a), null);
+    assert.equal(await store().zscore(K.gameNet(1), a), -250);
+  });
+});

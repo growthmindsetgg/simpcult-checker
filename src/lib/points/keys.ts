@@ -44,6 +44,8 @@ export const K = {
    */
   gameWeek: (week: string) => `${P}:gweek:${week}`,
   gameWeekRounds: (week: string) => `${P}:gweekn:${week}`,
+  /** what each wallet bet that week, as a number below 0 (a stake is a debit); stakes handed back are taken off again */
+  gameWeekStaked: (week: string) => `${P}:gweeks:${week}`,
   gameWeekClose: (week: string) => `${P}:gweekclose:${week}`,
   gameWeekLock: (week: string) => `${P}:gweeklock:${week}`,
   /** admin: Telegram handle confirmed as a Simp Cult group member ({ handle, at, by }) */

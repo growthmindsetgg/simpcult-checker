@@ -139,6 +139,9 @@ function checkReason(reason: string) {
   }
 }
 
+/** the ref of a stake that was given back whole: the bet never ran */
+export const HANDED_BACK = /:(cancel|void|refund|back)$/;
+
 type ApplyOpts = {
   dir: "c" | "d" | "e";
   address: string;
@@ -204,6 +207,8 @@ async function apply(o: ApplyOpts): Promise<Receipt> {
             ? {
                 gameKey: K.gameNet(season),
                 ...(week ? { weekKey: K.gameWeek(week), weekRoundsKey: K.gameWeekRounds(week) } : {}),
+                // what it bet that week, which limits its weekly prize: a stake counts, one handed back doesn't
+                ...(week && (o.delta < 0 || HANDED_BACK.test(o.refId)) ? { lbKey: K.gameWeekStaked(week), lbMember: o.address } : {}),
                 // a round played: a game's bet debit, unless the game counts its rounds itself
                 countRound: o.delta < 0 && o.reason.endsWith(":bet") && o.countRound !== false,
               }

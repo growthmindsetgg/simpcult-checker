@@ -1533,6 +1533,18 @@ textarea.field {
 .boardRow[data-out="true"] {
   opacity: 0.62;
 }
+.weekNew {
+  margin: 10px 0 6px;
+  padding: 10px 12px;
+  border-left: 2px solid var(--d-gold-hi);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--d-dim);
+}
+.weekNew b {
+  color: var(--d-gold-hi);
+  font-weight: 600;
+}
 .weekLast {
   margin: 12px 0 0;
   font-size: 13px;

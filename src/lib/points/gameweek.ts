@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { POINTS_CONFIG, seasonAt } from "./config";
+import { POINTS_CONFIG, seasonAt, weekPrize } from "./config";
 import { K } from "./keys";
 import { store } from "./store";
 import { emitInSeason, gameWeekId, WEEK_LIST_WAIT_MS } from "./ledger";
@@ -27,6 +27,8 @@ import { forfeitedOrThrow, forfeitedSet } from "./forfeit";
  * then is each prize paid, with refId gweek:<week>:<address>, so a retry or a
  * race never pays twice. When wallets are left out, the list is filled up with
  * the next ones from the week's board.
+ * From the week of POINTS_CONFIG.gameWeek.limitFrom on, a prize is never higher
+ * than what its wallet bet that week (gweeks:<week>, written with every bet).
  * Weeks closed before 2026-12-24 have no `candidates`: they were paid
  * without an approval, and stay as they are.
  */
@@ -42,7 +44,14 @@ export const weekReadyMs = (week: string) => weekEndMs(week) + WEEK_LIST_WAIT_MS
 export const FIRST_APPROVED_WEEK = "2026-12-21";
 export const previousWeek = (week: string) => gameWeekId(weekStartMs(week) - DAY);
 
-export type WeekRow = { rank: number; address: string; net: number; rounds: number; qualifies: boolean };
+export type WeekRow = { rank: number; address: string; net: number; rounds: number; qualifies: boolean; staked?: number };
+
+/** what these wallets bet that week, in order; nothing for a week before the limit, or a wallet without a count */
+async function stakedIn(week: string, members: string[]): Promise<(number | undefined)[]> {
+  if (week < POINTS_CONFIG.gameWeek.limitFrom || !members.length) return members.map(() => undefined);
+  const scores = await store().zscores(K.gameWeekStaked(week), members);
+  return scores.map((s) => (s === null ? undefined : Math.max(0, -s)));
+}
 
 /** the order prizes go in: by net, ties by more rounds, then address */
 const byPlace = (x: WeekCandidate, y: WeekCandidate) => y.net - x.net || y.rounds - x.rounds || (x.address < y.address ? -1 : x.address > y.address ? 1 : 0);
@@ -51,10 +60,10 @@ const byPlace = (x: WeekCandidate, y: WeekCandidate) => y.net - x.net || y.round
 export async function weekBoard(week = gameWeekId(), size = 20): Promise<WeekRow[]> {
   const raw = await store().zrevrange(K.gameWeek(week), 0, 199);
   const members = raw.map((r) => r.member);
-  const [rounds, banned] = await Promise.all([store().zscores(K.gameWeekRounds(week), members), forfeitedSet()]);
+  const [rounds, banned, staked] = await Promise.all([store().zscores(K.gameWeekRounds(week), members), forfeitedSet(), stakedIn(week, members)]);
   const min = POINTS_CONFIG.gameWeek.minRounds;
   const rows = raw
-    .map((r, i) => ({ address: r.member, net: r.score, rounds: rounds[i] ?? 0 }))
+    .map((r, i) => ({ address: r.member, net: r.score, rounds: rounds[i] ?? 0, ...(staked[i] === undefined ? {} : { staked: staked[i] }) }))
     .filter((r) => !banned.has(r.address) && r.rounds > 0)
     .map((r) => ({ ...r, qualifies: r.net > 0 && r.rounds >= min }));
   rows.sort((x, y) => Number(y.qualifies) - Number(x.qualifies) || byPlace(x, y));
@@ -64,7 +73,8 @@ export async function weekBoard(week = gameWeekId(), size = 20): Promise<WeekRow
 /** how many wallets a week's list keeps: the prizes, plus who's next if some are skipped */
 export const CANDIDATES = 15;
 
-export type WeekCandidate = { address: string; net: number; rounds: number };
+/** `staked`: what it bet that week, which limits its prize (absent: a week before the limit) */
+export type WeekCandidate = { address: string; net: number; rounds: number; staked?: number };
 export type WeekWinner = WeekCandidate & { prize: number };
 export type WeekClose = {
   week: string;
@@ -97,7 +107,7 @@ export function weekStanding(plan: WeekClose, banned: Set<string>): WeekCandidat
 export function weekWinners(plan: WeekClose, banned: Set<string> = new Set()): WeekWinner[] {
   if (!weekWaiting(plan)) return plan.winners;
   const prizes = POINTS_CONFIG.gameWeek.prizes;
-  return weekStanding(plan, banned).slice(0, prizes.length).map((c, i) => ({ ...c, prize: prizes[i] }));
+  return weekStanding(plan, banned).slice(0, prizes.length).map((c, i) => ({ ...c, prize: weekPrize(plan.week, i, c.staked) }));
 }
 
 export type GameWeekErrorCode = "not_over" | "not_listed" | "approved" | "changed" | "busy";
@@ -118,8 +128,9 @@ async function* qualifiers(week: string, banned: Set<string>): AsyncGenerator<We
   let held: WeekCandidate[] = [];
   for (let from = 0; ; from += BOARD_PAGE) {
     const raw = await store().zrevrange(K.gameWeek(week), from, from + BOARD_PAGE - 1);
-    const rounds = raw.length ? await store().zscores(K.gameWeekRounds(week), raw.map((r) => r.member)) : [];
-    held.push(...raw.map((r, i) => ({ address: r.member, net: r.score, rounds: rounds[i] ?? 0 })));
+    const members = raw.map((r) => r.member);
+    const [rounds, staked] = raw.length ? await Promise.all([store().zscores(K.gameWeekRounds(week), members), stakedIn(week, members)]) : [[], []];
+    held.push(...raw.map((r, i) => ({ address: r.member, net: r.score, rounds: rounds[i] ?? 0, ...(staked[i] === undefined ? {} : { staked: staked[i] }) })));
     const last = raw.at(-1);
     const end = !last || raw.length < BOARD_PAGE || last.score <= 0;
     // equal results are placed by rounds: the ones at the page's edge wait for the rest of them
@@ -250,6 +261,11 @@ async function payGameWeek(plan: WeekClose): Promise<WeekClose> {
   const failed: WeekClose["failed"] = [];
   for (const w of plan.winners) {
     if (paid.has(w.address)) continue;
+    // nothing left of the prize after the limit: there's nothing to pay
+    if (w.prize <= 0) {
+      paid.add(w.address);
+      continue;
+    }
     if (banned.has(w.address)) {
       failed.push({ address: w.address, error: "forfeited" });
       continue;

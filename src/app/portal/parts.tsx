@@ -9,6 +9,7 @@ import { ELIGIBLE_AS_OF, eligibleMemes, eligibleNfts } from "@/lib/eligible";
 import {
   MONAD_CARD_ENABLED,
   POINTS_CONFIG,
+  prizeLimitDay,
   POOLS,
   checkinReward,
   finalWindow,
@@ -2055,6 +2056,8 @@ function WeekPanel({ mine, warming }: { mine?: string; warming?: boolean }) {
   const d = wk.data;
   const prizes = d?.prizes ?? POINTS_CONFIG.gameWeek.prizes;
   const min = d?.minRounds ?? POINTS_CONFIG.gameWeek.minRounds;
+  // the prize limit: announced until its first week begins, then simply one of the rules
+  const limited = !!d && d.week >= (d.limitFrom ?? POINTS_CONFIG.gameWeek.limitFrom);
   const status = warming
     ? "The board isn’t ready yet."
     : wk.isLoading
@@ -2070,8 +2073,14 @@ function WeekPanel({ mine, warming }: { mine?: string; warming?: boolean }) {
         <span>
           Resets in <b>{d ? timeLeft(d.endsAt, now) : "…"}</b> · Monday 00:00 UTC
         </span>
-        <span className={s.weekPrizes}>Top 5: {prizes.map((p) => fmt(p)).join(" · ")}</span>
+        <span className={s.weekPrizes}>Top 5{limited ? ", up to" : ""}: {prizes.map((p) => fmt(p)).join(" · ")}</span>
       </p>
+      {d && !limited && (
+        <p className={s.weekNew}>
+          <b>New from {prizeLimitDay()}:</b> a weekly prize is never higher than what you bet in the games that week. This week’s prizes
+          don’t change.
+        </p>
+      )}
       {status && (
         <p className={s.boardEmpty} role="status">
           {status}
@@ -2110,8 +2119,10 @@ function WeekPanel({ mine, warming }: { mine?: string; warming?: boolean }) {
       )}
       <p className={s.boardFoot}>
         Net profit from the games this week (wins minus bets). To place you need a profit, at least {min} rounds in the week and a
-        wallet that earns points. After the Monday reset we check the top 5, then pay their bonus; if a wallet is left out, its bonus
-        goes to the next one. Ties go to whoever played more rounds.
+        wallet that earns points.{" "}
+        {limited && "Your bonus is never higher than what you bet that week; a bet that was cancelled or handed back doesn’t count. "}
+        After the Monday reset we check the top 5, then pay their bonus; if a wallet is left out, its bonus goes to the next one. Ties go
+        to whoever played more rounds.
       </p>
     </>
   );

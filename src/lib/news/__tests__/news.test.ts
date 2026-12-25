@@ -150,9 +150,13 @@ test("house lines: from the settings, and only what is open", () => {
   assert.deepEqual(open, [
     "6 games are open, all played with SIMP Points",
     "First place on the weekly game board: 100,000 SIMP Points",
+    "From Monday 28 December, a weekly prize is never higher than what you bet that week",
     "Check in 11 days in a row and each check-in counts 2×",
     "Your line on this board: 7 days for 10,000 MON",
   ]);
+  const after = houseLines(Date.parse("2026-12-28T00:00:00Z")).map((i) => i.title);
+  assert.equal(after[1], "First place on the weekly game board: up to 100,000 SIMP Points");
+  assert.equal(after.length, open.length - 1, "the announcement goes once the limit runs");
   assert.equal(houseLines(Date.parse("2026-01-01")).length, 2, "nothing about earning before the season opens");
   assert.ok(houseLines(NOW).every((i) => i.url.startsWith("/") && !i.url.startsWith("//")));
 });
@@ -202,7 +206,7 @@ test("the answer: a source that fails keeps its last good lines, old prices exce
 
 test("the answer: everything down from the start still gives our own lines", async () => {
   const a = await newsAnswer({ now: NOW, get: down });
-  assert.deepEqual(a.items.map((i) => i.id).sort(), ["house-board", "house-games", "house-streak", "house-week", "market-crashmarket"]);
+  assert.deepEqual(a.items.map((i) => i.id).sort(), ["house-board", "house-games", "house-limit", "house-streak", "house-week", "market-crashmarket"]);
   const b = await newsAnswer({ now: NOW + 3600_000, get: async () => new Response("x", { status: 500 }) });
   assert.equal(b.items.length, a.items.length);
 });

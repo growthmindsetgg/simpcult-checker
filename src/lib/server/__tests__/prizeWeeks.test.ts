@@ -126,6 +126,16 @@ describe("the admin's weekly lists", () => {
     assert.equal(one.prize, 100_000);
   });
 
+  it("show a limited prize with the whole one beside it, and exactly what was bet", async () => {
+    const week = "2026-12-28";
+    await board(2, week);
+    await store().zincrby(K.gameWeekStaked(week), -40_000, w(1));
+    await store().zincrby(K.gameWeekStaked(week), -900_000, w(2));
+    mock.timers.setTime(weekReadyMs(week));
+    const list = (await prizeWeeks()).weeks.find((x) => x.week === week)!;
+    assert.deepEqual(list.wallets.map((x) => [x.prize, x.full, x.staked]), [[40_000, 100_000, 40_000], [50_000, undefined, 900_000]]);
+  });
+
   it("show a wallet forfeited since without a prize, and the next one in its place", async () => {
     await board(20);
     await prepareGameWeek(WEEK);
