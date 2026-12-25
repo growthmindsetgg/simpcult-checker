@@ -5,14 +5,24 @@ import { getAddress, isAddressEqual, size, zeroAddress } from "viem";
 import { NFT_ADDRESS } from "@/lib/config";
 import { describe, sendMon } from "@/lib/treasury/actions";
 import { toSafeTx } from "@/lib/treasury/safe";
+import { oldOnes } from "../chain";
 import { checkFiles } from "../check";
 import { detailsOf, isCovered } from "../details";
-import { FOUNDERS, FOUNDER_STYLE, IDS, NFT_BASE, NFT_HOST, smallOf, traitOf } from "../media";
+import { FIRST_BASE, FOUNDERS, FOUNDER_STYLE, IDS, NFT_BASE, NFT_HOST, smallOf, traitOf } from "../media";
 import { MOST_MOVES, readMoves, readUpdate, updateCalls } from "../update";
 
 const a = (n: number) => getAddress(`0x${n.toString(16).padStart(40, "0")}`);
 const [treasury, friend] = [a(0x111), a(0x222)];
 const all = IDS.map((id) => detailsOf(id)!);
+
+test("the NFTs that still show something else are told by their number, and a missing answer is never taken for a yes", async () => {
+  const chain = (said: (id: number) => string) =>
+    ({ multicall: async ({ contracts }: { contracts: { args: [bigint] }[] }) => contracts.map((c) => said(Number(c.args[0]))) }) as unknown as Parameters<typeof oldOnes>[0];
+  assert.deepEqual(await oldOnes(chain((id) => NFT_BASE + id)), []);
+  assert.deepEqual(await oldOnes(chain((id) => (id === 7 || id === 421 ? FIRST_BASE : NFT_BASE) + id)), [7, 421]);
+  assert.equal((await oldOnes(chain((id) => FIRST_BASE + id))).length, 421);
+  await assert.rejects(oldOnes({ multicall: () => Promise.reject(new Error("no answer")) }));
+});
 
 test("all 421 have a name, traits, a picture and a video that are really there", () => {
   assert.equal(all.length, 421);
@@ -41,9 +51,17 @@ test("the main wallet's five wear the founder style, nobody else does", () => {
 test("a founder's portrait is on the site only when its curtain is open", () => {
   for (const id of FOUNDERS) {
     assert.equal(traitOf(all[id - 1], "Edition"), "Legendary 1/1");
-    assert.equal(existsSync(`public/nft/v1/00${id}.webp`), !isCovered(id));
-    assert.equal(existsSync(`public/nft/v1/00${id}.mp4`), !isCovered(id));
+    // the portrait has a name of its own: browsers keep the curtain's picture under the old one for a year
+    assert.equal(all[id - 1].image, `${NFT_HOST}/nft/v1/${isCovered(id) ? "cover" : "founder"}-${id}.webp`);
+    assert.equal(existsSync(`public/nft/v1/founder-${id}.webp`), !isCovered(id));
+    assert.equal(existsSync(`public/nft/v1/founder-${id}.mp4`), !isCovered(id));
   }
+});
+
+test("no two share a picture or a video, and nobody is named", () => {
+  for (const urls of [all.map((d) => d.image), all.flatMap((d) => d.animation_url ?? [])]) assert.equal(new Set(urls).size, urls.length);
+  // whose face a founder's mask shows is for them to tell
+  assert.deepEqual(IDS.filter((id) => traitOf(all[id - 1], "Face")), []);
 });
 
 test("the list of who gets what is read line by line", () => {

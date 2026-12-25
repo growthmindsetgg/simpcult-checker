@@ -22,7 +22,11 @@ export const FOUNDERS = [1, 2, 3] as const;
 /** the founders' cream and gold suit, on the NFTs the main wallet kept */
 export const FOUNDER_STYLE = "Founder Style";
 
-const file = (id: number) => String(id).padStart(3, "0");
+/**
+ * A picture's file name. The founders' three were a closed curtain at first, so their portraits have a name
+ * of their own that has never shown anything else: what a browser kept under another one can't come back.
+ */
+const file = (id: number) => ((FOUNDERS as readonly number[]).includes(id) ? `founder-${id}` : String(id).padStart(3, "0"));
 export const paths = (id: number, covered: boolean) =>
   covered
     ? { still: `${MEDIA}/cover-${id}.webp`, small: `${MEDIA}/s/cover-${id}.webp`, move: null }

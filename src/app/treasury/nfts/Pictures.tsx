@@ -90,29 +90,39 @@ export function Everything({ all }: { all: NftDetails[] }) {
   );
 }
 
-/** the collection's own picture is a setting on each marketplace: the files, and where they go */
+/** the collection's own picture is a setting on each marketplace: the files, and where they go by OpenSea's own help pages */
 export function CollectionPicture() {
+  const out = { className: "link", target: "_blank", rel: "noreferrer" };
   return (
     <div className="mt-5 grid gap-5 sm:grid-cols-[180px_1fr]">
       <Shot src={`${MEDIA}/collection-logo.png`} alt="The new collection logo" />
       <div className="min-w-0 text-[15px] leading-relaxed text-dim">
         <p>
-          The NFT contract has no place for a collection picture, so no transaction can change it. Marketplaces keep their own, and the wallet that manages the
-          collection there uploads it.
+          The NFT contract has no place for a collection picture, so no transaction can change it. Every marketplace keeps its own, and it is changed there by hand.
         </p>
         <ol className="mt-3 list-decimal space-y-2 pl-5">
           <li>
-            Save the <a className="link" href={`${MEDIA}/collection-logo.png`} download="simp-cult-logo.png">logo</a> and the{" "}
-            <a className="link" href={`${MEDIA}/collection-banner.png`} download="simp-cult-banner.png">banner</a>.
+            Save the <a className="link" href={`${MEDIA}/collection-logo.png`} download="simp-cult-logo.png">logo</a>, the{" "}
+            <a className="link" href={`${MEDIA}/collection-banner-wide.jpg`} download="simp-cult-banner-computer.jpg">banner for computers</a> and the{" "}
+            <a className="link" href={`${MEDIA}/collection-banner-phone.jpg`} download="simp-cult-banner-phone.jpg">banner for phones</a>.
           </li>
           <li>
-            Open <a className="link" href="https://opensea.io/collection/monad-simp-cult/overview" target="_blank" rel="noreferrer">the collection on OpenSea</a> with
-            the wallet that manages it, choose to edit it, and put both in.
+            Open <a {...out} href="https://studio.opensea.io">OpenSea Studio</a> with the main wallet and pick the collection. The treasury can’t sign in there: OpenSea
+            doesn’t take wallets that need two signatures.
           </li>
-          <li>Do the same on any other marketplace that lists the collection.</li>
+          <li>
+            Under “Overview Page”, press the pencil, put both banners in and press “Publish Changes”. For the logo, look under “Collection Details”.
+          </li>
+          <li>
+            If the main wallet isn’t allowed to edit the collection, ask <a {...out} href="https://support.opensea.io">OpenSea’s support</a> to let it.
+          </li>
+          <li>
+            Once the update is sent, open an NFT of <a {...out} href="https://opensea.io/collection/monad-simp-cult/overview">the collection</a>, press “More” and
+            then “Refresh Metadata”. For all 421 at once, ask the support.
+          </li>
         </ol>
         {/* eslint-disable-next-line @next/next/no-img-element -- shown once, at the size it was made for */}
-        <img src={`${MEDIA}/collection-banner.png`} alt="The new collection banner" loading="lazy" className="mt-4 aspect-[3/1] w-full rounded-lg object-cover" />
+        <img src={`${MEDIA}/collection-banner-wide.jpg`} alt="The new collection banner" loading="lazy" className="mt-4 aspect-[8/3] w-full rounded-lg object-cover" />
       </div>
     </div>
   );

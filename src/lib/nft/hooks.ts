@@ -8,6 +8,7 @@ import type { NftUpdate } from "@/lib/server/nftUpdates";
 import { nftAbi } from "@/lib/treasury/abi";
 import { useMonad } from "@/lib/treasury/hooks";
 import { api } from "@/lib/useSession";
+import { oldOnes } from "./chain";
 import { checkFiles, type Check } from "./check";
 import type { NftDetails } from "./media";
 
@@ -18,6 +19,16 @@ export function useBase() {
     queryKey: ["nft", "base"],
     refetchInterval: 20_000,
     queryFn: async () => (await client.readContract({ address: NFT_ADDRESS, abi: nftAbi, functionName: "tokenURI", args: [4n] })).replace(/4$/, ""),
+  });
+}
+
+/** once the new artwork is on: which of the 421 don't show it, asked again until there are none */
+export function useOldOnes() {
+  const client = useMonad();
+  return useQuery({
+    queryKey: ["nft", "old"],
+    refetchInterval: (q) => (q.state.data?.length === 0 ? false : 20_000),
+    queryFn: () => oldOnes(client),
   });
 }
 
@@ -35,7 +46,7 @@ export function useUnused(wallets: Address[]) {
 }
 
 export const useUpdates = () =>
-  useQuery({ queryKey: ["nft", "updates"], refetchInterval: 60_000, queryFn: () => api<{ updates: NftUpdate[]; open: boolean }>("/api/treasury/nfts") });
+  useQuery({ queryKey: ["nft", "updates"], refetchInterval: 20_000, queryFn: () => api<{ updates: NftUpdate[]; open: boolean }>("/api/treasury/nfts") });
 
 /** every NFT's new details, #1 first */
 export const useDetails = (enabled: boolean) =>
@@ -50,7 +61,8 @@ export function useNoteNfts() {
     } catch (e) {
       return e as Error;
     } finally {
-      await Promise.all([queries.invalidateQueries({ queryKey: ["nft"] }), queries.invalidateQueries({ queryKey: ["holdings", "nfts"] })]);
+      // the answer doesn't wait until all 421 are read again
+      for (const queryKey of [["nft"], ["holdings", "nfts"]]) void queries.invalidateQueries({ queryKey });
     }
   };
 }
