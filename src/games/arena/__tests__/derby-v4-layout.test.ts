@@ -1,23 +1,25 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
-import { DERBY_V4 } from "../config";
-import { lineupForDerbyV4, raceScriptV4, winnerFromDigest, type RaceScript } from "../engine";
-import { RACE, showDuration } from "../ui/timeline";
-import { OUT, RAIL, SEP_L, SEP_W, lateralOf } from "../ui/three/molandak/lateral";
-import { LAP, MAX_FIELD, STALL_W, TRACK_SCALE, TRACK_W, V3_LAP, distancesAt, focusS, gateD, planOf, stallEdge } from "../ui/three/molandak/layout";
+import { DERBY_V4, DERBY_V5 } from "../config";
+import { lineupForDerbyV4, raceScriptV4, raceScriptV5, winnerFromDigest, type RaceScript } from "../engine";
+import { showDuration } from "../ui/timeline";
+import { OUT, RAIL, SEP_L, SEP_W, lateralAt, lateralOf, makeLatFrame } from "../ui/three/molandak/lateral";
+import { LAP, MAX_FIELD, OVAL_GROWTH, STALL_W, TRACK_SCALE, TRACK_W, V3_LAP, distancesAt, focusS, gateD, makePoint, pathAt, planOf, stallEdge } from "../ui/three/molandak/layout";
 import { PHOTO, photoAt, photoPlanOf } from "../ui/three/molandak/photo";
+import { shotAt, storyOf } from "../ui/three/molandak/story";
+import { hiddenShare, winnerAngle, winnerDist, winnerDrift, winnerTurn, WINNER_CAM } from "../ui/three/molandak/winnerCam";
 
 /**
- * The Derby v4 track in 3D (ui/three/molandak): the 1.5× oval, a gate and lanes for any field from
- * 2 to 10, runners that never run through each other, and a photo-finish moment that fits the show.
+ * The Derby track in 3D (ui/three/molandak), for v4 and v5 races (both are shown on the v5 oval,
+ * 1.5 × v4's): the oval's size, a gate and lanes for any field from 2 to 10, runners that never run through each other, and a photo-finish moment that fits the show.
  * Pure geometry and the cached lateral sim, so no WebGL is needed.
  */
 const bytes = (s: string) => new Uint8Array(createHash("sha256").update(s).digest());
 const hex = (s: string) => createHash("sha256").update(s).digest("hex");
 
-/** a few v4 races for every field size 2..10 (and every photo finish among the first few hundred) */
-function sample(perField: number) {
+/** a few races for every field size 2..10 (and every photo finish among the first few hundred) */
+function sample(perField: number, make: typeof raceScriptV4) {
   const byField = new Map<number, RaceScript[]>();
   const photos: RaceScript[] = [];
   for (let i = 0; i < 3000; i++) {
@@ -27,20 +29,24 @@ function sample(perField: number) {
     const wantPhoto = photos.length < 24;
     if (have.length >= perField && !wantPhoto) continue;
     const winner = winnerFromDigest(bytes(`v4-layout-win:${i}`), L) ?? 0;
-    const script = raceScriptV4(bytes(`v4-layout-script:${i}`), winner, n, L.entrants.map((e) => e.style!));
+    const script = make(bytes(`v4-layout-script:${i}`), winner, n, L.entrants.map((e) => e.style!));
     if (have.length < perField) byField.set(n, [...have, script]);
     if (script.photo && wantPhoto) photos.push(script);
     if ([...Array(9)].every((_, k) => (byField.get(k + 2)?.length ?? 0) >= perField) && photos.length >= 24) break;
   }
   return { byField, photos };
 }
-const { byField, photos } = sample(2);
+const v4 = sample(2, raceScriptV4);
+const v5 = sample(2, raceScriptV5);
+const byField = new Map([...v4.byField].map(([n, s]) => [n, [...s, ...(v5.byField.get(n) ?? [])]] as const));
+const photos = [...v4.photos, ...v5.photos];
 
-describe("Derby v4 track: size", () => {
-  it("one lap is about 1.5× the v3 lap, so runners keep the same pace over the 1.5× longer run", () => {
+describe("Derby track: size", () => {
+  it("one lap is 2.25× the v3 lap (1.5× v4's), run at v4's pace: the race lasts longer, the runners don't speed up", () => {
     assert.ok(Math.abs(LAP / V3_LAP - TRACK_SCALE) < 0.02, `lap ${LAP.toFixed(2)} m vs v3 ${V3_LAP.toFixed(2)} m`);
-    const pace = LAP / DERBY_V4.runMs / (V3_LAP / RACE.runMs);
-    assert.ok(Math.abs(pace - 1) < 0.03, `v4 pace is ${pace.toFixed(3)}× v3`);
+    assert.ok(Math.abs(TRACK_SCALE - 1.5 * 1.5) < 1e-9);
+    const pace = LAP / DERBY_V5.runMs / ((LAP / OVAL_GROWTH) / DERBY_V4.runMs);
+    assert.ok(pace > 0.95 && pace < 1.05, `v5 pace is ${pace.toFixed(3)}× v4`);
   });
 
   it("ten runners fit abreast between the rails, and the gate's stalls are a body wide", () => {
@@ -61,9 +67,9 @@ describe("Derby v4 track: size", () => {
   });
 });
 
-describe("Derby v4 track: lanes", () => {
+describe("Derby track: lanes", () => {
   it("covers every field size 2..10", () => {
-    for (let n = 2; n <= MAX_FIELD; n++) assert.ok((byField.get(n)?.length ?? 0) >= 1, `no ${n}-runner race sampled`);
+    for (let n = 2; n <= MAX_FIELD; n++) for (const s of [v4, v5]) assert.ok((s.byField.get(n)?.length ?? 0) >= 1, `no ${n}-runner race sampled`);
   });
 
   it("every runner stays between the rails, and no two runners overlap, for the whole show", () => {
@@ -103,9 +109,9 @@ describe("Derby v4 track: lanes", () => {
   });
 });
 
-describe("Derby v4 track: the photo finish", () => {
+describe("Derby track: the photo finish", () => {
   it("photo finishes were sampled", () => {
-    assert.ok(photos.length >= 10, `${photos.length} photos`);
+    for (const s of [v4, v5]) assert.ok(s.photos.length >= 10, `${s.photos.length} photos`);
   });
 
   it("the photo moment fits inside the show and holds the result until the call", () => {
@@ -137,5 +143,44 @@ describe("Derby v4 track: the photo finish", () => {
       assert.equal(photoAt(p, p.end).vms, p.end);
       assert.equal(photoAt(p, p.from + 10, false).vms, p.from + 10, "reduced motion: no freeze");
     }
+  });
+});
+
+describe("Derby track: the winner shot", () => {
+  it("no rival stands in front of the winner, on a wide stage or a phone", () => {
+    const lat = makeLatFrame();
+    const pt = makePoint();
+    const dist: number[] = [];
+    let turned = 0;
+    let steps = 0;
+    let hidden = 0;
+    for (const s of [...photos.slice(0, 6), ...photos.slice(-6), ...[...byField.values()].flat()]) {
+      const w = s.order[0];
+      const total = showDuration(s);
+      const shot = storyOf(s, w, false).shots.at(-1)!;
+      assert.equal(shot.kind, "winner");
+      const from = Math.max(shot.from, photoPlanOf(s, w)?.end ?? 0);
+      for (const k of [1, 1.27]) {
+        const turn = winnerTurn(s, w, from, total, k);
+        assert.equal(turn, winnerTurn(s, w, from, total, k), "the same every time");
+        if (turn !== 0) turned++;
+        for (let ms = from; ms <= total; ms += 300) {
+          assert.equal(shotAt(storyOf(s, w, false), ms).kind, "winner");
+          distancesAt(s, ms, dist);
+          lateralAt(s, ms, lat);
+          const at = s.splits.map((_, i) => {
+            pathAt(dist[i], lat.d[i], pt);
+            return { x: pt.x, z: pt.z };
+          });
+          const t = (ms - from) / 1000;
+          const a = winnerAngle(dist[w], lat.d[w], turn) + winnerDrift(t, false);
+          const r = winnerDist(t, k);
+          steps++;
+          if (hiddenShare(at[w].x + Math.cos(a) * r, WINNER_CAM.y, at[w].z + Math.sin(a) * r, at, w) > 0.4) hidden++;
+        }
+      }
+    }
+    assert.ok(turned > 0, "some rounds need the turn");
+    assert.ok(hidden / steps < 0.02, `the winner is hidden ${((100 * hidden) / steps).toFixed(1)}% of the time`);
   });
 });

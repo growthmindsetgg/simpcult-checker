@@ -1,0 +1,53 @@
+/* "Points | sPoints" over a balance (PayWith.tsx). Small to look at, 44 px to touch: each key's
+   ::after reaches past its edges, so the balance below keeps its place. */
+.switch {
+  justify-self: start;
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgb(12 4 44 / 0.42);
+  box-shadow: inset 0 0 0 1px rgb(246 220 149 / 0.28);
+}
+.key {
+  position: relative;
+  padding: 3px 11px 4px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--text-2);
+  font: 600 13px/1.25 var(--display);
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+  transition:
+    background-color 0.18s,
+    color 0.18s;
+}
+.key::after {
+  content: "";
+  position: absolute;
+  inset: -11px 0;
+}
+.key:hover:not(:disabled, [aria-pressed="true"]) {
+  color: var(--text);
+}
+.key[aria-pressed="true"] {
+  color: var(--ink);
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold));
+}
+.key:disabled {
+  cursor: default;
+}
+.key:disabled:not([aria-pressed="true"]) {
+  opacity: 0.55;
+}
+.key:focus-visible {
+  outline: 2px solid var(--gold-hi);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .key {
+    transition: none;
+  }
+}

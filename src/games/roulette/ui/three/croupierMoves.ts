@@ -30,23 +30,44 @@ export type BallAt = { phi: number; r: number; y: number };
 
 /** where she stands: world azimuth on the wheel (0 = front, toward the camera), her floor */
 export const CROUPIER = {
-  /** her azimuth round the wheel (rad): behind-right of it, three-quarters to the camera */
-  phi: (140 * Math.PI) / 180,
+  /** her azimuth round the wheel (rad): straight behind it, so the table edge runs level across the wide picture */
+  phi: Math.PI,
   /** her root's distance from the wheel's axis (m) */
   R: 0.72,
   /** her size against the wheel (the toy is built 1.4 m tall; the wheel is 1.04 m across) */
   scale: 0.8,
-  /** her floor (m below the felt): the table meets her at the waist */
-  floorY: -0.58,
+  /** her floor (m below the felt): the table meets her at the waist, her forearms come down over the rail */
+  floorY: -0.54,
   /** the table's edge (a padded rail) between her and the wheel, as a distance from the axis */
   railC: 0.6,
   railY: 0.034,
 } as const;
 
+/** the padded rail's cross-section as Wheel3D builds it: its middle (from the axis, and up), its half width and half height */
+export const RAIL = { c: CROUPIER.railC + 0.012, y: CROUPIER.railY - 0.01, halfC: 0.03, halfY: 0.024 } as const;
+
+/** half her palm's thickness at the wheel's scale: a hand lying on something has its middle this far above it */
+export const PALM = 0.03;
+
+/**
+ * Where her hands lie between moves: palms down on top of the padded rail, a shoulder's width and a
+ * bit apart. (They used to lie at the felt's height just inside the rail. Her elbows hang behind it,
+ * so both forearms ran straight through the padding and the hands came out of its inner side.)
+ * The palm hangs about a centimetre under the point her arm reaches for: that is the 0.01.
+ */
+export const HAND_REST = { c: RAIL.c - 0.004, s: 0.165, y: RAIL.y + RAIL.halfY + PALM + 0.01 } as const;
+
+/**
+ * Between the rail and the wheel her hands travel in an arc: the bowl's wall stands 11 cm over the
+ * felt right in front of her, and a straight line to the number ring goes through it. The extra
+ * height at either end of the way, on top of the straight blend (m).
+ */
+export const ARC = { push: 0.5, ball: 0.2 } as const;
+
 /** where the ball waits in her hand, over the bowl lip at her azimuth (polar: phi, r, y) */
 export const HAND_START: BallAt = { phi: CROUPIER.phi, r: 0.47, y: 0.165 };
 
-export const PUSH = { reach: 0.12, contact: 0.12, release: 0.34, lift: 0.52, back: 0.85, ringR: 0.325, ringY: 0.048, drag: 0.5 } as const;
+export const PUSH = { reach: 0.12, contact: 0.12, release: 0.34, lift: 0.52, back: 0.85, ringR: 0.325, ringY: 0.064, drag: 0.5 } as const;
 export const FLICK = { lead: 0.08, follow: 0.14, back: 0.7 } as const;
 /** how long her right hand takes from the rail to the ready point over the bowl after a push (s) */
 export const READY = 0.22;
@@ -123,6 +144,60 @@ export function rightShoulder(out: V3): V3 {
   return out;
 }
 
+/** her side of the table: a point `c` out from the axis toward her and `s` to her right, at height y */
+export function atRail(c: number, s: number, y: number, out: V3): V3 {
+  const sin = Math.sin(CROUPIER.phi);
+  const cos = Math.cos(CROUPIER.phi);
+  out.x = c * sin + s * cos;
+  out.y = y;
+  out.z = c * cos - s * sin;
+  return out;
+}
+
+/** the same, the other way round: how far toward her, and how far to her right, a point lies */
+export const towardHer = (p: V3) => p.x * Math.sin(CROUPIER.phi) + p.z * Math.cos(CROUPIER.phi);
+export const toHerRight = (p: V3) => p.x * Math.cos(CROUPIER.phi) - p.z * Math.sin(CROUPIER.phi);
+
+/** where a hand lies between moves (her right is +s) */
+export const handRest = (side: "l" | "r", out: V3): V3 => atRail(HAND_REST.c, side === "l" ? -HAND_REST.s : HAND_REST.s, HAND_REST.y, out);
+
+/** the wheel's outside and inside as heights by radius (Wheel3D's bowl, track, cone, ring and pockets) */
+const WHEEL_TOP: readonly (readonly [r: number, y: number])[] = [
+  [0, 0.19],
+  [0.05, 0.19],
+  [0.2, 0.05],
+  [0.274, 0.033],
+  [0.332, 0.037],
+  [0.336, 0.041],
+  [0.405, 0.067],
+  [0.446, 0.082],
+  [0.451, 0.097],
+  [0.457, 0.106],
+  [0.47, 0.111],
+  [0.49, 0.109],
+  [0.503, 0.1],
+  [0.508, 0.085],
+  [0.512, 0.04],
+  [0.518, 0.008],
+  [0.522, 0],
+];
+
+/** the top of whatever is under a point: the wheel, the felt or the rail. Her hands stay above it */
+export function tableTop(p: V3): number {
+  const r = Math.hypot(p.x, p.z);
+  let top = 0;
+  for (let i = 1; i < WHEEL_TOP.length; i++) {
+    const [r1, y1] = WHEEL_TOP[i];
+    if (r > r1) continue;
+    const [r0, y0] = WHEEL_TOP[i - 1];
+    top = y0 + ((y1 - y0) * (r - r0)) / (r1 - r0);
+    break;
+  }
+  const d = (towardHer(p) - RAIL.c) / RAIL.halfC;
+  if (Math.abs(d) < 1) top = Math.max(top, RAIL.y + RAIL.halfY * Math.sqrt(1 - d * d));
+  return top;
+}
+
 const dist = (a: V3, b: V3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 /** how far her hand can get from her (upright) shoulder, counting the lean and a little stretch */
 export const REACH = 0.5 * CROUPIER.scale;
@@ -177,17 +252,21 @@ export function croupierAt(c: Cues, t: number, out: MoveOut): MoveOut {
     const a = phi - 0.16 + PUSH.drag * k * (u - 0.5);
     const lift = sincePush > PUSH.release ? smooth((sincePush - PUSH.release) / (PUSH.lift - PUSH.release)) : sincePush < PUSH.contact ? 1 - smooth(sincePush / PUSH.contact) : 0;
     polar(a, PUSH.ringR + 0.03 * lift, PUSH.ringY + 0.06 * lift, _p);
-    setHand(out.l, _p, envelope(sincePush, 0, PUSH.reach, PUSH.lift, PUSH.back), 0.2, 1);
     out.look.x = _p.x;
     out.look.y = _p.y;
     out.look.z = _p.z;
+    const w = envelope(sincePush, 0, PUSH.reach, PUSH.lift, PUSH.back);
+    _p.y += ARC.push * (1 - w);
+    setHand(out.l, _p, w, 0.2, 1);
     out.lookW = 1;
   }
 
   // ── waiting for the result: the right hand over the bowl, ready with the ball ──
   if (waitingForBall) {
     polar(HAND_START.phi, HAND_START.r + 0.008, HAND_START.y + 0.022, _p);
-    setHand(out.r, _p, smooth(sincePush / READY), c.ballOnWheel ? 0.3 : 0.85, 0.7);
+    const w = smooth(sincePush / READY);
+    _p.y += ARC.ball * (1 - w);
+    setHand(out.r, _p, w, c.ballOnWheel ? 0.3 : 0.85, 0.7);
     if (sincePush > PUSH.release) {
       out.look.x = 0;
       out.look.y = 0.08;
@@ -207,12 +286,12 @@ export function croupierAt(c: Cues, t: number, out: MoveOut): MoveOut {
       if (f.fromHand) {
         // the ball is in her palm: the palm follows it exactly (just above it, fingers round it)
         f.ball(t, _ball);
-        polar(_ball.phi, _ball.r + 0.008, _ball.y + 0.022, _p);
+        polar(_ball.phi, _ball.r - 0.006, _ball.y + 0.028, _p);
         setHand(out.r, _p, 1, 0.85, 0.7);
       } else if (reachable) {
         // the ball rises out of the pocket to the track; her hand meets it there
         f.ball(t, _ball);
-        polar(_ball.phi, _ball.r + 0.008, _ball.y + 0.024, _p);
+        polar(_ball.phi, _ball.r - 0.006, _ball.y + 0.028, _p);
         polar(HAND_START.phi, HAND_START.r, HAND_START.y, _s);
         const u = smooth((t - f.start) / (pickup * 0.7));
         _p.x = _s.x + (_p.x - _s.x) * u;
@@ -235,8 +314,8 @@ export function croupierAt(c: Cues, t: number, out: MoveOut): MoveOut {
       f.ball(f.tOrbit, _ball);
       const base = reachable ? _ball.phi : phi;
       const fu = smooth(since / FLICK.follow);
-      polar(base - (rm ? 0.05 : 0.32) * fu, 0.44 + 0.03 * fu, 0.1 + 0.05 * fu, _p);
       const w = 1 - smooth((since - FLICK.follow) / (FLICK.back - FLICK.follow));
+      polar(base - (rm ? 0.05 : 0.32) * fu, 0.44 + 0.03 * fu, 0.11 + 0.05 * fu + ARC.ball * (1 - w), _p);
       setHand(out.r, _p, w, 0.85 * (1 - fu), 0.8);
     }
     out.look.x = out.r.x;

@@ -1,0 +1,69 @@
+/* The adverts' part of the admin page. It brings its own colours, so it reads on the admin desk's
+   dark ground wherever it is put. */
+.review {
+  display: grid;
+  gap: 32px;
+  color: var(--text);
+}
+.small {
+  margin-top: 4px;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.list {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 16px 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--deep);
+}
+.row[data-owed] {
+  border-color: var(--warn);
+}
+.what {
+  flex: 1 1 300px;
+  min-width: 0;
+}
+.line {
+  font-size: 1.1rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+/* the whole address, never cut: what is hidden is what matters */
+.link {
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+.warn,
+.bad {
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  color: var(--warn);
+  overflow-wrap: anywhere;
+}
+.bad {
+  color: var(--bad);
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.buttons :global(.btn) {
+  min-height: 44px;
+}
+.refuse {
+  flex: 1 1 100%;
+  display: grid;
+  gap: 10px;
+}

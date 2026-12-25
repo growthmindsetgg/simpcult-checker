@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useAccount, useDisconnect } from "wagmi";
-import { isAddress } from "viem";
+import { getAddress, isAddress, stringToHex } from "viem";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -29,6 +29,8 @@ import { useStalled } from "@/components/wallet/useStalled";
 import { Icon } from "@/components/Icon";
 import { toast } from "@/components/Toast";
 import { copyText } from "@/app/portal/lib";
+import { signInText } from "@/app/api/auth/signInText";
+import { POINTS_CONFIG } from "@/lib/points/config";
 
 /*
  * /join
@@ -75,6 +77,16 @@ function savedChallenge(): SelfTxChallenge | null {
   return c && typeof c.nonce === "string" && c.tx && c.expiresAt > Date.now() ? c : null;
 }
 
+const UNDER_BAR = "scroll-mt-[calc(88px+var(--offer-strip,0px))]";
+
+/** a block that opened outside the window, or runs out of it (phones): its top goes right under the
+ *  bar. How it scrolls, and that it jumps under reduced motion, is the page's own (globals.css) */
+function bringUp(el?: HTMLElement | null) {
+  if (!el) return;
+  const { top, bottom } = el.getBoundingClientRect();
+  if (top < parseFloat(getComputedStyle(el).scrollMarginTop) || bottom > window.innerHeight) el.scrollIntoView({ block: "start" });
+}
+
 export function JoinFlow() {
   const mounted = useMounted();
   const { address, isConnected } = useAccount();
@@ -112,6 +124,12 @@ export function JoinFlow() {
   const chosen: Via | null = !mounted ? null : (via ?? (connected ? "wallet" : null));
   const tgOpen = verified && (editingTg || (!tg.isLoading && !link && !skipped));
   const step = !verified ? 1 : tgOpen || tg.isLoading ? 2 : 3;
+
+  const way = useRef<HTMLDivElement>(null);
+  const pick = (v: Via) => {
+    setVia(v);
+    requestAnimationFrame(() => bringUp(way.current));
+  };
 
   const skip = () => {
     const who = session?.address.toLowerCase() ?? null;
@@ -151,9 +169,9 @@ export function JoinFlow() {
               ) : null
             }
           >
-            <ChooseVia chosen={chosen} onPick={setVia} />
+            <ChooseVia chosen={chosen} onPick={pick} />
             {chosen && (
-              <div className="mt-6">
+              <div ref={way} className={`mt-6 ${UNDER_BAR}`}>
                 {chosen === "send" ? (
                   <SendAndSet prefill={connected ? address : undefined} />
                 ) : (
@@ -162,7 +180,7 @@ export function JoinFlow() {
                     address={address}
                     other={serverSession && !session ? serverSession : null}
                     loading={isLoading}
-                    onSendInstead={() => setVia("send")}
+                    onSendInstead={() => pick("send")}
                   />
                 )}
               </div>
@@ -218,7 +236,7 @@ function ChooseVia({ chosen, onPick }: { chosen: Via | null; onPick: (v: Via) =>
         <span>
           <span className="block text-[16px] font-medium text-text">Send a 0 MON check to yourself</span>
           <span className="mt-1 block text-[14px] leading-snug text-dim">
-            Nothing to connect. Works from any wallet app. Only gas is spent.
+            Nothing to connect, but your wallet needs a data field. MetaMask on a phone: connect it instead.
           </span>
         </span>
       </button>
@@ -256,7 +274,7 @@ function SignIn({
   if (!connected || !address) {
     return (
       <div className="space-y-3">
-        <p className="text-[14px] text-dim">Choose your wallet. {CHAIN_LABEL} only, and we never ask for approvals.</p>
+        <p className="text-[14px] text-dim">Choose your wallet. {CHAIN_LABEL} only.</p>
         <WalletList onSendInstead={onSendInstead} showSend={false} />
       </div>
     );
@@ -372,7 +390,12 @@ function SendAndSet({ prefill }: { prefill?: string }) {
   const hash = hashRaw.match(HASH_IN_TEXT)?.[0] ?? "";
 
   const issue = useMutation({
-    mutationFn: () => api<SelfTxChallenge>("/api/auth/nonce", { method: "POST", body: JSON.stringify({ address: addrTrim }) }),
+    mutationFn: async (): Promise<SelfTxChallenge> => {
+      const you = getAddress(addrTrim);
+      const c = await api<SelfTxChallenge>("/api/auth/nonce", { method: "POST", body: JSON.stringify({ address: you }) });
+      // written here, not taken from the answer: the slip can only ever say "to yourself, 0 MON, this code"
+      return { ...c, tx: { ...c.tx, from: you, to: you, value: "0", data: stringToHex(signInText(c.nonce)) } };
+    },
     onSuccess: (c) => {
       store.set(CHALLENGE_KEY, c);
       setChallenge(c);
@@ -422,8 +445,8 @@ function SendAndSet({ prefill }: { prefill?: string }) {
         }}
       >
         <p className="text-sm leading-relaxed text-dim">
-          Enter the wallet you want to verify. We&rsquo;ll give you a one-time code to send to yourself from that wallet,
-          in any app. No keys, no seed phrase, nothing to connect.
+          Enter the wallet you want to verify. We&rsquo;ll give you a one-time code to paste into the data field of a 0 MON
+          send to yourself. Only gas is spent. No keys, no seed phrase.
         </p>
         <label htmlFor={`${ids}-addr`} className="t-label block">
           Your wallet address
@@ -443,7 +466,12 @@ function SendAndSet({ prefill }: { prefill?: string }) {
             aria-invalid={addrTrim.length > 0 && !addrOk}
             aria-describedby={`${ids}-addr-hint`}
           />
-          <button type="submit" className="btn btn-primary shrink-0" disabled={!addrOk || issue.isPending} aria-busy={issue.isPending}>
+          <button
+            type="submit"
+            className={`btn ${addrOk ? "btn-primary" : "btn-ghost"} shrink-0`}
+            disabled={!addrOk || issue.isPending}
+            aria-busy={issue.isPending}
+          >
             {issue.isPending ? <Icon name="spinner" /> : "Get my code"}
           </button>
         </div>
@@ -522,7 +550,12 @@ function SendAndSet({ prefill }: { prefill?: string }) {
               aria-invalid={hashRaw.trim().length > 0 && !hash}
               aria-describedby={`${ids}-hash-hint`}
             />
-            <button type="submit" className="btn btn-primary shrink-0" disabled={!hash || verify.isPending} aria-busy={verify.isPending}>
+            <button
+              type="submit"
+              className={`btn ${hash ? "btn-primary" : "btn-ghost"} shrink-0`}
+              disabled={!hash || verify.isPending}
+              aria-busy={verify.isPending}
+            >
               {verify.isPending ? (
                 <>
                   <Icon name="spinner" /> Checking
@@ -732,11 +765,19 @@ function TelegramForm({
   const valid = HANDLE_RE.test(handle);
 
   const save = useMutation({
-    mutationFn: () => api<{ link: TgLink }>("/api/telegram/link", { method: "POST", body: JSON.stringify({ handle }) }),
+    mutationFn: (asked: string) => api<{ link: TgLink }>("/api/telegram/link", { method: "POST", body: JSON.stringify({ handle: asked }) }),
     onSuccess: (d) => {
       toast.ok("Telegram added", `@${d.link.handle} · 3× on every activity`);
       qc.invalidateQueries({ queryKey: ["telegram"] });
       onDone();
+    },
+  });
+  // somebody else typed this name in without proving it: its owner can still get it through the bot
+  const taken = save.error instanceof ApiError && save.error.takeOver && save.variables === handle;
+  const prove = useMutation({
+    mutationFn: () => api<{ url: string }>("/api/telegram/verify", { method: "POST", body: JSON.stringify({ handle }) }),
+    onSuccess: (d) => {
+      window.open(d.url, "_blank", "noopener,noreferrer");
     },
   });
 
@@ -745,12 +786,14 @@ function TelegramForm({
       className="space-y-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (valid && mine && !save.isPending) save.mutate();
+        if (valid && mine && !save.isPending) save.mutate(handle);
       }}
     >
       <p className="text-sm leading-relaxed text-dim">
         Add your Telegram for <span className="text-text">3× points on every activity</span>.
-        {holder ? " Holders also use it for the holders’ chat." : ""} It&rsquo;s optional, and you can add it later.
+        {holder ? " Holders also use it for the holders’ chat." : ""} It&rsquo;s optional, and you can add it later.{" "}
+        <span className="text-text">Your username becomes your name on the site</span>, on the leaderboard and in the live
+        arena. You can switch to your X name or your wallet address in your profile.
       </p>
       <div role="note" className="rounded-lg border border-[var(--bad,#e5484d)]/40 bg-[var(--bad,#e5484d)]/10 p-3 text-[14px] leading-relaxed text-text">
         <b>Use your real username.</b> If the username is wrong, or isn&rsquo;t a member of the Simp Cult Telegram group, this
@@ -798,8 +841,28 @@ function TelegramForm({
           {humanError(save.error)}
         </p>
       )}
+      {taken && (
+        <div className="space-y-2">
+          <p className="text-[14px] leading-relaxed text-dim">
+            Is it your account? Prove it with our bot: open it with that Telegram account and confirm. Then come back here.
+          </p>
+          <button type="button" className="btn btn-ghost" disabled={prove.isPending} aria-busy={prove.isPending} onClick={() => prove.mutate()}>
+            <Icon name="telegram" className="h-4 w-4" /> Prove it with the bot
+          </button>
+          {prove.error && (
+            <p role="alert" className="text-[14px] text-bad">
+              {humanError(prove.error)}
+            </p>
+          )}
+        </div>
+      )}
       <div className="flex flex-wrap gap-2 pt-1">
-        <button type="submit" className="btn btn-primary" disabled={!valid || !mine || save.isPending} aria-busy={save.isPending}>
+        <button
+          type="submit"
+          className={valid && mine ? "btn btn-primary" : "btn btn-ghost"}
+          disabled={!valid || !mine || save.isPending}
+          aria-busy={save.isPending}
+        >
           {save.isPending ? (
             <Icon name="spinner" />
           ) : (
@@ -855,7 +918,8 @@ function XHandleForm({ onDone, onSkip }: { onDone: () => void; onSkip: () => voi
           points page
         </Link>
         )? Add your X (Twitter) username. No Telegram
-        needed.
+        needed. Once it&rsquo;s verified, <span className="text-text">it becomes your name on the site</span>; you can switch
+        to your wallet address in your profile.
       </p>
       <label htmlFor={`${ids}-x`} className="t-label block">
         X username
@@ -886,7 +950,12 @@ function XHandleForm({ onDone, onSkip }: { onDone: () => void; onSkip: () => voi
         </p>
       )}
       <div className="flex flex-wrap gap-2 pt-1">
-        <button type="submit" className="btn btn-primary" disabled={!valid || !noNft || save.isPending} aria-busy={save.isPending}>
+        <button
+          type="submit"
+          className={valid && noNft ? "btn btn-primary" : "btn btn-ghost"}
+          disabled={!valid || !noNft || save.isPending}
+          aria-busy={save.isPending}
+        >
           {save.isPending ? <Icon name="spinner" /> : "Save X username"}
         </button>
         <button type="button" className="btn btn-ghost" onClick={onSkip} disabled={save.isPending}>
@@ -908,7 +977,10 @@ function Done({ session, status, onEditTg }: { session: SessionInfo; status: TgS
   useEffect(() => {
     const h = heading.current;
     const box = h?.closest<HTMLElement>("[data-touched]");
-    if (h && box && (document.activeElement === document.body || box.contains(document.activeElement))) h.focus({ preventScroll: true });
+    if (h && box && (document.activeElement === document.body || box.contains(document.activeElement))) {
+      h.focus({ preventScroll: true });
+      bringUp(h.closest("section"));
+    }
   }, []);
 
   const remove = useMutation({
@@ -927,13 +999,20 @@ function Done({ session, status, onEditTg }: { session: SessionInfo; status: TgS
   });
 
   return (
-    <section className="glass space-y-5 p-5 sm:p-7" aria-labelledby="join-done">
+    <section className={`glass space-y-5 p-5 sm:p-7 ${UNDER_BAR}`} aria-labelledby="join-done">
       <div className="grid h-12 w-12 place-items-center rounded-full border-2 border-gold text-gold-hi shadow-[inset_0_0_0_4px_var(--ink-2),inset_0_0_0_5px_var(--gold-lo)]" aria-hidden>
         <Icon name="check" className="h-5 w-5" />
       </div>
-      <h2 id="join-done" ref={heading} tabIndex={-1} className="t-h2 outline-none">
-        You&rsquo;re in. Your welcome points are on their way.
-      </h2>
+      <div className="space-y-2">
+        <h2 id="join-done" ref={heading} tabIndex={-1} className="t-h2 outline-none">
+          You&rsquo;re in.
+        </h2>
+        <p className="text-base text-dim">
+          {holder
+            ? `New here? Your welcome points arrive after ${POINTS_CONFIG.welcome.holdMinutes} minutes of holding.`
+            : "See in the portal if your wallet can earn this season."}
+        </p>
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <span className="pill pill-ok">
           Signed in · <span className="mono">{short(session.address)}</span>
@@ -1042,8 +1121,9 @@ function SafetyAccordion() {
           >
             <ul className="glass mt-3 list-disc space-y-2 px-7 py-4 text-[14px] leading-relaxed text-dim marker:text-mute">
               <li>
-                <b className="text-text">No approvals, ever.</b> The only transactions this site asks holders for are DAO votes
-                and proposals, and your own 0 MON check.
+                <b className="text-text">Signing in never asks for an approval.</b> The one place that does is a swap at the
+                Dirol ATM, for exactly the amount you type. The other transactions here are sPoints you buy, DAO votes and
+                proposals, and your own 0 MON check.
               </li>
               <li>
                 <b className="text-text">One chain.</b> Monad ({CHAIN_ID}) only. Nothing here asks you to switch.
@@ -1058,7 +1138,7 @@ function SafetyAccordion() {
               </li>
               <li>
                 <b className="text-text">Telegram is optional.</b> Your username earns 3×. Holders&rsquo; chat invites are
-                single-use and holders are re-checked hourly.
+                single-use and holders are re-checked once a day.
               </li>
             </ul>
           </motion.div>
@@ -1097,16 +1177,18 @@ function StepCard({
     const h = heading.current;
     const box = h?.closest<HTMLElement>("[data-touched]");
     const focus = document.activeElement;
-    if (prev.current !== step && active && h && box && (focus === document.body || box.contains(focus))) {
-      h.focus({ preventScroll: true });
-      h.closest("li")?.scrollIntoView({ block: "nearest" });
-    }
+    const opened = prev.current !== step && active;
     prev.current = step;
+    if (!opened || !h || !box || !(focus === document.body || box.contains(focus))) return;
+    h.focus({ preventScroll: true });
+    // once this card has grown and the one above has folded (0.25 s below)
+    const grown = setTimeout(() => bringUp(h.closest("li")), 280);
+    return () => clearTimeout(grown);
   }, [step, active]);
 
   return (
     <li
-      className={`relative scroll-mt-28 rounded-[var(--r-lg)] p-5 sm:p-6 ${active ? "glass pulse-neon" : "border border-line"}`}
+      className={`relative ${UNDER_BAR} rounded-[var(--r-lg)] p-5 sm:p-6 ${active ? "glass pulse-neon" : "border border-line"}`}
       aria-current={active ? "step" : undefined}
     >
       <div className="flex items-center gap-3">

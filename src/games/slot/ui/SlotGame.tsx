@@ -15,10 +15,13 @@ import { RoundResult } from "../../shared/RoundResult";
 import { BigWin } from "../../shared/BigWin";
 import { liveBus, music } from "./sound";
 import { GuestBadge, GuestOffer, GuestUsed, guestBetNote } from "../../shared/GuestTrial";
-import { NoPointsNote, cantCoverMin } from "../../shared/NoPoints";
+import { NoPointsNote, NoPointsSeat, ShortNote, cantCoverMin } from "../../shared/NoPoints";
+import { PayWithLabel } from "../../shared/PayWith";
+import { keepFocus } from "../../shared/keepFocus";
 import { DomMachine } from "./DomMachine";
 import { Paytable } from "./Paytable";
 import { Fairness } from "./Fairness";
+import { StageStill } from "./StageStill";
 import { useCabinetClock } from "./three/live";
 import { fmt, useCasino, useSlotGame, type ReelsDriver, type SlotGameApi } from "./useSlotGame";
 import styles from "./slot.module.css";
@@ -47,7 +50,9 @@ export function SlotGame() {
   const quality = useQuality();
   const [forceDom, setForceDom] = useState(false);
   const [introGrace, setIntroGrace] = useState(false);
-  const stageExpected = (quality === "high" || quality === "mid") && !forceDom;
+  // not known yet (the server's page, the first render) counts as the stage: most devices take it, and
+  // the keys then stand where they will stay
+  const stageExpected = quality !== "low" && !forceDom;
 
   const domDriver = useRef<ReelsDriver | null>(null);
   const { controls, introDone } = useCasino();
@@ -131,7 +136,14 @@ export function SlotGame() {
     <div className={styles.room} data-mode={stageExpected ? "stage" : "dom"}>
       <BigWin sound={liveBus} />
       <div className={styles.stage} ref={stageEl}>
-        {stageExpected ? <CasinoLazy mode="play" fallback={dom} className={styles.canvas} /> : <div className={styles.domWrap}>{dom}</div>}
+        {stageExpected ? (
+          <>
+            <CasinoLazy mode="play" fallback={null} className={styles.canvas} />
+            <StageStill />
+          </>
+        ) : (
+          <div className={styles.domWrap}>{dom}</div>
+        )}
       </div>
 
       <Hud game={game} stage={stageExpected} onOpen={setDrawer} on3D={on3D} />
@@ -139,7 +151,15 @@ export function SlotGame() {
       <Sheet open={drawer === "paytable"} title="Payouts" onClose={() => setDrawer(null)}>
         <Paytable art={game.art} bet={game.bet} />
       </Sheet>
-      <Sheet open={drawer === "fairness"} title="Check every spin" onClose={() => setDrawer(null)}>
+      <Sheet
+        open={drawer === "fairness"}
+        title="Check every spin"
+        onClose={() => {
+          // a seed left too short would keep Spin grey with nothing by the machine to say why
+          if (!game.seedValid) game.newClientSeed();
+          setDrawer(null);
+        }}
+      >
         <Fairness
           hash={game.hash}
           clientSeed={game.clientSeed}
@@ -188,8 +208,20 @@ function Hud({
   // signed in with less than the smallest bet (and no spin out): the reason and the way to the portal, no dead keys
   const broke = ready && !signedOut && !guest.mode && !spinning && cantCoverMin(game.serverBalance, BET_STEPS[0]);
   const intro = stage && !stageReady;
+  // the last spin as the player has seen it: its win counted out. Until then a new result isn't told anywhere
+  const told = game.toldSpin;
+  const running = spinning || told !== game.lastSpin;
   // which gate opened the machine: the stage's intro finishing, or the grace timer (a stage that stalled)
   const unlock = !stage ? "dom" : !stageReady ? "locked" : game.introDone ? "intro" : "grace";
+
+  // a guest's tries have begun: the keyboard goes from the form to Spin, as soon as it can be pressed
+  const spinKey = useRef<HTMLButtonElement>(null);
+  const seated = useRef(false);
+  useEffect(() => {
+    if (!seated.current || !canSpin) return;
+    seated.current = false;
+    if (!document.activeElement || document.activeElement === document.body) spinKey.current?.focus({ preventScroll: true });
+  }, [canSpin]);
 
   return (
     <div className={styles.hud} data-spinning={spinning} data-status={status} data-unlock={unlock}>
@@ -213,7 +245,7 @@ function Hud({
         {guestCard ? (
           guestCard
         ) : signedOut ? (
-          <GuestOffer game="slot" tone="paper" title="Take a seat" />
+          <GuestOffer game="slot" tone="paper" title="Take a seat" onStart={() => (seated.current = true)} />
         ) : status === "error" ? (
           <Slip
             stamp="Back soon"
@@ -229,8 +261,8 @@ function Hud({
         ) : (
           <div className={styles.plaque}>
             <div className={styles.plaqueCell}>
-              <span className={`t-caps ${styles.engraved}`}>{guest.mode ? "Pretend points" : "Your points"}</span>
-              <span className={styles.balance} data-testid="slot-balance">
+              <PayWithLabel pay={game.pay} label={guest.mode ? "Pretend points" : "Your points"} locked={spinning} className={`t-caps ${styles.engraved}`} />
+              <span className={styles.balance} data-long={game.balance >= 1e6 || undefined} data-testid="slot-balance">
                 {ready ? fmt(game.balance) : "—"}
               </span>
             </div>
@@ -247,9 +279,11 @@ function Hud({
 
         {/* centre: bet + the one neon button (only once you're seated) */}
         <div className={styles.console}>
-          {signedOut || status === "error" || broke ? null : (
+          {signedOut || status === "error" ? null : broke ? (
+            <NoPointsSeat balance={game.purse.balance} minStake={BET_STEPS[0]} pay={game.pay} boxClass={styles.bet} keyClass={styles.spin} />
+          ) : (
             <>
-              <div className={styles.bet} role="group" aria-label="Points per spin">
+              <div className={styles.bet} role="group" aria-label="Points per spin" onMouseDown={keepFocus}>
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm btn-icon"
@@ -274,6 +308,7 @@ function Hud({
                 </button>
               </div>
               <button
+                ref={spinKey}
                 type="button"
                 className={`btn btn-primary btn-xl ${styles.spin}`}
                 onClick={() => void game.spin()}
@@ -288,7 +323,7 @@ function Hud({
           )}
         </div>
 
-        <div className={styles.side}>
+        <div className={styles.side} onMouseDown={keepFocus}>
           {/* v0.6: the rules popup, open on its own the first time (components/RulesGate.tsx) */}
           <RulesGate game="slot" />
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpen("paytable")}>
@@ -312,19 +347,22 @@ function Hud({
         </div>
       </div>
 
-      {/* a guest's one spin: its result is the reels, the counter and then the locked card (pretend, never "again") */}
-      <RoundResult
-        unit="spin"
-        net={!guest.mode && !spinning && game.lastSpin ? game.lastSpin.totalWin - game.lastSpin.bet : null}
-        balance={game.lastSpin?.balance ?? (ready ? game.serverBalance : null)}
-        roundKey={game.lastSpin?.spinId}
-        againLabel={`Spin again · ${fmt(bet)}`}
-        onAgain={() => void game.spin()}
-        againDisabled={!canSpin}
-        againLink={broke ? { href: "/portal", label: "Earn points on the portal" } : null}
-        idle={signedOut || status === "error" || guest.mode ? "" : undefined}
-        offOnPhone={!broke}
-      />
+      {/* a guest's spin shows its result on the reels, the counter and then the locked card (pretend, never
+          "again"), and an empty seat has none: no tray for either, only for a signed-in player */}
+      {signedOut || status === "error" || guest.mode ? null : (
+        <RoundResult
+          unit="spin"
+          net={told ? told.totalWin - told.bet : null}
+          balance={told?.balance ?? (ready && !running ? game.purse.balance : null)}
+          sp={told?.sp ? { stake: told.bet, win: told.totalWin, left: told.sPoints ?? game.purse.sPoints } : null}
+          roundKey={told?.spinId}
+          running={running}
+          againLabel={`Spin again · ${fmt(bet)}`}
+          onAgain={broke ? undefined : () => void game.spin()}
+          againDisabled={spinning || !canSpin}
+          offOnPhone
+        />
+      )}
 
       <p className={styles.hint}>
         {intro ? (
@@ -339,30 +377,22 @@ function Hud({
           </>
         ) : status === "loading" ? (
           "Opening the room…"
-        ) : guest.mode && guest.session && !signedOut ? (
+        ) : signedOut || status === "error" ? null : guest.mode && guest.session ? (
           // a guest at the machine: the badge, and what pretend points mean, where they spin
           <span data-guest-note>
             <GuestBadge session={guest.session} />{" "}
-            {canAfford ? guestBetNote(guest.session) : `That's more than your ${fmt(game.serverBalance)} pretend points: lower the bet.`}
+            {canAfford ? guestBetNote(guest.session, { running }) : `That's more than your ${fmt(game.serverBalance)} pretend points: lower the bet.`}
           </span>
         ) : broke ? (
-          <NoPointsNote balance={game.serverBalance} minStake={BET_STEPS[0]} />
+          <NoPointsNote inSeat balance={game.purse.balance} minStake={BET_STEPS[0]} pay={game.pay} />
         ) : ready && !canAfford ? (
-          <>
-            Not enough points for this spin. Lower it, or earn more in the{" "}
-            <Link href="/portal" className="tap">
-              portal
-            </Link>
-            .
-          </>
+          <ShortNote what="spin" sp={game.pay.sp} />
         ) : ready ? (
           <>
-            <span data-howto>{stage ? "Pull the lever, or press Space. " : "Spin when ready. Space works too. "}</span>
+            {(canSpin || spinning) && <span data-howto>{stage ? "Pull the lever, or press Space. " : "Spin when ready. Space works too. "}</span>}
             <SpinsLeftNote left={game.spinsLeft} />
           </>
-        ) : signedOut || status === "error" ? null : (
-          "Spins use SIMP Points only. Every outcome is decided on the server, and you can check it."
-        )}
+        ) : null}
       </p>
     </div>
   );
@@ -488,7 +518,7 @@ function SpinsLeftNote({ left }: { left: { hour: number; day: number } | null })
     return <span>{left.day <= left.hour ? `${left.day} spin${left.day === 1 ? "" : "s"} left today.` : `${left.hour} spin${left.hour === 1 ? "" : "s"} left this hour, ${left.day} today.`}</span>;
   return (
     <span>
-      No spins left for now.{" "}
+      No spins left {left.hour > 0 ? "today" : left.day > 0 ? "this hour" : "for now"}.{" "}
       <Link href="/games/live" className="tap">
         Play the live arena
       </Link>

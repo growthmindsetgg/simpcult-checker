@@ -50,11 +50,11 @@ describe("Chog Fight v6 cutover", () => {
   it("gives version 6 to Chog rounds from the cutover only; v5 and v2 before it; Moncock and the Derby never move", () => {
     for (const slot of [0, 700, V3 - 1]) assert.equal(liveScriptVersion("chog-fight", slot, V3, V6, NO_V7), 3);
     for (const slot of [V3, V3 + 1, V6 - 1]) assert.equal(liveScriptVersion("chog-fight", slot, V3, V6, NO_V7), 5);
-    for (const slot of [V6, V6 + 1, V6 + 5000]) assert.equal(liveScriptVersion("chog-fight", slot, V3, V6, NO_V7), 6);
+    for (const slot of [V6, V6 + 1, V6 + 5000]) assert.equal(liveScriptVersion("chog-fight", slot, V3, V6, NO_V7, Infinity, Infinity), 6);
     // before v6 (no v6 cutover) the rule is v5's, unchanged
-    for (const slot of [V3, V6, V6 + 5000]) assert.equal(liveScriptVersion("chog-fight", slot, V3, Infinity, NO_V7), 5);
+    for (const slot of [V3, V6, V6 + 5000]) assert.equal(liveScriptVersion("chog-fight", slot, V3, Infinity, NO_V7, Infinity, Infinity), 5);
     for (const slot of [0, V3, V6 - 1, V6, V6 + 5000]) {
-      assert.equal(liveScriptVersion("moncock-fight", slot, V3, V6), 3, "Moncock keeps v2 for good");
+      assert.equal(liveScriptVersion("moncock-fight", slot, V3, V6, NO_V7, Infinity, Infinity), 3, "Moncock keeps v2 (until the longer rests: rests.test.ts)");
       assert.equal(isChogV6("moncock-fight", slot, V6), false);
       assert.equal(liveScriptVersion("molandak-race", slot, V3, V6), liveScriptVersion("molandak-race", slot, Infinity, Infinity), "the Derby's versions don't move");
     }

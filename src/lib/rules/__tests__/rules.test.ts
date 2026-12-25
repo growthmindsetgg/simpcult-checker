@@ -6,13 +6,13 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { CHOG_ENDINGS, FIGHT_CORNERS, RULES_GAMES, cornerName, cornerOf, isRulesGame, rulesFor, rulesStorageKey } from "../index";
+import { CHOG_ENDINGS, FIGHT_CORNERS, RULES_GAMES, cornerName, cornerOf, isRulesGame, keyParts, rulesFor, rulesStorageKey } from "../index";
 
 const { BET_STEPS: SLOT_STEPS, TARGET_RTP: SLOT_RTP } = await import("@/games/slot/config");
 const { MAX_TOTAL: RL_MAX, TARGET_RTP: RL_RTP, CHIPS } = await import("@/games/roulette/config");
 const { BET_STEPS: BJ_STEPS, TARGET_RTP: BJ_RTP } = await import("@/games/blackjack/config");
 const { BET_STEPS: LIVE_STEPS, CHOG_V3, CHOG_V6, CHOG_SPECIALTY_KEYS, SPECIALTY_INFO, TARGET_RTP: ARENA_RTP, MIN_MULTIPLIER } = await import("@/games/arena/config");
-const { LIVE, LIVE_BETS, liveScriptVersion, slotAt } = await import("@/games/arena/live/schedule");
+const { LIVE, LIVE_BETS, cycleMsOf, liveScriptVersion, slotAt } = await import("@/games/arena/live/schedule");
 const { GUEST_TRIAL } = await import("@/games/shared/guest");
 const { eligibleShort } = await import("@/lib/eligible");
 const { POINTS_CONFIG } = await import("@/lib/points/config");
@@ -41,6 +41,23 @@ describe("rules: every game has a full set", () => {
       assert.match(rulesStorageKey(g), new RegExp(`^simp:rules:${g}$`));
     }
     assert.equal(isRulesGame("poker"), false);
+  });
+});
+
+describe("rules: words about keys are marked, so a touch screen can leave them out", () => {
+  const KEYS = /Space|Ctrl|\bKeys\b|\bpress\b/;
+  it("cuts them out and leaves a whole sentence", () => {
+    const touch = (l: string) => keyParts(l).filter((p) => !p.keys).map((p) => p.text).join("");
+    for (const g of RULES_GAMES)
+      for (const l of rulesFor(g).steps.flatMap((s) => s.lines)) {
+        assert.equal(keyParts(l).map((p) => p.text).join(""), l);
+        assert.doesNotMatch(touch(l), KEYS, `${g}: "${l}"`);
+        if (!KEYS.test(l)) assert.equal(touch(l), l);
+      }
+    const slot = rulesFor("slot").steps[0].lines;
+    assert.equal(touch(slot[slot.length - 1]), "Tap Spin (or pull the lever).");
+    const roulette = rulesFor("roulette").steps[0].lines;
+    assert.equal(touch(roulette[roulette.length - 1]), "Spin when ready. Undo, Clear, Rebet and Double sit by the felt.");
   });
 });
 
@@ -76,7 +93,7 @@ describe("rules: stakes, limits and returns come from each game's config", () =>
       assert.ok(t.includes(`within ${LIVE_BETS.cancelMs / 1000} seconds of placing it`), g);
       assert.ok(t.includes(`last ${(LIVE_BETS.cancelCutoffMs - LIVE.clientGraceMs) / 1000} seconds before bets close`), g);
       assert.ok(t.includes(`Bets close ${LIVE.clientGraceMs / 1000} seconds before the start`), g);
-      assert.ok(t.includes(`every ${LIVE.cycleMs / 60_000} minutes`), g);
+      assert.ok(t.includes(`every ${cycleMsOf(slotAt(g, Date.now())) / 60_000} minutes`), g);
       assert.ok(t.includes(`at most ${(ARENA_RTP * 100).toFixed(1)}%`), g);
       assert.ok(t.includes(`×${MIN_MULTIPLIER.toFixed(2)}`), g);
       assert.match(t, /rounded down to a whole point/, g);
@@ -97,11 +114,12 @@ describe("rules: the fights", () => {
     for (const k of Object.keys(CHOG_V3.ending)) assert.ok(CHOG_ENDINGS[k as keyof typeof CHOG_ENDINGS], `no words for the ${k} ending`);
     assert.match(text("chog-fight"), /a knockout, a pin or the judges' decision\. Never a draw\./);
   });
-  it("the fight scripts the text describes are the ones live now (Chog v5, v6 or v7, Moncock v3: KO in the last round)", () => {
+  it("the fight scripts the text describes are the ones live now (Chog v5, v6, v7 or 9, Moncock 3 or 10: KO in the last round)", () => {
     // a new script version needs its rules looked at: this fails until the text knows it
     const now = Date.now();
-    assert.ok([5, 6, 7].includes(liveScriptVersion("chog-fight", slotAt("chog-fight", now))));
-    assert.equal(liveScriptVersion("moncock-fight", slotAt("moncock-fight", now)), 3);
+    // (9 and 10 are the same fights with longer rests, from LIVE.rests.at)
+    assert.ok([5, 6, 7, 9].includes(liveScriptVersion("chog-fight", slotAt("chog-fight", now))));
+    assert.ok([3, 10].includes(liveScriptVersion("moncock-fight", slotAt("moncock-fight", now))));
     assert.match(text("moncock-fight"), /settled by a knockout in the last one/);
   });
   it("Chog v6: every specialty ends in a v3 ending, and the specialties are named only once v6 is on", () => {

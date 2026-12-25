@@ -18,6 +18,7 @@
  */
 import { NORMAL, SHORT, type Timing } from "./ballPlan";
 import { POCKETS } from "../config";
+import { duck } from "../../../components/music/duck";
 import { BELL, bezier, buffer, cutBus, heardAt, hiss, makeBus, motionStart, once, rng, struck, tone, type Bus } from "../../shared/fireworks";
 
 const MUTE_KEY = "simp-roulette-muted";
@@ -83,7 +84,7 @@ function planScore(T: Timing): FlightScore {
 
 /** FlatWheel.tsx's animation: its lengths (s), turns (degrees) and easings */
 export const FLAT = {
-  long: { dur: 4.2, ball: 1800, rotor: 600 },
+  long: { dur: 6.2, ball: 2520, rotor: 780 },
   short: { dur: 0.9, ball: 540, rotor: 240 },
   /** the drop starts at this share of an ease-in run */
   dropAt: 0.55,
@@ -432,6 +433,7 @@ export const sfx = {
   push() {
     const b = liveBus();
     if (!b) return;
+    duck(2);
     const { ac } = b;
     const t = ac.currentTime;
     hiss(b, t + 0.1, { f: 420, to: 1150, q: 0.9, dur: 0.3, peak: 0.16, attack: 0.09, wet: 0.2 });
@@ -461,6 +463,7 @@ export const sfx = {
   flight(wheel: "3d" | "flat", short: boolean) {
     const b = liveBus();
     if (!b) return;
+    duck(flightScore(wheel, short).end + 0.5); // the radio steps back until the ball is in its pocket
     // the 3D wheel flies from this very moment; the flat one when the browser starts its animation
     if (wheel === "3d") launch(b, flightScore(wheel, short), performance.now());
     else
@@ -519,6 +522,7 @@ export const sfx = {
   win(big: boolean) {
     const b = liveBus();
     if (!b) return;
+    duck(big ? 5 : 1.6);
     const t = b.ac.currentTime + 0.02;
     const notes = big ? [523, 659, 784, 1047, 1319] : [659, 988];
     notes.forEach((f, i) => bell(b, t + i * 0.095, f, big ? 0.2 : 0.17, (i / notes.length - 0.4) * 0.4));
@@ -532,6 +536,7 @@ export const sfx = {
   lose() {
     const b = liveBus();
     if (!b) return;
+    duck(1.2);
     const t = b.ac.currentTime + 0.02;
     tone(b, t, { f: 349, to: 330, dur: 0.26, peak: 0.1, type: "triangle", attack: 0.02, wet: 0.35 });
     tone(b, t + 0.19, { f: 262, to: 233, dur: 0.46, peak: 0.1, type: "triangle", attack: 0.02, wet: 0.35 });

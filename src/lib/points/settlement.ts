@@ -17,7 +17,8 @@ import { HttpError } from "./http";
 import { MerkleTree, leafHash } from "./merkle";
 import { pendingSeasonPosts } from "./submissions";
 import { txCount } from "./eligibility";
-import { forfeitedSet } from "./forfeit";
+import { forfeitedOrThrow } from "./forfeit";
+import { openPrizeWeeks } from "./gameweek";
 import { snapshotCount } from "./snapshots";
 import { closeSeasonDays, seasonOwed } from "./pace";
 
@@ -145,13 +146,18 @@ async function mapLimit<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): 
   return out;
 }
 
-export async function freezeSeason(season: number, by: string, opts: { force?: boolean } = {}): Promise<Settlement> {
+export async function freezeSeason(season: number, by: string, opts: { force?: boolean; evenWithOpenPrizes?: boolean } = {}): Promise<Settlement> {
   if (!Number.isSafeInteger(season) || season < 1) throw new HttpError(400, "bad season");
   const existing = await getSettlement(season);
   if (existing) return existing;
   const ended = Date.now() >= seasonBounds(season).end;
   if (!ended && !opts.force) {
     throw new HttpError(409, `season ${season} is still running (current: ${seasonAt()})`, "season_live");
+  }
+  // the weekly prizes of the season's weeks belong in it: approve them first (a week that ends later doesn't count)
+  const open = opts.evenWithOpenPrizes ? [] : await openPrizeWeeks(season);
+  if (open.length) {
+    throw new HttpError(409, `the weekly prizes of ${open.map((w) => `the week from ${w}`).join(" and ")} aren't settled yet. approve them first, or close the season without them`, "open_prizes");
   }
   if (ended && !(await closeSeasonDays(season))) {
     throw new HttpError(409, `still closing season ${season}'s days (daily shares) — press again in a moment`, "closing_days");
@@ -164,7 +170,8 @@ export async function freezeSeason(season: number, by: string, opts: { force?: b
   const s = season;
   const posters = new Set(await store().smembers(K.seasonPosters(s)));
   // forfeited wallets (admin) get no season-end share and no XP
-  const banned = await forfeitedSet();
+  // frozen for good: when this can't be read, the season closes later
+  const banned = await forfeitedOrThrow();
   const keep = (r: { member: string }) => !banned.has(r.member);
   const shares: [string, BucketId, number][] = [];
   const drops = {} as Record<BucketId, BucketDrop>;

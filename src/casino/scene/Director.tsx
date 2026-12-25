@@ -448,7 +448,8 @@ export function Director({ mode, reducedMotion, fxRef, keoneRef, cabinetRef, api
     let az = c.az;
     let y = c.y;
     if (st.done && mode === "hero" && !st.still) {
-      az += Math.sin(st.drift * 0.17) * 0.05;
+      // less on a tall screen: there a wider swing brings the near wall lamp into the corner of the picture
+      az += Math.sin(st.drift * 0.17) * lerp(0.05, 0.02, tallness(st.aspect));
       y += Math.sin(st.drift * 0.23 + 1.1) * 0.04;
     }
     s.pos.set(c.tx + Math.sin(az) * c.r, y, c.tz + Math.cos(az) * c.r);

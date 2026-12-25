@@ -332,12 +332,17 @@ export const lerpYaw = (a: number, b: number, t: number) => {
   return a + d * t;
 };
 
-/** where the referee waits out the walk-outs: a neutral corner at the front, clear of both walks and the camera's way to the aisle */
+/**
+ * Where the referee waits out the walk-outs: a neutral corner at the front, clear of both walks and
+ * the camera's way to the aisle. That is the right one for the first walk and the left one (−x) for
+ * the second, whose camera comes over the right corner; he crosses between them (REF_CROSS).
+ */
 export const REF_NEUTRAL = { x: 1.12, z: 1.1 } as const;
+export const REF_CROSS = [11_300, 13_200] as const;
 
 /**
  * The referee before the bell: at the back of the ring through the betting; when the house goes
- * dark he crosses to a neutral corner (REF_NEUTRAL) and watches each fighter in; for the face-off
+ * dark he crosses to a neutral corner (REF_NEUTRAL, changing sides between the walks) and watches each fighter in; for the face-off
  * he comes to the centre and calls them in. Ends exactly on the intro's first spot and facing
  * (centre, slightly back, to the camera). A pure function of the pre-show clock (`t` only sways
  * him while he waits).
@@ -353,20 +358,25 @@ export function refereePre(pre: PreFrame, t: number): RefPose {
   const go = smooth(goA, goB, u);
   const come = smooth(comeA, comeB, u);
   const bx = 0.05 * Math.sin(t * 0.4);
-  const x0 = lerp(bx, REF_NEUTRAL.x, go);
+  const [crossA, crossB] = REF_CROSS;
+  const waitX = REF_NEUTRAL.x * (1 - 2 * smooth(crossA, crossB, u));
+  const x0 = lerp(bx, waitX, go);
   const z0 = lerp(-1.16, REF_NEUTRAL.z, go);
   o.x = lerp(x0, 0, come);
   o.z = lerp(z0, -0.42, come);
   const walkGo = u >= goA && u < goB ? Math.sin(((u - goA) / (goB - goA)) * Math.PI) : 0;
   const walkCome = u >= comeA && u < comeB ? Math.sin(((u - comeA) / (comeB - comeA)) * Math.PI) : 0;
-  o.gait = Math.max(walkGo, walkCome);
+  const walkCross = u >= crossA && u < crossB ? Math.sin(((u - crossA) / (crossB - crossA)) * Math.PI) : 0;
+  o.gait = Math.max(walkGo, walkCross, walkCome);
   o.step = u >= 0 ? u * 0.0115 : t * 7;
   // facing: where he walks; watching whoever is walking in; to the camera for the call to the centre
   const w = pre.focus >= 0 ? pre.walkers[pre.focus as 0 | 1] : null;
   let yaw = 0;
   if (walkGo > 0) yaw = Math.atan2(REF_NEUTRAL.x - bx, REF_NEUTRAL.z + 1.16);
-  else if (walkCome > 0) yaw = Math.atan2(-REF_NEUTRAL.x, -0.42 - REF_NEUTRAL.z);
+  else if (walkCome > 0) yaw = Math.atan2(-waitX, -0.42 - REF_NEUTRAL.z);
   else if (go >= 1 && come <= 0) yaw = w && w.shown ? Math.atan2(w.at.x - o.x, w.at.z - o.z) : Math.atan2(-o.x, -0.6 - o.z);
+  // the crossing: he turns to his left hand's corner, walks, and turns back to the fighters
+  if (walkCross > 0) yaw = lerpYaw(yaw, -Math.PI / 2, smooth(crossA, crossA + 300, u) * (1 - smooth(crossB - 300, crossB, u)));
   o.yaw = lerpYaw(yaw, 0, smooth(comeB - 500, comeB, u));
   // calling them to the centre
   o.point = smooth(comeB, comeB + 300, u) * (1 - smooth(E.windowMs - 900, E.windowMs - 600, u));

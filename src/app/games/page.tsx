@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import { GAMES, type GameEntry } from "@/games/registry";
+import { GUEST_TRIAL } from "@/games/shared/guest";
 import { TiltCard } from "./TiltCard";
 import { LiveBanner } from "@/games/arena/ui/LiveBanner";
 import styles from "./hub.module.css";
 
 export const metadata: Metadata = {
   title: "Games",
-  description: "Play the Simp Machine, roulette and 21 at any time, or bet on Chog Fight, Moncock Fight and the Molandak Derby live, with a round every 5 minutes. SIMP Points only.",
+  description: "Play the Simp Machine, roulette and 21 at any time, or bet on Chog Fight, Moncock Fight and the Molandak Derby live, with a round every few minutes. SIMP Points only.",
 };
 
 const fmt = (n: number) => n.toLocaleString("en-US");
@@ -24,7 +25,7 @@ const LOOK: Record<string, { room: "floor" | "arena"; neon: string; kind: string
 
 const ROOMS = [
   { id: "floor", sign: "Solo games", line: "Just you and the house, any time." },
-  { id: "arena", sign: "Live games", line: "A round every 5 minutes. Bet before the bell, watch together." },
+  { id: "arena", sign: "Live games", line: "A round every few minutes. Bet before the bell, watch together." },
 ] as const;
 
 function Cabinet({ g }: { g: GameEntry }) {
@@ -41,6 +42,7 @@ function Cabinet({ g }: { g: GameEntry }) {
         <span className={styles.meta}>
           <span className={styles.chip}>{look.kind}</span>
           <span className={styles.chip}>3D</span>
+          {look.room === "floor" && GUEST_TRIAL.enabled && <span className={styles.chip}>{GUEST_TRIAL.rounds} free tries</span>}
         </span>
         <span className={styles.name}>{g.name}</span>
         <span className={styles.tagline}>{g.tagline}</span>
@@ -65,7 +67,10 @@ export default function GamesHub() {
         <h1 className={`t-h1 ${styles.title}`}>
           Pick your <span className={styles.neonWord}>table</span>
         </h1>
-        <p className={styles.lead}>Put your SIMP Points to work. Every result can be checked.</p>
+        <p className={styles.lead}>
+          Put your SIMP Points to work. Every result can be checked.
+          {GUEST_TRIAL.enabled && <span className={styles.tries}>New here? Every game has {GUEST_TRIAL.rounds} free tries, no sign-in.</span>}
+        </p>
       </header>
 
       <LiveBanner />

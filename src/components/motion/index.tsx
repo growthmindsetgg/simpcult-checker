@@ -3,7 +3,7 @@
 import { motion, AnimatePresence, type Variants } from "motion/react";
 import { useEffect, useEffectEvent, useRef, useSyncExternalStore, type ReactNode, type MouseEvent, type ComponentProps, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { useMounted } from "@/lib/useMounted";
+import { useTopLayer } from "@/lib/useTopLayer";
 
 export { motion, AnimatePresence };
 
@@ -135,10 +135,58 @@ export function inertOutside(keep: (Element | null | undefined)[]): () => void {
   };
 }
 
+/** can something between the finger (or the wheel) and the end of its dialog still move that way? */
+function canMove(from: EventTarget | null, panel: HTMLElement | null, dx: number, dy: number): boolean {
+  if (!(from instanceof Element)) return false;
+  // a dialog opened from this one counts for itself
+  const end = panel?.contains(from) ? panel : from.closest('[role="dialog"]');
+  const down = Math.abs(dy) >= Math.abs(dx);
+  for (let el: Element | null = end && from; el; el = el === end ? null : el.parentElement) {
+    const [at, room] = down ? [el.scrollTop, el.scrollHeight - el.clientHeight] : [Math.abs(el.scrollLeft), el.scrollWidth - el.clientWidth];
+    if (room < 1) continue;
+    const css = getComputedStyle(el);
+    if (!/auto|scroll/.test(down ? css.overflowY : css.overflowX)) continue;
+    // sideways either way counts: a row of tabs is short, and its direction depends on the script
+    if (!down || (dy > 0 ? at < room - 1 : at > 0)) return true;
+  }
+  return false;
+}
+
+/**
+ * While a dialog is open the page under it stays put: a wheel or a swipe that nothing in the dialog
+ * can use does nothing. No overflow lock on <html>: that relays the whole page out (see Nav).
+ */
+function holdPage(panel: RefObject<HTMLElement | null>): () => void {
+  let x = 0;
+  let y = 0;
+  const onWheel = (e: WheelEvent) => {
+    // with Ctrl it zooms the page
+    if (!e.ctrlKey && e.cancelable && !canMove(e.target, panel.current, e.deltaX, e.deltaY)) e.preventDefault();
+  };
+  const onStart = (e: TouchEvent) => {
+    x = e.touches[0].clientX;
+    y = e.touches[0].clientY;
+  };
+  const onMove = (e: TouchEvent) => {
+    // two fingers zoom, and a slider is dragged by the same touch
+    if (!e.cancelable || e.touches.length > 1 || (e.target instanceof Element && e.target.matches('input[type="range"]'))) return;
+    if (!canMove(e.target, panel.current, x - e.touches[0].clientX, y - e.touches[0].clientY)) e.preventDefault();
+  };
+  document.addEventListener("wheel", onWheel, { passive: false });
+  document.addEventListener("touchstart", onStart, { passive: true });
+  document.addEventListener("touchmove", onMove, { passive: false });
+  return () => {
+    document.removeEventListener("wheel", onWheel);
+    document.removeEventListener("touchstart", onStart);
+    document.removeEventListener("touchmove", onMove);
+  };
+}
+
 /**
  * The dialog contract, for any panel: focus moves in on open (the first control, or the panel),
  * Tab stays inside, Escape closes, the rest of the page goes inert, and focus goes back to whatever
- * opened it. `onClose` may be an inline closure: the listeners never re-subscribe because of it.
+ * opened it. The page behind doesn't scroll. `onClose` may be an inline closure: the listeners never
+ * re-subscribe because of it.
  */
 export function useDialog(
   open: boolean,
@@ -153,6 +201,7 @@ export function useDialog(
     const opener = document.activeElement as HTMLElement | null;
     // no panel yet (first paint before mount): never inert the page around nothing
     const restore = panel.current ? inertOutside([panel.current, scrim?.current]) : () => {};
+    const release = holdPage(panel);
     // after the portal commits: the first control, or the panel itself
     const t = window.setTimeout(() => {
       const el = panel.current;
@@ -188,6 +237,7 @@ export function useDialog(
     return () => {
       clearTimeout(t);
       restore();
+      release();
       document.removeEventListener("keydown", onKey, true);
       if (opener?.isConnected) opener.focus({ preventScroll: true });
     };
@@ -216,12 +266,12 @@ export function ModalShell({
   /** the dialog's accessible name */
   label?: string;
 }) {
-  const mounted = useMounted();
+  const root = useTopLayer();
   const coarse = useCoarsePointer();
   const asSheet = sheet && coarse;
   const panel = useRef<HTMLDivElement>(null);
   useDialog(open, panel, onClose);
-  if (!mounted) return null;
+  if (!root) return null;
   return createPortal(
     <AnimatePresence>
       {open && (
@@ -269,6 +319,6 @@ export function ModalShell({
         </motion.div>
       )}
     </AnimatePresence>,
-    document.body,
+    root,
   );
 }

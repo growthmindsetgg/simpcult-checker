@@ -16,6 +16,10 @@ import type { BucketId } from "./config";
  */
 export const K = {
   bal: (a: string) => `${P}:bal:${a}`,
+  /** sPoints (bought points): a balance of their own, so they can never reach a board */
+  sbal: (a: string) => `${P}:sbal:${a}`,
+  /** wallet → sPoints it ever bought (src/lib/shop): who else the daily copy must hold */
+  spBuyers: () => `${P}:sbuyers`,
   ref: (dir: string, a: string, refId: string) => `${P}:ref:${dir}:${a}:${refId}`,
   ledger: (a: string) => `${P}:ledger:${a}`,
   pool: (season: number, bucket: BucketId) => `${P}:pool:${season}:${bucket}`,
@@ -40,7 +44,10 @@ export const K = {
    */
   gameWeek: (week: string) => `${P}:gweek:${week}`,
   gameWeekRounds: (week: string) => `${P}:gweekn:${week}`,
+  /** what each wallet bet that week, as a number below 0 (a stake is a debit); stakes handed back are taken off again */
+  gameWeekStaked: (week: string) => `${P}:gweeks:${week}`,
   gameWeekClose: (week: string) => `${P}:gweekclose:${week}`,
+  gameWeekLock: (week: string) => `${P}:gweeklock:${week}`,
   /** admin: Telegram handle confirmed as a Simp Cult group member ({ handle, at, by }) */
   tgConfirmed: (a: string) => `${P}:tgok:${a.toLowerCase()}`,
   /** admin removed the wallet's handle ({ handle, reason, at, by }); the wallet sees it */
@@ -97,6 +104,14 @@ export const K = {
   welcomeCheck: (a: string) => `${P}:welcome:chk:${a}`,
 
   xHandle: (a: string) => `${P}:x:addr:${a}`, // address → handle
+  /** follow rewards a wallet has had (target → time), and which wallet an X account claimed one for */
+  follows: (a: string) => `${P}:follows:${a.toLowerCase()}`,
+  followedBy: (handle: string, target: string) => `${P}:x:followed:${handle.toLowerCase()}:${target}`,
+  /** set of `${handle}:${status id}`, a post by each X account that had a follow reward; hash of the same → the name its rewards are kept under */
+  followPosts: () => `${P}:x:followposts`,
+  followNames: () => `${P}:x:follownames`,
+  /** the rewards given before those two existed have been added to them */
+  followListed: () => `${P}:x:followlisted`,
   xOwner: (handle: string) => `${P}:x:handle:${handle.toLowerCase()}`, // handle → address
   tweet: (id: string) => `${P}:tweet:${id}`, // status id → submission id
   /** a released handle: { by, at }; other wallets can't verify it until it expires */

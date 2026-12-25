@@ -50,6 +50,7 @@ losing the second key locks the treasury too, so make one.
 | `SimpTreasuryHandler` | lets the treasury receive NFTs; deliberately cannot approve signatures | none |
 | `SimpTreasurySetup` | installs the agent while the Safe is being born; useless afterwards | none |
 | `SimpDAO` | proposals and votes | none |
+| `SimpPolls` | votes with your own answers (since v0.9.7) | none |
 | `SimpNftMover` | moves the main wallet's NFTs to the treasury and nowhere else, keeps 50 | none |
 | `SimpTreasuryLauncher` | creates all of the above in one transaction and checks the result | none |
 
@@ -116,6 +117,31 @@ treasury page offers that exact action to the signers, who carry it out in one
 batch together with `markExecuted`. If a batch marks a vote and does something
 else than the vote decided, the page says so in red to everyone who signs.
 
+### Votes with your own answers
+
+`SimpDAO` only knows For and Against. `SimpPolls` stands next to it for
+decisions with other answers. It reads the DAO for everything they share.
+
+- Any holder can open one, with 2 to 100 answers of their own, up to 100 bytes each. The number is capped because every answer is stored on Monad and has to be read back in one go.
+- Same voters and same limits as the DAO: one wallet one vote, an NFT held since before the vote opened, 3 days, one opened a day (counted apart from the DAO's own proposals), cancel only while nobody has voted.
+- **Decided** means at least **11 votes** and one answer with more votes than any other. A tie at the top decides nothing.
+- The contract takes any text as an answer. The site always puts the real number in front of it, so answers made to look alike can be told apart.
+- It is a record of what holders want. It holds nothing, can't touch the treasury, and has no payment attached.
+
+It has one possible address per DAO, worked out from its code. Any wallet can put
+it there once, on `/dao/setup`; the site notices by itself. After that
+`contracts/src/SimpPolls.sol` must not change, or the site would look at another
+address (`src/lib/__tests__/polls.test.ts` watches that).
+
+### Who is offered what
+
+The "New proposal" window offers **Send MON, Send a token and Send an NFT** only
+to the treasury's key owners and the site admin. Everyone else can open a
+decision or a change of the artwork. This is a choice of the site, not a rule of
+the DAO contract, which can't be changed: a holder who calls it directly can still
+open a proposal to send something. A vote alone never moves anything. That always
+takes the main wallet and a second key.
+
 ### Known limits
 
 - **Someone with 11 NFTs in 11 wallets can pass a vote alone.** One-wallet-one-vote cannot prevent that without identity checks, and it is true for the 50 kept NFTs as well. The two signatures are what protects the treasury, not the vote.
@@ -123,9 +149,10 @@ else than the vote decided, the page says so in red to everyone who signs.
 - "Carried out" is the treasury's own statement, made in the same batch as the action. The contract doesn't compare the two; the treasury page does, before anyone signs.
 - The main wallet and the second key together can remove the backup key, and are then "every signer". The guarantee is always "the main wallet and one other key", never three.
 - Anyone can create a second Safe with the same signers and a similar agent. It is not ours and nothing sent to it is safe. The real treasury is the one that owns the NFT contract; the site reads it from there.
-- Some old contracts pay with a very small gas allowance (2,300) and can't send MON to a Safe.
+- Paying MON to the treasury takes a little more gas than paying a normal wallet: about 41,000 instead of 21,000. Wallets work that out by themselves. Code that sends MON must never fix it at 21,000. Some old contracts pay with a very small gas allowance (2,300) and can't pay a Safe at all.
+- Once the agent has been taken off, the site no longer calls the Safe our treasury: `/treasury` and `/dao` show it as not set up, and code that asks for the treasury address gets none. That is on purpose, because the main wallet isn't needed for payments any more. The Safe still holds everything and still owns the NFT contract, and its page still opens with the setup link (`/treasury?launcher=…`), where the missing agent is shown in red.
 - NFTs that are staked can't vote.
-- The owner of the NFT contract can still raise its maximum supply. After the move that is the treasury, with two signatures.
+- The owner of the NFT contract can still raise its maximum supply and change the artwork: neither is locked in that contract. After the move that is the treasury, with two signatures.
 
 ## Setting it up: the portal
 
@@ -137,10 +164,12 @@ site only ever sees addresses and signatures.
 1. **Connect the main wallet.** The page knows which one it is: the current owner of the NFT contract.
 2. **Add the second key and a backup key.** Make each in a wallet app on another device, with its **own secret phrase** (not a second account of the same phrase). Open the link the page shows on that device and sign there. This costs nothing and proves that the key works.
 3. **Create the treasury.** One transaction, about 0.6 MON.
-4. **Try every key.** The treasury sends itself nothing, once with each key. Nothing else unlocks until all of them worked.
+4. **Try every key.** The treasury sends itself nothing, once with each key. Nothing else unlocks until all of them worked. Signing is free, so the second and the backup key never need MON. The main wallet sends, and pays the small fee.
 5. **Move the NFT contract.** Its one owner holds the metadata and image rights too, so this moves all of it. This contract changes owner in a single step, there is no "accept" on the other side. That is why every key is tried first.
-6. **Move the funds.** MON and tokens. Leave at least 11 MON: Monad refuses transactions that take a wallet under 10.
-7. **Move the NFTs, keep 50.** Pick the 50 that stay, allow the mover, move the rest in one transaction (about 0.4 MON), take the permission back.
+6. **Bring in the money from another wallet.** The main wallet's own MON and tokens stay with its owner; the page never offers to move them. Connect the other wallet and the page lists all it holds: MON, tokens, Simp Cult NFTs. The wallet is asked once for each, MON last, because everything else needs it for fees. What a token's own contract refuses is skipped. Tokens that are not on Monad's list start unticked. **NFTs of other collections are never sent.** Whoever wants to can first send 1 MON and one NFT in from the main wallet, and take them out again with two signatures.
+   - Monad lets a plain wallet go to almost zero, if it has sent nothing in the last three blocks. The page waits for that. A wallet with a smart account switched on (EIP-7702) has to keep 10 MON.
+   - Which tokens a wallet has comes from Monad's public server `rpc2.monad.xyz`. It is only a hint where to look: the balances are read from the chain, and a missing token can be added by its address.
+7. **Move the NFTs, keep 50 or 5.** Pick the ones that stay, allow the mover, move the rest in one transaction, take the permission back. The treasury's own mover has the 50 built in. To keep only 5, the main wallet first creates a second mover, the same contract with 5 instead of 50 (`src/lib/treasury/mover.ts`). This also works later, when 80 have already moved.
 8. **Final check.** Everything is read from the chain again.
 
 Afterwards:
@@ -149,26 +178,60 @@ Afterwards:
 - The 6.9% royalty still goes to the main wallet, until the treasury changes it with `setDefaultRoyalty`.
 - NFTs of other collections in the main wallet stay there.
 
+### What goes with the NFT contract
+
+Read from the live contract on 2026-12-24. It is a small fixed copy of a public
+mint contract. It can't be upgraded, and every setting in it belongs to its
+**one** owner, so `transferOwnership` moves every right in one go: metadata and
+images, supply, mint lists, royalty settings and the owner's share of mint money.
+No mint money was waiting in it that day (its balance and `ownerBalance()` were
+both 0). If anything is ever paid out of it later, the owner's share goes to
+whoever owns the contract then: the treasury.
+
+### Trying the whole move without touching Monad
+
+`contracts/test/fork/rehearse.mjs` does all of the above on a private copy of
+Monad, with the site's own code, made-up keys and the live NFT contract. It takes
+about a minute, needs Foundry, and sends nothing to the real chain:
+
+```
+node --import ./scripts/test-hooks.mjs contracts/test/fork/rehearse.mjs
+node --import ./scripts/test-hooks.mjs contracts/test/fork/rehearse-polls.mjs   # votes with your own answers
+```
+
+## For other code: where is the treasury?
+
+`(await currentLaunch())?.treasury` from `src/lib/server/treasury.ts`. It is
+`undefined` until step 5 is done, and it can throw when Monad doesn't answer. Treat
+both as "no treasury right now" and never fall back to a fixed address.
+
 ## Addresses (Monad, chain 143)
 
 | What | Address |
 | --- | --- |
 | NFT contract | `0xd8830709f8527033e03f44217ad093624997e60f` |
-| Main wallet (its owner today) | `0xbb4d7477A43E26328cF4Cb811dCD6d03e6965786` |
+| Main wallet (its owner until 2026-12-24) | `0xbb4d7477A43E26328cF4Cb811dCD6d03e6965786` |
 | Safe v1.4.1 L2 (official) | `0x29fcB43b46531BcA003ddC8FCB67FFE91900C762` |
 | Safe proxy factory (official) | `0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67` |
 | MultiSendCallOnly (official) | `0x9641d764fc13c8B624c04430C7356C1C7C8102e2` |
 | CREATE2 deployer | `0x4e59b44847b379578588920cA78FbF26c0B4956C` |
-| Treasury, agent, DAO, mover, launcher | **not created yet** |
+| **Treasury** (owns the NFT contract since 2026-12-24) | `0xc77B48977f90BffF1dd2Be4Daab4bff2C0A0aCf9` |
+| Agent (guard) | `0x3F3B4489Fef8378d02E4D3dFEC28C9d777Eab61A` |
+| DAO | `0x66d1ABE82501C7C1d07D51D4E490bb56587ffd80` |
+| NFT mover | `0x78AAD2D8EAb2E995D3cc56601024d3f211EE3083` |
+| Launcher | `0xc448B7eEc8448837F47aa251deb14e3Cf6E1D8C9` |
 
-The last five exist once the main wallet has signed step 3. Their addresses
-follow from the settings chosen there, so they can't be written down before.
-Afterwards the final check and `/treasury` ("The contracts") show them. The site
-needs no setting for it: it reads the NFT contract's owner, and from there the
-agent, the launcher and the DAO. The DAO page opens when the treasury owns the
-NFT contract.
+The last five were made by one transaction of the main wallet on 2026-12-24. All
+three keys signed a test there before the NFT contract moved in. The final check
+and `/treasury` ("The contracts") show the same addresses. The site needs no
+setting for them: it reads the NFT contract's owner, and from there the agent,
+the launcher and the DAO.
+
+Votes with your own answers have their one possible address at
+`0x4B3cCeF828e0066b59f6fe6E1520df2ec4EfceF9`, worked out from the DAO's.
+`/dao/setup` says whether it is on Monad yet.
 
 ## Later, not in this version
 
-- **v0.8.5:** replacing the images of all NFTs.
+- **v0.8.5:** replacing the images of all NFTs. Built in v0.9.12: [the NFT update](../v0.9/treasury-value-and-nft-update.md).
 - The **50 NFTs** left in the main wallet are for KOLs. Handing them out is not part of this build.

@@ -344,6 +344,11 @@
 .hud > section {
   pointer-events: auto;
 }
+/* the result tray lines up with the row above it */
+.hud > section {
+  max-width: 1200px;
+  margin: 14px auto 0;
+}
 .voiceSlot {
   position: relative;
   display: grid;
@@ -373,7 +378,8 @@
 .banner {
   position: absolute;
   left: 50%;
-  bottom: -4px;
+  /* over the voice line: the totals under it stay in sight */
+  bottom: 54px;
   z-index: 1;
   display: flex;
   align-items: baseline;
@@ -412,10 +418,11 @@
 }
 .hudRow {
   display: grid;
-  /* the plaque's column always holds the whole balance: a long one pushes the keys, never slides under them */
-  grid-template-columns: minmax(max-content, 1fr) auto minmax(0, 1fr);
+  /* the plaque's column always holds the whole balance: a long one pushes the keys, never slides under
+     them; the side keys' column holds all of them on one row */
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
   align-items: end;
-  gap: 20px;
+  gap: 16px;
   max-width: 1200px;
   margin: 0 auto;
 }
@@ -452,6 +459,11 @@
   white-space: nowrap;
   color: var(--gold-hi);
 }
+/* a million and up: smaller figures, so the keys beside it keep their room */
+.balance[data-long] {
+  font-size: clamp(26px, 2.5vw, 34px);
+  line-height: 1.35;
+}
 .thisHand {
   font-family: var(--f-mono);
   font-weight: 600;
@@ -472,13 +484,15 @@
 }
 .moves {
   display: grid;
-  grid-template-columns: repeat(4, auto);
+  grid-template-columns: repeat(4, minmax(92px, 108px));
   align-items: center;
   gap: 10px;
 }
 /* the moves are the biggest keys in the room */
 .moves :global(.btn) {
-  min-width: 136px;
+  width: 100%;
+  min-width: 0;
+  padding-inline: 4px;
   height: 66px;
   display: inline-grid;
   align-content: center;
@@ -493,13 +507,23 @@
   font-weight: 500;
   opacity: 0.7;
 }
+.why {
+  grid-column: 1 / -1;
+  /* held open, so the keys stay put when the line comes and goes */
+  height: 18px;
+  margin: -4px 0 0;
+  font-size: 13px;
+  line-height: 18px;
+  text-align: center;
+  white-space: nowrap;
+  color: var(--text-3);
+}
 .side {
   justify-self: end;
   display: flex;
-  flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 @media (min-width: 761px) and (max-width: 1279px) {
   .hudRow {
@@ -520,9 +544,6 @@
     justify-content: end;
   }
   .moves :global(.btn) {
-    width: 100%;
-    min-width: 0;
-    padding-inline: 4px;
     font-size: clamp(19px, 2.4vw, 24px);
   }
   .side {
@@ -592,10 +613,6 @@
   display: flex;
   gap: 10px;
   justify-content: center;
-  transition: opacity 0.2s var(--ease);
-}
-.totals[data-quiet] {
-  opacity: 0;
 }
 .total {
   --edge: rgb(217 168 69 / 0.55);
@@ -994,8 +1011,8 @@
   background: rgb(30 10 76 / 0.94);
 }
 
-/* ── small screens: the HUD in the bottom third, the table above it ── */
-@media (max-width: 760px) {
+/* ── small screens: the HUD in the bottom third, the table above it (a phone held sideways has its own block below) ── */
+@media (max-width: 760px) and (min-height: 481px), (max-width: 760px) and (max-aspect-ratio: 3/2) {
   /*
     The HUD starts under your cards, whatever the phone's height, so it never covers a hand. Your
     cards end 65% of the felt's width below its top (150px); the felt is the width less the gutters.
@@ -1087,8 +1104,8 @@
     padding: 4px 12px 4px;
   }
   .engraved {
-    font-size: 10.5px;
-    letter-spacing: 0.06em;
+    font-size: 13px;
+    letter-spacing: 0.03em;
     line-height: 1.2;
     white-space: nowrap;
   }
@@ -1132,31 +1149,19 @@
   .totals > :first-child:nth-last-child(3) ~ * b {
     font-size: 30px;
   }
-  /* simp radio floats over the bottom left corner, on top of Double: here it waits up beside the dealer */
-  :global(body):has(.room) :global(button[data-simp-radio]) {
-    left: auto;
-    right: 14px;
-    top: 76px;
-    bottom: auto;
-    width: 40px;
-    min-height: 40px;
-    padding: 0;
-    justify-content: center;
-  }
-  :global(body):has(.room) :global(button[data-simp-radio]) > :last-child {
-    display: none;
-  }
+  /* Deal and the bet stand in two rows, as tall as the four moves that take their place */
   .console {
-    justify-content: center;
-    gap: 10px;
+    display: grid;
+    gap: 8px;
   }
   .console:empty {
     display: none;
   }
   .deal {
+    order: -1;
     min-width: 0;
-    flex: 1;
-    max-width: 220px;
+    width: 100%;
+    height: 59px;
   }
   .moves {
     width: 100%;
@@ -1164,22 +1169,25 @@
     gap: 8px;
   }
   .moves :global(.btn) {
-    min-width: 0;
-    width: 100%;
-    height: 58px;
+    height: 50px;
     font-size: 23px;
+  }
+  .why {
+    height: 14px;
+    line-height: 14px;
   }
   .move kbd {
     display: none;
   }
   .bet {
-    grid-template-columns: 36px minmax(56px, auto) 36px;
+    grid-template-columns: 44px minmax(56px, 1fr) 44px;
+    height: 59px;
     padding: 0 10px 3px;
   }
   .side {
+    flex-wrap: wrap;
     justify-self: center;
     justify-content: center;
-    gap: 6px;
   }
   /* five keys on one row at 360px and up */
   .side :global(.btn) {
@@ -1214,6 +1222,7 @@
     line-height: 1.45;
   }
   .banner {
+    bottom: 48px;
     gap: 10px;
     padding: 6px 16px 8px;
   }
@@ -1226,6 +1235,178 @@
   .credits {
     padding: 4px 16px 10px;
     line-height: 1.4;
+  }
+}
+/* a phone held sideways: the table on the left, points, totals and keys in a column on the right */
+@media (max-height: 480px) and (min-aspect-ratio: 3/2) {
+  .room {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 46%);
+    grid-template-rows: minmax(100svh, auto) auto;
+  }
+  .stage {
+    inset: 0 auto auto 0;
+    width: min(54%, 100% - 320px);
+    height: 100svh;
+  }
+  .domTable {
+    padding: 78px 26px 0;
+  }
+  .felt {
+    --fan: 5.4cqi;
+    --gap: 12cqi;
+    --dealer-y: 20%;
+    --hand-y: 58%;
+    --spot-y: 84%;
+    width: min(100%, (100svh - 96px) * 1.35);
+    aspect-ratio: 1.35;
+  }
+  .card {
+    width: 14cqi;
+    margin: -9.8cqi 0 0 -7cqi;
+  }
+  .hud {
+    grid-area: 1 / 2;
+    align-self: end;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 100svh;
+    padding: 60px 10px 8px;
+    background: rgb(30 10 76 / 0.94);
+  }
+  .credits {
+    grid-area: 2 / 1 / auto / -1;
+    z-index: 1;
+    background: var(--ink);
+  }
+  .voiceSlot {
+    width: 100%;
+    gap: 5px;
+    min-height: 20px;
+    margin-bottom: 8px;
+  }
+  .voice {
+    font-size: 15px;
+    line-height: 1.25;
+  }
+  .totals {
+    width: 100%;
+    gap: 6px;
+  }
+  .total {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 40px;
+    gap: 6px;
+    padding: 0 10px 0 12px;
+    border-radius: 10px;
+  }
+  .total b {
+    font-size: 28px;
+  }
+  .totalWho {
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  .banner {
+    bottom: 44px;
+    gap: 10px;
+    padding: 4px 14px 6px;
+  }
+  .bannerTitle {
+    font-size: 15px;
+  }
+  .bannerAmount {
+    font-size: 26px;
+  }
+  .hudRow {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: stretch;
+    gap: 8px;
+    width: 100%;
+  }
+  .plaque {
+    justify-self: stretch;
+    grid-template-columns: minmax(max-content, 1.2fr) minmax(0, 1fr);
+  }
+  .plaqueCell {
+    gap: 1px;
+    padding: 4px 12px;
+  }
+  .engraved {
+    font-size: 13px;
+    letter-spacing: 0.03em;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .balance {
+    font-size: 24px;
+  }
+  .thisHand {
+    font-size: 18px;
+    line-height: 1.33;
+  }
+  .console {
+    justify-content: center;
+    gap: 8px;
+  }
+  .console:empty {
+    display: none;
+  }
+  .bet {
+    flex: 1;
+    grid-template-columns: 44px minmax(52px, 1fr) 44px;
+    height: 64px;
+    padding: 0 6px 3px;
+  }
+  .deal {
+    flex: 1;
+    min-width: 0;
+    height: 64px;
+  }
+  .moves {
+    width: 100%;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .moves :global(.btn) {
+    height: 46px;
+    padding-inline: 2px;
+    font-size: 18px;
+  }
+  .why {
+    height: 14px;
+    margin-top: -2px;
+    line-height: 14px;
+  }
+  .move kbd {
+    display: none;
+  }
+  .side {
+    grid-column: auto;
+    justify-self: center;
+    justify-content: center;
+    gap: 3px;
+  }
+  .side :global(.btn) {
+    padding-inline: 3px;
+    font-size: 13px;
+  }
+  .side :global(.btn-icon) {
+    padding: 0;
+  }
+  .hint {
+    margin-top: 6px;
+  }
+  .slip {
+    width: 100%;
+    gap: 12px;
+    padding: 13px 14px 12px 16px;
+  }
+  /* the plaque shows the result, the bar above has the way back */
+  .hud > section {
+    display: none;
   }
 }
 @media (hover: none) {

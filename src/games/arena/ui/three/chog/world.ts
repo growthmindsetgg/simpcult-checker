@@ -21,10 +21,10 @@
 import { Color, Group, MathUtils, Mesh, MeshStandardMaterial, PerspectiveCamera, Vector3, type ShaderMaterial, type Texture, type WebGLRenderer } from "three";
 import type { Lineup } from "../../../engine";
 import { arenaShow, type ShowState } from "../../showStore";
-import { FIGHT, FIGHT_V3, damageOf, fightFrame, fightOf, fightPlan, type FightFrame, type FightPlan } from "../../timeline";
+import { FIGHT, FIGHT_V3, fightFrame, fightOf, fightPlan, type FightFrame, type FightPlan } from "../../timeline";
 import { shotAt, traumaAt } from "../fight/director";
 import { FightOverlay, screenBox, type ScreenBox } from "../fight/overlay";
-import { Confetti, DizzyStars, Dust, FloorDisc, HpBar, ImpactStar, Spray } from "./fx";
+import { Confetti, DizzyStars, Dust, FloorDisc, ImpactStar, Spray } from "./fx";
 import { ARENA_GAMES } from "../../../config";
 import { lookFor, type ChogWalkout, type Quirk } from "../looks";
 import { fightMood, newMood } from "../crowd/mood";
@@ -90,14 +90,12 @@ export class ChogWorld {
   private fighters: [ChogFighter, ChogFighter];
   private poses: [Pose, Pose] = [new Pose(), new Pose()];
   private idle: [Pose, Pose] = [new Pose(), new Pose()];
-  private bars: [HpBar, HpBar] = [new HpBar(), new HpBar()];
   private discs: [FloorDisc, FloorDisc];
   private star = new ImpactStar();
   /** the glint on a glove loading up a power shot (the intent you can read before it lands) */
   private charge = new ImpactStar();
   private spray = new Spray(48);
   private canvasDust = new Spray(60);
-  private stam: [HpBar, HpBar] = [new HpBar(), new HpBar()];
   private keyBase = 0;
   /** each fighter's actual stage x this frame (after the poses and the separation) */
   private at: [number, number] = [-STANCE_X, STANCE_X];
@@ -113,7 +111,6 @@ export class ChogWorld {
   private quirks: [Quirk, Quirk] = [lookFor(DEFAULT_IDS[0]).quirk, lookFor(DEFAULT_IDS[1]).quirk];
   // damped state (between rounds, and the camera's base)
   private pick = [0, 0];
-  private barA = 0;
   private conf = { age: -1, fade: 0, x: 0 };
   private dizzyAmt = 0;
   private cam = { d: 4, tx: 0, ty: 0.7, tz: 0, el: 0.2, az: 0, init: false };
@@ -155,13 +152,8 @@ export class ChogWorld {
     this.discs = [new FloorDisc(high ? 0.42 : 0.62), new FloorDisc(high ? 0.42 : 0.62)];
     this.confetti = new Confetti(tier.constrained ? 70 : high ? 180 : 110);
     if (high) this.dust = new Dust(90);
-    this.group.add(this.set.group, ...this.fighters.map((f) => f.root), ...this.discs.map((d) => d.mesh), ...this.bars.map((b) => b.mesh), ...this.stam.map((b) => b.mesh), this.star.mesh, this.charge.mesh, this.spray.points, this.canvasDust.points, this.confetti.mesh, this.dizzy.mesh);
+    this.group.add(this.set.group, ...this.fighters.map((f) => f.root), ...this.discs.map((d) => d.mesh), this.star.mesh, this.charge.mesh, this.spray.points, this.canvasDust.points, this.confetti.mesh, this.dizzy.mesh);
     this.keyBase = this.set.key.intensity;
-    this.stam[1].mesh.material.uniforms.uMirror.value = 1;
-    for (const b of this.stam) {
-      b.mesh.scale.set(0.82, 0.55, 1);
-      b.mesh.material.uniforms.uColor.value.set("#ffd166");
-    }
     if (this.dust) this.group.add(this.dust.points);
     this.ref = new Referee(this.kit, high);
     this.crew = new CornerTeams(tier.quality, tier.constrained);
@@ -174,7 +166,6 @@ export class ChogWorld {
     const cu = (this.set.crowd.mesh.material as ShaderMaterial).uniforms;
     this.spill0.copy(cu.uSpillCol.value as Color);
     this.amb0.copy(cu.uAmb.value as Color);
-    this.bars[1].mesh.material.uniforms.uMirror.value = 1;
     this.recolor(null);
   }
 
@@ -189,7 +180,6 @@ export class ChogWorld {
       this.walkout[s] = look.walkout;
       // the fight kit: the fighter's own (chog/outfit.ts), in its corner's red or blue
       this.fighters[s].setColors(c.body, c.accent, look, outfitFor(id, e?.name ?? DEFAULT_NAMES[s], s, c.accent));
-      this.bars[s].mesh.material.uniforms.uColor.value.set(c.accent).multiplyScalar(1.25);
     }
     // the favourite on the tale of the tape (the same billing) carries the title belt down the aisle
     const info = this.cardInfo(l, 0);
@@ -451,25 +441,11 @@ export class ChogWorld {
       }
     }
 
-    /* HP bars, the impact star, the shake */
-    this.barA = damp(this.barA, round ? 1 : 0, 6, dt);
+    /* the impact star, the shake (the health bars are the page's: ui/FightBars.tsx) */
     let trauma = 0;
     let flash = 0;
     const ev = sample?.ev ?? null;
     if (round && plan && sample && real) {
-      for (const s of [0, 1] as const) {
-        const u = this.bars[s].mesh.material.uniforms;
-        u.uHp.value = real.hp[s] / 100;
-        u.uGhost.value = real.hp[s] / 100;
-        u.uFlash.value = 0;
-      }
-      if (!real.replay && ev && (v3 ? damageOf(ev) > 0 && "by" in ev : ev.k === "strike" && ev.out === "hit") && poseMs >= ev.hit && "by" in ev) {
-        const def = (1 - ev.by) as 0 | 1;
-        const before = ev.i > 0 ? plan.hpAfter[ev.i - 1][def] : 100;
-        const u = this.bars[def].mesh.material.uniforms;
-        u.uGhost.value = MathUtils.lerp(before, real.hp[def], smooth(0.62, 0.97, sample.w)) / 100;
-        u.uFlash.value = Math.exp(-(poseMs - ev.hit) / 90);
-      }
       // impact star at the contact point: the latest strike that connected (or met the guard)
       const hitEv = ev && ev.k === "strike" && ev.out !== "dodge" && ev.out !== "miss" ? ev : null;
       if (hitEv && hitEv.k === "strike") {
@@ -582,25 +558,6 @@ export class ChogWorld {
 
     /* the referee, the corners, the venue */
     this.officials(plan, sample, poseMs, round?.winner ?? 0, pre, corners, t, dt, bufferHeight, rm, L3);
-    for (const s of [0, 1] as const) {
-      const bar = this.bars[s];
-      // the bars step aside for the replay and the winner's card
-      const hide = real && ((real.phase === "ko" && real.koPart !== "count") || (v3 && real.phase === "outro" && real.outro && real.outro.phase !== "bell")) ? 0 : 1;
-      bar.mesh.material.uniforms.uAlpha.value = this.barA * hide;
-      bar.mesh.visible = this.barA * hide > 0.01;
-      bar.mesh.position.set((s === 0 ? -1 : 1) * 0.84, 1.74, 0.1);
-      bar.mesh.quaternion.copy(camera.quaternion);
-      // the stamina strip under it
-      const sb = this.stam[s];
-      const su = sb.mesh.material.uniforms;
-      su.uAlpha.value = this.barA * hide * 0.9;
-      sb.mesh.visible = su.uAlpha.value > 0.01;
-      su.uHp.value = su.uGhost.value = sample ? sample.stamina[s] : 1;
-      sb.mesh.position.copy(bar.mesh.position);
-      sb.mesh.quaternion.copy(camera.quaternion);
-      sb.mesh.translateY(-0.068);
-      sb.mesh.translateX((s === 0 ? -1 : 1) * 0.056);
-    }
 
     /* dizzy stars over a fighter on the canvas (a knockdown or the KO), gold confetti when the player backed the winner */
     let dizzyOn = -1;
@@ -1016,7 +973,9 @@ export class ChogWorld {
           tx = mid;
           ty = 0.95;
           el = 0.04;
-          az = (winner === 0 ? -0.7 : 0.7) + (winner === 0 ? 1 : -1) * 0.3 * a;
+          // from behind the one who threw it (the other one is the shot's focus)
+          // (more from the side on a narrow stage: from further back, a corner post would be in the way)
+          az = ((shot.focus === 1 ? -0.7 : 0.7) + (shot.focus === 1 ? 1 : -1) * 0.3 * a) * (1 - 0.6 * narrow);
           break;
         }
         case "takedown": {
@@ -1215,13 +1174,11 @@ export class ChogWorld {
     this.weave?.knit.dispose();
     this.weave?.satin.dispose();
     this.kit.dispose();
-    this.bars.forEach((b) => b.dispose());
     this.discs.forEach((d) => d.dispose());
     this.star.dispose();
     this.charge.dispose();
     this.spray.dispose();
     this.canvasDust.dispose();
-    this.stam.forEach((b) => b.dispose());
     this.confetti.dispose();
     this.dizzy.dispose();
     this.dust?.dispose();

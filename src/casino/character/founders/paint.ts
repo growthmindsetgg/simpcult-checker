@@ -22,6 +22,10 @@ export type FacePaint = {
   lashes?: boolean;
   /** gold on one tooth, for the rich kid */
   goldTooth?: boolean;
+  /** smudged liner all round both eyes */
+  kohl?: string;
+  /** a teardrop drawn on the cheek: the viewer's side, its top, ink and fill */
+  tear?: { x: number; y: number; ink: string; fill: string };
 };
 
 const rand = (seed: number) => () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
@@ -57,6 +61,12 @@ function eye(g: Ctx, F: Face, P: FacePaint, s: number) {
   const X = (t: number) => s * (E.x + (t * 2 - 1) * E.w);
   const upper = (t: number): [number, number] => [X(t), lids(F, s, X(t))[0]];
   const lower = (t: number): [number, number] => [X(t), lids(F, s, X(t))[1]];
+  if (P.kohl) {
+    // rubbed on with a thumb: a dark ring, heavier under the eye, dragged out at the corner
+    for (const k of [1, 0.72]) blob(g, s * E.x, E.y + 0.01, E.w * 1.85 * k, E.w * 1.2 * k, P.kohl, 0.85);
+    blob(g, s * (E.x + E.w * 0.95), E.y + 0.02, E.w * 0.75, E.w * 0.42, P.kohl, 0.7, s * 0.35);
+    for (let i = 0; i < 5; i++) blob(g, s * (E.x - 0.16 + i * 0.09), E.y - E.lo - 0.07 - 0.02 * (i % 2), 0.075, 0.12, P.kohl, 0.4);
+  }
   g.save();
   g.beginPath();
   curve(g, upper);
@@ -115,8 +125,8 @@ function eye(g: Ctx, F: Face, P: FacePaint, s: number) {
   g.beginPath();
   curve(g, (t) => [X(t), upper(t)[1] + E.crease + 0.022 * Math.sin(Math.PI * t)]);
   g.stroke();
-  g.strokeStyle = rgba(P.warm, 0.5);
-  g.lineWidth = 0.018 * PX;
+  g.strokeStyle = P.kohl ? rgba(P.kohl, 0.92) : rgba(P.warm, 0.5);
+  g.lineWidth = (P.kohl ? 0.042 : 0.018) * PX;
   g.beginPath();
   curve(g, lower);
   g.stroke();
@@ -209,6 +219,34 @@ function mouth(g: Ctx, F: Face, P: FacePaint) {
   blob(g, 0, lips(F, 0)[3] + M.lo * 0.55, M.w * 0.42, M.lo * 0.42, "#ffffff", 0.22);
 }
 
+/** one drawn tear: a run of liner from the lid, then a drop with an inked edge */
+function tear(g: Ctx, F: Face, T: NonNullable<FacePaint["tear"]>) {
+  const w = 0.085, h = 0.25, x = T.x;
+  g.lineCap = "round";
+  g.strokeStyle = rgba(T.ink, 0.75);
+  g.lineWidth = 0.022 * PX;
+  g.beginPath();
+  g.moveTo(cx(x), cy(F.eye.y - F.eye.lo));
+  g.lineTo(cx(x), cy(T.y - 0.03));
+  g.stroke();
+  g.beginPath();
+  g.moveTo(cx(x), cy(T.y));
+  g.bezierCurveTo(cx(x + w * 0.35), cy(T.y - h * 0.4), cx(x + w), cy(T.y - h * 0.55), cx(x + w), cy(T.y - h * 0.72));
+  g.bezierCurveTo(cx(x + w), cy(T.y - h * 1.08), cx(x - w), cy(T.y - h * 1.08), cx(x - w), cy(T.y - h * 0.72));
+  g.bezierCurveTo(cx(x - w), cy(T.y - h * 0.55), cx(x - w * 0.35), cy(T.y - h * 0.4), cx(x), cy(T.y));
+  g.closePath();
+  g.fillStyle = T.fill;
+  g.fill();
+  g.strokeStyle = T.ink;
+  g.lineWidth = 0.026 * PX;
+  g.lineJoin = "round";
+  g.stroke();
+  g.fillStyle = "#ffffff";
+  g.beginPath();
+  g.ellipse(cx(x - w * 0.36), cy(T.y - h * 0.66), 0.017 * PX, 0.034 * PX, 0.3, 0, Math.PI * 2);
+  g.fill();
+}
+
 export function paintFace(g: Ctx, F: Face, P: FacePaint) {
   const N = F.nose, E = F.eye, M = F.mouth;
   g.fillStyle = P.base;
@@ -254,7 +292,7 @@ export function paintFace(g: Ctx, F: Face, P: FacePaint) {
     }
   }
   for (const s of [-1, 1]) {
-    g.fillStyle = "rgba(60,22,18,0.85)";
+    g.fillStyle = P.kohl ? "rgba(58,36,52,0.85)" : "rgba(60,22,18,0.85)";
     g.beginPath();
     g.ellipse(cx(s * N.nostrilX), cy(N.baseY + 0.02), 0.072 * PX, 0.032 * PX, s * 0.3, 0, Math.PI * 2);
     g.fill();
@@ -262,6 +300,7 @@ export function paintFace(g: Ctx, F: Face, P: FacePaint) {
     brow(g, P, s);
   }
   mouth(g, F, P);
+  if (P.tear) tear(g, F, P.tear);
   for (const [x, y, d] of P.spots ?? []) {
     g.fillStyle = "rgba(62,32,24,0.9)";
     g.beginPath();

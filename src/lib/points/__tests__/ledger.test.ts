@@ -122,7 +122,9 @@ describe("points ledger: rounds played on the weekly game board", () => {
     assert.equal(await rounds(a), 1, "a credit never counts");
   });
 
-  it("countGameRound counts once per (wallet, round), in the UTC week of `at`", async () => {
+  it("countGameRound counts once per (wallet, round), in the UTC week of `at`", async (t) => {
+    // an hour into a week: the one before still takes its last rounds
+    t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-28T01:00:00Z") });
     const a = addr();
     assert.equal(await countGameRound(a, "live-chog-fight-901"), true);
     assert.equal(await countGameRound(a, "live-chog-fight-901"), false, "a settlement retry counts nothing more");
@@ -130,7 +132,7 @@ describe("points ledger: rounds played on the weekly game board", () => {
     assert.equal(await rounds(a), 1);
     assert.equal(await countGameRound(a, "live-moncock-fight-901"), true);
     assert.equal(await rounds(a), 2);
-    const lastWeek = Date.now() - 7 * 86_400_000;
+    const lastWeek = Date.now() - 2 * 3_600_000;
     assert.equal(await countGameRound(a, "live-chog-fight-1", lastWeek), true);
     assert.equal(await rounds(a, lastWeek), 1, "counted in its own week");
     assert.equal(await rounds(a), 2, "not this one");
@@ -162,5 +164,13 @@ describe("rounds played, read back from a ledger (the backfill's rule)", () => {
     assert.equal(roundsPlayed(entries, 0), 3);
     assert.equal(roundsPlayed(entries, 151), 1, "spin-2 only: the live round began before `since`");
     assert.deepEqual(liveRoundsPlayed(entries, 150), [R]);
+  });
+
+  it("a line that carries its own week counts there, not where it was booked", () => {
+    const monday = Date.UTC(2026, 11, 28);
+    const late = { ...e("spin-9", -10, "game:slot:bet", monday + 60_000), week: "2026-12-21" };
+    const none = { ...e("spin-10", -10, "game:slot:bet", monday + 60_000), week: "" };
+    assert.equal(roundsPlayed([late, none], monday), 0);
+    assert.equal(roundsPlayed([late, none], monday - 7 * 86_400_000), 1);
   });
 });

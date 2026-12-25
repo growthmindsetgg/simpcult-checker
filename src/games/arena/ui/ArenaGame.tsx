@@ -10,6 +10,7 @@ import { startTransition, useEffect, useMemo, useRef, useState, useSyncExternalS
 import { ARENA_GAMES, BET_STEPS, TARGET_RTP, type ArenaGameId } from "../config";
 import { settle, type Lineup } from "../engine";
 import type { ArenaRound } from "../types";
+import { PayWithLabel } from "../../shared/PayWith";
 import { RoundResult } from "../../shared/RoundResult";
 import { useRouletteTier } from "@/games/roulette/ui/tier";
 import { SimpEyes } from "@/components/brand/SimpEyes";
@@ -136,7 +137,7 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
           <h1 className={s.title}>{cfg.name}</h1>
         </div>
         <div className={s.balance}>
-          <span>{demo ? "demo · pretend points" : "points"}</span>
+          <PayWithLabel pay={g.pay} label={demo ? "demo · pretend points" : "points"} locked={g.phase === "showing"} />
           <strong>{g.balance === null ? "…" : fmt(g.balance)}</strong>
         </div>
       </header>
@@ -168,7 +169,8 @@ export function ArenaGame({ game }: { game: ArenaGameId }) {
         <RoundResult
           unit={cfg.playUnit}
           net={g.last.win - g.last.stake}
-          balance={g.balance}
+          balance={g.purse?.balance ?? null}
+          sp={g.last.sp ? { stake: g.last.stake, win: g.last.win, left: g.purse?.sPoints ?? 0 } : null}
           roundKey={g.last.roundId}
           againLabel={`Next ${cfg.playUnit} · ${fmt(g.stake)}`}
           onAgain={g.again}

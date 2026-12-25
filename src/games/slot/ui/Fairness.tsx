@@ -44,6 +44,7 @@ export function Fairness({ hash, clientSeed, seedValid, onSeedChange, onNewSeed,
             value={clientSeed}
             onChange={(e) => onSeedChange(e.target.value.trim().slice(0, 64))}
             aria-invalid={!seedValid}
+            aria-describedby="slot-seed-help"
             spellCheck={false}
             autoComplete="off"
             disabled={disabled}
@@ -52,6 +53,9 @@ export function Fairness({ hash, clientSeed, seedValid, onSeedChange, onNewSeed,
             New seed
           </button>
         </div>
+        <span id="slot-seed-help" className={styles.mute} style={{ fontSize: 13 }}>
+          8 to 64 letters, digits, - or _.
+        </span>
       </div>
 
       {lastSpin && (

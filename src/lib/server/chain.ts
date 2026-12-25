@@ -1,14 +1,14 @@
 import "server-only";
-import { createPublicClient, http, type Address, parseAbi } from "viem";
+import { createPublicClient, type Address, parseAbi } from "viem";
 import { CHAIN, NFT_ADDRESS, RPC_URL } from "@/lib/config";
+import { PUBLIC_SERVERS, servers } from "@/lib/rpc";
 
-/** Server-side RPC. Use a private/paid endpoint here if you have one. */
+export { servers };
+
+/** Server-side RPC. Use a private/paid endpoint here if you have one: it is asked first. */
 export const publicClient = createPublicClient({
   chain: CHAIN,
-  transport: http(process.env.MONAD_RPC ?? RPC_URL, {
-    batch: true,
-    retryCount: 2,
-  }),
+  transport: servers([process.env.MONAD_RPC ?? RPC_URL, ...PUBLIC_SERVERS]),
 });
 
 export const erc721Abi = parseAbi([

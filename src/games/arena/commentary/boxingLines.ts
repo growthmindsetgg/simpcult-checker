@@ -508,6 +508,34 @@ export const BOXING_BANK: Bank = {
       "All square on my card. Somebody has to take over.",
     ],
   },
+  "rest.replay": {
+    0: [
+      "Here it is again. {Shot}, from {a}.",
+      "Watch the feet, {pbp}. Then {shot}.",
+      "Slower now. {Shot}, nicely timed.",
+      "That was the best of the round.",
+      "See how {a} waits for it.",
+      "There. {Shot}, no wasted movement.",
+      "Worth another look, {shot}.",
+      "Good work from {a}, at any speed.",
+      "{b} is a touch late there. That's enough.",
+      "One more look, {pbp}. Clean as they come.",
+      "Balance first, then {shot}. Lovely.",
+      "This is the one the judges remember.",
+    ],
+  },
+  "rest.out": {
+    0: [
+      "Seconds out. Round {round}.",
+      "Rest over. Back to the sand.",
+      "Both of them are ready again.",
+      "Round {round} is moments away.",
+      "The break is almost done.",
+      "That's all the rest there is.",
+      "Back they come, for round {round}.",
+      "The pit settles for round {round}.",
+    ],
+  },
   ko: {
     3: [
       "{b} is down!",

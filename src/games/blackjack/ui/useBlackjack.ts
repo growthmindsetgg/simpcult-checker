@@ -12,6 +12,8 @@ import { celebrate, endCelebration } from "../../shared/bigWinRule";
 import { toast } from "@/components/Toast";
 import { GUEST_TRIAL, guestCanPlay, guestPhase, guestStoreOf } from "../../shared/guest";
 import { endGuestTryAfter, useGuestLock, useGuestSession, useSignedInAs } from "../../shared/useGuest";
+import { usePayWith } from "../../shared/PayWith";
+import { NO_PURSE, amountIn, answered, purseOf, spent, type Purse } from "../../shared/purse";
 import { guestBlackjack } from "./guestBlackjack";
 
 /**
@@ -27,7 +29,7 @@ export type Verification = "none" | "checking" | "ok" | "fail";
 type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; err: BlackjackError };
 
 const RETRY_DELAY_MS = 450;
-const MAX_PRESENT_MS = 9000;
+const MAX_PRESENT_MS = 15000;
 const BET_KEY = "simp-21-bet";
 
 export const fmt = (n: number) => n.toLocaleString("en-US");
@@ -119,8 +121,8 @@ export function useBlackjack() {
   const nonceMismatch = useRef(new Set<string>());
 
   const [status, setStatus] = useState<Status>("loading");
-  const [balance, setBalance] = useState(0);
-  const [serverBalance, setServerBalance] = useState(0);
+  const [purse, setPurse] = useState<Purse>(NO_PURSE);
+  const [serverPurse, setServerPurse] = useState<Purse>(NO_PURSE);
   const [hash, setHash] = useState<string | null>(null);
   /** the hand number committed with `hash` (sent back with the deal; the server can't re-pick it) */
   const [nonce, setNonce] = useState<number | null>(null);
@@ -162,8 +164,8 @@ export function useBlackjack() {
       setGuestShowing(false);
       // the next try starts with the full pretend points
       if (s && guestPhase(s) === "ready") {
-        setBalance(s.balance);
-        setServerBalance(s.balance);
+        setPurse(purseOf(s));
+        setServerPurse(purseOf(s));
       }
     });
   };
@@ -200,8 +202,8 @@ export function useBlackjack() {
     const r = guestRef.current ? await guestApi.state() : await api<BlackjackState>("/api/games/blackjack/state");
     if (!alive.current) return;
     if (r.ok) {
-      setBalance(r.data.balance);
-      setServerBalance(r.data.balance);
+      setPurse(purseOf(r.data));
+      setServerPurse(purseOf(r.data));
       setHash(r.data.serverSeedHash);
       setNonce(r.data.nonce);
       setRecent(r.data.recent);
@@ -240,6 +242,9 @@ export function useBlackjack() {
     guestRef.current = false;
     setGuestMode(false);
     setGuestShowing(false);
+    // a guest's pretend hand is not this wallet's last one
+    setLastHand(null);
+    setLastNet(null);
     void loadState();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new sign-in moves it
   }, [signedInAs]);
@@ -299,10 +304,8 @@ export function useBlackjack() {
     const v = verdict(t);
     setLastNet(v.net);
     setLastHand(h);
-    if (h.balance !== null) {
-      setServerBalance(h.balance);
-      setBalance(h.balance);
-    }
+    setServerPurse((p) => answered(p, h));
+    setPurse((p) => answered(p, h));
     setHash(h.nextServerSeedHash ?? null);
     setNonce(h.nextNonce ?? null);
     if (h.nextServerSeedHash === null || h.balance === null) void loadState();
@@ -382,6 +385,15 @@ export function useBlackjack() {
     else setSay(turnLine(h.table));
   };
 
+  /**
+   * Points or sPoints (games/shared/PayWith.tsx). A hand under way stays on the balance it was dealt
+   * on (doubles and splits too); the choice is for the next deal.
+   */
+  const choice = usePayWith(status === "ready" ? serverPurse : null, guestMode);
+  const handSp = live && !!hand?.sp;
+  const pay = live ? { ...choice, sp: handSp, offer: choice.offer || handSp } : choice;
+  const balance = amountIn(purse, pay.sp);
+  const serverBalance = amountIn(serverPurse, pay.sp);
   const canAfford = serverBalance >= bet;
   const seedValid = CLIENT_SEED_RE.test(clientSeed);
   /** a guest with a try to play (the last one's result has been seen) */
@@ -404,14 +416,15 @@ export function useBlackjack() {
       setBanner(null);
       setLastNet(null);
       setSay(LINES.dealing);
-      const before = serverBalance;
-      setBalance(before - bet);
+      const before = serverPurse;
+      const sp = pay.sp;
+      setPurse(spent(before, bet, sp));
       const seedNow = clientSeed;
       setClientSeed(newSeed());
       let sentNonce = nonce;
       // a guest's hand is dealt here, by the local table (nothing sent)
       const dealOn = (seed: string, h: string, n: number) =>
-        guestRef.current ? guestApi.deal(bet, seed, h, n) : send<HandResponse>("/api/games/blackjack/deal", { bet, clientSeed: seed, serverSeedHash: h, nonce: n });
+        guestRef.current ? guestApi.deal(bet, seed, h, n) : send<HandResponse>("/api/games/blackjack/deal", { bet, clientSeed: seed, serverSeedHash: h, nonce: n, ...(sp ? { sp: true } : {}) });
       let r = await dealOn(seedNow, hash, nonce);
       if (!r.ok && r.err.code === "stale-commit" && r.err.serverSeedHash && typeof r.err.nonce === "number") {
         sentNonce = r.err.nonce;
@@ -419,12 +432,12 @@ export function useBlackjack() {
       }
       if (!alive.current) return;
       if (!r.ok) {
-        setBalance(before);
+        setPurse(before);
         sfx.error();
         if (r.status === 401) setStatus("signedOut");
         else if (r.err.code === "hand-live" && r.err.hand) await adopt(r.err.hand);
         else void loadState();
-        if (r.err.code === "insufficient") setSay("Not enough points for that bet. Lower it, or earn more in the portal.");
+        if (r.err.code === "insufficient") setSay(sp ? "Not enough sPoints for that bet. Lower it, or switch to Points." : "Not enough points for that bet. Lower it, or earn more in the portal.");
         else if (r.err.code !== "hand-live") {
           setSay(LINES.idle);
           toast.bad("The hand wasn’t dealt", r.err.error);
@@ -440,7 +453,7 @@ export function useBlackjack() {
         console.error("[21] the hand came back with a different hand number", h.nonce, sentNonce);
         nonceMismatch.current.add(h.handId);
       }
-      if (h.balance !== null) setServerBalance(h.balance);
+      setServerPurse((p) => answered(p, h));
       setHash(null);
       setNonce(null);
       const sceneBefore = getScene();
@@ -466,8 +479,9 @@ export function useBlackjack() {
   const move = async (action: Action) => {
     if (busyRef.current || !hand || hand.table.phase !== "player" || !hand.table.legal[action]) return;
     const cost = action === "double" ? hand.table.hands[hand.table.active].bet : action === "split" ? hand.bet : 0;
+    const unit = pay.sp ? "sPoints" : "points";
     if (cost > serverBalance) {
-      setSay(`Not enough points to ${action}.`);
+      setSay(`Not enough ${unit} to ${action}.`);
       return;
     }
     busyRef.current = true;
@@ -477,25 +491,25 @@ export function useBlackjack() {
     let failed = false;
     try {
       unlockAudio();
-      if (cost) setBalance(serverBalance - cost);
+      if (cost) setPurse(spent(serverPurse, cost, pay.sp));
       const r = guestRef.current
         ? await guestApi.action(hand.handId, hand.table.seq, action)
         : await send<HandResponse>("/api/games/blackjack/action", { handId: hand.handId, seq: hand.table.seq, action });
       if (!alive.current) return;
       if (!r.ok) {
-        setBalance(serverBalance);
+        setPurse(serverPurse);
         sfx.error();
         if (r.status === 401) setStatus("signedOut");
         else if (r.err.hand !== undefined) await adopt(r.err.hand);
         else void loadState();
-        if (r.err.code === "insufficient") setSay(`Not enough points to ${action}.`);
+        if (r.err.code === "insufficient") setSay(`Not enough ${unit} to ${action}.`);
         else if (r.err.code !== "stale-seq") toast.bad("That move didn’t go through", r.err.error);
         busyRef.current = false;
         setBusy(false);
         return;
       }
       const h = r.data;
-      if (h.balance !== null) setServerBalance(h.balance);
+      setServerPurse((p) => answered(p, h));
       const sceneBefore = getScene();
       await present(presentStep(sceneBefore, hand.table, h.table, performance.now(), quick()), sceneBefore);
       if (!alive.current) return;
@@ -525,6 +539,9 @@ export function useBlackjack() {
     guest: { mode: guestMode, session: guest, phase: guestPhase(guest), showing: guestShowing },
     balance,
     serverBalance,
+    pay,
+    /** both balances, as the server last said */
+    purse: serverPurse,
     bet,
     hash,
     nonce,

@@ -4,12 +4,14 @@ import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { WalletButton } from "@/components/wallet/WalletButton";
+import { AdReview } from "@/components/billboard/AdReview";
 import { toast } from "@/components/Toast";
 import { useSession } from "@/lib/useSession";
 import { useMounted } from "@/lib/useMounted";
 import { short } from "@/lib/config";
-import { seasonAt, type BucketId, type PoolId } from "@/lib/points/config";
+import { POINTS_CONFIG, seasonAt, type BucketId, type PoolId } from "@/lib/points/config";
 import {
+  adminError,
   ApiError,
   api,
   BUCKET_LABEL,
@@ -30,6 +32,7 @@ import {
 import { fixtureSession, useFixture } from "../fixtures";
 import { WarmingUp } from "../parts";
 import s from "../portal.module.css";
+import { PrizesTab, usePrizes } from "./PrizesTab";
 import { UsageAlert, UsageStopped, UsageTab, useUsage } from "./UsageTab";
 import { UsersTab } from "./UsersTab";
 import u from "./usage.module.css";
@@ -50,12 +53,16 @@ type Stats = {
     season: number;
     pools: { pool: PoolId; budget: number; emitted: number }[];
     house: { out: number; in: number };
+    /** sPoints sold, and the Points given with them (an older server doesn't say) */
+    shop?: { sPoints: number; points: number };
     simps: number;
   };
   seasonBudget: number;
   lastHoldingRun: null | { day: string; owners: number; tokensCounted: number; snapshotsTaken: number; errors: string[] };
   snapshots: { index: number; scheduledAt: number; takenAt: number; tokens: number; missing: number }[];
   persistent: boolean;
+  /** how many NFTs there are (an older server doesn't say) */
+  nftSupply?: number;
 };
 
 type Drop = { pot: number; paid: number; burnt: number; recipients: number; wallets: number; instantLeftover?: number };
@@ -74,6 +81,8 @@ type Payout = { credited: number; total: number; done: boolean };
 
 const TABS = [
   { id: "reviews", label: "Reviews" },
+  { id: "prizes", label: "Prizes" },
+  { id: "adverts", label: "Adverts" },
   { id: "users", label: "Users" },
   { id: "usage", label: "Usage" },
   { id: "wallets", label: "Wallets and bonuses" },
@@ -105,6 +114,8 @@ export function AdminQueue() {
   });
   const [tab, setTab] = useState<Tab>("reviews");
   const usage = useUsage(fx, !!queue.data || isWarming(queue.error));
+  const prizes = usePrizes(fx, !!queue.data);
+  const prizesWaiting = prizes.data?.weeks.filter((w) => w.status === "waiting" || w.status === "paying").length ?? 0;
   const waiting = (queue.data?.pending.length ?? 0) + (queue.data?.legacy?.length ?? 0);
   const forbidden = queue.error instanceof ApiError && (queue.error.status === 403 || queue.error.status === 401);
 
@@ -113,7 +124,7 @@ export function AdminQueue() {
       <header className={s.mast}>
         <div>
           <h1 className={s.mastTitle}>Admin</h1>
-          <p className={s.mastLead}>Reviews, users, bonuses, database usage and season close.</p>
+          <p className={s.mastLead}>Reviews, weekly prizes, users, bonuses, database usage and season close.</p>
         </div>
         <span style={{ display: "inline-flex", flexWrap: "wrap", gap: 12 }}>
           {queue.data?.via === "password" && !forbidden && (
@@ -166,6 +177,7 @@ export function AdminQueue() {
               >
                 {t.label}
                 {t.id === "reviews" && waiting > 0 ? <i>{waiting}</i> : null}
+                {t.id === "prizes" && prizesWaiting > 0 ? <i>{prizesWaiting}</i> : null}
               </button>
             ))}
           </div>
@@ -177,6 +189,8 @@ export function AdminQueue() {
                 <Reviewed rows={queue.data.reviewed} />
               </>
             )}
+            {tab === "prizes" && <PrizesTab q={prizes} />}
+            {tab === "adverts" && <AdReview endpoint="/api/admin/billboard" />}
             {tab === "users" && <UsersTab fx={fx} />}
             {tab === "usage" && <UsageTab q={usage} />}
             {tab === "wallets" && (
@@ -298,11 +312,23 @@ function StatsPanel({ fx }: { fx: string | null }) {
             `${d.snapshots.length} / 5${d.snapshots.length ? ` · last ${new Date(d.snapshots[d.snapshots.length - 1].takenAt).toISOString().slice(5, 16).replace("T", " ")}` : ""}`,
           )}
           {stat("Games in / out", `${fmt(d.overview.house.in)} / ${fmt(d.overview.house.out)}`)}
+          {d.overview.shop && stat("sPoints sold", fmt(d.overview.shop.sPoints))}
+          {d.overview.shop && stat("Points given with sPoints", fmt(d.overview.shop.points))}
           {stat(
             "Last holding run",
             d.lastHoldingRun ? `${d.lastHoldingRun.tokensCounted} NFT holding days` : "Not today",
           )}
         </div>
+      )}
+      {!!d?.nftSupply && d.snapshots.length > 0 && (
+        <ul className={s.under} style={{ margin: "12px 0 0", paddingLeft: 16 }}>
+          {d.snapshots.map((x) => (
+            <li key={x.index} style={x.tokens < d.nftSupply! ? { color: "var(--d-bad)" } : undefined}>
+              Surprise check {x.index + 1}, {utcMinute(x.takenAt)}: {fmt(x.tokens)} of {fmt(d.nftSupply!)} NFTs read
+              {x.tokens < d.nftSupply! ? ". Incomplete: wallets may have been struck by mistake." : ""}
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );
@@ -494,7 +520,7 @@ function GrantForm() {
       setRefId(newRef());
       qc.invalidateQueries({ queryKey: ["admin"] });
     },
-    onError: (e) => toast.bad("That didn’t go through", (e as Error).message),
+    onError: (e) => toast.bad("That didn’t go through", adminError(e)),
   });
   return (
     <form
@@ -577,14 +603,27 @@ function GrantForm() {
   );
 }
 
+const utcMinute = (t: number) => `${new Date(t).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+
+/** what a season's surprise checks say about a wallet */
+type Strike = {
+  season: number;
+  struck: boolean;
+  settled: boolean;
+  missed: { index: number; takenAt: number; tokens: number }[];
+  changed: { action: "clear" | "undo_clear"; at: number; by: string } | null;
+};
+
 type WalletStatus = {
   address: string;
   balance: number;
+  sPoints?: number;
   forfeit: { id: string; at: number; note: string; house: number; revoked: [string, number][]; restoredAt?: number } | null;
   telegram: { handle: string; method: string; confirmed: boolean; shown: boolean } | null;
   removed: { handle: string; reason: string; at: number; cleared?: boolean } | null;
   /** today's 2×, if it's on */
   double?: { by: "post" | "admin"; at: number; note: string | null } | null;
+  strikes?: Strike[];
 };
 
 /**
@@ -604,8 +643,9 @@ function WalletTools() {
     onError: (e) => toast.bad("Couldn’t look that up", (e as Error).message),
   });
   const act = useMutation({
-    mutationFn: (action: string) => post<WalletStatus>("/api/admin/points/member", { address: address.trim(), action, note }),
-    onSuccess: (r, action) => {
+    mutationFn: ({ action, season }: { action: string; season?: number }) =>
+      post<WalletStatus>("/api/admin/points/member", { address: address.trim(), action, note, ...(season ? { season } : {}) }),
+    onSuccess: (r, { action }) => {
       setSt(r);
       setConfirmForfeit(false);
       toast.ok(
@@ -618,11 +658,13 @@ function WalletTools() {
           undo_remove_tg: "Handle put back",
           double_day: "2× is on until 00:00 UTC",
           undo_double_day: "2× taken back",
+          clear_strike: "Off the struck list",
+          undo_clear_strike: "Back on the struck list",
         } as Record<string, string>)[action] ?? "Done",
         `Balance now ${fmt(r.balance)}`,
       );
     },
-    onError: (e) => toast.bad("That didn’t go through", (e as Error).message),
+    onError: (e) => toast.bad("That didn’t go through", adminError(e)),
   });
   const open = st?.forfeit && !st.forfeit.restoredAt;
   return (
@@ -646,7 +688,8 @@ function WalletTools() {
       {st && (
         <>
           <p className={s.slipHint} style={{ margin: "12px 0" }}>
-            Balance {fmt(st.balance)} ·{" "}
+            Balance {fmt(st.balance)}
+            {st.sPoints ? ` · ${fmt(st.sPoints)} sPoints` : ""} ·{" "}
             {st.telegram
               ? `Telegram @${st.telegram.handle} (${st.telegram.method}${st.telegram.confirmed ? ", confirmed" : ", not confirmed"}${st.telegram.shown ? ", shown" : ""})`
               : "no Telegram"}
@@ -660,21 +703,21 @@ function WalletTools() {
           </p>
           <div className={s.inline}>
             {!st.double ? (
-              <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending || note.trim().length < 3} onClick={() => act.mutate("double_day")}>
+              <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending || note.trim().length < 3} onClick={() => act.mutate({ action: "double_day" })}>
                 Give 2× today
               </button>
             ) : st.double.by === "admin" ? (
-              <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending} onClick={() => act.mutate("undo_double_day")}>
+              <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending} onClick={() => act.mutate({ action: "undo_double_day" })}>
                 Take back 2×
               </button>
             ) : null}
             {st.telegram &&
               (st.telegram.confirmed ? (
-                <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending} onClick={() => act.mutate("unconfirm_tg")}>
+                <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending} onClick={() => act.mutate({ action: "unconfirm_tg" })}>
                   Remove Telegram confirmation
                 </button>
               ) : (
-                <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending} onClick={() => act.mutate("confirm_tg")}>
+                <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending} onClick={() => act.mutate({ action: "confirm_tg" })}>
                   Confirm @{st.telegram.handle} is in the group
                 </button>
               ))}
@@ -688,22 +731,49 @@ function WalletTools() {
                     ? "Write the reason below first (the wallet sees it)"
                     : "Takes the handle off the board and blocks this wallet from re-adding it. The wallet loses its Telegram bonus until it adds its own handle."
                 }
-                onClick={() => act.mutate("remove_tg")}
+                onClick={() => act.mutate({ action: "remove_tg" })}
               >
                 Remove @{st.telegram.handle}
               </button>
             )}
             {st.removed && (
-              <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending} onClick={() => act.mutate("undo_remove_tg")}>
+              <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending} onClick={() => act.mutate({ action: "undo_remove_tg" })}>
                 {st.telegram ? `Unblock @${st.removed.handle}` : `Undo removal (@${st.removed.handle})`}
               </button>
             )}
             {open ? (
-              <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending} onClick={() => act.mutate("restore")}>
+              <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending} onClick={() => act.mutate({ action: "restore" })}>
                 Restore forfeited points
               </button>
             ) : null}
           </div>
+          {st.strikes
+            ?.filter((x) => x.struck || x.changed)
+            .map((x) => (
+              <div key={x.season} style={{ marginTop: 14 }}>
+                {x.missed.map((m) => (
+                  <p key={m.index} className={s.slipHint} style={{ margin: "0 0 6px" }}>
+                    Struck in season {x.season}: no NFT found at surprise check {m.index + 1} on {utcMinute(m.takenAt)} ({fmt(m.tokens)} of {POINTS_CONFIG.holding.nftSupply} NFTs read).
+                  </p>
+                ))}
+                {x.changed && (
+                  <p className={s.slipHint} style={{ margin: "0 0 6px" }}>
+                    {x.changed.action === "clear" ? "Taken off the struck list" : "Put back on the struck list"} on {utcMinute(x.changed.at)} by{" "}
+                    {x.changed.by.startsWith("0x") ? short(x.changed.by) : "the admin password"}.
+                  </p>
+                )}
+                {!x.settled && x.struck && (
+                  <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending} onClick={() => act.mutate({ action: "clear_strike", season: x.season })}>
+                    Take off the struck list
+                  </button>
+                )}
+                {!x.settled && !x.struck && x.changed?.action === "clear" && (
+                  <button type="button" className="btn btn-ghost btn-on-paper" disabled={act.isPending} onClick={() => act.mutate({ action: "undo_clear_strike", season: x.season })}>
+                    Put back on the list
+                  </button>
+                )}
+              </div>
+            ))}
           {!open && (
             <div style={{ marginTop: 14 }}>
               <label className={s.slipLabel} htmlFor="w-note">
@@ -715,7 +785,7 @@ function WalletTools() {
                   Takes all {fmt(st.balance)} points. This season’s earnings go back to their pools; the rest goes to the house. It can be restored.
                 </span>
                 {confirmForfeit ? (
-                  <button type="button" className={cx("btn btn-ghost btn-on-paper", s.rejectBtn)} disabled={act.isPending || note.trim().length < 3} onClick={() => act.mutate("forfeit")}>
+                  <button type="button" className={cx("btn btn-ghost btn-on-paper", s.rejectBtn)} disabled={act.isPending || note.trim().length < 3} onClick={() => act.mutate({ action: "forfeit" })}>
                     Yes, forfeit all points
                   </button>
                 ) : (
@@ -735,7 +805,9 @@ function WalletTools() {
 function SettlePanel({ fx }: { fx: string | null }) {
   const current = seasonAt();
   const [season, setSeason] = useState(String(Math.max(1, current - 1)));
-  const [force, setForce] = useState(false);
+  /** the server's words when weekly prizes of the season still wait, and the season they're about */
+  const [open, setOpen] = useState<{ season: string; text: string } | null>(null);
+  const [without, setWithout] = useState(false);
   const qc = useQueryClient();
   const snap = useQuery({
     queryKey: ["admin", "settle", season, fx],
@@ -743,13 +815,20 @@ function SettlePanel({ fx }: { fx: string | null }) {
     enabled: Number(season) >= 1,
     retry: retryPolicy,
   });
+  const waits = open?.season === season ? open : null;
   const freeze = useMutation({
-    mutationFn: () => post<{ settlement: Settlement; payout: Payout }>("/api/admin/points/settle", { season: Number(season), force }),
+    mutationFn: () => post<{ settlement: Settlement; payout: Payout }>("/api/admin/points/settle", { season: Number(season), ...(waits && without ? { evenWithOpenPrizes: true } : {}) }),
     onSuccess: (r) => {
+      setOpen(null);
       toast.ok("Season frozen", r.payout.done ? "Season-end bonuses all credited" : `Credited ${r.payout.credited} of ${r.payout.total}, press again`);
       qc.invalidateQueries({ queryKey: ["admin", "settle"] });
     },
-    onError: (e) => toast.bad("Freeze failed", (e as Error).message),
+    onError: (e) => {
+      if (e instanceof ApiError && e.code === "open_prizes") {
+        setWithout(false);
+        setOpen({ season, text: e.message });
+      } else toast.bad("The season wasn’t closed", adminError(e));
+    },
   });
   const st = snap.data?.settlement;
   const payout = snap.data?.payout;
@@ -787,17 +866,23 @@ function SettlePanel({ fx }: { fx: string | null }) {
         />
         <button
           className="btn btn-ghost"
-          disabled={(!!st && !!payout?.done) || freeze.isPending || Number(season) < 1}
+          disabled={(!!st && !!payout?.done) || freeze.isPending || Number(season) < 1 || (!st && (Number(season) >= current || (!!waits && !without)))}
           aria-busy={freeze.isPending}
           onClick={() => freeze.mutate()}
         >
           {st ? "Credit bonuses" : "Close season"}
         </button>
       </div>
-      {Number(season) >= current && !st && (
-        <label className={s.under} style={{ display: "flex", gap: 8, marginTop: 12, color: "var(--d-bad)" }}>
-          <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> Season still running, freeze anyway (testing only: burns every 90% share whose claim post isn’t in yet, and closes the claim post)
-        </label>
+      {Number(season) >= current && !st && <p className={s.standNote}>This season is still running. You can close it when it’s over.</p>}
+      {waits && !st && (
+        <div role="alert" style={{ marginTop: 12 }}>
+          <p className={s.outText} style={{ margin: 0, fontSize: 15 }}>
+            {waits.text}
+          </p>
+          <label className={s.under} style={{ display: "flex", gap: 8, marginTop: 8, color: "var(--d-bad)" }}>
+            <input type="checkbox" checked={without} onChange={(e) => setWithout(e.target.checked)} /> Close the season without these prizes. You can still approve them later, but they won’t be in this season’s final record.
+          </label>
+        </div>
       )}
       {st ? (
         <div style={{ marginTop: 16 }}>

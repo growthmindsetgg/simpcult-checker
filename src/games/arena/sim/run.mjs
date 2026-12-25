@@ -5,7 +5,7 @@
 //   node src/games/arena/sim/run.mjs                 # RTP report, 1,000,000 rounds
 //   node src/games/arena/sim/run.mjs 200000          # custom spin count
 //   node src/games/arena/sim/run.mjs --test          # engine / fairness / bet-validation self-test
-//   node src/games/arena/sim/run.mjs --live          # live arena: 5-minute cycle, bots, concurrent bets, settlement
+//   node src/games/arena/sim/run.mjs --live          # live arena: the shared cycle, bots, concurrent bets, settlement
 //   node src/games/arena/sim/run.mjs --live-api      # live arena routes against a dev server (see live-api.ts)
 //   node src/games/arena/sim/run.mjs --api [base]    # API flow against a dev server (see api-flow.ts)
 //   node src/games/arena/sim/run.mjs --kv            # KV contract: Upstash must answer exactly like the in-memory store (see kv-contract.ts)

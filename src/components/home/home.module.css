@@ -3,7 +3,8 @@
   position: relative;
   isolation: isolate;
   height: 100svh;
-  min-height: 600px;
+  /* the strip moves the pills at the top down, and the words stand at the bottom */
+  min-height: calc(600px + var(--offer-strip, 0px));
   overflow: hidden;
   background: var(--ink);
 }
@@ -29,6 +30,11 @@
     background:
       linear-gradient(0deg, rgb(44 14 107) 0%, rgb(44 14 107 / 0.6) 16%, rgb(44 14 107 / 0) 42%),
       linear-gradient(90deg, rgba(28, 13, 41, 0.72) 0%, rgba(28, 13, 41, 0.22) 38%, rgba(28, 13, 41, 0) 56%);
+    transition: opacity 0.8s ease;
+  }
+  /* the whole casino is showing: it brings the words' shade itself (visit.module.css) */
+  .hero:has([data-room][data-live="true"]:not([data-at="slots"])) .scrim {
+    opacity: 0;
   }
 }
 
@@ -117,30 +123,31 @@
   }
 }
 
-/* the 3D room switch: a small brass caption, quieter than both calls to action */
-.toggle3d {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 10px 2px;
-  font: 500 14px/1 var(--font-sans);
-  letter-spacing: 0;
-  color: rgb(246 220 149 / 0.85);
-  transition: color 0.2s ease;
+/* a phone on its side: the picture, the headline, the buttons and the switch on one screen. 310 px is
+   what the two pills on the right and the row of buttons take under the bar */
+@media (orientation: landscape) and (max-height: 480px) {
+  .hero {
+    min-height: calc(310px + var(--offer-strip, 0px));
+  }
+  .heroCopy {
+    padding-bottom: calc(max(16px, env(safe-area-inset-bottom)) + 52px);
+  }
+  .heroEyebrow,
+  .heroLead {
+    display: none;
+  }
+  .heroTitle {
+    max-width: none;
+    font-size: 40px;
+  }
+  .heroActions {
+    margin-top: 16px;
+  }
 }
-.toggle3d span {
-  padding: 3px 6px;
-  border: 1px solid rgb(217 168 69 / 0.4);
-  border-radius: 4px;
-}
-.toggle3d[aria-pressed="true"] span {
-  border-color: var(--gold-hi);
-  color: var(--gold-hi);
-}
-@media (hover: hover) and (pointer: fine) {
-  .toggle3d:hover {
-    color: #fffaf0;
+/* there the switch has a line of its own */
+@media (orientation: landscape) and (max-height: 480px) and (max-width: 590px) {
+  .hero {
+    min-height: calc(368px + var(--offer-strip, 0px));
   }
 }
 
@@ -149,7 +156,7 @@
    live room alike; 44 px targets */
 .brandRail {
   position: absolute;
-  inset: calc(64px + env(safe-area-inset-top) + 12px) 0 auto;
+  inset: calc(64px + env(safe-area-inset-top) + 12px + var(--offer-strip, 0px)) 0 auto;
   z-index: 3;
   display: flex;
   justify-content: flex-end;
@@ -181,7 +188,7 @@
     background-color 0.2s ease;
 }
 .brandLink:focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--gold-hi);
   outline-offset: -2px;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -264,7 +271,9 @@
 /* ═══ earn: night band, three slips dealt across the counter ═══ */
 .earn {
   overflow-x: clip; /* the deal starts above the table, never beside it */
+  /* the first one carries the hero's last colour on: no line where the two meet */
   background:
+    linear-gradient(180deg, #2c0e6b 0, rgb(44 14 107 / 0) 200px),
     radial-gradient(50% 55% at 72% 70%, rgba(110, 84, 255, 0.2), transparent 72%),
     radial-gradient(35% 40% at 12% 8%, rgba(255, 174, 69, 0.07), transparent 70%);
 }
@@ -599,6 +608,12 @@
     inset 0 0 0 3px var(--paper),
     inset 0 0 0 4px rgba(43, 19, 32, 0.16);
   pointer-events: none;
+}
+/* clear of the words, which stand closer to the edge there */
+@media (max-width: 639px) {
+  .card::before {
+    inset: 6px;
+  }
 }
 .cardHead {
   display: grid;
@@ -966,6 +981,89 @@
   outline-offset: -1px;
 }
 
+/* ═══ tour: one wide picture of the 3D casino, fading into the night under it ═══ */
+.tour {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding-bottom: clamp(48px, 5vw, 80px);
+  background: #1a0850;
+}
+.tourPic {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1000 / 710;
+  object-fit: cover;
+  -webkit-mask: linear-gradient(#000 62%, #0000);
+  mask: linear-gradient(#000 62%, #0000);
+}
+.tourBody {
+  position: relative;
+  display: grid;
+  gap: 28px;
+  margin-top: -28px;
+}
+.tourLead {
+  max-width: 44ch;
+  margin-top: 14px;
+  font-size: 17px;
+  line-height: 1.6;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+.tourGo {
+  margin-top: 22px;
+}
+.tourRooms {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 20px;
+  align-content: end;
+}
+.tourRoom {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  border-top: 1px solid rgb(217 168 69 / 0.32);
+  font-family: var(--display);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--gold-hi);
+  transition:
+    color 0.2s ease,
+    border-color 0.2s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .tourRoom:hover {
+    border-color: var(--gold-hi);
+    color: #fffaf0;
+  }
+}
+@media (min-width: 700px) {
+  .tourPic {
+    aspect-ratio: auto;
+    height: clamp(300px, 40vw, 600px);
+    object-position: 50% 55%;
+  }
+}
+@media (min-width: 900px) {
+  .tourBody {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    align-items: end;
+    gap: 56px;
+    margin-top: -64px;
+  }
+  .tourRooms {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 28px;
+  }
+  .tourRoom {
+    min-height: 60px;
+    font-size: 18px;
+  }
+}
+
 @media (max-width: 639px) {
   /* seven columns at phone width: the figures close up a little, never lose a letter */
   .chipVal {
@@ -975,13 +1073,14 @@
 
 /* ═══ below the fold: not laid out or painted until it nears the viewport ═══
    The first layout on a phone shapes every line of text on the page with fonts still arriving;
-   skipping the four sections under the hero leaves it the hero alone. The sizes are phone-width
+   skipping the five sections under the hero leaves it the hero alone. The sizes are phone-width
    estimates (only used until a section has rendered once: "auto" remembers the real height).
    Paint containment clips at the section box: the slips deal from 24px down inside its padding. */
 .earn,
 .house,
 .lore,
-.wallSection {
+.wallSection,
+.tour {
   content-visibility: auto;
 }
 .earn {
@@ -996,6 +1095,9 @@
 .wallSection {
   contain-intrinsic-size: auto 720px;
 }
+.tour {
+  contain-intrinsic-size: auto 760px;
+}
 @media (min-width: 900px) {
   .earn {
     contain-intrinsic-size: auto 720px;
@@ -1008,5 +1110,8 @@
   }
   .wallSection {
     contain-intrinsic-size: auto 640px;
+  }
+  .tour {
+    contain-intrinsic-size: auto 780px;
   }
 }

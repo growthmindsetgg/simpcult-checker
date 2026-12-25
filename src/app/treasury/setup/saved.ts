@@ -12,6 +12,8 @@ export type Saved = {
   salt?: Hex;
   launcher?: Address;
   fundsDone?: boolean;
+  /** most of the 50 go to the treasury as well */
+  few?: boolean;
 };
 
 /** how many NFTs stay in the main wallet, for KOLs later. The mover contract holds to it too. */

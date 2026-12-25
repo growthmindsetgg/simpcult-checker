@@ -172,7 +172,8 @@ export const ARENA_GAMES: Record<ArenaGameId, ArenaGameConfig> = {
  *             overall (0 + 0.45 + 0.5 + 0.4) / 4 = 0.3375. Never a draw, on any card
  *   roundMs   a round's nominal length (24 s of action); a round stopped by a KO or a pin is
  *             shorter (it ends with the finish). Shorter than v2's 30 s so the longest show, a
- *             decision with two 8 s breaks, fits LIVE.showMaxMs["chog-fight"] (110.2 s):
+ *             decision with two 8 s breaks, fits LIVE.showMaxMs["chog-fight"] (110.2 s; the longer
+ *             breaks of FIGHT_RESTS have their own limit, LIVE.rests):
  *             3.2 + 3 × 24 + 2 × 8 + 18 (the decision's outro: the bell, the judges, three cards,
  *             the suspense, the hand raise, the verdict) = 109.2 s
  *   breakMs   each corner rest is drawn in 5,000–8,000 ms (inclusive, 1 ms steps)
@@ -532,6 +533,49 @@ export const DERBY_V4 = {
   maxSpread: 0.085,
   /** chance the race is decided by a nose or a short head (a photo) */
   photo: 0.16,
+} as const;
+
+/**
+ * The live fights' corner rests from LIVE.rests.at (script versions 9, Chog, and 10, Moncock). The
+ * fight itself is v7's (Chog) or v2's (Moncock) to the byte: only the rests differ. They were a few
+ * seconds long; now there is time for both corners to work, a look back at the round's best moment
+ * in slow motion, and a breath before the next bell. Derivation inputs (a show's length is its
+ * settlement time): change them only with a new script version and cutover.
+ */
+export const FIGHT_RESTS = {
+  /** a Chog rest, drawn per rest (v7's 5–8 s draw, stretched to this range) */
+  chogMs: [10_000, 15_000] as const,
+  /** a Moncock rest (every rest was 4 s) */
+  moncockMs: [12_000, 14_000] as const,
+  /** the replay: this long after the bell, for this long (the shortest rest leaves 3.6 s after it, the next round's card included) */
+  replayAt: 3_600,
+  replayMs: 2_800,
+} as const;
+
+/**
+ * Tunables for Derby v5 (live Derby rounds from LIVE.derbyV5.at): the oval is 1.5 × as long, so the
+ * race lasts longer at the same pace. The stable, the field, the odds and the winner's draw stay DERBY_V4 and
+ * DERBY_FIELD5; only how the race is run changes. Part of how a round is derived: change it only
+ * behind a new cutover.
+ */
+export const DERBY_V5 = {
+  /**
+   * a race's run (the winner's three laps) on the v5 oval, in ms: 1.45 × v4's 49.5 s over 1.5 × the
+   * ground, so they run at v4's pace (3% quicker, too little to see). This is as long as the
+   * five-minute timetable held next to two fights (see LIVE.derbyV5): keep the run and the oval
+   * in step, or the runners speed up
+   */
+  runMs: 72_000,
+  /** the last runner home is at most this far behind the winner (in units of runMs): about 2.9 s, or 24 lengths */
+  maxSpread: 0.04,
+  /**
+   * leads and gaps are fractions of the run, and the run is 1.5 × as far, so each is scaled down to
+   * stay about as many lengths as before (1 / 1.5 = 0.667 would be exactly as many)
+   */
+  leads: 0.72,
+  gaps: 0.74,
+  /** a photo stays the same nose or short head on the line */
+  nose: 0.667,
 } as const;
 
 /**

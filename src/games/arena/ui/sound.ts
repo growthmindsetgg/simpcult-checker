@@ -31,6 +31,7 @@
  * and a broadcast sting as its big beat lands (`boothSting`). The PA's synthetic voices give way
  * while a real commentator has the microphone (`setCommentator`).
  */
+import { duck } from "@/components/music/duck";
 import type { ArenaGameId } from "../config";
 import type { LineCue, StingKind } from "./delivery";
 import { arenaShow } from "./showStore";
@@ -575,6 +576,17 @@ let bed: Bed | null = null;
 let hooves: { id: number } | null = null;
 
 /**
+ * How the room moves on each beat (240 ms) at level `eff`. Below `CALM` (bets open, people finding
+ * their seats) it is a steady murmur: the layers drift slowly and a little, and nothing sounds on
+ * its own. From there up the drift quickens and deepens into a restless crowd by 0.6.
+ */
+export const CALM = 0.35;
+export function roomBeat(eff: number): { calm: boolean; every: number; low: number; range: number; tc: number } {
+  const k = Math.max(0, Math.min(1, (eff - CALM) / 0.25));
+  return { calm: eff < CALM, every: k === 0 ? 6 : 1, low: 0.88 - 0.33 * k, range: 0.24 + 0.36 * k, tc: 1.4 - 1.05 * k };
+}
+
+/**
  * A room full of people, built from noise and voices: three murmur layers in the bands voices
  * live in (chest, vowels, sibilance), each drifting on its own so it never sounds like a steady
  * hiss, plus a bank of buzzing voices on an open vowel that rises out of the murmur as the room
@@ -653,15 +665,20 @@ function ensureBed(): Bed | null {
   br.start(0, Math.random());
   srcs.push(br, ...oscs);
   const b: Bed = { venue, srcs, layers, master, tone, roarGain, roarF, oscs, oscGains, level: 0, eff: 0, timer: 0, nextStamp: 0 };
+  let beats = 0;
   // the room breathes: every beat each layer drifts; claps, whistles, shouts follow the excitement
   b.timer = window.setInterval(() => {
     const cc = live();
     if (!cc || bed !== b) return;
     const t = cc.ac.currentTime;
     const P2 = VENUES[b.venue];
-    b.layers.forEach((g, i) => g.gain.setTargetAtTime(P2.bed[i].g * (0.55 + 0.6 * Math.random()), t, 0.35));
     // the room's bustle follows what it sounds like now (a swell under a big call included)
     b.eff = effLevel(b, t);
+    const how = roomBeat(b.eff);
+    if (beats++ % how.every === 0) b.layers.forEach((g, i) => g.gain.setTargetAtTime(P2.bed[i].g * (how.low + how.range * Math.random()), t, how.tc));
+    // people waiting: only the murmur. Lone claps and voices over a quiet room sound like a
+    // crackling speaker, not a crowd (the voices below are silent at this level anyway)
+    if (how.calm) return;
     // the roar voices wander in pitch and drop in and out; the vowel drifts between "ah", "eh" and "ae"
     b.oscs.forEach((o, i) => {
       o.frequency.setTargetAtTime((120 + Math.random() * 170) * (1 + 0.25 * Math.min(1, b.eff)), t, 0.25);
@@ -673,12 +690,6 @@ function ensureBed(): Bed | null {
     if (Math.random() < (0.1 + 0.3 * L) * P2.claps) claps(0.05 + Math.random() * 0.2, 2 + Math.floor(Math.random() * (3 + 7 * L)), 0.045 + 0.06 * Math.min(1, L));
     if (L > 0.6 && Math.random() < 0.1 * L * P2.whistle) whistle(Math.random() * 0.25);
     if (Math.random() < P2.shouts * (0.04 + 0.22 * Math.max(0, L - 0.25))) shout(Math.random() * 0.2, 0.7 + 0.6 * Math.min(1, L));
-    // calm: a few nearby conversations surface out of the murmur
-    if (L < 0.45 && Math.random() < 0.18) {
-      const f0 = 110 + Math.random() * 110;
-      const vv = [V.a, V.e, V.o, V.I, V.er];
-      voices({ at: Math.random() * 0.2, dur: 0.25 + Math.random() * 0.35, n: 1, f0: [f0, f0], glide: 0.9 + Math.random() * 0.2, a: vv[Math.floor(Math.random() * 5)], b: vv[Math.floor(Math.random() * 5)], gain: 0.006, attack: 0.04, pan: (Math.random() - 0.5) * 1.8, breath: 0.6 });
-    }
     // the pit: stamping on the risers, in time, when it gets going
     if (P2.stomp > 0 && L > 0.75) {
       const beat = 0.46;
@@ -855,6 +866,7 @@ export function boothCue(c: LineCue) {
   const t = cc.ac.currentTime;
   logCue(`booth:${["steady", "lifted", "surge", "peak"][c.intensity]}${c.duck < 1 ? ":duck" : ""}${c.lift > 0 ? `:lift${c.lift}` : ""}${c.swell > 0 ? ":swell" : ""}`, showMs());
   if (c.duck < 1 || c.lift > 0) {
+    duck((c.attackMs + c.holdMs) / 1000); // the radio makes room for the line too
     const attack = Math.max(0.03, c.attackMs / 1000);
     lineFx = { t0: t, hold: attack + c.holdMs / 1000, release: Math.max(0.1, c.releaseMs / 1000), lift: c.lift, duck: c.duck };
     const b = bed && bed.venue === venue ? bed : null;
@@ -895,6 +907,7 @@ export function boothSting(kind: StingKind) {
   const c = live();
   if (!c) return;
   logCue(`booth:sting:${kind}`, showMs());
+  duck(1.2);
   if (kind === "impact") {
     tone(52, 0, 0.9, "sine", 0.5, 28);
     noise(0, 0.45, 420, 0.7, 0.3, 90, "lowpass");
@@ -951,6 +964,7 @@ export const sfx = {
   /* ── the fights ─────────────────────────────────────────────────────────────── */
   /** the walk-out: the ring announcer on the PA, and the room cheering the fighters in */
   walkout() {
+    if (live()) duck(4);
     const loud = venue === "pit" ? 0.8 : 1;
     // "Ladies and gentlemen ... (the long drawn-out line)": quick syllables, a pause, then held vowels that climb
     const s = (v: Vowel, d: number, f: number, on: Onset = null) => ({ v, d, f, on });

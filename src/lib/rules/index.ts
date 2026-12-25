@@ -22,7 +22,7 @@ import { PAYOUT } from "@/games/roulette/bets";
 import { BET_STEPS as SLOT_STEPS, HOUSE_EDGE as SLOT_EDGE, LINES, LINE_RULES, SCATTER_PAYS, TARGET_RTP as SLOT_RTP } from "@/games/slot/config";
 import { ARENA_GAMES, BET_STEPS as LIVE_STEPS, CHOG_SPECIALTY_KEYS, CHOG_V3, DERBY_V4, MIN_MULTIPLIER, SPECIALTY_INFO, TARGET_RTP as ARENA_RTP } from "@/games/arena/config";
 import { FIGHT_FORMAT, RACE_FORMAT } from "@/games/arena/engine";
-import { LIVE, LIVE_BETS, LIVE_GAMES, liveScriptVersion, slotAt, slotInfo, type LiveGame } from "@/games/arena/live/schedule";
+import { LIVE, LIVE_BETS, LIVE_GAMES, cycleMsOf, liveScriptVersion, slotAt, slotInfo, type LiveGame } from "@/games/arena/live/schedule";
 import { BOOST, BOOST_BACK, boostBackOn, boostChance, isBoostGame } from "@/games/arena/live/boost";
 import { GUEST_GAMES, GUEST_TRIAL } from "@/games/shared/guest";
 import { eligibleShort } from "@/lib/eligible";
@@ -44,6 +44,14 @@ export const isRulesGame = (g: unknown): g is RulesGame => typeof g === "string"
 /** one page of the popup: a short heading and a few plain statements, each one line of bold text */
 export type RuleStep = { title: string; lines: readonly string[] };
 export type GameRules = { game: RulesGame; name: string; steps: readonly RuleStep[] };
+
+const KEY_TEXT = /(,? or press Space| \(Ctrl\+Z\)|^Keys: .*$)/;
+/** a line cut at the words that only help on a keyboard: a touch screen leaves those out (RulesGate.module.css) */
+export const keyParts = (line: string): { text: string; keys: boolean }[] =>
+  line
+    .split(KEY_TEXT)
+    .map((text, i) => ({ text, keys: i % 2 === 1 }))
+    .filter((p) => p.text);
 
 /** the localStorage key that remembers a game's popup was dismissed (its value: the RULES_VERSION read) */
 export const rulesStorageKey = (game: RulesGame) => `simp:rules:${game}`;
@@ -145,7 +153,7 @@ function rouletteRules(): GameRules {
         title: "How it plays",
         lines: [
           `A single-zero wheel: ${POCKETS} numbers, 0 to ${POCKETS - 1}.`,
-          "Tap the felt to put chips down: a number, the line between two, a corner where four meet, or the outside bets.",
+          "Tap the felt to put chips down: a number, the line between two, a corner where four meet, or the outside bets. On a phone, hold a number for the line bets.",
           "Zero loses every outside bet (red/black, odd/even, dozens, columns, 1–18/19–36).",
           "Spin when ready, or press Space. Undo (Ctrl+Z), Clear, Rebet and Double sit by the felt.",
         ],
@@ -280,7 +288,7 @@ function liveRules(game: LiveGame, now: number): GameRules {
       {
         title: "Betting",
         lines: [
-          `A new ${cfg.playUnit} every ${LIVE.cycleMs / 60_000} minutes. Everyone watches the same one.`,
+          `A new ${cfg.playUnit} every ${cycleMsOf(slotAt(game, now)) / 60_000} minutes. Everyone watches the same one.`,
           `Bets close ${seconds(LIVE.clientGraceMs)} before the start.`,
           `Stakes: ${listOf(LIVE_STEPS.map(fmt))} points.`,
           fight

@@ -1,5 +1,5 @@
 import "server-only";
-import { PointsError } from "@/lib/points";
+import { getPurse, PointsError } from "@/lib/points";
 
 /**
  * The table's single door to SIMP Points (same seam as the slot's adapter).
@@ -16,7 +16,11 @@ import { PointsError } from "@/lib/points";
  *   debit  `${handId}:a${n}`        action n (double / split)  game:blackjack:double | split
  *   credit `${handId}:p${i}`        hand i's payout      game:blackjack:win | push
  */
-export { getBalance, credit, debit, PointsError } from "@/lib/points";
+export { getBalance, getPurse, credit, debit, PointsError } from "@/lib/points";
+
+/** what a response says about both balances; nulls when they couldn't be read back */
+export const purseOrNull = (addr: string): Promise<{ balance: number | null; sPoints: number | null }> =>
+  getPurse(addr).catch(() => ({ balance: null, sPoints: null }));
 
 export function isInsufficient(e: unknown): boolean {
   return e instanceof PointsError && e.code === "insufficient_balance";

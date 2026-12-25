@@ -1,5 +1,5 @@
 /**
- * Live arena simulation: runs the three staggered live games (each a round every 5 minutes) for an
+ * Live arena simulation: runs the three staggered live games (each a round every six minutes) for an
  * hour of fake time with concurrent real bettors on all three (old clients with one bet a round,
  * and new ones backing several picks, topping up and cancelling), the house crowd, viewers polling,
  * duplicate requests, debits that time out, racing settlements and a secret rotated mid-round,
@@ -25,6 +25,9 @@ import {
   LIVE,
   LIVE_BETS,
   LIVE_GAMES,
+  cycleMsOf,
+  cycleStart,
+  restsSlot,
   betMsOf,
   botBets,
   liveLineup,
@@ -44,7 +47,9 @@ import type { LiveBetRecord, LivePublic } from "../live/types";
 
 if (!globalThis.crypto) (globalThis as unknown as { crypto: Crypto }).crypto = webcrypto as unknown as Crypto;
 
-let clock = LIVE.epoch + 1000 * LIVE.cycleMs + 1234;
+// well after the last cutover, so this is the timetable players get today
+let clock = cycleStart(restsSlot + 20) + 1234;
+const CYCLE = cycleMsOf(restsSlot + 20);
 const tick = () => new Promise<void>((r) => setImmediate(r));
 
 /* a store with real interleaving: every call yields first, so concurrent requests race */
@@ -191,11 +196,11 @@ const wallets = Array.from({ length: 14 }, () => `0x${randomHex(20)}`);
 // one wallet is nearly broke
 balances.set(wallets[13], 30);
 
-const CYCLES = 12; // an hour: twelve rounds of each game, 36 in all
-const t0 = LIVE.epoch + slotAt("chog-fight", clock) * LIVE.cycleMs + 2 * LIVE.cycleMs;
-const tEnd = t0 + CYCLES * LIVE.cycleMs;
+const CYCLES = 12; // twelve rounds of each game, 36 in all
+const t0 = cycleStart(slotAt("chog-fight", clock) + 2);
+const tEnd = t0 + CYCLES * CYCLE;
 const views = new Map<string, LivePublic[]>();
-const rotatedKey = roundKey("molandak-race", slotAt("molandak-race", t0 + 7 * LIVE.cycleMs));
+const rotatedKey = roundKey("molandak-race", slotAt("molandak-race", t0 + 7 * CYCLE));
 let refusedLate = 0;
 let dupes = 0;
 let pending = 0;
@@ -208,7 +213,7 @@ const rotatedKeys = new Set<string>();
 
 // in the second half hour nobody's polls settle anything and no bettor checks in: those rounds are
 // left for the daily cron to find on its to-do list
-const quietFrom = t0 + (CYCLES / 2) * LIVE.cycleMs;
+const quietFrom = t0 + (CYCLES / 2) * CYCLE;
 // walk the hour in 5 s steps; at each step viewers poll every game and some wallets bet on whichever game is open
 for (let t = t0; t < tEnd; t += 5_000) {
   clock = t + Math.floor(Math.random() * 4_000);
@@ -328,12 +333,13 @@ assert.equal(openList(), 0, "the to-do list is empty once everything has settled
 assert.ok(listedBefore >= 12, `the quiet half hour left its rounds to the cron (${listedBefore} listed)`);
 ok(`the daily cron alone settles every round older than its 2 h reach: ${listedBefore} listed rounds (${cron.map((c) => c.listed).join(" / ")} seen by two racing runs, ${again.listed} left for the next), list empty after`);
 
-// the schedule: each game every 5 minutes; one show at a time; always a game open for bets
+// the schedule: each game once a cycle; one show at a time; always a game open for bets
 {
   for (const g of LIVE_GAMES) {
     const a = slotInfo(g, 500);
     const b = slotInfo(g, 501);
     assert.equal(b.openAt - a.openAt, LIVE.cycleMs);
+    assert.equal(slotInfo(g, slotAt(g, t0) + 1).openAt - slotInfo(g, slotAt(g, t0)).openAt, CYCLE);
     assert.equal(a.closeAt, b.openAt);
     assert.equal(slotAt(g, a.openAt), 500);
     assert.equal(slotAt(g, a.closeAt - 1), 500);
@@ -348,10 +354,10 @@ ok(`the daily cron alone settles every round older than its 2 h reach: ${listedB
   let minOpen = Infinity;
   let maxShowing = 0;
   // while a show is on, the other two games both take bets, bar a short handover after each bell
-  // (since Derby v4: Chog's round reopens ~11 s into the Derby's show)
-  const HANDOVER = 12_000;
+  // (since Derby v4: Chog's round reopens ~11 s into the Derby's show, ~14 s since v5's earlier gates)
+  const HANDOVER = 14_500;
   let handover = 0;
-  for (let t = t0; t < t0 + LIVE.cycleMs; t += 250) {
+  for (let t = t0; t < t0 + CYCLE; t += 250) {
     const rs = roundsAt(t);
     const on = rs.filter((r) => phaseAt(r, t) === "showing");
     const open = rs.filter((r) => t < r.lockAt - LIVE.clientGraceMs);
@@ -376,9 +382,10 @@ ok(`the daily cron alone settles every round older than its 2 h reach: ${listedB
     const k = slotAt(g, t0);
     return { g, start: lockOffsetOf(g, k), end: lockOffsetOf(g, k) + showMaxOf(g, k) };
   }).sort((a, b) => a.start - b.start);
-  const gaps = ends.map((e, i) => (i + 1 < ends.length ? ends[i + 1].start : ends[0].start + LIVE.cycleMs) - e.end);
-  assert.ok(Math.min(...gaps) >= 3_500, "at least 3.5 s between shows");
-  ok(`schedule: each game every ${LIVE.cycleMs / 60000} min; shows back to back with ${gaps.map((x) => (x / 1000).toFixed(1)).join(" / ")} s between; one show at a time; while one is on the other two take bets (handovers ${(handover / 1000).toFixed(1)} s a cycle in all)`);
+  const gaps = ends.map((e, i) => (i + 1 < ends.length ? ends[i + 1].start : ends[0].start + CYCLE) - e.end);
+  // (0.8 s with Derby v5's five-minute cycle; the six-minute one gives every show a breather)
+  assert.ok(Math.min(...gaps) >= 9_000, "at least 9 s between shows");
+  ok(`schedule: each game every ${CYCLE / 60000} min; shows back to back with ${gaps.map((x) => (x / 1000).toFixed(1)).join(" / ")} s between; one show at a time; while one is on the other two take bets (handovers ${(handover / 1000).toFixed(1)} s a cycle in all)`);
 }
 
 // everyone saw the same round
@@ -534,7 +541,7 @@ ok(`late bets refused at the lock (${refusedLate} during the run, plus one probe
   // one viewer with a room open all month: ~9 public calls a round (every 30 s while betting,
   // then the lock, the results, the next round); the CDN shares those between viewers
   const pollsPerRound = Math.ceil(betMsOf(G, quiet) / 30_000) + 3;
-  const roundsPerMonth = (30 * 24 * 60 * 60_000) / LIVE.cycleMs;
+  const roundsPerMonth = (30 * 24 * 60 * 60_000) / CYCLE;
   const viewerMonth = roundsPerMonth * (pollsPerRound * perPoll + emptySettle);
   console.log(`  cost  one public poll ${perPoll} cmd (after settle ${afterDone}); an empty round settles in ${emptySettle}; a bet ${perBet}; your bets ${perMine}`);
   console.log(`  cost  one game's room open all month (any number of viewers, CDN-shared): ~${Math.round(viewerMonth / 1000)}k commands (all three watched round the clock: ~${Math.round((3 * viewerMonth) / 1000)}k); each bet + its 2 checks ~${perBet + 2 * perMine}`);

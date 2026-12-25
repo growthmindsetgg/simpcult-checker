@@ -189,9 +189,10 @@ abstract contract TreasuryBase is Test {
         return pack(calls);
     }
 
-    /// @dev A batch signed by every signer there is, expecting this error of the agent's.
+    /// @dev A batch signed by main and one other, so by a pair that can send. Only the
+    ///      rule behind this error stops it.
     function execBatchFails(bytes memory batch, bytes4 err) internal {
-        bytes memory s = sigs3(txHash(SafeV141.MULTISEND_CALL_ONLY, 0, batch, 1));
+        bytes memory s = sigs(MAIN, SECOND, txHash(SafeV141.MULTISEND_CALL_ONLY, 0, batch, 1));
         vm.expectRevert(err);
         submit(SafeV141.MULTISEND_CALL_ONLY, 0, batch, 1, s);
     }

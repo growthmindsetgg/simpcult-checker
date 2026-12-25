@@ -66,6 +66,7 @@ export const FIXTURE_NAMES = [
   "tgremoved",
   "limit",
   "limitout",
+  "prizelimit",
 ] as const;
 export type FixtureName = (typeof FIXTURE_NAMES)[number];
 
@@ -93,6 +94,8 @@ export function fixtureSession(f: FixtureName): { connected: boolean; address: s
 // ─────────────────────────── fake state ───────────────────────────
 
 const HOUR = 3_600_000;
+/** what was pressed on the demo Prizes tab, until the page reloads */
+const demoPrizes: { skipped: Set<string>; approved: { by: string; at: number } | null } = { skipped: new Set(), approved: null };
 const addr = (seed: number) => `0x${(seed * 2654435761).toString(16).padStart(8, "0").repeat(5).slice(0, 40)}`;
 
 type State = {
@@ -275,7 +278,8 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
         .map((r) => ({ ...r, qualifies: r.net > 0 && r.rounds >= POINTS_CONFIG.gameWeek.minRounds }))
         .sort((x, y) => Number(y.qualifies) - Number(x.qualifies) || y.net - x.net)
         .map((r, i) => {
-          const prize = r.qualifies && place < prizes.length ? prizes[place++] : 0;
+          const whole = r.qualifies && place < prizes.length ? prizes[place++] : 0;
+          const prize = name === "prizelimit" ? Math.min(whole, r.rounds * 400) : whole;
           return { rank: i + 1, ...r, ...(prize ? { prize } : {}), ...(i === 0 ? { name: "lucky_simp" } : {}) };
         });
       const now = new Date();
@@ -286,8 +290,9 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
         endsAt: monday + 7 * 24 * HOUR,
         prizes,
         minRounds: POINTS_CONFIG.gameWeek.minRounds,
+        limitFrom: name === "prizelimit" ? "2026-01-05" : POINTS_CONFIG.gameWeek.limitFrom,
         rows,
-        lastWeek: { week: "", winners: prizes.map((prize, i) => ({ address: addr(i + 40), net: 30_000 - i * 5_000, rounds: 60, prize })) },
+        lastWeek: name === "fresh" ? { week: "", winners: [], checking: true } : { week: "", winners: prizes.map((prize, i) => ({ address: addr(i + 40), net: 30_000 - i * 5_000, rounds: 60, prize })) },
       } as T;
     }
     const board = kind === "season" ? "season" : "games";
@@ -296,7 +301,7 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
       const row = { rank: i + 1, address: i === 6 ? ME_ADDR : addr(i + 3), points, games: g, total: points + g };
       // the show-your-Telegram fixtures: a few wallets chose to show their @handle
       const shownName = name === "tgshown" && i === 6 ? "simpmaxxing_tg" : name.startsWith("tg") && i % 3 === 0 && i !== 6 ? `simp_${i + 1}` : null;
-      return shownName ? { ...row, name: shownName, nameVerified: i % 2 === 0 } : row;
+      return shownName ? { ...row, name: shownName, nameVerified: i % 2 === 0, nameVia: i % 6 === 0 && i !== 6 ? ("x" as const) : ("telegram" as const) } : row;
     });
     if (board === "games") rows = [...rows].sort((a, b) => b.total - a.total).map((r, i) => ({ ...r, rank: i + 1 }));
     return { season, board, rows, ...(name === "limit" || name === "limitout" ? { copyAt: Date.now() - 9 * HOUR } : {}) } as T;
@@ -322,6 +327,12 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
         name === "punched"
           ? { enabled: true, active: true, multiplier: 2, endsAt: nextUtcMidnight(), since: Date.now() - 3 * HOUR }
           : { enabled: true, active: false, multiplier: 2, endsAt: null, since: null },
+      name: {
+        shown: name === "tgshown" ? { name: "simpmaxxing_tg", verified: true, via: "telegram" as const } : null,
+        ask: name === "tghidden",
+        telegram: s.tg ? "simpmaxxing_tg" : null,
+        x: s.x?.verified ? s.x.handle : null,
+      },
       telegram:
         name === "tgshown" || name === "tghidden"
           ? {
@@ -546,6 +557,34 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
     const q = new URLSearchParams(url.split("?")[1]);
     return userStats(marks, { from: q.get("from") ?? addDays(today, -6), to: q.get("to") ?? today, today, since: addDays(today, -20) }) as T;
   }
+  if (path === "/api/admin/points/gameweek") {
+    if (method === "POST") {
+      if (body.action === "approve") demoPrizes.approved = { by: ME_ADDR, at: Date.now() };
+      else if (body.action === "skip") demoPrizes.skipped.add(String(body.address));
+      else demoPrizes.skipped.delete(String(body.address));
+      return (body.action === "approve" ? { paid: 5, unpaid: 0, done: true } : { skipped: body.action === "skip" }) as T;
+    }
+    const monday = Date.parse(new Date(Date.now() - ((new Date().getUTCDay() + 6) % 7) * 24 * HOUR).toISOString().slice(0, 10));
+    const prizes = POINTS_CONFIG.gameWeek.prizes;
+    const met = (n: number, fights: number, against: number, net: number, otherNet: number, races = 0) => ({ address: addr(n), fights, against, net, otherNet, races, racesApart: races, often: against >= 10 });
+    const wallets = [
+      { address: addr(40), name: "stella", net: 106_500, rounds: 212, live: { rounds: 180, with: [met(50, 64, 61, 98_200, -101_400), met(51, 22, 9, 4_100, -900, 14)] } },
+      { address: addr(41), net: 88_120, rounds: 96, live: { rounds: 12, with: [met(52, 4, 2, 1_500, -1_500)] } },
+      { address: addr(42), name: "moncock_maxi", net: 41_000, rounds: 58, live: { rounds: 0, with: [] } },
+      { address: addr(43), net: 22_340, rounds: 61, live: { rounds: 9, with: [] } },
+      { address: addr(44), net: 18_900, rounds: 33, live: { rounds: 6, with: [met(53, 0, 0, 0, 0, 5)] } },
+      { address: addr(45), net: 11_050, rounds: 47, live: { rounds: 0, with: [] } },
+      { address: addr(46), net: 9_400, rounds: 25, live: { rounds: 3, with: [] } },
+    ];
+    let place = 0;
+    const last = wallets.map((w) => {
+      const skipped = demoPrizes.skipped.has(w.address);
+      const prize = skipped ? 0 : (prizes[place++] ?? 0);
+      return { ...w, prize, skipped, paid: !!demoPrizes.approved && prize > 0 };
+    });
+    const week = (at: number) => ({ week: new Date(at).toISOString().slice(0, 10), endsAt: at + 7 * 24 * HOUR, approval: true, approved: null, liveUpToDate: true });
+    return { weeks: [{ ...week(monday - 7 * 24 * HOUR), status: demoPrizes.approved ? "paid" : "waiting", approved: demoPrizes.approved, wallets: last }], current: { ...week(monday), status: "running", wallets: wallets.slice(2, 5).map((w, i) => ({ ...w, prize: i ? prizes[i] : 41_200, ...(i ? {} : { full: prizes[0], staked: 41_200 }), skipped: false, paid: false })) } } as T;
+  }
   if (path === "/api/admin/points/member") {
     const on = body.action === "double_day";
     return { address: ME_ADDR, balance: 34_050, forfeit: null, removed: null, telegram: { handle: "simpmaxxing_tg", method: "declared", confirmed: false, shown: false }, double: on ? { by: "admin", at: Date.now(), note: String(body.note ?? "") } : null } as T;
@@ -556,6 +595,7 @@ export async function fixtureApi<T>(url: string, init?: RequestInit): Promise<T>
         season,
         pools: POOLS.map((pool) => ({ pool, budget: poolBudget(pool, season), emitted: pool === "active" ? 4_000_000 : 0 })),
         house: { out: 120_400, in: 151_900 },
+        shop: { sPoints: 41_250, points: 24_750 },
         simps: 212,
       },
       seasonBudget: POOLS.reduce((a, p) => a + poolBudget(p, season), 0),

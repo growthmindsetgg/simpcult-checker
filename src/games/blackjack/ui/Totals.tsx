@@ -38,9 +38,9 @@ function plates(t: TableView | null): Plate[] {
   ];
 }
 
-export function Totals({ table, quiet }: { table: TableView | null; quiet: boolean }) {
+export function Totals({ table }: { table: TableView | null }) {
   return (
-    <div className={styles.totals} aria-hidden data-quiet={quiet || undefined} data-testid="bj-totals">
+    <div className={styles.totals} aria-hidden data-testid="bj-totals">
       {plates(table).map((p) => (
         <span key={p.key} className={styles.total} data-tone={p.tone} data-active={p.active || undefined}>
           <span className={styles.totalWho}>

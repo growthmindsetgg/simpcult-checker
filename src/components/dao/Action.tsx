@@ -10,6 +10,7 @@ import { KIND, parseArtwork, type DaoAction } from "@/lib/treasury/actions";
 import { readToken } from "@/lib/treasury/holdings";
 import { useMonad } from "@/lib/treasury/hooks";
 import { listed } from "@/lib/treasury/tokens";
+import { commas } from "./words";
 
 /** the token an action sends: undefined while it is being read, null when it doesn't say what it is */
 function useToken(a: DaoAction) {
@@ -25,7 +26,8 @@ function useToken(a: DaoAction) {
 /** the action in one line, with the token's own name and decimals once they are known */
 export function useActionLine(a: DaoAction): string {
   const token = useToken(a);
-  return actionLine(a, token, a.kind === KIND.mon ? formatEther(a.amount) : token ? formatUnits(a.amount, token.decimals) : undefined);
+  const amount = a.kind === KIND.mon ? formatEther(a.amount) : token && formatUnits(a.amount, token.decimals);
+  return actionLine(a, token, amount ? commas(amount) : undefined);
 }
 
 /** what the treasury would do if the vote passes, with every address in full */

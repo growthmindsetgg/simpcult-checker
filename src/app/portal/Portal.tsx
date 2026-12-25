@@ -19,8 +19,10 @@ import {
   goTo,
   Jammed,
   Mast,
+  OutBoard,
   Paytable,
   Printing,
+  NameAsk,
   ProfileCard,
   ReceiptRoll,
   SeasonMachine,
@@ -38,7 +40,7 @@ import s from "./portal.module.css";
 
 /**
  * The points desk. Which view shows:
- *   loading   → quest cards being printed
+ *   loading   → quest cards being printed (a guest never waits for the season: the config knows it)
  *   warming   → the API says storage / sign-in isn't configured (503)
  *   signedout → no wallet: "sign in to start earning" (wallet modal)
  *   signin    → wallet, no session: the same card, a free signature
@@ -60,6 +62,8 @@ export function Portal() {
   const [walletOpen, setWalletOpen] = useState(false);
   const [slipTab, setSlipTab] = useState<SubmissionKind | null>(null);
   const now = useNow(60_000);
+  // folds are only drawn after mounting, so the window can be asked how wide it is
+  const [wide] = useState(() => typeof window !== "undefined" && window.matchMedia("(min-width: 900px)").matches);
 
   // signed in = a connected wallet OR a valid server session: "send and set"
   // (self-transaction) users never connect a wallet here. useSession drops the
@@ -91,7 +95,7 @@ export function Portal() {
   const last = useLastSeen(address, me.data);
 
   const view: "loading" | "warming" | "signedout" | "signin" | "jammed" | "desk" =
-    !mounted || season.isLoading || sessionLoading
+    !mounted || sessionLoading
       ? "loading"
       : warming
         ? "warming"
@@ -99,7 +103,7 @@ export function Portal() {
           ? "signedout"
           : !address
             ? "signin"
-            : me.isLoading
+            : season.isLoading || me.isLoading
               ? "loading"
               : me.error || !me.data
                 ? "jammed"
@@ -146,7 +150,7 @@ export function Portal() {
   // /portal#leaderboard (the menu's Leaderboard link): the board renders after the page's data,
   // so the browser's own jump to the anchor misses it; scroll there once it's on the page
   const jumped = useRef(false);
-  const boardShown = view !== "loading" && view !== "jammed";
+  const boardShown = view !== "loading";
   useEffect(() => {
     if (jumped.current || !boardShown || window.location.hash !== "#leaderboard") return;
     jumped.current = true;
@@ -163,11 +167,13 @@ export function Portal() {
       defaultOpen
       peek={myRank?.rank ? `You’re #${myRank.rank}` : season.data ? `${fmt(season.data.simps)} earning` : undefined}
     >
-      <Board me={address} myRank={myRank} warming={seasonWarming} onSignIn={address ? undefined : signIn} />
+      <Board me={address} myName={m?.name?.shown} myRank={myRank} warming={seasonWarming} onSignIn={address ? undefined : signIn} />
     </Fold>
   );
+  // on two columns it fills the empty half: beside the guests' board, or under a member's folds
+  // as long as there is no post box there
   const gauge = (
-    <Fold id="season-gauge" title="Season progress" peek={seasonDayLabel(season.data, now)}>
+    <Fold id="season-gauge" defaultOpen={wide && (!m || m.category === "none" || !m.profile.ready)} title="Season progress" peek={seasonDayLabel(season.data, now)}>
       <SeasonMachine info={season.data} warming={seasonWarming} />
     </Fold>
   );
@@ -180,7 +186,7 @@ export function Portal() {
   return (
     <div className={s.desk}>
       {FIXTURES_ENABLED && <DevFixtures current={fx} />}
-      <Mast info={season.data} />
+      <Mast info={season.data} me={m} member={view === "loading" && !!address} />
 
       {view === "loading" && <Printing label={mounted ? "Loading your quests" : "Loading"} />}
       {view === "warming" && <WarmingUp last={last} />}
@@ -193,7 +199,8 @@ export function Portal() {
 
       {view === "desk" && m ? (
         <>
-          <TodayBoard me={m} live={live} season={n} onOpen={openSlip} />
+          {m.category === "none" ? <OutBoard me={m} /> : <TodayBoard me={m} live={live} season={n} onOpen={openSlip} />}
+          <NameAsk me={m} />
           <YourStatus me={m} />
           <div className={s.lower}>
             <div className={s.lowerCol}>
@@ -208,6 +215,7 @@ export function Portal() {
                   <ProfileCard me={m} />
                 </Fold>
               )}
+              {gauge}
             </div>
             <div className={s.lowerCol}>
               <Fold
@@ -218,14 +226,12 @@ export function Portal() {
                 <Standing me={m} info={season.data} />
               </Fold>
               {leaderboard}
-              {gauge}
             </div>
           </div>
           {howItWorks}
         </>
       ) : (
-        view !== "loading" &&
-        view !== "jammed" && (
+        boardShown && (
           <>
             <div className={s.lower}>
               <div className={s.lowerCol}>{leaderboard}</div>

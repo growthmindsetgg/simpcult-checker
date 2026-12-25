@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
   const body = await readBody(req);
   if (body instanceof NextResponse) return body;
   try {
-    const hand = await dealHand(s.address, { bet: body.bet, clientSeed: body.clientSeed, serverSeedHash: body.serverSeedHash, nonce: body.nonce });
+    const hand = await dealHand(s.address, { bet: body.bet, clientSeed: body.clientSeed, serverSeedHash: body.serverSeedHash, nonce: body.nonce, sp: body.sp });
     return NextResponse.json(hand, { headers: noStore });
   } catch (e) {
     return fail(e, "deal");

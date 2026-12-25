@@ -33,8 +33,9 @@ const RECENT_KEEP = 20;
 export const RATE = { gapSec: 2, perMinute: 20 };
 
 type Commit = { serverSeed: string; hash: string; nonce: number; at: number; lineup: Lineup };
-type Run = { commit: Commit; clientSeed: string; pick: number; stake: number; at: number };
-type Settled = Omit<ArenaPlayResponse, "nextServerSeedHash" | "nextNonce" | "nextLineup" | "balance" | "replayed">;
+/** `sp`: the stake is taken from sPoints, and its win paid in Points (missing: a Points stake) */
+type Run = { commit: Commit; clientSeed: string; pick: number; stake: number; at: number; sp?: true };
+type Settled = Omit<ArenaPlayResponse, "nextServerSeedHash" | "nextNonce" | "nextLineup" | "balance" | "sPoints" | "replayed">;
 
 const keys = (game: ArenaGameId) => ({
   commit: (a: string) => `arena:${game}:commit:${a}`,
@@ -98,11 +99,11 @@ function arena(game: ArenaGameId) {
   async function getState(address: string): Promise<ArenaState> {
     const addr = norm(address);
     const commit = await currentCommit(address, addr);
-    const [balance, recent] = await Promise.all([points.getBalance(address), kv().get<ArenaRound[]>(K.recent(addr))]);
+    const [purse, recent] = await Promise.all([points.getPurse(address), kv().get<ArenaRound[]>(K.recent(addr))]);
     return {
       game,
       address,
-      balance,
+      ...purse,
       serverSeedHash: commit?.hash ?? null,
       nonce: commit?.nonce ?? null,
       lineup: commit?.lineup ?? null,
@@ -118,28 +119,30 @@ function arena(game: ArenaGameId) {
   }
 
   async function respond(address: string, addr: string, settled: Settled, replayed: boolean): Promise<ArenaPlayResponse> {
-    const [next, balance] = await Promise.all([
+    const [next, purse] = await Promise.all([
       nextCommit(addr).catch((e) => {
         console.error(`[arena:${game}] next commit failed`, e);
         return null;
       }),
-      points.getBalance(address).catch(() => null),
+      points.purseOrNull(address),
     ]);
     return {
       ...settled,
       nextServerSeedHash: next?.hash ?? null,
       nextNonce: next?.nonce ?? null,
       nextLineup: next?.lineup ?? null,
-      balance,
+      ...purse,
       ...(replayed ? { replayed } : {}),
     };
   }
 
   async function settleRun(address: string, addr: string, run: Run): Promise<Settled> {
-    const { commit, clientSeed, pick, stake } = run;
+    const { commit, clientSeed, pick, stake, sp } = run;
+    // both halves count for the week the round was played in, also when it is finished later
+    const paid = { at: run.at, ...(sp ? { sp: "win" as const } : {}) };
     const roundId = roundIdFor(game, commit);
     try {
-      await points.debit(address, stake, `game:${game}:bet`, roundId);
+      await points.debit(address, stake, `game:${game}:bet`, roundId, { sp, at: run.at });
     } catch (e) {
       if (points.isInsufficient(e)) {
         await kv().del(K.run(addr));
@@ -148,7 +151,7 @@ function arena(game: ArenaGameId) {
         const back = stored ?? (done ? null : commit);
         throw new ArenaPlayError(402, {
           code: "insufficient",
-          error: "not enough points for that stake",
+          error: `not enough ${sp ? "sPoints" : "points"} for that stake`,
           serverSeedHash: back?.hash ?? null,
           nonce: back?.nonce ?? null,
           lineup: back?.lineup ?? null,
@@ -166,10 +169,10 @@ function arena(game: ArenaGameId) {
     let creditFinal = false;
     if (outcome.win > 0) {
       try {
-        await points.credit(address, outcome.win, `game:${game}:win`, roundId);
+        await points.credit(address, outcome.win, `game:${game}:win`, roundId, paid);
       } catch {
         try {
-          await points.credit(address, outcome.win, `game:${game}:win`, roundId);
+          await points.credit(address, outcome.win, `game:${game}:win`, roundId, paid);
         } catch (e) {
           creditPending = true;
           // a refusal by the ledger itself won't change on a retry: don't hold the player's table for it
@@ -196,7 +199,7 @@ function arena(game: ArenaGameId) {
       serverSeed: commit.serverSeed,
       serverSeedHash: commit.hash,
     };
-    const settled: Settled = { ...record, script, ...(creditPending ? { creditPending } : {}) };
+    const settled: Settled = { ...record, script, ...(sp ? { sp } : {}), ...(creditPending ? { creditPending } : {}) };
     // the win isn't paid yet: keep the run (no done record), so the next request or state load
     // settles this same round again and retries the credit (idempotent per refId). Marking it done
     // here would leave the win unpaid for good: nothing reads the pending record.
@@ -223,6 +226,7 @@ function arena(game: ArenaGameId) {
     if (typeof req.serverSeedHash !== "string" || !/^[0-9a-f]{64}$/i.test(req.serverSeedHash))
       throw new ArenaPlayError(400, { code: "bad-request", error: "missing server seed hash" });
     const stake = req.stake;
+    const sp = req.sp === true;
     if (typeof stake !== "number" || !Number.isInteger(stake) || stake < MIN_BET || stake > MAX_BET || !(BET_STEPS as readonly number[]).includes(stake))
       throw new ArenaPlayError(400, { code: "bad-request", error: `stake must be one of ${BET_STEPS.join(", ")}` });
     const pick = req.pick;
@@ -291,7 +295,8 @@ function arena(game: ArenaGameId) {
     }
     let balance: number;
     try {
-      balance = await points.getBalance(address);
+      const purse = await points.getPurse(address);
+      balance = sp ? purse.sPoints : purse.balance;
     } catch (e) {
       await giveBack();
       console.error(`[arena:${game}] balance read failed`, e);
@@ -299,9 +304,9 @@ function arena(game: ArenaGameId) {
     }
     if (balance < stake) {
       await giveBack();
-      throw new ArenaPlayError(402, { code: "insufficient", error: "not enough points for that stake", serverSeedHash: commit.hash, nonce: commit.nonce, lineup: commit.lineup });
+      throw new ArenaPlayError(402, { code: "insufficient", error: `not enough ${sp ? "sPoints" : "points"} for that stake`, serverSeedHash: commit.hash, nonce: commit.nonce, lineup: commit.lineup });
     }
-    const run: Run = { commit, clientSeed, pick, stake, at: Date.now() };
+    const run: Run = { commit, clientSeed, pick, stake, at: Date.now(), ...(sp ? { sp } : {}) };
     await kv().set(K.run(addr), run, RUN_TTL);
     return respond(address, addr, await settleRun(address, addr, run), false);
   }
@@ -309,7 +314,7 @@ function arena(game: ArenaGameId) {
   return { getState, play };
 }
 
-export type PlayRequest = { pick: unknown; stake: unknown; clientSeed: unknown; serverSeedHash: unknown };
+export type PlayRequest = { pick: unknown; stake: unknown; clientSeed: unknown; serverSeedHash: unknown; /** true: stake sPoints instead of Points */ sp?: unknown };
 
 const cache = new Map<ArenaGameId, ReturnType<typeof arena>>();
 export function arenaFor(game: ArenaGameId) {

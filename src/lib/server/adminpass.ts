@@ -18,6 +18,21 @@ const mac = (exp: number, pw: string) => seal("simp-admin-v1", `${exp}\n${digest
 
 export const passwordSet = () => password() !== null;
 
+const LONG = 16;
+export const passwordLong = () => (password()?.length ?? 0) >= LONG;
+let told = false;
+/**
+ * How many tries an hour the login route allows for everyone together. A long password can't be
+ * guessed at any such pace, so there the number only has to stop a flood, not the owner. A short one
+ * works too, but keeps the tight number.
+ */
+export function passwordTries(): number {
+  if (passwordLong()) return 400;
+  if (!told) console.warn(`[admin] ADMIN_PASSWORD is shorter than ${LONG} characters: tries stay tightly limited for everyone together. A longer one lifts that.`);
+  told = true;
+  return 40;
+}
+
 export function passwordMatches(guess: unknown): boolean {
   const pw = password();
   if (!pw || typeof guess !== "string" || guess.length > 200) return false;

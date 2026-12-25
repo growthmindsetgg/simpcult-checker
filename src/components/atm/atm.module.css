@@ -1,0 +1,736 @@
+/* The Dirol ATM: a brass-rimmed machine with a dark screen, and a cream receipt coming out of its
+   slot. The receipt is the page's one printed thing: everything that costs or counts is on it. */
+.wrap {
+  container-type: inline-size;
+  width: 100%;
+}
+.atm {
+  border-radius: var(--r-xl);
+  border: 2px solid var(--gold);
+  background: linear-gradient(180deg, #2f1a5e, #1a0c3a 34%, #150931);
+  box-shadow:
+    inset 0 0 0 5px rgb(18 5 47 / 0.75),
+    inset 0 1px 0 6px rgb(246 220 149 / 0.16),
+    var(--shadow-2);
+  padding: 14px;
+}
+
+.sign {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 6px 10px 12px;
+}
+.name {
+  font-family: var(--callout);
+  font-size: clamp(26px, 6cqi, 40px);
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--gold-hi);
+  text-shadow: 0 0 22px rgb(217 168 69 / 0.5);
+}
+.sale {
+  order: 1; /* after Close: on a phone it is the badge that drops to the next line */
+  padding: 4px 10px;
+  border-radius: var(--r-sm);
+  background: var(--gold);
+  color: var(--ink);
+  font-family: var(--display);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+/* beside a bigger offer the sale only says that its extra is in the prices */
+.sale[data-quiet] {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--gold-hi);
+}
+@container (max-width: 459.98px) {
+  .sale[data-quiet] {
+    padding-inline: 6px;
+  }
+  .sale[data-quiet] .saleName {
+    display: none;
+  }
+}
+.close {
+  margin-left: auto;
+}
+/* in the tour's card the sign stays, so the way out is always in view */
+.sign[data-card] {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  margin: -14px -14px 0;
+  padding: 20px 72px 12px 24px;
+  background: #2f1a5e;
+}
+.sign[data-card] .close {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  width: 44px;
+  height: 44px;
+}
+
+.tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.tab {
+  min-height: 48px;
+  border-radius: var(--r-md) var(--r-md) 0 0;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  background: rgb(18 5 47 / 0.5);
+  color: var(--text-2);
+  font-family: var(--display);
+  font-size: var(--fs-base);
+  font-weight: 700;
+  cursor: pointer;
+}
+.tab:hover {
+  color: var(--text);
+}
+.tab[aria-selected="true"] {
+  background: var(--deep);
+  border-color: var(--line-strong);
+  color: var(--gold-hi);
+  box-shadow: inset 0 3px 0 var(--gold);
+}
+
+.desk {
+  padding: 20px 16px 22px;
+  border-radius: 0 0 var(--r-lg) var(--r-lg);
+  border: 1px solid var(--line-strong);
+  background: radial-gradient(120% 90% at 20% 0, rgb(110 84 255 / 0.2), transparent 60%), var(--deep);
+}
+.split {
+  display: grid;
+  gap: 26px;
+}
+/* the offer card fills the top of the desk from edge to edge */
+.offer {
+  margin: -20px -16px 20px;
+}
+.controls,
+.out,
+.printer {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+  min-width: 0;
+}
+.set {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.set legend {
+  padding: 0;
+  margin-bottom: 8px;
+}
+
+/* ─── choices: a real radio, drawn as the machine's side keys ─── */
+.packs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.coins {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.pack,
+.coin,
+.own {
+  position: relative;
+  border-radius: var(--key-radius);
+  border: 1px solid var(--line-strong);
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.02));
+  cursor: pointer;
+}
+.pack,
+.coin {
+  display: grid;
+  align-content: start;
+  gap: 1px;
+  padding: 12px 14px;
+}
+.pack input,
+.coin input,
+.own input[type="radio"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.pack:hover,
+.coin:hover,
+.own:hover {
+  border-color: var(--lav, var(--line-strong));
+}
+.pack:has(input:checked),
+.coin:has(input:checked),
+.own:has(input[type="radio"]:checked) {
+  border-color: var(--gold);
+  background: linear-gradient(180deg, rgb(217 168 69 / 0.24), rgb(217 168 69 / 0.08));
+  box-shadow: inset 0 0 0 1px var(--gold);
+}
+.pack:has(input:focus-visible),
+.coin:has(input:focus-visible),
+.own:has(input[type="radio"]:focus-visible) {
+  outline: 2px solid var(--gold-hi);
+  outline-offset: 2px;
+}
+.pack b,
+.coin b {
+  font-family: var(--display);
+  font-size: 21px;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.pack span,
+.pack i,
+.coin small {
+  font-size: var(--fs-xs);
+  font-style: normal;
+  color: var(--text-2);
+}
+.pack em {
+  margin-top: 5px;
+  font-family: var(--display);
+  font-size: var(--fs-sm);
+  font-style: normal;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--gold-hi);
+}
+/* the Points that come on top: the foot of the key, on one line all along the row */
+.pack:has(small) {
+  grid-template-rows: auto auto auto 1fr auto;
+  align-content: stretch;
+}
+.pack strong {
+  position: absolute;
+  top: -8px;
+  right: 8px;
+  padding: 1px 7px;
+  border-radius: var(--r-sm);
+  background: var(--gold);
+  color: var(--ink);
+  font-family: var(--display);
+  font-size: 12px;
+  line-height: 1.35;
+  pointer-events: none;
+}
+.pack small {
+  grid-row: 5;
+  margin: 8px -14px -12px;
+  padding: 6px 4px 6px 14px;
+  border-top: 1px solid var(--line-strong);
+  border-radius: 0 0 calc(var(--key-radius) - 1px) calc(var(--key-radius) - 1px);
+  background: rgb(217 168 69 / 0.18);
+  font-family: var(--display);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--gold-hi);
+}
+/* phones up to 383px wide: room for the biggest pack's Points on that one line */
+@container (max-width: 351.98px) {
+  .pack small {
+    padding-inline: 8px 0;
+    letter-spacing: -0.01em;
+  }
+}
+.pack:has(input:checked) small {
+  background: var(--gold);
+  color: var(--deep);
+}
+.set:disabled .pack,
+.set:disabled .coin,
+.set:disabled .own {
+  opacity: 0.6;
+}
+.own {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 14px;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: var(--fs-sm);
+}
+.own span {
+  flex: none;
+}
+.own input:not([type="radio"]) {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+}
+
+.perks {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.perks li {
+  display: flex;
+  align-items: baseline;
+}
+.perks b {
+  flex: none;
+  width: 66px;
+  font-family: var(--display);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.perks [data-on] {
+  color: var(--text);
+}
+.perks [data-on] b {
+  color: var(--gold-hi);
+}
+.perks [data-on]::after {
+  content: "yours";
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: var(--r-sm);
+  background: var(--gold);
+  color: var(--ink);
+  font-family: var(--display);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+/* ─── the receipt ─── */
+.printer {
+  gap: 14px;
+}
+.slot {
+  height: 12px;
+  border-radius: 6px;
+  background: #05010f;
+  border: 1px solid rgb(246 220 149 / 0.35);
+  box-shadow: inset 0 3px 5px #000;
+}
+.receipt {
+  position: relative;
+  margin: -20px 12px 0;
+  padding: 18px 18px 26px;
+  background: linear-gradient(180deg, rgb(44 14 107 / 0.35), transparent 14px), var(--paper);
+  color: var(--paper-ink);
+  /* torn along the bottom */
+  --tooth: 12px;
+  mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth) / 2) no-repeat,
+    conic-gradient(from -45deg at 50% 100%, #000 90deg, #0000 0) bottom / var(--tooth) calc(var(--tooth) / 2) repeat-x;
+  mask-composite: add;
+  animation: print 320ms var(--ease-out) both;
+  /* one height before and after the shop answers */
+  min-height: 250px;
+}
+.receipt dl[inert] {
+  opacity: 0.2;
+}
+.wrong {
+  position: absolute;
+  inset: 18px 14px auto;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--paper-ink-2);
+  background: var(--paper);
+  font-family: var(--display);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+}
+@keyframes print {
+  from {
+    clip-path: inset(0 0 100% 0);
+    transform: translateY(-10px);
+  }
+  to {
+    clip-path: inset(0);
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .receipt {
+    animation: none;
+  }
+}
+.receipt dl {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  font-family: var(--display);
+  font-size: var(--fs-sm);
+}
+.receipt dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+}
+.receipt dd {
+  margin: 0;
+  flex: none;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.receipt dd a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+.receipt .total {
+  align-items: baseline;
+  margin-top: 4px;
+  padding: 8px 0;
+  border-block: 1px dashed var(--paper-ink-2);
+  font-weight: 700;
+}
+.receipt .total dd {
+  font-size: 30px;
+  line-height: 1;
+}
+/* the Points on top: the receipt's one highlighted line */
+.receipt .bonus {
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 4px;
+  margin-inline: -8px;
+  padding: 8px;
+  border-radius: var(--r-sm);
+  background: rgb(217 168 69 / 0.34);
+  font-weight: 700;
+}
+.receipt .bonus small {
+  display: block;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--paper-ink-2);
+}
+.receipt .bonus dd {
+  font-size: 26px;
+  line-height: 1;
+}
+/* on a phone the amount goes under its words instead of squeezing them */
+@container (max-width: 399.98px) {
+  .receipt .total {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .receipt .total dt,
+  .receipt .bonus dt {
+    flex: 1 0 100%;
+  }
+}
+
+.both {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.both b {
+  font-family: var(--display);
+  color: var(--gold-hi);
+}
+.both[data-off] {
+  visibility: hidden;
+}
+/* what the button stands for: two columns have the receipt beside it */
+.pay {
+  display: grid;
+  gap: 10px;
+}
+.cost {
+  display: none;
+}
+/* what a purchase brought. While empty it takes no room, but it is there already, so its words are read out when they come */
+.thanks {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--ok);
+  border-radius: var(--r-md);
+  background: rgb(127 224 176 / 0.09);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--text-2);
+  scroll-margin: 96px 0 24px;
+}
+.thanks:empty {
+  position: absolute;
+  padding: 0;
+  border: 0;
+}
+.thanks b {
+  font-family: var(--display);
+  color: var(--text);
+}
+.thanksHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--display);
+  font-size: var(--fs-base);
+  font-weight: 700;
+  color: var(--ok);
+}
+.sums {
+  display: grid;
+}
+.sums b {
+  font-size: 22px;
+  line-height: 1.3;
+}
+.sums b + b {
+  color: var(--gold-hi);
+}
+.next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin-top: 2px;
+}
+.small {
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.small:empty {
+  display: none;
+}
+.small[data-tone="bad"] {
+  color: var(--bad);
+}
+.small[data-tone="ok"] {
+  color: var(--ok);
+}
+.purse {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.purse b {
+  font-family: var(--display);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.rules {
+  display: grid;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.lost summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.lost form {
+  display: grid;
+  gap: 8px;
+}
+
+/* ─── MON desk ─── */
+.actions {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.actions > :first-child {
+  flex: 1 1 auto;
+}
+.amount {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.amount input {
+  min-width: 0;
+  flex: 1;
+}
+.out {
+  gap: 10px;
+}
+.big {
+  font-family: var(--display);
+  font-size: clamp(38px, 10cqi, 60px);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--gold-hi);
+  text-shadow: 0 0 26px rgb(217 168 69 / 0.35);
+  transition: opacity 160ms;
+}
+.big small {
+  font-size: 0.42em;
+  color: var(--text-2);
+}
+.big[data-dim] {
+  opacity: 0.6;
+}
+.steps {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 14px 0 0 20px;
+  border-top: 1px solid var(--line);
+  list-style: decimal;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.steps b {
+  color: var(--text);
+}
+
+.note {
+  /* room for two lines, so the key under it stays put */
+  min-height: 3em;
+}
+
+/* one column: what you get comes right after what you choose, the small print last */
+@container (max-width: 759.98px) {
+  .split {
+    gap: 20px;
+  }
+  .controls {
+    display: contents;
+  }
+  .rules {
+    order: 1;
+  }
+  /* buying: a column, so that the pay key can stick to the foot of the screen (a grid row would hold it) */
+  .buy {
+    display: flex;
+    flex-direction: column;
+  }
+  .buy .printer {
+    display: contents;
+  }
+  .buy .slot {
+    margin-bottom: -6px;
+  }
+  .buy .perks,
+  .buy .controls > .small {
+    order: 1;
+  }
+  .buy .rules,
+  .buy .lost {
+    order: 2;
+  }
+  .buy .pay {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin: -10px -16px;
+    padding: 10px 16px max(10px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line-strong);
+    background: var(--deep);
+  }
+  .both {
+    min-height: 3em;
+  }
+  .cost {
+    display: inline;
+  }
+  .pack input,
+  .own input {
+    scroll-margin-bottom: 130px;
+  }
+}
+/* a wide single column (a tablet, a phone on its side): one low row */
+@container (min-width: 500px) and (max-width: 759.98px) {
+  .buy .pay {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+}
+@container (min-width: 760px) {
+  .both[data-plain] {
+    display: none;
+  }
+}
+@container (max-width: 311.98px) {
+  .buy .pay {
+    margin-inline: -10px;
+    padding-inline: 10px;
+  }
+}
+@container (min-width: 480px) {
+  .packs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (min-width: 760px) {
+  .atm {
+    padding: 20px;
+  }
+  .desk {
+    padding: 28px;
+  }
+  .split {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 40px;
+  }
+  .offer {
+    margin: -28px -28px 28px;
+  }
+}
+/* two columns side by side leave a third pack too little room for its Points */
+@container (min-width: 760px) and (max-width: 939.98px) {
+  .packs:has(small) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* the smallest phones (320px wide): a thinner frame, so the biggest pack still fits its key */
+@container (max-width: 311.98px) {
+  .atm {
+    padding: 8px;
+  }
+  .desk {
+    padding-inline: 10px;
+  }
+  .offer {
+    margin-inline: -10px;
+  }
+  .pack {
+    padding-inline: 10px;
+  }
+  .pack b {
+    font-size: 19px;
+  }
+  .pack small {
+    margin-inline: -10px;
+    font-size: 12px;
+  }
+}

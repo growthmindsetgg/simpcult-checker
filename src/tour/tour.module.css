@@ -1,0 +1,974 @@
+/* /tour: the 3D rooms with their controls, and the casino's directory under them */
+
+.tour {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+/* ── the rooms ─────────────────────────────────────────────── */
+.rooms {
+  --edge: max(16px, env(safe-area-inset-right));
+  --edge-l: max(16px, env(safe-area-inset-left));
+  /* the bottom row lines up with the site's radio button in the corner (16 px off the edges, 44 px high) */
+  --floor: max(16px, env(safe-area-inset-bottom));
+  position: relative;
+  height: 100svh;
+  min-height: 300px;
+  overflow: hidden;
+  background: #12052f;
+  color: var(--text);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.stage {
+  position: absolute;
+  inset: 0;
+  outline: none;
+}
+/* up and down belongs to the page, sideways looks round the room (the browser decides on the first move) */
+.stage canvas {
+  display: block;
+  touch-action: pan-y;
+  cursor: grab;
+}
+/* the ring is for the keyboard: control.ts marks a focus that came from a press */
+.stage:focus-visible:not([data-pointer])::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  z-index: 1;
+  border: 2px solid var(--gold);
+  border-radius: 6px;
+  pointer-events: none;
+}
+.shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgb(12 4 34 / 0.96) 0, rgb(12 4 34 / 0.9) 60px, rgb(12 4 34 / 0.34) 92px, transparent 150px),
+    linear-gradient(0deg, rgb(12 4 34 / 0.6) 0, transparent 190px);
+}
+.curtain {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  background: radial-gradient(ellipse 70% 60% at 50% 46%, #3c158f 0%, #210a5c 55%, #12052f 100%);
+  transition:
+    opacity 0.7s var(--ease-out),
+    visibility 0s linear 0.7s;
+}
+.curtain p {
+  margin: 0;
+  color: var(--gold-hi);
+  font: 700 clamp(24px, 4vw, 34px) / 1.1 var(--callout);
+}
+/* a thin line under the words, so a slow first load is seen to be working */
+.curtain span {
+  width: 176px;
+  height: 2px;
+  background: linear-gradient(90deg, var(--gold), var(--gold-hi)) 0 0 / 40% 100% no-repeat rgb(217 168 69 / 0.24);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .curtain span {
+    animation: doors 1.4s ease-in-out infinite alternate;
+  }
+}
+@keyframes doors {
+  to {
+    background-position: 100% 0;
+  }
+}
+.rooms[data-ready="true"] .curtain span {
+  animation: none;
+}
+.rooms[data-ready="false"] .you {
+  visibility: hidden;
+}
+.rooms[data-ready="true"] .curtain {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* the sign over whatever is pointed at (control.ts places it) */
+.tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-width: 220px;
+  padding: 7px 12px 8px;
+  border: 1px solid rgb(246 220 149 / 0.55);
+  border-radius: 8px;
+  background: rgb(18 5 47 / 0.92);
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s linear;
+}
+.tag[data-on="true"] {
+  opacity: 1;
+}
+.tag b {
+  color: #fff;
+  font: 700 18px/1.15 var(--callout);
+}
+.tag span {
+  color: var(--gold-hi);
+  font: 500 13px/1.3 var(--font-sans);
+}
+
+/* ── controls over the rooms ───────────────────────────────── */
+.top {
+  position: absolute;
+  top: calc(64px + env(safe-area-inset-top) + 10px);
+  left: var(--edge-l);
+  right: var(--edge);
+  z-index: 3;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+.topButton,
+.chip,
+.round,
+.emoji {
+  border: 1px solid rgb(217 168 69 / 0.42);
+  background: rgb(22 7 58 / 0.86);
+  color: var(--text);
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    color 0.16s ease;
+}
+.topButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 16px 0 13px;
+  border-radius: 999px;
+  font: 600 15px/1 var(--display);
+  pointer-events: auto;
+}
+.topButton svg {
+  width: 17px;
+  height: 17px;
+  color: var(--gold-hi);
+}
+.narrow {
+  display: none;
+}
+.topButton:focus-visible,
+.chip:focus-visible,
+.round:focus-visible,
+.emoji:focus-visible,
+.pin:focus-visible,
+.all a:focus-visible,
+.all button:focus-visible {
+  outline: 2px solid var(--gold-hi);
+  outline-offset: 3px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .topButton:hover,
+  .chip:hover,
+  .round:hover,
+  .emoji:hover {
+    border-color: var(--gold-hi);
+    background: rgb(60 21 143 / 0.94);
+    color: #fff;
+  }
+}
+
+/* the tour's card: a plum plaque with a brass edge */
+.deck {
+  position: absolute;
+  right: 16px;
+  bottom: var(--floor);
+  left: max(146px, calc(50% - 330px));
+  z-index: 2;
+  display: grid;
+  grid-template: "text controls" auto "chips chips" auto / minmax(0, 1fr) auto;
+  gap: 12px 20px;
+  max-width: 660px;
+  padding: 16px 16px 16px 22px;
+  border: 1px solid rgb(217 168 69 / 0.5);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgb(44 14 107 / 0.92), rgb(22 7 58 / 0.94));
+  box-shadow:
+    inset 0 1px 0 rgb(246 220 149 / 0.22),
+    0 18px 40px -18px rgb(0 0 0 / 0.8);
+}
+/* beside the floor plan and the reactions; one height at every stop, so Next stays under the pointer */
+@media (min-width: 1100px) and (min-height: 561px) {
+  .deck {
+    right: 176px;
+    left: max(268px, calc(50% - 330px));
+    align-content: start;
+    min-height: 144px;
+  }
+}
+.plaque {
+  grid-area: text;
+  min-width: 0;
+  align-self: center;
+}
+.stopName {
+  margin: 0;
+  color: #fff;
+  font: 800 clamp(22px, 2vw, 27px) / 1.05 var(--callout);
+}
+.stopText {
+  margin: 5px 0 0;
+  color: var(--text-2);
+  font: 400 15px/1.4 var(--font-sans);
+}
+.chips {
+  grid-area: chips;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  color: var(--gold-hi);
+  font: 600 15px/1 var(--display);
+  white-space: nowrap;
+}
+.controls {
+  grid-area: controls;
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: 6px;
+}
+.round {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--gold-hi);
+  font-size: 19px;
+  line-height: 1;
+}
+.round[data-toggle] {
+  display: none;
+}
+.round[data-next] {
+  border-color: #c08a2e;
+  background: linear-gradient(180deg, #f6dc95, #d9a845);
+  color: #2b1320;
+}
+.count {
+  min-width: 46px;
+  color: var(--text-2);
+  font: 600 15px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.count span[aria-hidden] {
+  margin: 0 2px;
+  opacity: 0.6;
+}
+.emoji {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-color: rgb(217 168 69 / 0.26);
+  border-radius: 10px;
+  font-size: 21px;
+  line-height: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .emoji:active,
+  .round:active {
+    transform: scale(0.94);
+  }
+}
+/* on a wide screen the reactions have their own corner; elsewhere they open over the card */
+.corner {
+  position: absolute;
+  right: var(--edge);
+  bottom: var(--floor);
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(3, 44px);
+  gap: 6px;
+}
+.tray,
+.inline {
+  display: none;
+}
+
+.hint {
+  position: absolute;
+  bottom: 190px;
+  left: 50%;
+  z-index: 1;
+  margin: 0;
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: rgb(18 5 47 / 0.78);
+  color: #fff;
+  font: 500 15px/1.3 var(--font-sans);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hint {
+    animation: hint 9s ease both;
+  }
+}
+@keyframes hint {
+  0%,
+  8% {
+    opacity: 0;
+  }
+  14%,
+  90% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* the little floor plan, for a mouse on a wide screen */
+.map {
+  position: absolute;
+  bottom: calc(var(--floor) + 44px + 16px);
+  left: var(--edge-l);
+  z-index: 2;
+  width: var(--w);
+  height: var(--h);
+}
+.map svg {
+  display: block;
+  overflow: visible;
+}
+.walls rect {
+  fill: rgb(22 7 58 / 0.72);
+  stroke: rgb(217 168 69 / 0.75);
+  stroke-width: 1.2;
+}
+.gaps path {
+  fill: none;
+  stroke: #1c0a49;
+  stroke-width: 4;
+}
+.glass {
+  stroke: var(--cyan);
+  stroke-width: 2.4;
+}
+.pin {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  border-radius: 50%;
+}
+.pin::before {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border-radius: 50%;
+  background: var(--gold);
+  transition: inset 0.14s ease;
+}
+/* the stop's name over its pin, in the room's own little sign */
+.pin::after {
+  content: attr(data-name);
+  position: absolute;
+  bottom: calc(100% + 2px);
+  left: 50%;
+  z-index: 1;
+  padding: 5px 9px;
+  border: 1px solid rgb(246 220 149 / 0.55);
+  border-radius: 8px;
+  background: rgb(18 5 47 / 0.94);
+  color: #fff;
+  font: 700 14px/1.2 var(--callout);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+  visibility: hidden;
+}
+.pin:hover::after,
+.pin:focus-visible::after {
+  visibility: visible;
+}
+.pin:hover,
+.pin:focus-visible {
+  z-index: 1;
+}
+.pin:hover::before {
+  inset: 6px;
+  background: var(--gold-hi);
+}
+.pin[aria-current]::before {
+  inset: 6px;
+  background: var(--neon-hot);
+}
+.you {
+  position: absolute;
+  top: -7px;
+  left: -5px;
+  width: 0;
+  height: 0;
+  border: 5px solid transparent;
+  border-top-width: 0;
+  border-bottom: 13px solid #fff;
+  transform-origin: 5px 7px;
+  pointer-events: none;
+}
+
+@media (max-width: 1099px), (max-height: 560px) {
+  .map,
+  .corner {
+    display: none;
+  }
+  .round[data-toggle] {
+    display: grid;
+  }
+  .inline {
+    display: flex;
+    gap: 6px;
+  }
+  /* the reactions are in the row already */
+  .deck:has(.inline) .round[data-toggle],
+  .deck:has(.inline) .tray {
+    display: none;
+  }
+  .tray {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 8px);
+    display: flex;
+    gap: 6px;
+    padding: 6px;
+    border: 1px solid rgb(217 168 69 / 0.5);
+    border-radius: 14px;
+    background: rgb(22 7 58 / 0.94);
+  }
+}
+
+/* phones held upright: the card is above, its buttons share the bottom row with the radio */
+@media (max-width: 767px) {
+  .deck {
+    right: var(--edge);
+    left: var(--edge-l);
+    grid-template: "text" auto "chips" auto "controls" 44px / minmax(0, 1fr);
+    gap: 0;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    pointer-events: none;
+  }
+  .deck > * {
+    pointer-events: auto;
+  }
+  .plaque {
+    text-shadow: 0 1px 10px rgb(12 4 34 / 0.9);
+    pointer-events: none;
+  }
+  .stopName {
+    font-size: 27px;
+  }
+  .stopText {
+    max-width: 40ch;
+    color: #ece4ff;
+  }
+  .chips {
+    flex-wrap: nowrap;
+    margin: 12px calc(var(--edge) * -1) 0 calc(var(--edge-l) * -1);
+    padding: 0 var(--edge) 0 var(--edge-l);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .chips::-webkit-scrollbar {
+    display: none;
+  }
+  .controls {
+    justify-self: end;
+    margin-top: 12px;
+    height: 44px;
+    align-self: end;
+  }
+  .deck {
+    grid-template-rows: auto auto 56px;
+  }
+  .shade {
+    background:
+      linear-gradient(180deg, rgb(12 4 34 / 0.96) 0, rgb(12 4 34 / 0.9) 60px, rgb(12 4 34 / 0.34) 92px, transparent 150px),
+      linear-gradient(0deg, rgb(12 4 34 / 0.92) 0, rgb(12 4 34 / 0.74) 130px, transparent 280px);
+  }
+  .wide {
+    display: none;
+  }
+  .narrow {
+    display: inline;
+  }
+  .hint {
+    bottom: 236px;
+  }
+  .tray {
+    bottom: 56px;
+  }
+}
+/* phones on their side: one low row */
+@media (max-height: 480px) and (min-width: 560px) {
+  .deck {
+    right: var(--edge);
+    left: calc(var(--edge-l) + 60px);
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    max-width: none;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .plaque {
+    flex: none;
+    max-width: 210px;
+    margin: 0;
+    text-shadow: 0 1px 10px rgb(12 4 34 / 0.9);
+  }
+  .stopName {
+    font-size: 21px;
+  }
+  .stopText {
+    display: none;
+  }
+  .chips {
+    flex: 1;
+    flex-wrap: nowrap;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent);
+  }
+  .controls {
+    margin: 0 0 0 auto;
+  }
+  .shade {
+    background:
+      linear-gradient(180deg, rgb(12 4 34 / 0.96) 0, rgb(12 4 34 / 0.9) 60px, rgb(12 4 34 / 0.34) 92px, transparent 110px),
+      linear-gradient(0deg, rgb(12 4 34 / 0.86) 0, transparent 110px);
+  }
+  .hint {
+    bottom: 76px;
+  }
+  .tray {
+    bottom: 52px;
+  }
+}
+
+/* ── cards ─────────────────────────────────────────────────── */
+.card {
+  display: grid;
+  gap: 18px;
+}
+.card[data-pic] {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+}
+.card[data-pic] > :not(.cardPic, .cardText) {
+  grid-column: 1 / -1;
+}
+.cardText {
+  padding-right: 34px;
+}
+.cardName {
+  margin: 0;
+  padding-right: 40px;
+  color: #fff;
+  font: 800 30px/1.05 var(--callout);
+  overflow-wrap: anywhere;
+}
+.cardText .cardName {
+  padding-right: 0;
+}
+.cardWhat {
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font: 400 16px/1.45 var(--font-sans);
+}
+.cardPic {
+  width: 92px;
+}
+.cardPic[data-shape="card"] {
+  width: 128px;
+}
+.cardLinks {
+  display: grid;
+  gap: 10px;
+}
+.reward {
+  display: grid;
+  gap: 10px;
+  padding-top: 18px;
+  border-top: 1px solid rgb(217 168 69 / 0.32);
+}
+.reward p {
+  margin: 0;
+}
+.rewardHead {
+  color: var(--text);
+  font: 400 16px/1.4 var(--font-sans);
+}
+.rewardHead b {
+  color: var(--gold-hi);
+  font-weight: 700;
+}
+.rewardNote {
+  color: var(--text-3);
+  font: 400 14px/1.45 var(--font-sans);
+}
+.rewardDone {
+  color: var(--ok);
+  font: 600 16px/1.4 var(--font-sans);
+}
+.reward .rewardError {
+  margin-top: 10px;
+  color: var(--bad);
+  font: 500 15px/1.4 var(--font-sans);
+}
+.atmShell {
+  max-width: 560px;
+  padding: 0 !important;
+}
+.atmWait {
+  margin: 0;
+  padding: 64px 24px;
+  color: var(--text-2);
+  text-align: center;
+}
+
+.pic {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 8px;
+  background: linear-gradient(150deg, #6e54ff, #3c158f 60%, #7b1f7d);
+  color: rgb(255 255 255 / 0.92);
+}
+.pic[data-shape="round"] {
+  border-radius: 50%;
+}
+.pic[data-shape="card"] {
+  aspect-ratio: 256 / 412;
+}
+.picLetters {
+  font: 800 28px/1 var(--callout);
+}
+.pic img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* ── the big screen, as text ───────────────────────────────── */
+.screenText {
+  display: grid;
+  gap: 22px;
+}
+.screenText h3 {
+  margin: 0 0 8px;
+  color: var(--gold-hi);
+  font: 700 19px/1.2 var(--callout);
+}
+.screenText p {
+  margin: 0;
+  color: var(--text-2);
+  font: 400 16px/1.5 var(--font-sans);
+}
+.screenText ul,
+.screenText ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.screenText li {
+  padding: 9px 0;
+  border-top: 1px solid rgb(241 237 255 / 0.12);
+}
+.screenText ol li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  color: var(--text);
+}
+.screenText ol b {
+  font-variant-numeric: tabular-nums;
+}
+.screenText a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: rgb(217 168 69 / 0.6);
+  text-underline-offset: 0.24em;
+}
+.screenText a:hover {
+  color: #fff;
+  text-decoration-color: var(--gold-hi);
+}
+.screenText small {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-3);
+  font: 400 14px/1.4 var(--font-sans);
+}
+
+/* ── the directory ─────────────────────────────────────────── */
+.all {
+  padding: clamp(56px, 7vw, 96px) 0 clamp(56px, 7vw, 96px);
+  background: linear-gradient(180deg, #12052f, #1c0a49 320px);
+  scroll-margin-top: 0;
+}
+.all[data-flat="true"] {
+  padding-top: calc(64px + clamp(40px, 6vw, 72px));
+}
+.allHead {
+  max-width: 62ch;
+  margin-bottom: clamp(28px, 4vw, 52px);
+}
+.allHead h1,
+.allHead h2 {
+  margin: 0;
+  color: #fff;
+  font: 800 clamp(36px, 5vw, 60px) / 1 var(--callout);
+  text-wrap: balance;
+}
+.allHead p {
+  margin: 12px 0 0;
+  color: var(--text-2);
+  font: 400 17px/1.5 var(--font-sans);
+}
+.toggle {
+  margin-top: 18px;
+}
+.room {
+  display: grid;
+  gap: 18px 48px;
+  padding: 30px 0;
+  border-top: 1px solid rgb(217 168 69 / 0.34);
+  scroll-margin-top: 72px;
+}
+.room header h3 {
+  margin: 0;
+  color: var(--gold-hi);
+  font: 700 clamp(24px, 2.4vw, 30px) / 1.05 var(--callout);
+}
+.room header p {
+  margin: 8px 0 0;
+  max-width: 44ch;
+  color: var(--text-2);
+  font: 400 15px/1.5 var(--font-sans);
+}
+.show {
+  min-height: 44px;
+  margin-top: 4px;
+  color: var(--text);
+  font: 600 15px/1 var(--display);
+  text-decoration: underline;
+  text-decoration-color: rgb(217 168 69 / 0.6);
+  text-underline-offset: 0.3em;
+}
+.show:hover {
+  color: #fff;
+  text-decoration-color: var(--gold-hi);
+}
+@media (min-width: 900px) {
+  .room {
+    grid-template-columns: 260px minmax(0, 1fr);
+    padding: 38px 0;
+  }
+}
+.roomBody ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.line,
+.apps li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 60px;
+}
+.line + .line {
+  border-top: 1px solid rgb(241 237 255 / 0.1);
+}
+.lineText {
+  flex: 1;
+  min-width: 0;
+}
+.lineText b {
+  display: block;
+  color: #fff;
+  font: 600 17px/1.3 var(--display);
+  overflow-wrap: anywhere;
+}
+.lineText small {
+  display: block;
+  color: var(--text-3);
+  font: 400 14px/1.4 var(--font-sans);
+}
+.lineLinks {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+.lineLinks a,
+.lineLinks button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  color: var(--gold-hi);
+  font: 600 15px/1 var(--display);
+  text-decoration: underline;
+  text-decoration-color: rgb(217 168 69 / 0.5);
+  text-underline-offset: 0.3em;
+  white-space: nowrap;
+}
+.lineLinks a:hover,
+.lineLinks button:hover {
+  color: #fff;
+  text-decoration-color: currentcolor;
+}
+.monadMark {
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
+.noMark {
+  flex: none;
+  width: 40px;
+}
+.face {
+  flex: none;
+  width: 44px;
+}
+.face .picLetters {
+  font-size: 18px;
+}
+.doors {
+  display: grid;
+  gap: 0 32px;
+}
+.doors a {
+  display: block;
+  padding: 12px 0;
+  border-bottom: 1px solid rgb(241 237 255 / 0.1);
+}
+.doors b {
+  display: block;
+  color: #fff;
+  font: 700 24px/1.1 var(--callout);
+}
+.doors small {
+  color: var(--text-3);
+  font: 400 15px/1.4 var(--font-sans);
+}
+.doors a:hover b {
+  color: var(--gold-hi);
+}
+.actions {
+  display: flex;
+  align-items: center;
+}
+.plain {
+  margin: 0;
+  max-width: 60ch;
+  color: var(--text-2);
+  font: 400 16px/1.55 var(--font-sans);
+}
+.plain a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: rgb(217 168 69 / 0.6);
+  text-underline-offset: 0.24em;
+}
+.apps {
+  display: grid;
+  gap: 0 40px;
+}
+.apps li {
+  border-bottom: 1px solid rgb(241 237 255 / 0.1);
+}
+@media (min-width: 680px) {
+  .doors,
+  .apps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.frames {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 22px 18px;
+}
+.frames a {
+  display: block;
+}
+.frames .pic {
+  width: 100%;
+  border: 1px solid rgb(217 168 69 / 0.6);
+}
+.frames b {
+  display: block;
+  margin-top: 9px;
+  color: var(--text);
+  font: 600 15px/1.3 var(--display);
+}
+.frames a:hover b {
+  color: var(--gold-hi);
+}
+.leave {
+  margin: 40px 0 0;
+}
+@media (max-width: 480px) {
+  .line {
+    flex-wrap: wrap;
+    padding: 12px 0;
+  }
+  .line .lineLinks {
+    flex-basis: 100%;
+    padding-left: 48px;
+  }
+  .line .lineLinks > * {
+    min-width: 0;
+  }
+  .frames {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

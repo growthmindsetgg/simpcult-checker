@@ -28,7 +28,7 @@ import { RACE_FORMAT, type BlowKind, type FightStory, type Lineup, type Script }
 import { runnerProfile, styleClash } from "../profiles";
 import { isChogV6, type LiveGame } from "./schedule";
 
-/** how far back the guide looks, in the game's own rounds (5 minutes each: 4 hours) */
+/** how far back the guide looks, in the game's own rounds (four to five hours of them) */
 export const FORM_WINDOW = 48;
 
 /** one past round, boiled down to what the guide reads */

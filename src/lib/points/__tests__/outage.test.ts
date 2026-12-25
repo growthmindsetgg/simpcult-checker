@@ -47,7 +47,7 @@ describe("the daily copy", { skip: seasonAt() < 1 }, () => {
     const c = await fullCopy();
     assert.equal(c.wallets.length, 2);
     assert.deepEqual(c.wallets.find((w) => w.address === A), {
-      address: A, balance: 500, streak: { last: "2026-12-21", count: 9 }, seasonPoints: 0, gameNet: 500,
+      address: A, balance: 500, sPoints: 0, streak: { last: "2026-12-21", count: 9 }, seasonPoints: 0, gameNet: 500,
     });
   });
 });

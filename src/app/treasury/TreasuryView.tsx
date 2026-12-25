@@ -5,6 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { formatUnits, isAddressEqual } from "viem";
 import { useAccount } from "wagmi";
+import { useWorth, Worth, WorthWaiting } from "@/components/dao/Balances";
+import { Blank } from "@/components/dao/Waiting";
 import { ActionFields, useDraft } from "@/components/treasury/ActionFields";
 import { Addr, Fact, Note, roleOf } from "@/components/treasury/Bits";
 import { Confirm, type Ask } from "@/components/treasury/Confirm";
@@ -21,15 +23,47 @@ import type { Launch, TreasuryState } from "@/lib/treasury/state";
 import type { Token } from "@/lib/treasury/tokens";
 import { useMounted } from "@/lib/useMounted";
 
-export function TreasuryView({ launch, official }: { launch: Launch; official: boolean }) {
-  const { data: state, error } = useTreasury(launch);
-  const mounted = useMounted();
-  if (!mounted || !state)
-    return error ? <div className="mt-10"><Note tone="bad">Couldn&apos;t read the treasury from Monad. Trying again by itself.</Note></div> : <p className="mt-10 text-mute" role="status">Reading the treasury…</p>;
-  return <Loaded launch={launch} state={state} official={official && state.ownsNft} />;
+/** `official`: whether this is the treasury the site knows. The chain has the last word on it, through who owns the NFT contract */
+export function TreasuryView({ launch, official: known }: { launch: Launch; official: boolean }) {
+  const { data, errorUpdateCount } = useTreasury(launch);
+  // the server and the browser's first look must agree, and only the browser can have read it already
+  const state = useMounted() ? data : undefined;
+  const official = known && (state?.ownsNft ?? true);
+  return (
+    <div className="mt-10 space-y-12">
+      {!official && (
+        <Note>
+          This treasury isn&apos;t the official one until it owns the Simp Cult NFT contract. Don&apos;t send anything to it.{" "}
+          <Link href="/treasury" className="link">See the official one</Link>
+        </Note>
+      )}
+      {state && !state.agentOn && <Note tone="bad">The agent is off, so two signatures without the main wallet would be enough. This can&apos;t be turned back on.</Note>}
+      <Holds launch={launch} official={official} />
+      <Rules launch={launch} state={state} failed={errorUpdateCount > 0} />
+      <section aria-labelledby="waiting">
+        <h2 id="waiting" className="t-h2">Waiting for signatures</h2>
+        <div className="mt-4">{state ? <WaitingList launch={launch} state={state} empty="Nothing is waiting." /> : <Blank className="h-5 w-40" />}</div>
+      </section>
+      {state && <Signers launch={launch} state={state} />}
+    </div>
+  );
 }
 
-function Loaded({ launch, state, official }: { launch: Launch; state: TreasuryState; official: boolean }) {
+/** the page while the server still finds out which treasury there is */
+export function TreasuryWaiting() {
+  return (
+    <div className="mt-10 space-y-12">
+      <section>
+        <h2 className="t-h2">What it holds</h2>
+        <WorthWaiting failed={false} />
+        <Blank className="mt-5 h-[88px] w-full max-w-md" />
+      </section>
+    </div>
+  );
+}
+
+/** what the signers do here; for everybody else, the way to connect as one */
+function Signers({ launch, state }: { launch: Launch; state: TreasuryState }) {
   const { address } = useAccount();
   const { data: waiting } = useWaiting(launch);
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -38,19 +72,7 @@ function Loaded({ launch, state, official }: { launch: Launch; state: TreasurySt
     ? (title, calls, tokens, onDone) => setAsk({ kind: "sign", title, launch, state, tx: toSafeTx(calls, nextNonce(state, waiting)), tokens, onDone })
     : null;
   return (
-    <div className="mt-10 space-y-12">
-      {!official && (
-        <Note>
-          This treasury isn&apos;t the official one until it owns the Simp Cult NFT contract. Don&apos;t send anything to it.
-        </Note>
-      )}
-      {!state.agentOn && <Note tone="bad">The agent is off, so two signatures without the main wallet would be enough. This can&apos;t be turned back on.</Note>}
-      <Holds launch={launch} />
-      <Rules launch={launch} state={state} />
-      <section aria-labelledby="waiting">
-        <h2 id="waiting" className="t-h2 text-[24px]">Waiting for signatures</h2>
-        <div className="mt-4"><WaitingList launch={launch} state={state} empty="Nothing is waiting." /></div>
-      </section>
+    <>
       {isSigner && sign && waiting ? (
         <>
           <Passed launch={launch} state={state} waiting={waiting} sign={sign} />
@@ -64,32 +86,45 @@ function Loaded({ launch, state, official }: { launch: Launch; state: TreasurySt
         </p>
       )}
       <Confirm ask={ask} onClose={() => setAsk(null)} />
-    </div>
+    </>
   );
 }
 
 type Sign = (title: string, calls: Call[], tokens?: Token[], onDone?: () => void) => void;
 
-function Holds({ launch }: { launch: Launch }) {
+function Holds({ launch, official }: { launch: Launch; official: boolean }) {
+  const { data, errorUpdateCount } = useWorth();
+  const worth = useMounted() ? data : undefined; // see TreasuryView
+  // only the official treasury has a value; a trial one, or one whose value can't be read, shows the plain amounts
+  const h = official && worth?.treasury && isAddressEqual(worth.treasury, launch.treasury) ? worth : null;
+  const reading = official && !worth && !errorUpdateCount;
+  return (
+    <section aria-labelledby="holds">
+      <h2 id="holds" className="t-h2">What it holds</h2>
+      {h ? <Worth h={h} /> : reading ? <WorthWaiting failed={false} /> : <Amounts launch={launch} />}
+      <div className="mt-5"><Addr a={launch.treasury} name="Address" /></div>
+    </section>
+  );
+}
+
+function Amounts({ launch }: { launch: Launch }) {
   const { data: money, error } = useBalances(launch.treasury);
   const { data: nfts } = useNfts(launch.treasury);
   return (
-    <section aria-labelledby="holds">
-      <h2 id="holds" className="t-h2 text-[24px]">What it holds</h2>
+    <>
       {error && !money && <div className="mt-4"><Note tone="bad">Couldn&apos;t read the balances. Trying again by itself.</Note></div>}
       <dl className="mt-4 grid gap-px overflow-hidden rounded-[var(--r-lg)] border border-line sm:grid-cols-2">
         <Amount name="MON">{money ? mon(money.mon) : "…"}</Amount>
         <Amount name="Simp Cult NFTs">{nfts ? nfts.ids.length : "…"}</Amount>
         {money?.tokens.map(({ token, amount }) => <Amount key={token.address} name={token.symbol}>{formatUnits(amount, token.decimals)}</Amount>)}
       </dl>
-      <div className="mt-5"><Addr a={launch.treasury} name="Address" /></div>
       {nfts && nfts.ids.length > 0 && (
         <details className="mt-4 text-[14px] text-dim">
           <summary className="link tap cursor-pointer">Which NFTs</summary>
           <p className="num mt-2 leading-relaxed">{nfts.ids.map((id) => `#${id}`).join(", ")}</p>
         </details>
       )}
-    </section>
+    </>
   );
 }
 
@@ -102,26 +137,42 @@ function Amount({ name, children }: { name: string; children: React.ReactNode })
   );
 }
 
-function Rules({ launch, state }: { launch: Launch; state: TreasuryState }) {
+/** `state`: undefined while the chain is being read; three keys sign, so three have a place until then */
+function Rules({ launch, state, failed }: { launch: Launch; state: TreasuryState | undefined; failed: boolean }) {
   return (
     <section aria-labelledby="rules">
-      <h2 id="rules" className="t-h2 text-[24px]">Who signs</h2>
+      <h2 id="rules" className="t-h2">Who signs</h2>
       <p className="mt-3 max-w-[62ch] text-[15px] leading-relaxed text-dim">
         The main wallet has to sign everything, with one of the other keys next to it. No key can move anything alone, and the other keys together can&apos;t
         either. A contract called the agent checks this on every transaction.
       </p>
       <div className="mt-5 space-y-5">
-        {state.owners.map((o) => (
+        {!state && failed && <Note tone="bad">Couldn&apos;t read who signs from Monad. Trying again by itself.</Note>}
+        {!state && [0, 1, 2].map((i) => (
+          <div key={i} className="flex h-[90px] flex-col gap-3 pt-1" aria-hidden>
+            <Blank className="h-3 w-24" />
+            <Blank className="h-3.5 w-80 max-w-full" />
+            <Blank className="h-8 w-40" />
+          </div>
+        ))}
+        {state?.owners.map((o) => (
           <Addr key={o} a={o} name={roleOf(o, launch, state)}>
             {!state.tested.some((t) => isAddressEqual(t, o)) && <span className="text-[13px] text-warn">Hasn&apos;t signed anything yet</span>}
           </Addr>
         ))}
       </div>
       <ul className="mt-6 space-y-2">
-        <Fact ok={state.agentOn}>The agent is on.</Fact>
-        <Fact ok={state.threshold === 2}>Two signatures are needed.</Fact>
-        <Fact ok={state.ownsNft}>The treasury owns the NFT contract, with the rights to its metadata and images.</Fact>
+        {state ? (
+          <>
+            <Fact ok={state.agentOn}>The agent is on.</Fact>
+            <Fact ok={state.threshold === 2}>Two signatures are needed.</Fact>
+            <Fact ok={state.ownsNft}>The treasury owns the NFT contract, with the rights to its metadata and images.</Fact>
+          </>
+        ) : (
+          [0, 1, 2].map((i) => <li key={i} className="flex h-5 items-center max-sm:last:h-10" aria-hidden><Blank className="h-3 w-56" /></li>)
+        )}
       </ul>
+      <p className="mt-4 text-[14.5px]"><Link href="/treasury/nfts" className="link tap">Update the NFTs, or see what was changed</Link></p>
       <details className="mt-5 text-[14px]">
         <summary className="link tap cursor-pointer">The contracts</summary>
         <div className="mt-4 space-y-5">
@@ -144,8 +195,8 @@ function Passed({ launch, state, waiting, sign }: { launch: Launch; state: Treas
   const carry = (p: Proposal) => sign(`Carry out vote #${p.id}`, carryOut(launch.dao, BigInt(p.id), actionCall(p.action, launch.treasury)));
   return (
     <section aria-labelledby="passed">
-      <h2 id="passed" className="t-h2 text-[24px]">Votes to carry out</h2>
-      <p className="mt-3 text-[15px] text-dim">These passed. Carrying one out needs the same two signatures as any payment, within 30 days after voting ended.</p>
+      <h2 id="passed" className="t-h2">Votes to carry out</h2>
+      <p className="mt-3 text-[15px] text-dim">These passed. Carrying one out needs the same two signatures as any payment, within 30 days after voting ended. A vote is the holders’ wish, not an order: look at who gets what before you sign.</p>
       <ul className="mt-4 space-y-3">
         {list.map((p) => (
           <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--r-lg)] border border-line p-4">
@@ -170,7 +221,7 @@ function Pay({ launch, sign }: { launch: Launch; sign: Sign }) {
   const r = form.result;
   return (
     <section aria-labelledby="pay">
-      <h2 id="pay" className="t-h2 text-[24px]">New payment</h2>
+      <h2 id="pay" className="t-h2">New payment</h2>
       <p className="mt-3 text-[15px] text-dim">You sign first, then it waits above for the other signature.</p>
       <form
         className="mt-5 max-w-xl"
@@ -216,7 +267,7 @@ function SignerChanges({ launch, state, sign }: { launch: Launch; state: Treasur
   );
   return (
     <section aria-labelledby="signers">
-      <h2 id="signers" className="t-h2 text-[24px]">Change who signs</h2>
+      <h2 id="signers" className="t-h2">Change who signs</h2>
       <p className="mt-3 max-w-[62ch] text-[15px] leading-relaxed text-dim">
         Both keys that sign a change stay signers after it, so a change can never lock the treasury. That is why some changes take a few steps.
       </p>

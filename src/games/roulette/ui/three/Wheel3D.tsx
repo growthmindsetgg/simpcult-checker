@@ -475,9 +475,10 @@ export function Wheel3D({
 
 /**
  * The felt's outline when the croupier works the wheel: the round felt, cut along a straight table
- * edge between her and the wheel (polygon clip, then triangulated). UVs match CircleGeometry(4)'s.
+ * edge between her and the wheel (polygon clip, then triangulated). The weave is laid as on a disc
+ * of radius `tile`, so a bigger table keeps the same threads.
  */
-function feltWithEdge(R: number, phi: number, c: number) {
+function feltWithEdge(R: number, phi: number, c: number, tile = R) {
   // shape space: (x, y) with y = −z (CircleGeometry lies in xy and is turned onto the floor by −90° about x)
   const nx = Math.sin(phi);
   const ny = -Math.cos(phi);
@@ -500,7 +501,7 @@ function feltWithEdge(R: number, phi: number, c: number) {
   const g = new THREE.ShapeGeometry(new THREE.Shape(pts), 1);
   const uv = g.getAttribute("uv") as THREE.BufferAttribute;
   const pos = g.getAttribute("position") as THREE.BufferAttribute;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / (2 * R) + 0.5, pos.getY(i) / (2 * R) + 0.5);
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / (2 * tile) + 0.5, pos.getY(i) / (2 * tile) + 0.5);
   g.rotateX(-Math.PI / 2);
   return g;
 }
@@ -515,16 +516,17 @@ export function Table({ shadows, croupier = false }: { shadows: boolean; croupie
   const geo = useMemo(() => {
     const { phi, railC } = CROUPIER;
     let felt: THREE.BufferGeometry;
-    if (croupier) felt = feltWithEdge(4, phi, railC);
+    // the picture is as wide as the window: the table runs on past both sides of the widest of them
+    if (croupier) felt = feltWithEdge(9, phi, railC, 4);
     else {
       felt = new THREE.CircleGeometry(4, 64);
       felt.rotateX(-Math.PI / 2);
     }
     const sign = new THREE.PlaneGeometry(0.86, 0.27);
-    const rail = new THREE.CapsuleGeometry(0.03, 4.4, 4, 14);
+    const rail = new THREE.CapsuleGeometry(0.03, 17, 4, 14);
     rail.rotateZ(Math.PI / 2);
     rail.scale(1, 0.8, 1);
-    const apron = new THREE.PlaneGeometry(4.6, 0.82);
+    const apron = new THREE.PlaneGeometry(17.2, 0.82);
     apron.rotateY(Math.PI);
     const apronMat = new THREE.MeshStandardMaterial({ color: "#170a33", roughness: 0.7, metalness: 0 });
     const inlay = new THREE.PlaneGeometry(INLAY_M, INLAY_M);
@@ -543,7 +545,7 @@ export function Table({ shadows, croupier = false }: { shadows: boolean; croupie
         </group>
       )}
       {/* the neon stands at the back of the table, just behind the wheel: the top of the frame on desktop */}
-      <mesh geometry={geo.sign} material={m.sign} position={croupier ? [-0.3, 0.19, -0.74] : [0, 0.19, -0.7]} rotation={[-0.62, croupier ? 0.22 : 0, 0]} renderOrder={3} />
+      <mesh geometry={geo.sign} material={m.sign} position={croupier ? [-0.58, 0.18, -0.7] : [0, 0.19, -0.7]} rotation={[-0.62, croupier ? 0.12 : 0, 0]} scale={croupier ? 0.76 : 1} renderOrder={3} />
     </>
   );
 }

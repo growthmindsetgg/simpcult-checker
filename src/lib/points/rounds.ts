@@ -10,14 +10,24 @@
  *    stakes were all cancelled, voided or refunded counts nothing. A stake still waiting for its
  *    result counts (it hasn't been handed back).
  *
+ * Anything played with sPoints (`sp`) stays off the boards, so it counts nothing here either.
+ *
  * `since`: only rounds whose first stake was taken at or after it (the week's start).
  */
-export type RoundEntry = { refId: string; amount: number; reason: string; ts: number };
+export type RoundEntry = { refId: string; amount: number; reason: string; ts: number; sp?: string; week?: string };
+
+/**
+ * When an entry counts for the weekly board: a line carries `week` only when that isn't the week it
+ * was booked in (a bet from before Monday, settled after it); "" is no week at all.
+ */
+export const countsAt = (e: Pick<RoundEntry, "ts" | "week">): number =>
+  e.week === undefined ? Number(e.ts) : e.week ? Date.parse(e.week) : -Infinity;
 
 const LIVE_STAKE = /^(live-[a-z][a-z0-9-]*-\d+)(?::\d+)?$/;
 const HANDED_BACK = /^(.+):(cancel|void|refund)$/;
 
-function tally(entries: readonly RoundEntry[], since: number): { solo: number; live: string[] } {
+function tally(all: readonly RoundEntry[], since: number): { solo: number; live: string[] } {
+  const entries = all.filter((e) => !e.sp);
   const back = new Set<string>();
   for (const e of entries) {
     if (e.amount <= 0 || !String(e.reason).startsWith("game:")) continue;
@@ -33,10 +43,10 @@ function tally(entries: readonly RoundEntry[], since: number): { solo: number; l
     const m = LIVE_STAKE.exec(String(e.refId));
     if (m && (reason.endsWith(":bet") || reason.endsWith(":add"))) {
       const r = rounds.get(m[1]) ?? { first: Infinity, stood: false };
-      r.first = Math.min(r.first, Number(e.ts));
+      r.first = Math.min(r.first, countsAt(e));
       if (!back.has(e.refId)) r.stood = true;
       rounds.set(m[1], r);
-    } else if (reason.endsWith(":bet") && Number(e.ts) >= since) solo++;
+    } else if (reason.endsWith(":bet") && countsAt(e) >= since) solo++;
   }
   const live = [...rounds].filter(([, r]) => r.stood && r.first >= since).map(([id]) => id);
   return { solo, live };

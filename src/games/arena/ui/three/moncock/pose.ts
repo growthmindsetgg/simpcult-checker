@@ -34,6 +34,8 @@ export type Pose = {
   turn: number;
   /** backward fall (rad) */
   fall: number;
+  /** 0..1: how far the bird has been brought forward again while it lies (LIE_X, LIE_BACK) */
+  lie: number;
   /** hips drop (m, ≤ 0 crouches) */
   crouch: number;
   lean: number;
@@ -64,7 +66,7 @@ export type Pose = {
 
 export function newPose(): Pose {
   return {
-    x: 0, back: 0, y: 0, turn: 0, fall: 0, crouch: 0, lean: 0, twist: 0, roll: 0, squash: 1, puff: 0,
+    x: 0, back: 0, y: 0, turn: 0, fall: 0, lie: 0, crouch: 0, lean: 0, twist: 0, roll: 0, squash: 1, puff: 0,
     headPitch: 0, headYaw: 0, headRoll: 0, headFwd: 0, beak: 0,
     arm: [{ yaw: 0, pitch: 0, len: ARM_REST }, { yaw: 0, pitch: 0, len: ARM_REST }],
     wing: [0, 0], flap: [0, 0], leg: [0, 0], tailFan: 0, tailLift: 0, wattle: 0, squint: 0, brow: 0,
@@ -76,7 +78,7 @@ export function newPose(): Pose {
  * little further out; the rear hand guards the chin and throws the hook.
  */
 export function guard(p: Pose, lead: number) {
-  p.x = p.back = p.y = p.turn = p.fall = p.crouch = p.twist = p.roll = p.puff = 0;
+  p.x = p.back = p.y = p.turn = p.fall = p.lie = p.crouch = p.twist = p.roll = p.puff = 0;
   p.lean = 0.06;
   p.squash = 1;
   p.headPitch = 0.05;
@@ -372,13 +374,25 @@ export function flinch(p: Pose, f: number) {
   }
 }
 
+/** a floored bird: almost side-on to the camera, so it reads as lying on its back */
+const LIE_TURN = -0.3;
+/**
+ * The whole bird tips over its feet. This brings it forward again by as much, so its body lies on its
+ * ring instead of behind it (m, along its own side and away from the camera; without it the head
+ * reaches through the pit's wall). The ring itself takes this out again (world.ts).
+ */
+export const LIE_X = 0.7;
+export const LIE_BACK = -0.05;
+
 /** the loser goes over backwards and bounces; legs up */
-export function koLose(p: Pose, koT: number, now: number, faceCam: number) {
-  // a dizzy half-spin to face the crowd, then over backwards (along the depth, inside the pit)
+export function koLose(p: Pose, koT: number, now: number) {
+  // a dizzy half-turn, then over backwards
   const spinT = easeInOut(seg(koT, 0, 0.22));
   const f = seg(koT, 0.14, 0.46);
-  p.turn += faceCam * spinT;
-  p.x -= 0.12 * spinT;
+  p.turn += LIE_TURN * spinT;
+  p.x += LIE_X * f - 0.12 * spinT;
+  p.back += LIE_BACK * f;
+  p.lie = f;
   p.headRoll += 0.3 * Math.sin(koT * 40) * (1 - f) * spinT;
   p.fall = 1.42 * easeOutBounce(f);
   p.headPitch = lerp(p.headPitch, 0.5, f);
@@ -392,8 +406,8 @@ export function koLose(p: Pose, koT: number, now: number, faceCam: number) {
     p.flap[a] = lerp(p.flap[a], -0.2, f);
   }
   const kick = (1 - seg(koT, 0.5, 1)) * f;
-  p.leg[0] = -0.55 * f + 0.25 * Math.sin(now * 19) * kick;
-  p.leg[1] = -0.3 * f + 0.25 * Math.sin(now * 19 + 1.7) * kick;
+  p.leg[0] = -0.2 * f + 0.25 * Math.sin(now * 19) * kick;
+  p.leg[1] = 0.05 * f + 0.25 * Math.sin(now * 19 + 1.7) * kick;
   p.squash *= 1 - 0.1 * spring(Math.max(0, koT - 0.3) * 1600, 120, 40) * (koT > 0.3 ? 1 : 0);
   p.tailFan += 0.25 * f;
 }
@@ -576,8 +590,8 @@ export function crow(p: Pose, u: number, now: number) {
 }
 
 /** on the sand (a knockdown): over backwards, legs up, wings splayed; `a` 0..1 */
-export function floored(p: Pose, a: number, now: number, faceCam: number) {
-  p.turn += faceCam * 0.6 * a;
+export function floored(p: Pose, a: number, now: number) {
+  p.turn += LIE_TURN * a;
   p.fall = lerp(p.fall, 1.42, a);
   p.headPitch = lerp(p.headPitch, 0.5, a);
   p.headRoll += 0.3 * a + 0.05 * Math.sin(now * 3) * a;
@@ -587,10 +601,12 @@ export function floored(p: Pose, a: number, now: number, faceCam: number) {
     p.arm[q].yaw = lerp(p.arm[q].yaw, (q === 0 ? 1 : -1) * 0.9, a);
     p.wing[q] = lerp(p.wing[q], 0.75, a);
   }
-  p.leg[0] = lerp(p.leg[0], -0.55, a);
-  p.leg[1] = lerp(p.leg[1], -0.3, a);
+  p.leg[0] = lerp(p.leg[0], -0.2, a);
+  p.leg[1] = lerp(p.leg[1], 0.05, a);
   p.y *= 1 - a;
-  p.x -= 0.1 * a;
+  p.x += (LIE_X - 0.1) * a;
+  p.back += LIE_BACK * a;
+  p.lie = a;
 }
 
 /** the corner between rounds: back on the rail, wings resting on it, panting */

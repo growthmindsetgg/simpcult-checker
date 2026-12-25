@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ code: "bad-request", error: "invalid JSON" }, { status: 400, headers: noStore });
   }
   try {
-    const r = await live().boost(s.address, { game: body.game, slot: body.slot, pick: body.pick, requestId: body.requestId, cost: body.cost });
+    const r = await live().boost(s.address, { game: body.game, slot: body.slot, pick: body.pick, requestId: body.requestId, cost: body.cost, sp: body.sp });
     return NextResponse.json(r, { headers: noStore });
   } catch (e) {
     if (e instanceof LiveBetError) return NextResponse.json(e.body, { status: e.status, headers: noStore });

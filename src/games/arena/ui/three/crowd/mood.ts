@@ -157,6 +157,22 @@ export function fightMood(p: FightPlan, ms: number, o: CrowdMood = newMood()): C
     // the next round's card: a buzz of anticipation
     const len = p.breakMs?.[r - 1] ?? FIGHT.breakMs; // this break's own length (Chog v3: 5-8 s)
     o.lean = 0.25 * sm(len - FIGHT.cardMs, len, b);
+    // a long rest: eyes on the big screen for the replay, a gasp as the blow lands again, then a
+    // slow clap that brings the fighters back out
+    const rest = p.rests[r - 1];
+    if (rest) {
+      const w = sm(rest.from - 300, rest.from + 200, ms) * (1 - sm(rest.to, rest.to + 700, ms));
+      o.lean += 0.5 * w;
+      const again = ms - rest.hit;
+      if (again >= 0) {
+        o.energy += 0.3 * decay(again, 900);
+        o.arms += 0.3 * decay(again, 600);
+        o.stand += 0.15 * decay(again, 900);
+      }
+      const back = sm(len - 3600, len - 1200, b);
+      o.clap += 0.5 * back;
+      o.energy += 0.22 * back;
+    }
     return finish(o);
   }
 

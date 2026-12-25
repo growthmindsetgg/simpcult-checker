@@ -1,11 +1,13 @@
 /* "Dress Keone": a dark brass-edged pill over the hero, opening a small card of tees and masks.
-   Desktop: bottom right, level with the hero copy, the card opening upward. Phones: right, under the
-   brand rail, the card opening downward. 44 px targets throughout. */
+   Desktop: bottom right, level with the hero copy, the card opening upward. Phones: the
+   button sits right, under the brand rail; the card is a short scrolling sheet placed where it leaves
+   Keone in view (he is who you are dressing) and stays clear of the radio button in the bottom left
+   corner. 44 px targets throughout. */
 .root {
   position: absolute;
   z-index: 3;
   right: max(var(--gutter, 16px), env(safe-area-inset-right));
-  top: calc(64px + env(safe-area-inset-top) + 72px);
+  top: calc(64px + env(safe-area-inset-top) + 72px + var(--offer-strip, 0px));
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -42,7 +44,7 @@
 }
 .trigger:focus-visible,
 .option:focus-visible {
-  outline: 2px solid var(--cyan, #4fe3ff);
+  outline: 2px solid var(--gold-hi, #f6dc95);
   outline-offset: 2px;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -72,6 +74,18 @@
   height: 12px;
 }
 
+/* the masks' little portraits: a touch bigger than the tees, filling the disc */
+.face {
+  width: 28px;
+  height: 28px;
+  overflow: hidden;
+  background: rgb(255 255 255 / 0.06);
+}
+.face svg {
+  width: 28px;
+  height: 28px;
+}
+
 .panel {
   width: min(340px, calc(100vw - 2 * var(--gutter, 16px)));
   padding: 14px 14px 12px;
@@ -81,6 +95,52 @@
   box-shadow: 0 18px 44px -16px rgb(0 0 0 / 0.75);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+}
+/* phones: placed against the hero, not the button, so it can be put where he isn't */
+@media (max-width: 899px) {
+  .root {
+    position: static;
+  }
+  .trigger,
+  .panel {
+    position: absolute;
+    z-index: 3;
+  }
+  .trigger {
+    right: max(var(--gutter, 16px), env(safe-area-inset-right));
+    top: calc(64px + env(safe-area-inset-top) + 72px + var(--offer-strip, 0px));
+  }
+  .panel {
+    left: max(12px, env(safe-area-inset-left));
+    right: max(12px, env(safe-area-inset-right));
+    top: 52svh;
+    width: auto;
+    max-height: 38svh;
+    padding-bottom: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: rgb(18 5 47 / 0.96);
+  }
+  /* there is more below: the last line fades out, until the end is reached and this lies under it */
+  .panel::after {
+    content: "";
+    position: sticky;
+    bottom: 0;
+    display: block;
+    height: 44px;
+    margin: 0 -14px;
+    background: linear-gradient(180deg, rgb(18 5 47 / 0), rgb(18 5 47) 85%);
+    pointer-events: none;
+  }
+}
+/* a phone on its side: he sits mid-screen, so the card takes the left, over the headline */
+@media (max-width: 899px) and (max-height: 480px) {
+  .panel {
+    top: calc(64px + env(safe-area-inset-top) + var(--offer-strip, 0px));
+    right: auto;
+    width: min(330px, 45vw);
+    max-height: calc(100svh - 136px - var(--offer-strip, 0px));
+  }
 }
 .title {
   margin: 0 0 8px;

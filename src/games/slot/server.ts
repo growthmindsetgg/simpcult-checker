@@ -37,9 +37,10 @@ const RECENT_KEEP = 20;
 export const RATE = { minGapMs: 700, perMinute: 40 };
 
 type Commit = { serverSeed: string; hash: string; at: number };
-type Run = { commit: Commit; clientSeed: string; bet: number; at: number };
+/** `sp`: the bet is taken from sPoints, and its win paid in Points (missing: a Points bet) */
+type Run = { commit: Commit; clientSeed: string; bet: number; at: number; sp?: true };
 /** the part of a response that never changes once the spin is settled */
-type Settled = Omit<SpinResponse, "nextServerSeedHash" | "balance" | "replayed">;
+type Settled = Omit<SpinResponse, "nextServerSeedHash" | "balance" | "sPoints" | "replayed">;
 
 const K = {
   commit: (a: string) => `slot:commit:${a}`,
@@ -109,8 +110,8 @@ async function currentCommitHash(address: string, addr: string): Promise<string 
 export async function getState(address: string): Promise<SlotState> {
   const addr = norm(address);
   const serverSeedHash = await currentCommitHash(address, addr);
-  const [balance, recent] = await Promise.all([points.getBalance(address), kv().get<RecentSpin[]>(K.recent(addr))]);
-  return { address, balance, serverSeedHash, recent: recent ?? [] };
+  const [purse, recent] = await Promise.all([points.getPurse(address), kv().get<RecentSpin[]>(K.recent(addr))]);
+  return { address, ...purse, serverSeedHash, recent: recent ?? [] };
 }
 
 /**
@@ -131,14 +132,14 @@ async function rateLimit(addr: string): Promise<number> {
 }
 
 async function respond(address: string, addr: string, settled: Settled, replayed: boolean): Promise<SpinResponse> {
-  const [nextServerSeedHash, balance] = await Promise.all([
+  const [nextServerSeedHash, purse] = await Promise.all([
     nextCommitHash(addr).catch((e) => {
       console.error("[slot] next commit failed", e);
       return null;
     }),
-    points.getBalance(address).catch(() => null),
+    points.purseOrNull(address),
   ]);
-  return { ...settled, nextServerSeedHash, balance, ...(replayed ? { replayed } : {}) };
+  return { ...settled, nextServerSeedHash, ...purse, ...(replayed ? { replayed } : {}) };
 }
 
 /**
@@ -147,11 +148,13 @@ async function respond(address: string, addr: string, settled: Settled, replayed
  * and the Points API drops repeated refIds.
  */
 async function settle(address: string, addr: string, run: Run): Promise<Settled> {
-  const { commit, clientSeed, bet } = run;
+  const { commit, clientSeed, bet, sp } = run;
+  // both halves count for the week the round was played in, also when it is finished later
+  const paid = { at: run.at, ...(sp ? { sp: "win" as const } : {}) };
   const spinId = spinIdFor(commit);
 
   try {
-    await points.debit(address, bet, "game:slot:bet", spinId);
+    await points.debit(address, bet, "game:slot:bet", spinId, { sp, at: run.at });
   } catch (e) {
     if (points.isInsufficient(e)) {
       // The Points API checks for a repeated refId before it checks the balance,
@@ -163,7 +166,7 @@ async function settle(address: string, addr: string, run: Run): Promise<Settled>
       if (!stored && !done) await kv().set(K.commit(addr), commit, COMMIT_TTL);
       throw new SpinError(402, {
         code: "insufficient",
-        error: "not enough points for that bet",
+        error: `not enough ${sp ? "sPoints" : "points"} for that bet`,
         serverSeedHash: stored ? stored.hash : done ? null : commit.hash,
       });
     }
@@ -180,10 +183,10 @@ async function settle(address: string, addr: string, run: Run): Promise<Settled>
   let creditFinal = false;
   if (outcome.totalWin > 0) {
     try {
-      await points.credit(address, outcome.totalWin, "game:slot:win", spinId);
+      await points.credit(address, outcome.totalWin, "game:slot:win", spinId, paid);
     } catch {
       try {
-        await points.credit(address, outcome.totalWin, "game:slot:win", spinId); // idempotent per refId
+        await points.credit(address, outcome.totalWin, "game:slot:win", spinId, paid); // idempotent per refId
       } catch (e) {
         creditPending = true;
         // a refusal by the ledger itself won't change on a retry: don't hold the player's table for it
@@ -208,6 +211,7 @@ async function settle(address: string, addr: string, run: Run): Promise<Settled>
     serverSeed: commit.serverSeed,
     serverSeedHash: commit.hash,
     clientSeed,
+    ...(sp ? { sp } : {}),
     ...(creditPending ? { creditPending } : {}),
   };
 
@@ -241,11 +245,12 @@ async function settle(address: string, addr: string, run: Run): Promise<Settled>
   return settled;
 }
 
-export type SpinRequest = { bet: unknown; clientSeed: unknown; serverSeedHash: unknown };
+export type SpinRequest = { bet: unknown; clientSeed: unknown; serverSeedHash: unknown; sp?: unknown };
 
 export async function spin(address: string, req: SpinRequest): Promise<SpinResponse> {
   const addr = norm(address);
   const { bet, clientSeed } = req;
+  const sp = req.sp === true;
 
   if (!isValidBet(bet)) throw new SpinError(400, { code: "bad-request", error: "pick one of the listed bet sizes" });
   if (typeof clientSeed !== "string" || !CLIENT_SEED_RE.test(clientSeed))
@@ -312,7 +317,8 @@ export async function spin(address: string, req: SpinRequest): Promise<SpinRespo
 
   let balance: number;
   try {
-    balance = await points.getBalance(address);
+    const purse = await points.getPurse(address);
+    balance = sp ? purse.sPoints : purse.balance;
   } catch (e) {
     await kv().set(K.commit(addr), commit, COMMIT_TTL);
     console.error("[slot] balance read failed", e);
@@ -320,11 +326,11 @@ export async function spin(address: string, req: SpinRequest): Promise<SpinRespo
   }
   if (balance < bet) {
     await kv().set(K.commit(addr), commit, COMMIT_TTL);
-    throw new SpinError(402, { code: "insufficient", error: "not enough points for that bet", serverSeedHash: commit.hash });
+    throw new SpinError(402, { code: "insufficient", error: `not enough ${sp ? "sPoints" : "points"} for that bet`, serverSeedHash: commit.hash });
   }
 
   // from here the spin exists: any repeat of this request resumes it
-  const run: Run = { commit, clientSeed, bet, at: Date.now() };
+  const run: Run = { commit, clientSeed, bet, at: Date.now(), ...(sp ? { sp } : {}) };
   await kv().set(K.run(addr), run, RUN_TTL);
   return respond(address, addr, await settle(address, addr, run), false);
 }

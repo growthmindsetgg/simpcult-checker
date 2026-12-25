@@ -26,7 +26,7 @@ export function LiveBanner() {
   if (now === null) return <div className={s.liveBanner} aria-hidden data-empty="1" />;
   const rounds = roundsAt(now);
   const on = rounds.find((r) => phaseAt(r, now) === "showing");
-  const open = rounds.filter((r) => phaseAt(r, now) === "betting").sort((a, b) => a.lockAt - b.lockAt);
+  const open = rounds.filter((r) => phaseAt(r, now) === "betting" && betsCloseAt(r) > now).sort((a, b) => a.lockAt - b.lockAt);
   const parts: string[] = [];
   if (on) parts.push(`${ARENA_GAMES[on.game].name} is live now`);
   // the same moment the room counts to: the page stops taking bets a few seconds before the off

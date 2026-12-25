@@ -4,8 +4,9 @@ import { useCallback, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAccount, useSignMessage, useSendTransaction, usePublicClient } from "wagmi";
 import { createSiweMessage } from "viem/siwe";
-import type { Hex } from "viem";
+import { stringToHex, type Hex } from "viem";
 import { CHAIN_ID, SITE } from "@/lib/config";
+import { signInText } from "@/app/api/auth/signInText";
 
 export type SessionInfo = {
   address: `0x${string}`;
@@ -37,6 +38,10 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** the server's own name for what is wrong, when it gives one */
+    readonly code?: string,
+    /** the name is on another wallet that never proved it, so its owner can still get it */
+    readonly takeOver?: boolean,
   ) {
     super(message);
   }
@@ -50,7 +55,10 @@ export async function api<T>(input: string, init?: RequestInit): Promise<T> {
     throw new ApiError("Can’t reach the site. Check your connection and try again.", 0);
   }
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new ApiError((data as { error?: string }).error ?? `Request failed (${r.status})`, r.status);
+  if (!r.ok) {
+    const { error, code, takeOver } = data as { error?: string; code?: string; takeOver?: boolean };
+    throw new ApiError(error ?? `Request failed (${r.status})`, r.status, code, takeOver === true);
+  }
   return data as T;
 }
 
@@ -115,17 +123,19 @@ export async function walletPrompt<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+export const CANCELLED_MSG = "You cancelled it in your wallet.";
+
 /** one short, human line for any wallet / network / API error */
 export function humanError(e: unknown): string {
   const chain = errorChain(e);
   if (isPendingRequestError(e)) return PENDING_REQUEST_MSG;
   for (const x of chain) {
     if (x.code === 4001 || x.name === "UserRejectedRequestError" || /user (rejected|denied)|rejected the request/i.test(x.message ?? "")) {
-      return "You cancelled it in your wallet.";
+      return CANCELLED_MSG;
     }
     if (x.name === "ConnectorAccountNotFoundError") return "Your wallet is on another account now. Switch back to the one shown here and try again.";
     if (x.name === "ProviderNotFoundError" || /provider not found/i.test(x.message ?? "")) {
-      return "No browser wallet found. Open this site in your wallet app, or send a transaction instead.";
+      return "No browser wallet found. Open this site in your wallet app, or send the 0 MON check instead.";
     }
   }
   const err = chain[0];
@@ -253,14 +263,11 @@ export function useVerifyByTransaction() {
       if (!address || !client) throw new Error("Choose a wallet first.");
       dropPendingSelfTx();
       const c = await api<SelfTxChallenge>("/api/auth/nonce", { method: "POST", body: JSON.stringify({ address }) });
+      // written here, not taken from the answer: 0 MON to the wallet's own address, and only the code as data
+      const tx = { account: address, to: address, value: 0n, data: stringToHex(signInText(c.nonce)) };
       step("wallet");
       const hash = await walletPrompt(() =>
-        sendTransactionAsync({
-          to: c.tx.to,
-          value: 0n,
-          data: c.tx.data,
-          chainId: CHAIN_ID,
-        }),
+        sendTransactionAsync({ ...tx, chainId: CHAIN_ID }),
       );
       step("confirm");
       await client.waitForTransactionReceipt({ hash, confirmations: 1 });

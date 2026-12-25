@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 
-// the house chip from icon.svg, on the room's ink, for home screens
+// the house chip from icon.svg, on the page's violet, for home screens
 export const size = { width: 180, height: 180 };
 export const contentType = "image/png";
 
@@ -17,7 +17,7 @@ export default function AppleIcon() {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          background: "#0a0610",
+          background: "#2c0e6b",
         }}
       >
         <svg width="140" height="140" viewBox="0 0 32 32">

@@ -16,7 +16,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
-import { fightScript, fightScriptV3, fightScriptV6, lineupFor, lineupForDerbyV4, raceScriptV4, specialtiesOf, type FightScriptV3, type Lineup } from "../engine";
+import { fightScript, fightScriptV3, fightScriptV6, lineupFor, lineupForDerbyV4, raceScriptV4, raceScriptV5, specialtiesOf, type FightScriptV3, type Lineup } from "../engine";
 import { boostCall, boostLines, COMMENTARY, crewFor, fightCalls, raceCalls, walkoutCalls, type Call } from "../commentary";
 import { asSpecialty, crewOf, energyOf, momentOf, specialtiesFor, type BoothKey } from "../commentary/booth";
 import { speakMs } from "../commentary/core";
@@ -39,7 +39,8 @@ const shows: Show[] = [];
 for (let i = 0; i < N; i++) {
   const lu = lineupForDerbyV4(hexOf(`booth-lineup:${i}`));
   const n = lu.entrants.length;
-  const s = raceScriptV4(bytesOf(`booth-race:${i}`), i % n, n, lu.entrants.map((e) => e.style ?? "stalker"));
+  // half on v4's oval, half on v5's
+  const s = (i % 2 ? raceScriptV5 : raceScriptV4)(bytesOf(`booth-race:${i}`), i % n, n, lu.entrants.map((e) => e.style ?? "stalker"));
   shows.push({ booth: "race", game: "molandak-race", tag: `race ${i}`, calls: raceCalls(s, lu), pace: 1, script: s, lu });
 }
 for (let i = 0; i < N; i++) {
@@ -314,10 +315,10 @@ describe("the two-person booth: the two take turns", () => {
     assert.ok(over.length <= Math.max(2, runs * 0.01), `${over.length} of ${runs} runs over the cap: ${over.slice(0, 5).join("; ")}`);
   });
 
-  it("never has the analyst speak twice running in the Derby, or say the race's finish", () => {
+  it("never has the analyst take two turns running in the Derby (a gasp and the thought after it are one turn)", () => {
     for (const sh of of("race")) {
       sh.calls.forEach((c, i) => {
-        if (i && c.voice === "colour") assert.notEqual(sh.calls[i - 1].voice, "colour", `${sh.tag}: the analyst twice`);
+        if (i && c.voice === "colour" && sh.calls[i - 1].pool !== "colour.gasp") assert.notEqual(sh.calls[i - 1].voice, "colour", `${sh.tag}: the analyst twice`);
       });
     }
   });

@@ -6,6 +6,8 @@ import { Icon } from "@/components/Icon";
 import { toast } from "@/components/Toast";
 import { NFT_ADDRESS } from "@/lib/config";
 import { useVoteLines } from "@/lib/dao";
+import { useNoteNfts } from "@/lib/nft/hooks";
+import { readUpdate } from "@/lib/nft/update";
 import { describe, isTest } from "@/lib/treasury/actions";
 import { safeAbi } from "@/lib/treasury/abi";
 import type { Launch, TreasuryState } from "@/lib/treasury/state";
@@ -44,6 +46,7 @@ export function WaitingList({ launch, state, tokens, empty }: { launch: Launch; 
 
 function Item({ w, launch, state, tokens, rivals, ask }: { w: Waiting; launch: Launch; state: TreasuryState; tokens?: Token[]; rivals: number; ask: (a: Ask) => void }) {
   const { address, signText, refresh } = useSigner();
+  const noteNfts = useNoteNfts();
   const [busy, setBusy] = useState(false);
   const has = (a: Address) => w.signed.some((s) => isAddressEqual(s.signer, a));
   const able = partners(w.tx, launch, state);
@@ -53,7 +56,8 @@ function Item({ w, launch, state, tokens, rivals, ask }: { w: Waiting; launch: L
   const votes = useVoteLines(w.tx, about);
   const lines = [...describe(w.tx, about), ...votes.lines];
   const next = w.tx.nonce === state.nonce;
-  const mine = !!address && !has(address) && (isAddressEqual(address, state.mainWallet) || able.some((a) => isAddressEqual(a, address)));
+  const isMain = !!address && isAddressEqual(address, state.mainWallet);
+  const mine = !!address && !has(address) && (isMain || able.some((a) => isAddressEqual(a, address)));
   const isSigner = !!address && state.owners.some((o) => isAddressEqual(o, address));
   const test = isTest(w.tx, launch.treasury);
 
@@ -116,6 +120,7 @@ function Item({ w, launch, state, tokens, rivals, ask }: { w: Waiting; launch: L
                   }),
                 },
                 done: test ? "The test went through" : "The treasury did it",
+                onDone: readUpdate(w.tx, launch.treasury) ? (r) => noteNfts(r.transactionHash) : undefined,
               })
             }
           >
@@ -128,6 +133,10 @@ function Item({ w, launch, state, tokens, rivals, ask }: { w: Waiting; launch: L
           </button>
         )}
       </div>
+      {mine && !isMain && <p className="mt-2 text-[13px] text-mute">Signing is free. This wallet needs no MON.</p>}
+      {sigs && next && (
+        <p className="mt-2 text-[13px] text-mute">Send costs a small fee, paid by the wallet that presses it. {isSigner && !isMain && "Leave it to the main wallet, then this key needs no MON."}</p>
+      )}
       {sigs && !next && <p className="mt-2 text-[13px] text-mute">Fully signed. It can be sent once #{String(w.tx.nonce - 1n)} is done.</p>}
     </li>
   );

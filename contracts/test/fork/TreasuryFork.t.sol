@@ -39,24 +39,34 @@ contract TreasuryForkTest is TreasuryBase {
         }
     }
 
-    function test_TheWholeMove() public onlyFork {
-        nft = MockSimpNft(LIVE);
-        assertEq(ILiveNft(LIVE).owner(), LIVE_MAIN);
-
-        // Test wallet "main" takes the real main wallet's place.
-        uint256[] memory ids = _holdings(LIVE_MAIN);
-        assertGt(ids.length, 50);
-        vm.startPrank(LIVE_MAIN);
-        ILiveNft(LIVE).transferOwnership(main);
+    function _handOver(address from) private {
+        uint256[] memory ids = _holdings(from);
+        vm.startPrank(from);
         for (uint256 i; i < ids.length; ++i) {
-            nft.transferFrom(LIVE_MAIN, main, ids[i]);
+            nft.transferFrom(from, main, ids[i]);
         }
         vm.stopPrank();
-        assertEq(nft.explicitOwnershipOf(ids[0]).startTimestamp, uint64(block.timestamp));
+    }
 
+    /// @dev Test wallet "main" takes the real main wallet's place, then opens the treasury.
+    function _open() private returns (uint256[] memory ids) {
+        nft = MockSimpNft(LIVE);
+        // The live treasury owns the contract since 2026-12-24 and holds what has moved there.
+        address owner = ILiveNft(LIVE).owner();
+        _handOver(LIVE_MAIN);
+        if (owner != LIVE_MAIN) _handOver(owner);
+        vm.prank(owner);
+        ILiveNft(LIVE).transferOwnership(main);
+        ids = _holdings(main);
+        assertGt(ids.length, 50);
         launch(backup, 50);
         exec(MAIN, SECOND, address(safe), 0, ""); // the two test transactions
         exec(MAIN, BACKUP, address(safe), 0, "");
+    }
+
+    function test_TheWholeMove() public onlyFork {
+        uint256[] memory ids = _open();
+        assertEq(nft.explicitOwnershipOf(ids[0]).startTimestamp, uint64(block.timestamp));
 
         // Ownership, and with it the right to change metadata and images.
         vm.prank(main);
@@ -109,5 +119,102 @@ contract TreasuryForkTest is TreasuryBase {
         execFails(SECOND, BACKUP, LIVE, give, abi.encodeWithSelector(SimpTreasuryGuard.MainWalletMustSign.selector));
         exec(MAIN, BACKUP, LIVE, 0, give);
         assertEq(nft.ownerOf(out[0]), friend);
+    }
+
+    /// @notice Everything the treasury holds, against every set of signatures
+    ///         that lacks either the main wallet or a second key.
+    function test_NoWalletAloneMovesAnything() public onlyFork {
+        uint256[] memory ids = _open();
+        vm.startPrank(main);
+        nft.safeTransferFrom(main, address(safe), ids[0]);
+        ILiveNft(LIVE).transferOwnership(address(safe));
+        vm.stopPrank();
+        vm.deal(address(safe), 100 ether);
+
+        address[] memory owners = safe.getOwners();
+        Call[] memory tries = new Call[](8);
+        tries[0] = Call(friend, 100 ether, "");
+        tries[1] = Call(LIVE, 0, abi.encodeCall(nft.safeTransferFrom, (address(safe), friend, ids[0])));
+        tries[2] = Call(LIVE, 0, abi.encodeCall(nft.setApprovalForAll, (friend, true)));
+        tries[3] = Call(LIVE, 0, abi.encodeCall(ILiveNft.transferOwnership, (friend)));
+        tries[4] = Call(LIVE, 0, abi.encodeCall(nft.setBaseURI, ("ipfs://stolen/")));
+        tries[5] = Call(address(safe), 0, abi.encodeWithSignature("setGuard(address)", address(0)));
+        tries[6] = Call(address(safe), 0, abi.encodeWithSignature("enableModule(address)", friend));
+        tries[7] = Call(
+            address(safe), 0, abi.encodeWithSignature("swapOwner(address,address,address)", _before(main), main, friend)
+        );
+        string memory uri = ILiveNft(LIVE).tokenURI(ids[0]);
+
+        for (uint256 i; i < tries.length; ++i) {
+            bytes32 hash = txHash(tries[i].to, tries[i].value, tries[i].data, 0);
+            // one signature, whoever makes it and whoever sends it
+            uint256[3] memory keys = [MAIN, SECOND, BACKUP];
+            for (uint256 k; k < 3; ++k) {
+                _refused(tries[i], sig(keys[k], hash), vm.addr(keys[k]), "one signature");
+                _refused(tries[i], bytes.concat(sig(keys[k], hash), sig(keys[k], hash)), vm.addr(keys[k]), "twice");
+            }
+            // both new keys together, without the main wallet
+            _refused(tries[i], sigs(SECOND, BACKUP, hash), second, "second and backup");
+            // the main wallet only claimed: "it sent this" (v = 1), without its signature
+            for (uint256 k = 1; k < 3; ++k) {
+                bytes memory claimed = abi.encodePacked(uint256(uint160(main)), uint256(0), uint8(1));
+                bytes memory real = sig(keys[k], hash);
+                bytes memory both = main < vm.addr(keys[k]) ? bytes.concat(claimed, real) : bytes.concat(real, claimed);
+                _refused(tries[i], both, vm.addr(keys[k]), "main wallet claimed");
+                _refused(tries[i], both, main, "main wallet sends without signing");
+            }
+        }
+
+        // Straight at the contracts, without the treasury in between.
+        address[4] memory who = [main, second, backup, friend];
+        for (uint256 i; i < who.length; ++i) {
+            vm.startPrank(who[i]);
+            vm.expectRevert();
+            nft.transferFrom(address(safe), who[i], ids[0]);
+            vm.expectRevert();
+            nft.setBaseURI("ipfs://stolen/");
+            vm.expectRevert();
+            ILiveNft(LIVE).transferOwnership(who[i]);
+            vm.expectRevert(SimpTreasuryGuard.OnlyTreasury.selector);
+            guard.setMainWallet(who[i]);
+            vm.stopPrank();
+        }
+
+        assertEq(address(safe).balance, 100 ether);
+        assertEq(nft.ownerOf(ids[0]), address(safe));
+        assertFalse(nft.isApprovedForAll(address(safe), friend));
+        assertEq(ILiveNft(LIVE).owner(), address(safe));
+        assertEq(ILiveNft(LIVE).tokenURI(ids[0]), uri);
+        assertEq(abi.encode(safe.getOwners()), abi.encode(owners));
+        assertEq(guard.mainWallet(), main);
+
+        // The same payment with the main wallet and one other key goes through.
+        exec(MAIN, SECOND, friend, 100 ether, "");
+        assertEq(friend.balance, 100 ether);
+    }
+
+    function _refused(Call memory c, bytes memory signatures, address sender, string memory what) private {
+        uint256 nonce = safe.nonce();
+        try this.submitAs(c, signatures, sender) {
+            fail(what);
+        } catch {}
+        assertEq(safe.nonce(), nonce);
+    }
+
+    function submitAs(Call calldata c, bytes calldata signatures, address sender) external {
+        vm.prank(sender);
+        submit(c.to, c.value, c.data, 0, signatures);
+    }
+
+    /// @notice Anyone can pay the treasury with a plain transfer, also while the
+    ///         agent watches it. Only the old 2,300-gas way of paying is too small.
+    function test_AnyoneCanPayIt() public onlyFork {
+        _open();
+        address stranger = address(0x57A4);
+        vm.deal(stranger, 3 ether);
+        vm.prank(stranger);
+        (bool ok,) = address(safe).call{value: 1 ether}("");
+        assertTrue(ok);
+        assertEq(address(safe).balance, 1 ether);
     }
 }

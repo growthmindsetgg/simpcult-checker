@@ -1,9 +1,9 @@
 import "server-only";
-import { POINTS_CONFIG, seasonAt } from "./config";
+import { POINTS_CONFIG, seasonAt, weekPrize } from "./config";
 import { leaderboard, seasonOverview } from "./season";
 import { publicNameInfo, type PublicName } from "./telegram";
 import { forfeitedSet } from "./forfeit";
-import { previousWeek, weekBoard, weekEndMs, type WeekClose } from "./gameweek";
+import { previousWeek, weekBoard, weekEndMs, weekReadyMs, weekWaiting, type WeekClose } from "./gameweek";
 import { gameWeekId } from "./ledger";
 import { store } from "./store";
 import { K } from "./keys";
@@ -35,8 +35,8 @@ export async function seasonView(s: number) {
   };
 }
 
-/** a row's public name fields: `name` + `nameVerified` (bot or admin-confirmed) */
-const nameOf = (n: PublicName | null) => (n ? { name: n.name, nameVerified: n.verified } : {});
+/** a row's public name fields: `name`, `nameVerified` (proven: a bot or admin check, or a post from the X account) and `nameVia` */
+const nameOf = (n: PublicName | null) => (n ? { name: n.name, nameVerified: n.verified, nameVia: n.via } : {});
 
 export async function boardView(season: number, kind: BoardKind) {
   if (kind === "week") {
@@ -45,7 +45,7 @@ export async function boardView(season: number, kind: BoardKind) {
     const [rows, plan] = await Promise.all([weekBoard(week, 20), store().get<WeekClose>(K.gameWeekClose(last))]);
     const winners = plan?.winners ?? [];
     const names = await publicNameInfo([...rows.map((r) => r.address), ...winners.map((w) => w.address)]);
-    const { prizes, minRounds } = POINTS_CONFIG.gameWeek;
+    const { prizes, minRounds, limitFrom } = POINTS_CONFIG.gameWeek;
     let paidPlace = 0;
     return {
       season,
@@ -54,16 +54,23 @@ export async function boardView(season: number, kind: BoardKind) {
       endsAt: weekEndMs(week),
       prizes,
       minRounds,
-      rows: rows.map((r, i) => {
-        const prize = r.qualifies && paidPlace < prizes.length ? prizes[paidPlace++] : 0;
+      /** the first week in which a prize is never higher than what its wallet bet that week */
+      limitFrom,
+      rows: rows.map(({ staked, ...r }, i) => {
+        const prize = r.qualifies && paidPlace < prizes.length ? weekPrize(week, paidPlace++, staked) : 0;
         return { ...r, ...nameOf(names[i]), ...(prize ? { prize } : {}) };
       }),
       lastWeek: plan
         ? {
             week: last,
-            winners: winners.map((w, i) => ({ ...w, ...nameOf(names[rows.length + i]) })),
+            winners: winners.map(({ address, net, rounds, prize }, i) => ({ address, net, rounds, prize, ...nameOf(names[rows.length + i]) })),
+            // no names before an admin has approved the list: it can still change
+            ...(weekWaiting(plan) ? { checking: true } : {}),
           }
-        : null,
+        : Date.now() < weekReadyMs(last)
+          ? // the list is made a few hours after the week, when its last rounds are paid
+            { week: last, winners: [], checking: true, readyAt: weekReadyMs(last) }
+          : null,
     };
   }
 

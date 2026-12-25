@@ -36,6 +36,8 @@ export type XHandle = {
   verifiedAt?: number;
   /** the X display name oEmbed reported at verification */
   name?: string;
+  /** status id of the post that proved it: X shows the account's present name on it, also after a rename */
+  post?: string;
 };
 
 type Released = { by: string; at: number };
@@ -147,6 +149,7 @@ export async function verifyHandle(addr: string, url: string): Promise<XHandle> 
     verified: true,
     at: Date.now(),
     verifiedAt: Date.now(),
+    post: parsed.id,
     ...(o.authorName ? { name: o.authorName.slice(0, 50) } : {}),
   };
   await store().set(K.xHandle(a), next);

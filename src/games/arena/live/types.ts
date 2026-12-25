@@ -2,6 +2,7 @@
 import type { ArenaGameId } from "../config";
 import type { Lineup, Script } from "../engine";
 import type { BotBet, SlotInfo } from "./schedule";
+import type { PublicName } from "@/lib/points/names";
 
 export type LiveBetStatus =
   /** recorded, the stake not yet confirmed taken (settlement finishes or voids it) */
@@ -41,6 +42,8 @@ export type LiveBetRecord = {
   status: LiveBetStatus;
   /** the client's id for the request that placed it (a retry with the same id finishes it, never doubles it) */
   req?: string;
+  /** staked from sPoints (bought points): a win is paid in Points, a stake handed back goes back to sPoints */
+  sp?: true;
   /** points returned on settlement (stake included); 0 on a loss */
   win?: number;
   /** its fighter lost, and the boost's second chance came in: paid as if it had won (live/boost.ts BOOST_BACK) */
@@ -60,9 +63,10 @@ export type LiveReveal = {
   showMs: number;
 };
 
-export type LiveBettor = { name: string; pick: number; stake: number; at: number };
+/** `name`: the shortened wallet, who a row belongs to; `user`: the public @name to print instead, when the wallet has one */
+export type LiveBettor = { name: string; user?: PublicName; pick: number; stake: number; at: number };
 
-export type LivePayout = { name: string; bot: boolean; pick: number; stake: number; win: number; /** paid by a boost's second chance */ saved?: true };
+export type LivePayout = { name: string; user?: PublicName; bot: boolean; pick: number; stake: number; win: number; /** paid by a boost's second chance */ saved?: true };
 
 /** a round's boost seed: its hash from the open, the seed itself once the show is over (null before; live/boost.ts boostRoll) */
 export type LiveBoostSeal = { hash: string; seed: string | null };
@@ -93,8 +97,8 @@ export type LivePublic = {
   boostSeal?: LiveBoostSeal;
 };
 
-/** one power boost as everyone sees it: who (shortened wallet), which fighter (0 red, 1 blue), when (server ms) */
-export type LiveBoost = { name: string; pick: number; at: number };
+/** one power boost as everyone sees it: who (shortened wallet, and the public @name if it has one), which fighter (0 red, 1 blue), when (server ms) */
+export type LiveBoost = { name: string; user?: PublicName; pick: number; at: number };
 /** a boost as stored in the round's boosts hash (field `<address>#<k>`): the public part, its cost and the request that bought it */
 export type LiveBoostRecord = LiveBoost & {
   cost: number;
@@ -105,12 +109,16 @@ export type LiveBoostRecord = LiveBoost & {
    * paid back, "spent" they weren't, "void" its debit never went through in time (nothing charged)
    */
   status: "pending" | "on" | "back" | "spent" | "void";
+  /** paid from sPoints (and paid back there) */
+  sp?: true;
 };
 export type LiveBoostResponse = {
   /** your boost (its cost included) */
   boost: LiveBoost & { cost: number };
   /** your balance after it, when the ledger said (null: take the cost off what you had) */
   balance: number | null;
+  /** your sPoints after it, when it was paid from them */
+  sPoints?: number | null;
   /** every boost on the round so far, yours included */
   boosts: LiveBoost[];
 };
@@ -118,6 +126,8 @@ export type LiveBoostResponse = {
 export type LiveMine = {
   now: number;
   balance: number;
+  /** bought points, the other balance a stake can come from */
+  sPoints?: number;
   /** your latest live bets, newest first, with results once settled */
   bets: LiveBetRecord[];
 };
@@ -140,5 +150,5 @@ export type LiveErrorCode =
   | "price";
 export type LiveError = { code: LiveErrorCode; error: string; serverSeedHash?: string; /** a boost's current price ("price", "insufficient") */ cost?: number };
 
-export type LiveBetResponse = { bet: LiveBetRecord; balance: number | null };
-export type LiveCancelResponse = { bet: LiveBetRecord; balance: number | null };
+export type LiveBetResponse = { bet: LiveBetRecord; balance: number | null; sPoints?: number | null };
+export type LiveCancelResponse = { bet: LiveBetRecord; balance: number | null; sPoints?: number | null };

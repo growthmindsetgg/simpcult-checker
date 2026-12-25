@@ -6,6 +6,7 @@ import { eligibleMemes, eligibleNfts } from "@/lib/eligible";
 import { MONAD_CARD_ENABLED, POINTS_CONFIG } from "./config";
 import { store } from "./store";
 import { K } from "./keys";
+import { HttpError } from "./http";
 
 export { nftBalance };
 
@@ -15,28 +16,23 @@ export const SKIP_OWNERS = new Set([
   "0x000000000000000000000000000000000000dead",
 ]);
 
+export type Owners = Record<string, number[]>;
+
 /**
- * owner → tokenIds for the whole Simp Cult collection. ~421 tokens, so one
- * multicall of ownerOf over the id range; cached 60s. Works without
- * ERC721Enumerable. Mirrors /api/dao/tokens (whose helper isn't exported).
+ * owner → tokenIds for the whole Simp Cult collection (421 tokens), from ownerOf over the id range, so
+ * it works without ERC721Enumerable. It is the whole list or an error: with a part of it, holders would
+ * look like they hold nothing. One request (`batchSize: 0`), so no part can go missing on the way.
  */
-export async function ownerMap(opts: { fresh?: boolean } = {}): Promise<Record<string, number[]>> {
-  if (!opts.fresh) {
-    const cached = await store().get<Record<string, number[]>>(K.owners());
-    if (cached) return cached;
-  }
-  let supply = POINTS_CONFIG.holding.nftSupply;
-  try {
-    supply = Number(
-      await publicClient.readContract({ address: NFT_ADDRESS, abi: erc721Abi, functionName: "totalSupply" }),
-    );
-  } catch {
-    /* fall back to config */
-  }
-  // ids may be 0- or 1-based; probe 0..supply inclusive
-  const ids = Array.from({ length: supply + 1 }, (_, i) => i);
+async function readOwners(): Promise<Owners> {
+  const all = POINTS_CONFIG.holding.nftSupply;
+  const supply = await publicClient
+    .readContract({ address: NFT_ADDRESS, abi: erc721Abi, functionName: "totalSupply" })
+    .then(Number, () => all);
+  // ids may be 0- or 1-based, and a burned one leaves a gap: ask for every id there can be
+  const ids = Array.from({ length: Math.max(supply, all) + 1 }, (_, i) => i);
   const results = await publicClient.multicall({
     allowFailure: true,
+    batchSize: 0,
     contracts: ids.map((id) => ({
       address: NFT_ADDRESS,
       abi: erc721Abi,
@@ -44,18 +40,48 @@ export async function ownerMap(opts: { fresh?: boolean } = {}): Promise<Record<s
       args: [BigInt(id)] as const,
     })),
   });
-  const map: Record<string, number[]> = {};
-  let ok = 0;
+  const map: Owners = {};
+  let found = 0;
   results.forEach((r, i) => {
-    if (r.status === "success") {
-      ok++;
-      const o = (r.result as string).toLowerCase();
-      (map[o] ??= []).push(ids[i]);
-    }
+    if (r.status !== "success") return;
+    found++;
+    (map[r.result.toLowerCase()] ??= []).push(ids[i]);
   });
-  if (ok === 0) throw new Error("couldn't read NFT owners from chain");
-  await store().set(K.owners(), map, { ex: 60 });
+  if (found === 0 || found < supply) {
+    throw new HttpError(503, `couldn't read every nft owner from monad (${found} of ${supply}). try again in a minute.`, "chain_unavailable");
+  }
+  // only a copy for the next minute: a database that can't take it is no reason to lose the answer
+  await store()
+    .set(K.owners(), map, { ex: 60 })
+    .catch((e) => console.warn("[points] owners not saved:", (e as Error).message));
   return map;
+}
+
+/** a good answer from the chain is shared this long, a failed one is not asked again for this long */
+const SHARE_MS = 30_000;
+const RETRY_MS = 10_000;
+
+/** per store, so tests start clean: the last question to the chain, running or answered */
+const asked = new WeakMap<object, { until: number; map: Promise<Owners> }>();
+
+/**
+ * The owners, at most a minute old: from the database, else from the chain, asked once for everybody
+ * who waits. `fresh` always asks the chain itself: the nightly count and the snapshots need the list of now.
+ */
+export async function ownerMap(opts: { fresh?: boolean } = {}): Promise<Owners> {
+  if (opts.fresh) return readOwners();
+  const db = store();
+  const saved = await db.get<Owners>(K.owners());
+  if (saved) return saved;
+  const last = asked.get(db);
+  if (last && Date.now() < last.until) return last.map;
+  const q = { until: Date.now() + SHARE_MS, map: readOwners() };
+  asked.set(db, q);
+  q.map.catch((e) => {
+    q.until = Date.now() + RETRY_MS;
+    console.warn("[points] owners:", (e as Error).message);
+  });
+  return q.map;
 }
 
 /** tokenIds currently held by `addr` (live-ish: ≤60s cache) */

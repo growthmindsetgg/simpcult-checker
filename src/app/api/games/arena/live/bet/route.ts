@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ code: "bad-request", error: "invalid JSON" }, { status: 400, headers: noStore });
   }
   try {
-    const r = await live().placeBet(s.address, { game: body.game, slot: body.slot, pick: body.pick, stake: body.stake, serverSeedHash: body.serverSeedHash, req: body.req });
+    const r = await live().placeBet(s.address, { game: body.game, slot: body.slot, pick: body.pick, stake: body.stake, serverSeedHash: body.serverSeedHash, req: body.req, sp: body.sp });
     return NextResponse.json(r, { headers: noStore });
   } catch (e) {
     if (e instanceof LiveBetError) return NextResponse.json(e.body, { status: e.status, headers: noStore });

@@ -13,7 +13,9 @@
  * canvas least (the winner second), shrinking on a narrow (phone) stage when it has to.
  */
 import { CanvasTexture, Color, Group, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, Vector3, type PerspectiveCamera } from "three";
+import { FIGHT_RESTS } from "../../../config";
 import { FIGHT, type FightFrame } from "../../timeline";
+import { boostStage } from "../boost/store";
 
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const outBack = (t: number) => {
@@ -192,6 +194,12 @@ const fmtClock = (ms: number) => {
 
 export type OverlayInfo = { names: [string, string]; colors: [string, string]; winner: number };
 
+/**
+ * The lowest edge (NDC y) of the page's own row over the stage: the corner tags and the health
+ * bars (ui/FightBars.tsx). They are a fixed height in px, so on a phone's small stage they reach further down.
+ */
+export const barsBottom = (aspect: number) => (aspect < 1.5 ? 0.58 : 0.78);
+
 /** a fighter's extent on screen, in the overlay's units (x: NDC × aspect, y: NDC) */
 export type ScreenBox = { x0: number; y0: number; x1: number; y1: number };
 
@@ -227,7 +235,7 @@ const overlap = (a: ScreenBox, b: ScreenBox) => Math.max(0, Math.min(a.x1, b.x1)
  * spots nearer the first are preferred a little, and the frame's edges are respected. Sticky: the
  * current spot stays unless another is clearly better.
  */
-function bestSpot(cur: Spot | null, spots: Spot[], w: number, h: number, aspect: number, avoid: { b: ScreenBox | null; k: number }[]): Spot {
+function bestSpot(cur: Spot | null, spots: Spot[], w: number, h: number, aspect: number, avoid: { b: ScreenBox | null; k: number }[], topMax = 0.96): Spot {
   const rect = (c: Spot): ScreenBox => ({ x0: c.x - (w * c.s) / 2, x1: c.x + (w * c.s) / 2, y0: c.y - (h * c.s) / 2, y1: c.y + (h * c.s) / 2 });
   const score = (c: Spot) => {
     const r = rect(c);
@@ -235,7 +243,7 @@ function bestSpot(cur: Spot | null, spots: Spot[], w: number, h: number, aspect:
     let sc = 0;
     for (const { b, k } of avoid) if (b) sc += (k * overlap(r, b)) / area;
     // stay inside the frame, off the clock bug, near the usual spot, and as big as it can be
-    const out = Math.max(0, Math.abs(c.x) + (w * c.s) / 2 - aspect * 0.97) + Math.max(0, Math.abs(c.y) + (h * c.s) / 2 - 0.96);
+    const out = Math.max(0, Math.abs(c.x) + (w * c.s) / 2 - aspect * 0.97) + Math.max(0, c.y + (h * c.s) / 2 - topMax, -c.y + (h * c.s) / 2 - 0.96);
     sc += out * 6;
     sc += 0.6 * (overlap(r, { x0: -0.3, x1: 0.3, y0: 0.78, y1: 0.95 }) / area);
     sc += 0.08 * Math.hypot(c.x - spots[0].x, c.y - spots[0].y) + 0.35 * (1 - c.s);
@@ -275,6 +283,9 @@ export class FightOverlay {
   private koAt: Spot | null = null;
   private koGoal: Spot | null = null;
   private downAt: Spot | null = null;
+  /** the callout on screen (its show ms), and whether it stands on the other fighter's side */
+  private coAt = -1;
+  private coFlip = false;
   private downGoal: Spot | null = null;
   private lastMs = 0;
 
@@ -319,7 +330,8 @@ export class FightOverlay {
         plainText(c, n === 1 ? `${info.names[0]}  vs  ${info.names[1]}`.toUpperCase() : `${FIGHT.roundMs / 1000} SECONDS · KO TO WIN`, w / 2, h * 0.73, h * 0.085, "#f6d9ff", 700, 0.1);
       });
       const pop = reduced ? 1 : outBack(f.cardT);
-      this.card.show(Math.min(1, f.cardT * 1.4), 0, 0.34, fit(1.55) * (0.86 + 0.14 * pop), H);
+      // low: both faces stay free at the bell
+      this.card.show(Math.min(1, f.cardT * 1.4), 0, -0.62, fit(1.5) * (0.86 + 0.14 * pop), H);
     } else this.card.mesh.visible = false;
 
     /* the bell */
@@ -330,12 +342,13 @@ export class FightOverlay {
       });
       const a = 1 - clamp01((f.bellMs - 700) / 400);
       const wob = reduced ? 0 : 0.12 * Math.sin(f.bellMs / 38) * Math.exp(-f.bellMs / 420);
-      this.bellP.show(a, 0, top - 0.2, fit(0.62), H, wob);
+      this.bellP.show(a, 0, Math.min(top - 0.2, barsBottom(aspect) - 0.14), fit(0.62), H, wob);
     } else this.bellP.mesh.visible = false;
 
     /* the round/clock bug (gone once the fight is over: the winner's card takes its place) */
     if (this.clock && f.phase !== "intro" && f.phase !== "outro" && !(f.phase === "ko" && f.koPart !== "count")) {
-      const label = f.phase === "break" ? `END OF R${f.round}` : f.phase === "ko" ? `R${f.round} · KO` : `R${f.round} · ${fmtClock(f.roundLeftMs)}`;
+      // (the longer rests count down to the next bell)
+      const label = f.phase === "break" ? (f.breakMs >= FIGHT_RESTS.chogMs[0] ? `R${f.nextRound} IN ${fmtClock(f.breakLeftMs)}` : `END OF R${f.round}`) : f.phase === "ko" ? `R${f.round} · KO` : `R${f.round} · ${fmtClock(f.roundLeftMs)}`;
       this.bug.draw(label, (c, w, h) => {
         c.fillStyle = "rgba(24, 7, 28, 0.82)";
         c.beginPath();
@@ -349,6 +362,19 @@ export class FightOverlay {
       this.bug.show(1, 0, top, fit(0.42), H);
     } else this.bug.mesh.visible = false;
 
+    /* where the callout goes, so the count can keep clear of it */
+    const co = f.phase === "fight" ? f.callout : null;
+    if (co && co.at !== this.coAt) {
+      this.coAt = co.at;
+      // a power boost's sign floats on that side: the callout takes the other one, and stands below it
+      this.coFlip = boostStage.levelOn(co.by).k > 0 && !(boostStage.levelOn(1 - co.by).k > 0);
+    }
+    // toward the caller's side, but never past the screen edge on a narrow (portrait) view
+    const coW = co ? fit(co.level === 2 ? 1.05 : 0.85) : 0;
+    const coX = co ? ((co.by === 0) !== this.coFlip ? -1 : 1) * Math.max(0, Math.min(0.5, 0.42 * aspect, aspect * 0.98 - coW / 2)) : 0;
+    const coY = this.coFlip ? 0.26 : 0.46;
+    const coBox: ScreenBox | null = co ? { x0: coX - coW * 0.35, x1: coX + coW * 0.35, y0: coY - 0.08, y1: coY + 0.14 } : null;
+
     /* the knockdown count */
     if (f.down && f.down.count > 0) {
       const n = f.down.count;
@@ -356,21 +382,22 @@ export class FightOverlay {
         plainText(c, "DOWN", w / 2, h * 0.2, h * 0.13, "#ffb3d9", 900, 0.16);
         brassText(c, String(n), w / 2, h * 0.58, h * 0.52);
       });
-      const side = f.down.who === 0 ? -1 : 1;
+      const on = f.down.who;
       const W = fit(0.5);
       const sx = Math.min(0.62, 0.55 * aspect);
+      // only on the side of the one who is down: beside the other it reads as his count
+      const lies = bodies?.[on] ?? null;
+      const other = bodies?.[1 - on] ?? null;
+      const cx = lies ? (lies.x0 + lies.x1) / 2 : 0;
+      const side = lies && other ? (cx < (other.x0 + other.x1) / 2 ? -1 : 1) : on === 0 ? -1 : 1;
       const spots: Spot[] = [
         { x: side * sx, y: 0.12, s: 1 },
-        { x: -side * sx, y: 0.12, s: 1 },
         { x: side * sx, y: 0.5, s: 0.85 },
-        { x: -side * sx, y: 0.5, s: 0.85 },
         { x: side * (aspect - 0.3), y: 0.55, s: 0.7 },
-        { x: -side * (aspect - 0.3), y: 0.55, s: 0.7 },
         { x: side * (aspect - 0.3), y: -0.55, s: 0.7 },
-        { x: -side * (aspect - 0.3), y: -0.55, s: 0.7 },
       ];
-      const on = f.down.who;
-      this.downGoal = bodies ? bestSpot(this.downGoal, spots, W * 0.8, W * 0.85, aspect, [{ b: bodies[on], k: 3 }, { b: bodies[1 - on], k: 1 }, { b: this.avoidAlso, k: 1 }]) : spots[0];
+      if (lies) spots.push({ x: cx, y: lies.y1 + 0.2, s: 0.85 }, { x: cx, y: lies.y0 - 0.2, s: 0.85 });
+      this.downGoal = bodies ? bestSpot(this.downGoal, spots, W * 0.8, W * 0.85, aspect, [{ b: bodies[on], k: 3 }, { b: bodies[1 - on], k: 1 }, { b: this.avoidAlso, k: 1 }, { b: coBox, k: 2 }], barsBottom(aspect)) : spots[0];
       this.downAt = this.ease(this.downAt, this.downGoal, dt);
       this.count.show(1, this.downAt.x, this.downAt.y, W * this.downAt.s, H);
     } else {
@@ -418,30 +445,31 @@ export class FightOverlay {
         this.ko.show(clamp01(t * 1.5), 0, 0.62, fit(1.25) * (0.85 + 0.15 * (reduced ? 1 : outBack(t))), H);
       } else this.ko.mesh.visible = false;
       if (f.koPart !== "count") this.koAt = this.koGoal = null;
-      if (f.koPart === "replay") {
-        this.tag.draw("replay", (c, cw, ch) => {
-          c.fillStyle = "rgba(20, 5, 24, 0.8)";
-          c.beginPath();
-          c.roundRect(cw * 0.04, ch * 0.16, cw * 0.92, ch * 0.68, ch * 0.2);
-          c.fill();
-          c.fillStyle = "#ff3d6e";
-          c.beginPath();
-          c.arc(cw * 0.17, ch * 0.5, ch * 0.13, 0, Math.PI * 2);
-          c.fill();
-          plainText(c, "REPLAY · SLOW-MO", cw * 0.57, ch * 0.52, ch * 0.3, "#ffffff", 800, 0);
-        });
-        const blink = reduced ? 1 : 0.75 + 0.25 * Math.sign(Math.sin((f.koMs / 1000) * Math.PI * 2.2));
-        this.tag.show(blink * clamp01(f.replay ? f.replay.t * 8 : 0), -Math.min(1.3, aspect * 0.95) + 0.36, top, fit(0.62), H);
-      } else this.tag.mesh.visible = false;
     } else {
       this.ko.mesh.visible = false;
-      this.tag.mesh.visible = false;
       this.koAt = this.koGoal = null;
     }
+    // the replay tag: over the KO's replay, and a rest's look back at the round
+    if (f.replay && (f.phase === "break" || f.koPart === "replay")) {
+      this.tag.draw("replay", (c, cw, ch) => {
+        c.fillStyle = "rgba(20, 5, 24, 0.8)";
+        c.beginPath();
+        c.roundRect(cw * 0.04, ch * 0.16, cw * 0.92, ch * 0.68, ch * 0.2);
+        c.fill();
+        c.fillStyle = "#ff3d6e";
+        c.beginPath();
+        c.arc(cw * 0.17, ch * 0.5, ch * 0.13, 0, Math.PI * 2);
+        c.fill();
+        plainText(c, "REPLAY · SLOW-MO", cw * 0.57, ch * 0.52, ch * 0.3, "#ffffff", 800, 0);
+      });
+      const blink = reduced ? 1 : 0.75 + 0.25 * Math.sign(Math.sin(((f.replay.t * FIGHT.replayMs) / 1000) * Math.PI * 2.2));
+      // top centre, clear of the name tags at every size: where the clock was (it's gone after a KO), or
+      // under it in a rest
+      this.tag.show(blink * clamp01(f.replay.t * 8), 0, f.phase === "break" ? top - 0.17 : top, fit(0.62), H);
+    } else this.tag.mesh.visible = false;
 
     /* callouts */
-    const co = f.callout;
-    if (co && f.phase === "fight") {
+    if (co) {
       const age = ms - co.at;
       const col = `#${this.accent[co.by].getHexString()}`;
       this.callout.draw(`${co.text}${co.by}${col}`, (c, w, h) => {
@@ -454,10 +482,7 @@ export class FightOverlay {
       const a = clamp01(age / 90) * (1 - clamp01((age - 1100) / 300));
       const pop = reduced ? 1 : 0.85 + 0.15 * outBack(age / 220);
       const rise = reduced ? 0 : 0.05 * clamp01(age / 1400);
-      const width = fit(co.level === 2 ? 1.05 : 0.85) * pop;
-      // toward the caller's side, but never past the screen edge on a narrow (portrait) view
-      const x = side * Math.max(0, Math.min(0.5, 0.42 * aspect, aspect * 0.98 - width / 2));
-      this.callout.show(a, x, 0.46 + rise, width, H, reduced ? 0 : side * -0.04);
+      this.callout.show(a, coX, coY + rise, coW * pop, H, reduced ? 0 : side * -0.04);
     } else this.callout.mesh.visible = false;
   }
 

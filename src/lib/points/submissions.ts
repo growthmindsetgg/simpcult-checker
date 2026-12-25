@@ -462,8 +462,8 @@ async function submitPost(
     } else {
       // a verified "simp" post from today switches the simp day on, before it's paid: it counts 2× too
       if (simpDayTrigger(kind, postedAt)) simpDayOn = await startSimpDay(a, { kind, sub: s.id });
-      // idempotent on the submission id — a retry can never double-pay
-      const r = await payActivity(s.bucket ?? LEGACY_BUCKET[kind], a, defaultReward(kind, season), kind, `sub:${s.id}`, {
+      // idempotent on the post's number: a second try finds the first payout
+      const r = await payActivity(s.bucket ?? LEGACY_BUCKET[kind], a, defaultReward(kind, season), kind, `post:${parsed.id}`, {
         submission: s.id,
       });
       paid = r.entry.amount;

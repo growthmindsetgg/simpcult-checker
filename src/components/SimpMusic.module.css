@@ -1,4 +1,6 @@
-/* simp radio: a small brass-edged pill, bottom left (toasts own the bottom right) */
+/* simp radio: a small brass-edged pill, bottom left (toasts own the bottom right); on narrower
+   windows just its heart, and on phones the heart sits in the header's own bar, beside Menu, where
+   it can't lie on a game's keys. It opens the player (music/MusicPanel.module.css) */
 .btn {
   position: fixed;
   left: max(16px, env(safe-area-inset-left));
@@ -32,7 +34,7 @@
   border-color: var(--gold);
 }
 .btn:focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--gold-hi);
   outline-offset: 3px;
 }
 .btn[data-on="true"] {
@@ -83,9 +85,57 @@
   50% { transform: scaleY(1); }
 }
 
-@media (max-width: 520px) {
-  .label {
+/* no margin beside the page to stand in: just the heart, which beats while it plays */
+@media (max-width: 1360.98px), (max-height: 480px) {
+  .btn {
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+  }
+  .label,
+  .btn[data-on="true"] .bars {
     display: none;
+  }
+}
+
+/* wide but very low (a big phone on its side): the bottom corner belongs to the games' keys */
+@media (min-width: 820px) and (max-height: 480px) {
+  /* a live game: the page's Rules button sits in that corner, so stand beside it */
+  .btn[data-side="right"] {
+    right: calc(max(16px, env(safe-area-inset-right)) + 76px);
+  }
+  .btn[data-side="top"] {
+    top: calc(64px + env(safe-area-inset-top, 0px));
+    bottom: auto;
+    left: max(4px, env(safe-area-inset-left));
+    height: 44px;
+  }
+  /* roulette: the free end of the row of keys beside the felt */
+  .btn[data-side="edge"] {
+    right: max(12px, env(safe-area-inset-right));
+    bottom: 60px;
+    left: auto;
+  }
+}
+
+/* the header has its Menu button (chrome.module.css): the heart stands beside it, in the room that
+   .toggle's margin keeps free, and the offer's chip ends before it */
+@media (max-width: 819.98px) {
+  .btn,
+  .btn[data-side] {
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    right: calc(max(var(--gutter), env(safe-area-inset-right)) + 66px);
+    bottom: auto;
+    left: auto;
+    z-index: 41; /* on the bar (40) */
+    height: 44px;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  .heart {
+    font-size: 18px;
   }
 }
 

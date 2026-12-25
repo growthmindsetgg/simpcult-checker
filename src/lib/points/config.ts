@@ -177,8 +177,9 @@ export const POINTS_CONFIG = {
 
   /**
    * Weekly game leaderboard (2026-12-15): weeks run Monday 00:00 UTC to the
-   * next Monday. At the close the top 5 by net game profit get these bonus
-   * points, paid automatically, once per week (refId gweek:<week>:<address>),
+   * next Monday. At the close the top 5 by net game profit are listed for
+   * these bonus points; an admin checks the list and approves it (Admin →
+   * Prizes), then they're paid, once per week (refId gweek:<week>:<address>),
    * from the active pool's instant budget, so it stays inside the season
    * budget. To place: net profit > 0, at least `minRounds` rounds played that
    * week, an eligible wallet (holder, card, active Monad user or community
@@ -187,10 +188,15 @@ export const POINTS_CONFIG = {
    * game's bet; a live arena round (locking from LIVE.roundsCountAt) once it
    * settles with one of the wallet's stakes run to the result, so a round
    * whose stakes were all cancelled, voided or refunded doesn't count.
+   * From the week of `limitFrom` on (2026-12-25) a prize is never higher than
+   * what its wallet bet that week, stakes handed back left out (`weekPrize`).
+   * What the limit takes off isn't paid to anybody. A change to these rules
+   * only ever starts with a week that hasn't begun, and is announced before it.
    */
   gameWeek: {
     prizes: [100_000, 50_000, 25_000, 10_000, 10_000],
     minRounds: 25,
+    limitFrom: "2026-12-28",
     bucket: "active" as BucketId,
   },
 
@@ -309,6 +315,20 @@ if (!Number.isFinite(SEASON1_START_MS)) {
     `NEXT_PUBLIC_POINTS_SEASON1_START is not a valid date: "${POINTS_CONFIG.season.season1Start}" — use ISO 8601, e.g. 2026-11-24T00:00:00Z`,
   );
 }
+
+/**
+ * The prize for a place (0 = first) on a week's game board: from the week of `limitFrom` on never more
+ * than what the wallet bet that week. Without a known stake it stays whole, and an admin sees that.
+ */
+export function weekPrize(week: string, place: number, staked?: number): number {
+  const { prizes, limitFrom } = POINTS_CONFIG.gameWeek;
+  const whole = prizes[place] ?? 0;
+  return week < limitFrom || staked === undefined ? whole : Math.min(whole, Math.max(0, Math.floor(staked)));
+}
+
+/** the day the prize limit starts, in words: "Monday 28 December" */
+export const prizeLimitDay = () =>
+  new Date(`${POINTS_CONFIG.gameWeek.limitFrom}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).replace(",", "");
 
 /** 0 = before season 1 starts; 1, 2, 3 … afterwards. */
 export function seasonAt(ts: number = Date.now()): number {

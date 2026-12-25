@@ -50,6 +50,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ game: stri
       stake: body.stake,
       clientSeed: body.clientSeed,
       serverSeedHash: body.serverSeedHash,
+      sp: body.sp,
     });
     return NextResponse.json(result, { headers: noStore });
   } catch (e) {

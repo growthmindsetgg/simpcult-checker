@@ -1,6 +1,6 @@
 {
   "name": "simpcult",
-  "version": "0.8.0",
+  "version": "0.9.15",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -11,22 +11,22 @@
   },
   "dependencies": {
     "@fontsource-variable/bodoni-moda": "^5.3.0",
-    "@fontsource-variable/jetbrains-mono": "^5.3.0",
-    "@gsap/react": "^2.1.2",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
     "@react-three/postprocessing": "^3.2.2",
     "@tanstack/react-query": "^5.104.0",
     "@upstash/redis": "^1.39.0",
-    "@walletconnect/ethereum-provider": "2.26.0",
+    "@walletconnect/ethereum-provider": "2.26.2",
     "grammy": "^1.46.0",
     "gsap": "^3.15.1",
     "motion": "^13.4.4",
     "next": "16.4.6",
     "posthog-js": "1.465.1",
     "postprocessing": "^6.39.6",
+    "qrcode": "1.5.3",
     "react": "19.2.8",
     "react-dom": "19.2.8",
+    "sharp": "0.35.5",
     "three": "^0.187.0",
     "viem": "^2.56.9",
     "wagmi": "^3.7.7"
@@ -39,8 +39,13 @@
     "@types/three": "^0.187.0",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "jiti": "2.7.0",
     "playwright": "^1.63.0",
     "tailwindcss": "^4",
     "typescript": "^5"
+  },
+  "overrides": {
+    "es-toolkit": "^1.53.1",
+    "semver@7": "^7.8.6"
   }
 }

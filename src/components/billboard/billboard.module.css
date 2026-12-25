@@ -1,0 +1,244 @@
+/* /billboard: the board itself, then the paper work. The LED faces are canvases (lib/billboard/paint.ts). */
+.desk {
+  display: grid;
+  gap: 40px;
+  margin-top: 28px;
+}
+
+.preview {
+  margin: 0;
+  width: 100%;
+  max-width: 880px;
+  justify-self: center;
+}
+.preview canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+/* brass rim, steel cabinet, purple tube along the top edge */
+.cabinet {
+  position: relative;
+  padding: 8px;
+  border-radius: var(--r-md);
+  background: linear-gradient(#2a2140, #140c26);
+  border: 2px solid var(--gold);
+  box-shadow:
+    0 -3px 14px -2px var(--monad),
+    0 18px 40px -18px #000;
+}
+/* the LED dots */
+.cabinet::after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  pointer-events: none;
+  background: radial-gradient(circle at center, transparent 46%, rgb(8 3 18 / 0.34) 66%) 0 0 / 4px 4px;
+}
+.lamps {
+  display: flex;
+  justify-content: space-around;
+  padding-inline: 5%;
+}
+.lamps i {
+  width: 34px;
+  height: 7px;
+  margin-bottom: 7px;
+  border-radius: 3px;
+  background: #ffe7bd;
+  box-shadow: 0 8px 22px 4px rgb(255 214 140 / 0.45);
+}
+.legs {
+  display: flex;
+  justify-content: space-between;
+  padding-inline: 16%;
+}
+.legs i {
+  width: 12px;
+  height: 26px;
+  background: linear-gradient(90deg, #37294f, #1b1130);
+}
+.strip {
+  max-width: 620px;
+  margin-inline: auto;
+}
+.caption {
+  margin-top: 12px;
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+
+.track {
+  margin-top: -28px;
+  text-align: center;
+  font-size: var(--fs-sm);
+}
+.columns {
+  display: grid;
+  gap: 32px;
+}
+@media (min-width: 860px) {
+  .columns {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+.card {
+  display: grid;
+  gap: 18px;
+  padding: 22px;
+  border-radius: var(--r-lg);
+}
+.field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.fieldTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.count {
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+.count[data-over] {
+  color: var(--bad);
+}
+.hint {
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.error {
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  color: var(--bad);
+}
+.again {
+  min-height: 44px;
+  padding-inline: 8px;
+  color: var(--gold-hi);
+  text-decoration: underline;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.actions :global(.btn) {
+  min-height: 44px;
+}
+
+.facts {
+  display: grid;
+  gap: 24px;
+}
+.facts ul {
+  margin-top: 10px;
+  display: grid;
+  gap: 8px;
+  padding-left: 1.1em;
+  list-style: disc;
+  color: var(--text-2);
+}
+.facts li::marker {
+  color: var(--gold);
+}
+
+.section {
+  display: grid;
+  gap: 14px;
+}
+.sectionTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+.closed {
+  padding: 10px 14px;
+  border-left: 3px solid var(--gold);
+  background: rgb(217 168 69 / 0.1);
+}
+.ads {
+  display: grid;
+  gap: 12px;
+}
+.ad {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 24px;
+  padding: 16px 18px;
+  border-radius: var(--r-md);
+}
+.adText {
+  flex: 1 1 280px;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.line {
+  font-size: 1.1rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.host {
+  color: var(--gold-hi);
+  overflow-wrap: anywhere;
+}
+.state {
+  justify-self: start;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--text-2);
+}
+.state[data-tone="wait"] {
+  color: var(--warn);
+}
+.state[data-tone="live"] {
+  color: var(--ok);
+}
+.state[data-tone="bad"] {
+  color: var(--bad);
+}
+
+.now {
+  border-top: 1px solid var(--line);
+}
+.now a {
+  display: grid;
+  gap: 2px 18px;
+  align-content: center;
+  min-height: 48px;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.now a:hover {
+  background: rgb(255 255 255 / 0.05);
+}
+@media (min-width: 640px) {
+  .now a {
+    grid-template-columns: 170px minmax(0, 1fr);
+    align-items: center;
+  }
+}
+.from {
+  font-size: var(--fs-xs);
+  color: var(--monad-text);
+}
+.from b {
+  margin-right: 6px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: var(--gold);
+  color: var(--deep);
+}

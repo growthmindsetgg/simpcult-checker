@@ -23,6 +23,8 @@ export type ArenaState = {
   game: ArenaGameId;
   address: string;
   balance: number;
+  /** bought points, the other balance a stake can come from */
+  sPoints?: number;
   /** sha256 of the next round's server seed (null for a moment while a round is in flight) */
   serverSeedHash: string | null;
   nonce: number | null;
@@ -37,6 +39,9 @@ export type ArenaPlayResponse = ArenaRound & {
   nextNonce: number | null;
   nextLineup: Lineup | null;
   balance: number | null;
+  sPoints?: number | null;
+  /** the stake came from sPoints; the win was paid in Points */
+  sp?: true;
   creditPending?: boolean;
   replayed?: boolean;
 };

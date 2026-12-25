@@ -537,7 +537,8 @@ export function hpRingMaterial(bag: Bag) {
           float hp = band(r, 0.50, 0.565);
           float track = hp * 0.12;
           float low = 1.0 - smoothstep(0.15, 0.35, uFill);
-          vec3 c = mix(uColor, vec3(1.0, 0.15, 0.1), low * (0.6 + 0.4 * sin(uTime * 10.0)));
+          // nearly out: it blinks in its own corner colour, never in the other corner's red
+          vec3 c = mix(uColor, vec3(1.0), low * (0.3 + 0.3 * sin(uTime * 10.0)));
           vec3 col = c * (hp * lit * (1.5 + uFlash * 1.2) + track);
           float gold = band(r, 0.6, 0.625) * uPick;
           col += vec3(1.0, 0.6, 0.16) * 1.25 * gold;

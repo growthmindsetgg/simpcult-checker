@@ -41,8 +41,9 @@ const RECENT_KEEP = 20;
 export const RATE = { gapSec: 1, perMinute: 30 };
 
 type Commit = { serverSeed: string; hash: string; nonce: number; at: number };
-type Run = { commit: Commit; clientSeed: string; bets: Bet[]; total: number; at: number };
-type Settled = Omit<RouletteSpinResponse, "nextServerSeedHash" | "nextNonce" | "balance" | "replayed">;
+/** `sp`: the stake is taken from sPoints, and its win paid in Points (missing: a Points stake) */
+type Run = { commit: Commit; clientSeed: string; bets: Bet[]; total: number; at: number; sp?: true };
+type Settled = Omit<RouletteSpinResponse, "nextServerSeedHash" | "nextNonce" | "balance" | "sPoints" | "replayed">;
 
 const K = {
   commit: (a: string) => `roulette:commit:${a}`,
@@ -104,8 +105,8 @@ async function currentCommit(address: string, addr: string): Promise<Commit | nu
 export async function getState(address: string): Promise<RouletteState> {
   const addr = norm(address);
   const commit = await currentCommit(address, addr);
-  const [balance, recent] = await Promise.all([points.getBalance(address), kv().get<RecentRoulette[]>(K.recent(addr))]);
-  return { address, balance, serverSeedHash: commit?.hash ?? null, nonce: commit?.nonce ?? null, recent: recent ?? [] };
+  const [purse, recent] = await Promise.all([points.getPurse(address), kv().get<RecentRoulette[]>(K.recent(addr))]);
+  return { address, ...purse, serverSeedHash: commit?.hash ?? null, nonce: commit?.nonce ?? null, recent: recent ?? [] };
 }
 
 /** atomic pacing: a 1 s gap (SET NX EX) plus a per-minute window (INCR) */
@@ -116,18 +117,18 @@ async function rateLimit(addr: string): Promise<number> {
 }
 
 async function respond(address: string, addr: string, settled: Settled, replayed: boolean): Promise<RouletteSpinResponse> {
-  const [next, balance] = await Promise.all([
+  const [next, purse] = await Promise.all([
     nextCommit(addr).catch((e) => {
       console.error("[roulette] next commit failed", e);
       return null;
     }),
-    points.getBalance(address).catch(() => null),
+    points.purseOrNull(address),
   ]);
   return {
     ...settled,
     nextServerSeedHash: next?.hash ?? null,
     nextNonce: next?.nonce ?? null,
-    balance,
+    ...purse,
     ...(replayed ? { replayed } : {}),
   };
 }
@@ -137,11 +138,13 @@ async function respond(address: string, addr: string, settled: Settled, replayed
  * is a pure function of the run, and the Points API drops repeated refIds.
  */
 async function settleRun(address: string, addr: string, run: Run): Promise<Settled> {
-  const { commit, clientSeed, bets, total } = run;
+  const { commit, clientSeed, bets, total, sp } = run;
+  // both halves count for the week the round was played in, also when it is finished later
+  const paid = { at: run.at, ...(sp ? { sp: "win" as const } : {}) };
   const spinId = spinIdFor(commit);
 
   try {
-    await points.debit(address, total, "game:roulette:bet", spinId);
+    await points.debit(address, total, "game:roulette:bet", spinId, { sp, at: run.at });
   } catch (e) {
     if (points.isInsufficient(e)) {
       // the Points API checks a repeated refId before the balance, so the stake was never taken:
@@ -152,7 +155,7 @@ async function settleRun(address: string, addr: string, run: Run): Promise<Settl
       const back = stored ?? (done ? null : commit);
       throw new RouletteSpinError(402, {
         code: "insufficient",
-        error: "not enough points for those bets",
+        error: `not enough ${sp ? "sPoints" : "points"} for those bets`,
         serverSeedHash: back?.hash ?? null,
         nonce: back?.nonce ?? null,
       });
@@ -168,10 +171,10 @@ async function settleRun(address: string, addr: string, run: Run): Promise<Settl
   let creditFinal = false;
   if (outcome.totalWin > 0) {
     try {
-      await points.credit(address, outcome.totalWin, "game:roulette:win", spinId);
+      await points.credit(address, outcome.totalWin, "game:roulette:win", spinId, paid);
     } catch {
       try {
-        await points.credit(address, outcome.totalWin, "game:roulette:win", spinId); // idempotent per refId
+        await points.credit(address, outcome.totalWin, "game:roulette:win", spinId, paid); // idempotent per refId
       } catch (e) {
         creditPending = true;
         // a refusal by the ledger itself won't change on a retry: don't hold the player's table for it
@@ -195,6 +198,7 @@ async function settleRun(address: string, addr: string, run: Run): Promise<Settl
     serverSeed: commit.serverSeed,
     serverSeedHash: commit.hash,
     clientSeed,
+    ...(sp ? { sp } : {}),
     ...(creditPending ? { creditPending } : {}),
   };
 
@@ -230,13 +234,14 @@ async function settleRun(address: string, addr: string, run: Run): Promise<Settl
   return settled;
 }
 
-export type SpinRequest = { bets: unknown; clientSeed: unknown; serverSeedHash: unknown };
+export type SpinRequest = { bets: unknown; clientSeed: unknown; serverSeedHash: unknown; sp?: unknown };
 
 export async function spin(address: string, req: SpinRequest): Promise<RouletteSpinResponse> {
   const addr = norm(address);
   const layout = canonicalLayout(req.bets);
   if (isLayoutError(layout)) throw new RouletteSpinError(400, { code: "bad-request", error: layout.error });
   const { clientSeed } = req;
+  const sp = req.sp === true;
   if (typeof clientSeed !== "string" || !CLIENT_SEED_RE.test(clientSeed))
     throw new RouletteSpinError(400, { code: "bad-request", error: "your seed must be 8–64 letters, digits, - or _" });
   if (typeof req.serverSeedHash !== "string" || !/^[0-9a-f]{64}$/i.test(req.serverSeedHash))
@@ -316,7 +321,8 @@ export async function spin(address: string, req: SpinRequest): Promise<RouletteS
 
   let balance: number;
   try {
-    balance = await points.getBalance(address);
+    const purse = await points.getPurse(address);
+    balance = sp ? purse.sPoints : purse.balance;
   } catch (e) {
     await kv().set(K.commit(addr), commit, COMMIT_TTL);
     await releaseGap();
@@ -326,11 +332,11 @@ export async function spin(address: string, req: SpinRequest): Promise<RouletteS
   if (balance < layout.total) {
     await kv().set(K.commit(addr), commit, COMMIT_TTL);
     await releaseGap();
-    throw new RouletteSpinError(402, { code: "insufficient", error: "not enough points for those bets", serverSeedHash: commit.hash, nonce: commit.nonce });
+    throw new RouletteSpinError(402, { code: "insufficient", error: `not enough ${sp ? "sPoints" : "points"} for those bets`, serverSeedHash: commit.hash, nonce: commit.nonce });
   }
 
   // from here the spin exists: any repeat of this request resumes it
-  const run: Run = { commit, clientSeed, bets: layout.bets, total: layout.total, at: Date.now() };
+  const run: Run = { commit, clientSeed, bets: layout.bets, total: layout.total, at: Date.now(), ...(sp ? { sp } : {}) };
   await kv().set(K.run(addr), run, RUN_TTL);
   return respond(address, addr, await settleRun(address, addr, run), false);
 }

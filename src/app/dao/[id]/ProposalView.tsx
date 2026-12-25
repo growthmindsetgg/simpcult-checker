@@ -1,21 +1,18 @@
 "use client";
 
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { isAddressEqual, type Address } from "viem";
 import { useAccount } from "wagmi";
 import { ActionDetails } from "@/components/dao/Action";
 import { StatePill, VoteBars } from "@/components/dao/ProposalCard";
-import { WalletButton } from "@/components/wallet/WalletButton";
+import { VoteColumns, VoteHead, VotePage, VoteText, VoteWaiting, When, WhoVoted } from "@/components/dao/VoteFrame";
+import { useStanding, useSteps, VoteTerms } from "@/components/dao/voting";
 import { Icon } from "@/components/Icon";
-import { Reveal } from "@/components/motion";
 import { toast } from "@/components/Toast";
-import { explorerAddress, explorerTx, short } from "@/lib/config";
-import { fmtDate, RULES, STATE, timeLeft, useDaoTx, useMyVote, useProposal, useVoters, whyDefeated, type Proposal } from "@/lib/dao";
+import { RULES, STATE, useDaoTx, useMyVote, useProposal, useVoters, whyDefeated, type Proposal } from "@/lib/dao";
 import { KIND } from "@/lib/treasury/actions";
-import { StillGoing } from "@/lib/treasury/hooks";
 import { useMounted } from "@/lib/useMounted";
-import { humanError } from "@/lib/useSession";
 
 /* each choice is an unlit deck key with a coloured legend. the one you picked
    latches: it stays down, backlit in its own colour, even once voting locks. */
@@ -43,61 +40,48 @@ function latched(rgb: string, tone: string): CSSProperties {
   } as CSSProperties;
 }
 
-export function ProposalView({ dao, id }: { dao: Address | null; id: number }) {
-  const { data: p, error } = useProposal(dao, id);
-  const mounted = useMounted();
+/** what stands over the action: what a vote asks for is not what it did */
+const ACTION: Record<number, string> = {
+  [STATE.active]: "If it passes",
+  [STATE.passed]: "What happens now",
+  [STATE.executed]: "What it did",
+};
+
+/** `first`: the proposal as the server read it, so the page is there at once; from then on the browser asks Monad itself */
+export function ProposalView({ dao, id, first }: { dao: Address | null; id: number; first?: Parameters<typeof useProposal>[2] }) {
+  const { data: p, errorUpdateCount, refetch } = useProposal(dao, id, first);
   const [pending, setPending] = useState<boolean | null>(null);
 
-  // the server already 404s ids the DAO says don't exist; this is the chain not answering here
-  if (!dao || (error && !p))
-    return (
-      <Wrap>
-        <Link href="/dao" className="link text-[14px]">All proposals</Link>
-        <h1 className="t-h1 mt-3 text-[clamp(28px,4vw,40px)]">Proposal #{id}</h1>
-        <p className="mt-3 text-sm text-bad" role="alert">Couldn’t load this proposal from Monad. Try again in a moment.</p>
-      </Wrap>
-    );
-  if (!mounted || !p) return <Wrap><p className="text-sm text-dim" role="status">Loading proposal…</p></Wrap>;
+  // the server already 404s ids the DAO says don't exist; this is the chain not answering. The query forgets
+  // its error at every new try, the count stays, so the message doesn't blink
+  if (!dao || !p) return <VoteWaiting name={`Proposal #${id}`} failed={!dao || errorUpdateCount > 0} again={dao && refetch} />;
 
   return (
-    <Wrap>
-      <Link href="/dao" className="link text-[14px]">All proposals</Link>
-      <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-xs text-mute">
-            #{p.id} · by <a className="link mono" href={explorerAddress(p.proposer)} target="_blank" rel="noreferrer">{short(p.proposer)}</a>
-          </div>
-          <h1 className="t-h1 mt-2 text-[clamp(28px,4vw,40px)] [overflow-wrap:anywhere]">{p.title}</h1>
-        </div>
-        <StatePill state={p.state} />
-      </div>
-
-      <div className="mt-2 text-xs text-mute">
-        {fmtDate(p.start)} to {fmtDate(p.end)}
-        {p.state === STATE.active && <b className="text-simp-2">, {timeLeft(p.end)}</b>}
-      </div>
-
-      <div className="mt-10 grid gap-6 md:grid-cols-[1fr_340px]">
-        <div className="min-w-0 space-y-6">
-          <div className="glass whitespace-pre-wrap p-7 text-[16px] leading-[1.75] text-text/90 [overflow-wrap:anywhere]">
-            {p.description || <span className="text-mute">No description.</span>}
-          </div>
-          <div className="glass p-7">
-            <h2 className="t-h3 mb-4 text-[17px]">If it passes</h2>
-            <ActionDetails a={p.action} />
-          </div>
-          <Voters dao={dao} p={p} />
-        </div>
-        <div className="space-y-4">
-          <div className="glass p-6">
-            <h2 className="t-h3 mb-4 text-[17px]">Results</h2>
-            <VoteBars p={p} pending={pending} />
-            <p className="mt-4 text-[14px] leading-relaxed text-dim"><Outcome p={p} /></p>
-          </div>
-          <VotePanel dao={dao} p={p} pending={pending} setPending={setPending} />
-        </div>
-      </div>
-    </Wrap>
+    <VotePage>
+      <VoteHead name={`#${p.id}`} title={p.title} pill={<StatePill state={p.state} />} by={p.proposer} start={p.start} end={p.end} live={p.state === STATE.active} />
+      <VoteColumns
+        left={
+          <>
+            <VoteText text={p.description} />
+            <div className="glass min-w-0 p-6 max-md:order-3">
+              <h2 className="t-h3 mb-4 text-[17px]">{ACTION[p.state] ?? "What it asked for"}</h2>
+              <ActionDetails a={p.action} />
+            </div>
+          </>
+        }
+        right={
+          <>
+            <div className="glass min-w-0 p-6 max-md:order-1">
+              <h2 className="t-h3 mb-4 text-[17px]">Result</h2>
+              <VoteBars p={p} pending={pending} />
+              <p className="mt-4 text-[14px] leading-relaxed text-dim"><Outcome p={p} /></p>
+            </div>
+            <VotePanel dao={dao} p={p} pending={pending} setPending={setPending} />
+          </>
+        }
+        below={<Voters dao={dao} p={p} />}
+      />
+    </VotePage>
   );
 }
 
@@ -107,99 +91,61 @@ function Outcome({ p }: { p: Proposal }) {
   if (p.state === STATE.active) return <>Passes with at least {RULES.quorum} votes and more For than Against when voting ends.</>;
   if (p.state === STATE.defeated) return <>{whyDefeated(p)}</>;
   if (p.state === STATE.canceled) return <>Its author took it back before anyone voted.</>;
-  if (p.state === STATE.executed) return <>It passed, and the {treasury} marked it as carried out on {fmtDate(p.executedAt)}.</>;
+  if (p.state === STATE.executed) return <>It passed, and the {treasury} marked it as carried out on <When t={p.executedAt} />.</>;
   if (p.state === STATE.expired) return <>It passed, but nobody carried it out within {RULES.carryOutDays} days, so it no longer counts.</>;
   return (
     <>
       It passed. {p.action.kind === KIND.decision ? "The signers mark it as done" : "The signers carry it out"} from the {treasury}, with two signatures, by{" "}
-      {fmtDate(p.end + RULES.carryOutDays * 86400)}.
+      <When t={p.end + RULES.carryOutDays * 86400} />.
     </>
   );
 }
 
 function Voters({ dao, p }: { dao: Address; p: Proposal }) {
   const total = p.forVotes + p.againstVotes;
-  const { data } = useVoters(dao, p.id, total);
-  if (!total) return null;
-  return (
-    <details className="glass p-7 text-[14px]">
-      <summary className="tap cursor-pointer">Who voted <span className="num text-mute">{total}</span></summary>
-      <ul className="mt-4 divide-y divide-line">
-        {data?.map((v) => (
-          <li key={v.voter} className="flex items-center justify-between gap-3 py-2">
-            <a className="link mono min-w-0 truncate text-[13px]" href={explorerAddress(v.voter)} target="_blank" rel="noreferrer">{v.voter}</a>
-            <span className={`shrink-0 ${v.support ? "text-ok" : "text-bad"}`}>{v.support ? "For" : "Against"}</span>
-          </li>
-        ))}
-      </ul>
-    </details>
-  );
+  const { data, errorUpdateCount } = useVoters(dao, p.id, total);
+  const votes = data?.map((v) => ({ voter: v.voter, said: <span className={v.support ? "text-ok" : "text-bad"}>{v.support ? "For" : "Against"}</span> }));
+  return <WhoVoted total={total} votes={votes} failed={errorUpdateCount > 0} />;
 }
 
 function VotePanel({ dao, p, pending, setPending }: { dao: Address; p: Proposal; pending: boolean | null; setPending: (v: boolean | null) => void }) {
   const { address } = useAccount();
+  const mounted = useMounted();
   const { data: me, error } = useMyVote(dao, p);
   const send = useDaoTx(dao);
-  const [hash, setHash] = useState<string | null>(null);
+  const { run, status } = useSteps();
   const [canceling, setCanceling] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
 
   const open = p.state === STATE.active;
   const voted = me?.voted ? me.voted === 2 : null;
   const busy = pending !== null || canceling;
+  const standing = useStanding({ open, me, error, picked: voted === null ? null : voted ? "For" : "Against" });
 
-  async function run(work: () => Promise<unknown>, failed: string) {
-    setErr(null);
-    try {
-      await work();
-    } catch (e) {
-      const why = humanError(e);
-      setErr(why);
-      if (e instanceof StillGoing) toast.info("Not confirmed yet", why);
-      else toast.bad(failed, why);
-    } finally {
-      setPending(null);
-      setCanceling(false);
-      setHash(null);
-    }
-  }
-
-  const vote = (yes: boolean, token: number) => {
+  const vote = async (yes: boolean, token: number) => {
     setPending(yes);
-    return run(async () => {
-      await send("castVote", [BigInt(p.id), yes, BigInt(token)], setHash);
+    await run(async (onHash) => {
+      await send("castVote", [BigInt(p.id), yes, BigInt(token)], onHash);
       toast.ok("Vote counted", `You voted ${yes ? "For" : "Against"} on proposal #${p.id}.`);
     }, "Vote not counted");
+    setPending(null);
   };
-  const cancel = () => {
+  const cancel = async () => {
     setCanceling(true);
-    return run(async () => {
-      await send("cancel", [BigInt(p.id)], setHash);
+    await run(async (onHash) => {
+      await send("cancel", [BigInt(p.id)], onHash);
       toast.ok("Proposal canceled", `Proposal #${p.id} is now closed.`);
     }, "Proposal not canceled");
+    setCanceling(false);
   };
 
+  // once voting is over there is only something to say to somebody who voted
+  if (!open && voted === null && !busy) return null;
+
   return (
-    <div className="glass p-6">
+    // whose vote it is only the browser knows: until then the card only keeps its place
+    <div className={`glass min-w-0 p-6 max-md:order-4 ${mounted ? "" : "invisible"}`}>
       <h2 className="t-h3 mb-4 text-[17px]">Your vote</h2>
-      {!address ? (
-        open ? (
-          <>
-            <p className="mb-3 text-[14px] text-dim">Connect the wallet that holds your NFT to vote.</p>
-            <WalletButton className="w-full" label="Connect to vote" />
-          </>
-        ) : (
-          <p className="text-[14px] text-dim">Voting is over.</p>
-        )
-      ) : !me ? (
-        <p className="text-[14px] text-dim" role="status">{error ? "Couldn’t look up your NFTs. Reload the page to try again." : "Looking up your NFTs…"}</p>
-      ) : !open ? (
-        <p className="text-[14px] text-dim">Voting is over. {voted === null ? "This wallet didn’t vote." : <>You voted <b className="text-text">{voted ? "For" : "Against"}</b>.</>}</p>
-      ) : voted === null && me.token === null ? (
-        <p className="text-[14px] leading-relaxed text-dim">
-          {me.holds ? "Your NFT arrived after this vote opened, so it counts from the next proposal on." : "This wallet holds no Simp Cult NFT. NFTs that are staked can’t vote."}
-        </p>
-      ) : (
+      {standing ?? (
         <>
           <div className="grid gap-2.5">
             {CHOICES.map((c) => {
@@ -210,7 +156,7 @@ function VotePanel({ dao, p, pending, setPending }: { dao: Address; p: Proposal;
                   key={c.label}
                   type="button"
                   disabled={disabled}
-                  onClick={() => vote(c.yes, me.token!)}
+                  onClick={() => vote(c.yes, me!.token!)}
                   className="btn btn-ghost w-full"
                   style={picked ? latched(c.rgb, c.tone) : disabled ? undefined : ({ "--legend": c.tone } as CSSProperties)}
                   aria-label={`Vote ${c.label.toLowerCase()}`}
@@ -223,33 +169,18 @@ function VotePanel({ dao, p, pending, setPending }: { dao: Address; p: Proposal;
             })}
           </div>
           <p className="mt-3 text-[13px] leading-relaxed text-mute">
-            {voted === null
-              ? "One wallet, one vote, however many NFTs you hold. It can’t be changed later. Your NFT stays where it is, and there is nothing to approve."
-              : `You voted ${voted ? "For" : "Against"}. Votes can’t be changed.`}
+            {voted === null ? <VoteTerms contract={dao} /> : `You voted ${voted ? "For" : "Against"}. Votes can’t be changed.`}
           </p>
         </>
       )}
 
-      {hash && (
-        <a className="link mt-3 block text-xs" href={explorerTx(hash)} target="_blank" rel="noreferrer">
-          View transaction
-        </a>
-      )}
-      {err && <p className="mt-3 text-[14px] text-bad" role="alert">{err}</p>}
+      {status}
 
-      {address && open && isAddressEqual(address, p.proposer) && p.forVotes + p.againstVotes === 0 && (
+      {mounted && address && open && isAddressEqual(address, p.proposer) && p.forVotes + p.againstVotes === 0 && (
         <button type="button" className="btn btn-danger mt-4 w-full" onClick={cancel} disabled={busy}>
           {canceling ? <Icon name="spinner" /> : "Cancel proposal"}
         </button>
       )}
     </div>
-  );
-}
-
-function Wrap({ children }: { children: ReactNode }) {
-  return (
-    <section className="page max-w-5xl">
-      <Reveal>{children}</Reveal>
-    </section>
   );
 }

@@ -169,10 +169,9 @@ export class ChogBroadcast {
         plainText(c, sub, w / 2, h * 0.8, h * 0.085, "#f6d9ff", 800, 0.1);
       });
       const pop = reduced ? 1 : outBack(f.cardT);
-      // round 1's card rides over the intro (instructions, the touch of gloves, the bell), so it sits
-      // high and a little smaller, above the faces; the break cards keep the classic spot
-      const first = n === 1;
-      this.round.show(Math.min(1, f.cardT * 1.4), 0, first ? 0.64 : 0.34, fit(first ? 1.22 : 1.5) * (0.86 + 0.14 * pop), H);
+      // low, over the shorts and the canvas: both faces stay free (round 1's rides over the touch of
+      // gloves and is a little smaller)
+      this.round.show(Math.min(1, f.cardT * 1.4), 0, -0.62, fit(n === 1 ? 1.22 : 1.5) * (0.86 + 0.14 * pop), H);
     }
 
     if (plan.v3) this.v3(f, plan, info, reduced, H, fit, aspect);
@@ -198,7 +197,8 @@ export class ChogBroadcast {
   private v3(f: FightFrame, plan: FightPlan, info: CardInfo, reduced: boolean, H: number, fit: (want: number) => number, aspect: number) {
     /* the break: the countdown to the bell, until the next round's card */
     const left = breakCountdown(f);
-    if (left > 0 && f.cardT <= 0) {
+    // (off the picture during a rest's look back: the clock at the top still counts)
+    if (left > 0 && f.cardT <= 0 && !f.replay) {
       const n = f.nextRound;
       this.count.draw(`count${n}${left}`, (c, w, h) => {
         plate(c, w, h, CORNER[0], CORNER[1]);
@@ -211,7 +211,7 @@ export class ChogBroadcast {
     const o = f.phase === "outro" ? f.outro : null;
     if (!o) return;
 
-    /* a pin's replay */
+    /* a pin's replay (a KO's, and a rest's look back at the round, are fight/overlay.ts's) */
     if (o.kind === "pin" && o.phase === "replay") {
       this.tag.draw("replay", (c, cw, ch) => {
         c.fillStyle = "rgba(20, 5, 24, 0.8)";
@@ -225,7 +225,7 @@ export class ChogBroadcast {
         plainText(c, "REPLAY · SLOW-MO", cw * 0.57, ch * 0.52, ch * 0.3, "#ffffff", 800, 0);
       });
       const blink = reduced ? 1 : 0.75 + 0.25 * Math.sign(Math.sin((f.koMs / 1000) * Math.PI * 2.2));
-      this.tag.show(blink * clamp01(o.t * 8), -Math.min(1.3, aspect * 0.95) + 0.36, 0.86, fit(0.62), H);
+      this.tag.show(blink * clamp01(o.t * 8), 0, 0.86, fit(0.62), H);
     }
 
     /* a decision: to the judges, the cards one at a time with their corners, the suspense */

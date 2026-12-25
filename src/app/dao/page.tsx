@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { DaoHome } from "./DaoHome";
+import { pollsAddress } from "@/lib/polls-contract";
 import { daoForPage } from "@/lib/server/treasury";
 import archive from "../../../data/archive-proposals.json";
 
@@ -32,5 +33,6 @@ export type ArchivedProposal = {
 };
 
 export default async function DaoPage() {
-  return <DaoHome dao={await daoForPage()} archive={archive as ArchivedProposal[]} />;
+  const dao = await daoForPage();
+  return <DaoHome dao={dao} polls={dao ? pollsAddress(dao) : null} archive={archive as ArchivedProposal[]} />;
 }

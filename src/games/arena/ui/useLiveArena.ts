@@ -4,12 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useSession } from "@/lib/useSession";
 import { finishGuestRound, guestPhase, guestStoreOf, stakeRefusal } from "../../shared/guest";
 import { useGuest } from "../../shared/useGuest";
+import { usePayWith } from "../../shared/PayWith";
+import { amountIn, moved, purseOf } from "../../shared/purse";
 import { guestLiveBet, guestLiveCancel, guestLiveMine, guestLiveMissed, guestLiveOutcome, guestLiveSettle, liveGuestId } from "./guestLive";
 import { DEFAULT_BET } from "../config";
 import { settle } from "../engine";
 import { scriptFor, verifyRound } from "../fair";
 import { LIVE, LIVE_BETS, liveLineup, liveScriptVersion, phaseAt, type LiveGame, type LivePhase } from "../live/schedule";
-import type { LiveBetRecord, LiveBetResponse, LiveCancelResponse, LiveError, LiveMine, LivePublic } from "../live/types";
+import type { LiveBetRecord, LiveBetResponse, LiveBettor, LiveCancelResponse, LiveError, LiveMine, LivePublic } from "../live/types";
 import { arenaShow } from "./showStore";
 import { conduct, type Conducting } from "./conductor";
 import { cancelLeftOf, shownPickOf } from "./liveRules";
@@ -123,6 +125,9 @@ export function useLiveArena(game: LiveGame) {
   const [verification, setVerification] = useState<Verification>("none");
   const [muted, setMutedState] = useState(false);
   const [now, setNow] = useState(0);
+  const [trouble, setTrouble] = useState<"offline" | "break" | null>(null);
+  /** round requests lost in a row */
+  const missed = useRef(0);
   const lastSlot = useRef<number | null>(null);
   const shown = useRef<number | null>(null);
   const stopSound = useRef<Conducting | null>(null);
@@ -166,10 +171,18 @@ export function useLiveArena(game: LiveGame) {
   const guestNow = useCallback(() => !demoOn() && guestStore.get() !== null && sessionRef.current === null, [guestStore]);
   const guestMine = useMemo(() => (guestOn ? guestLiveMine(guest.session, game, 0) : null), [guestOn, guest.session, game]);
   const mine = guestOn ? guestMine : serverMine;
+  const purse = useMemo(() => (mine ? purseOf(mine) : null), [mine]);
+  /** Points or sPoints: what the next stake or boost is paid with (games/shared/PayWith.tsx) */
+  const pay = usePayWith(purse, guestOn || demo);
+  const balance = purse ? amountIn(purse, pay.sp) : null;
   const guestName = guest.session?.name ?? null;
 
   const serverNow = useCallback(() => liveNow(), []);
 
+  // a new room starts with an empty stage: the last room's lineup and round never flash in this one's set
+  useEffect(() => {
+    arenaShow.set({ game, lineup: null, pick: -1, picks: undefined, round: null, closesAt: null });
+  }, [game]);
   useEffect(() => {
     void Promise.resolve().then(() => setMutedState(loadMuted()));
     // the first tap anywhere on the page wakes the sound up (browsers only allow audio after one),
@@ -203,7 +216,13 @@ export function useLiveArena(game: LiveGame) {
   const loadPublic = useCallback(async (key: string) => {
     const t0 = Date.now();
     const r = await get<LivePublic>(`/api/games/arena/live?game=${game}&k=${encodeURIComponent(key)}`);
-    if (!r.ok) return null;
+    if (!r.ok) {
+      // one lost answer is nothing (it asks again by itself); from the second in a row the page says so
+      if (++missed.current >= 2) setTrouble(r.status === 0 ? "offline" : "break");
+      return null;
+    }
+    missed.current = 0;
+    setTrouble(null);
     // the CDN may hand back a copy a few seconds old: its Age corrects the server's `now`
     clock.offset = r.data.now + r.age * 1000 + (Date.now() - t0) / 2 - Date.now();
     // a new slot: the old pick doesn't carry over
@@ -548,9 +567,10 @@ export function useLiveArena(game: LiveGame) {
       return;
     }
     const req = newReq();
-    const body = { game: pub.slot.game, slot: pub.slot.slot, pick: sent, stake, serverSeedHash: pub.serverSeedHash, req };
+    const side = pay.sp ? { sp: true as const } : {};
+    const body = { game: pub.slot.game, slot: pub.slot.slot, pick: sent, stake, serverSeedHash: pub.serverSeedHash, req, ...side };
     // optimistic: your bet shows now; the server's answer confirms or undoes it
-    const optimistic: LiveBetRecord = { slot: pub.slot.slot, game: pub.slot.game, hash: pub.serverSeedHash, pick: sent, stake, at: t, status: "placing", req };
+    const optimistic: LiveBetRecord = { slot: pub.slot.slot, game: pub.slot.game, hash: pub.serverSeedHash, pick: sent, stake, at: t, status: "placing", req, ...side };
     mineV.current++;
     setMine((m) => (m ? { ...m, bets: [optimistic, ...m.bets] } : m));
     if (demoOn()) {
@@ -584,8 +604,8 @@ export function useLiveArena(game: LiveGame) {
         // no balance in the answer: take the stake off here (only if this page hadn't already been
         // told about it, i.e. the stake shown is still our own optimistic one)
         const prev = m.bets.find((b) => sameStake(b, got.bet));
-        const balance = got.balance ?? (prev === optimistic && HOLDING.has(got.bet.status) ? Math.max(0, m.balance - got.bet.stake) : m.balance);
-        return { ...m, balance, bets: [got.bet, ...m.bets.filter((b) => !sameStake(b, got.bet))] };
+        const next = moved(m, got, !!got.bet.sp, prev === optimistic && HOLDING.has(got.bet.status) ? -got.bet.stake : 0);
+        return { ...next, bets: [got.bet, ...m.bets.filter((b) => !sameStake(b, got.bet))] };
       });
       done();
       void loadPublic(`mybet-${Date.now()}`);
@@ -602,7 +622,7 @@ export function useLiveArena(game: LiveGame) {
     }
     // reconcile with what the server actually holds
     await loadMine();
-  }, [pub, placing, pick, stake, limitFor, serverNow, loadMine, loadPublic, guestNow, guestStore]);
+  }, [pub, placing, pick, stake, pay.sp, limitFor, serverNow, loadMine, loadPublic, guestNow, guestStore]);
 
   /** take back one stake (inside its 5 s): the points come straight back */
   const cancel = useCallback(
@@ -655,9 +675,9 @@ export function useLiveArena(game: LiveGame) {
           // no balance in the answer: give the stake back here (once: only if this page still had it holding)
           const prev = m.bets.find(same);
           const back = (got.bet.status === "cancelled" || got.bet.status === "cancelling") && !!prev && HOLDING.has(prev.status);
-          return { ...m, balance: got.balance ?? (back ? m.balance + got.bet.stake : m.balance), bets: m.bets.map((y) => (same(y) ? got.bet : y)) };
+          return { ...moved(m, got, !!got.bet.sp, back ? got.bet.stake : 0), bets: m.bets.map((y) => (same(y) ? got.bet : y)) };
         });
-        setMessage(`Bet cancelled. ${got.bet.stake.toLocaleString()} points back.`);
+        setMessage(`Bet cancelled. ${got.bet.stake.toLocaleString()} ${got.bet.sp ? "sPoints" : "points"} back.`);
         done();
         void loadPublic(`mybet-${Date.now()}`);
         return;
@@ -715,13 +735,14 @@ export function useLiveArena(game: LiveGame) {
         signedIn,
         guest: guestOn,
         demo,
-        balance: mine?.balance ?? null,
+        balance,
+        sp: pay.sp,
         bettors: potRows,
         myBets,
         mine: myBoostName ? boosts.filter((b) => b.name === myBoostName).length : 0,
         floor: floorHere,
       }),
-    [game, pub, t, slot, reveal, signedIn, guestOn, demo, mine, potRows, myBets, myBoostName, boosts, floorHere],
+    [game, pub, t, slot, reveal, signedIn, guestOn, demo, balance, pay.sp, potRows, myBets, myBoostName, boosts, floorHere],
   );
   // while a fight with real bettors (or boosts) is on, re-read the round's boosts on shared buckets
   // (the same CDN-cached round everyone asks for; only its boosts are taken)
@@ -797,7 +818,8 @@ export function useLiveArena(game: LiveGame) {
           say(false, "Boosts use real SIMP Points: sign in with your wallet to boost.");
           return false;
         }
-        const body = { game: tag.game, slot: tag.slot, pick: p, requestId: newReq(), cost };
+        const sp = pay.sp;
+        const body = { game: tag.game, slot: tag.slot, pick: p, requestId: newReq(), cost, ...(sp ? { sp: true } : {}) };
         let res: Res<LiveBoostResponse> | null = null;
         for (let attempt = 0; attempt < 4; attempt++) {
           res = await get<LiveBoostResponse>("/api/games/arena/live/boost", { method: "POST", body: JSON.stringify(body) });
@@ -810,9 +832,9 @@ export function useLiveArena(game: LiveGame) {
           const got = res.data;
           mineV.current++;
           // no balance in the answer (a retry of one that went through): take the cost off here
-          setMine((m) => (m ? { ...m, balance: got.balance ?? Math.max(0, m.balance - got.boost.cost) } : m));
+          setMine((m) => (m ? moved(m, got, sp, -got.boost.cost) : m));
           add(got.boosts.length ? got.boosts : [got.boost]);
-          say(true, `Boost on: ${fighter} is powered up for everyone watching (−${got.boost.cost.toLocaleString()} points).`);
+          say(true, `Boost on: ${fighter} is powered up for everyone watching (−${got.boost.cost.toLocaleString()} ${sp ? "sPoints" : "points"}).`);
           return true;
         }
         if (res && !res.ok) {
@@ -834,7 +856,7 @@ export function useLiveArena(game: LiveGame) {
         setBoosting(null);
       }
     },
-    [pub, boosting, serverNow, loadMine, guestNow],
+    [pub, boosting, pay.sp, serverNow, loadMine, guestNow],
   );
   const boostMessage = boostNote && atSlot(boostNote) ? { ok: boostNote.ok, text: boostNote.text } : null;
 
@@ -896,9 +918,10 @@ export function useLiveArena(game: LiveGame) {
 
   /* who's in the room: everyone's bets as they arrive, one row per bettor and pick */
   const bettors = useMemo(() => {
-    if (!pub) return { list: [] as { name: string; pick: number; stake: number; at: number; house: boolean }[], count: 0, players: 0 };
+    type Row = LiveBettor & { house: boolean };
+    if (!pub) return { list: [] as Row[], count: 0, players: 0 };
     const since = (now || pub.now) - pub.slot.openAt;
-    const rows = pub.bettors.map((b) => ({ name: b.name, pick: b.pick, stake: b.stake, at: b.at, house: false }));
+    const rows: Row[] = pub.bettors.map((b) => ({ ...b, house: false }));
     // demo and guest: your pretend bets never reach the server, so count them here (a guest's under
     // their guest name, on their own screen only)
     if (demoOn() || guestOn)
@@ -906,7 +929,7 @@ export function useLiveArena(game: LiveGame) {
         const first = myBets.filter((b) => b.pick === p.pick && COUNTS.has(b.status)).reduce((a, b) => Math.min(a, b.at), Infinity);
         rows.push({ name: guestOn && guestName ? guestName : "you", pick: p.pick, stake: p.stake, at: first - pub.slot.openAt, house: false });
       }
-    const house = pub.bots.filter((b) => b.at <= since).map((b) => ({ name: b.name, pick: b.pick, stake: b.stake, at: b.at, house: true }));
+    const house: Row[] = pub.bots.filter((b) => b.at <= since).map((b) => ({ name: b.name, pick: b.pick, stake: b.stake, at: b.at, house: true }));
     // players first, so a real bet stays in sight; then the newest
     const list = [...rows, ...house].sort((a, b) => Number(a.house) - Number(b.house) || b.at - a.at);
     const players = new Set(rows.map((b) => b.name)).size;
@@ -932,11 +955,16 @@ export function useLiveArena(game: LiveGame) {
 
   return {
     pub,
+    /** the rounds aren't arriving: no connection, or the server isn't answering (null: all well) */
+    trouble,
     slot,
     phase,
     now: t,
     reveal,
     mine,
+    pay,
+    /** what you have of what you're paying with */
+    balance,
     myBets,
     myPicks,
     backing,

@@ -21,12 +21,13 @@
  * Nothing can stick: ticks are one-shots, the motor lets go by itself when no reel has reported for a
  * moment, and a hidden tab, a mute or leaving the page cuts everything.
  */
+import { duck, hold } from "../../../components/music/duck";
 import { BELL, bezier, buffer, cutBus, heardAt, hiss, makeBus, motionStart, once, play, rng, struck, tone, type Bus } from "../../shared/fireworks";
 
 const LEVEL = 0.8;
 const MUTE_KEY = "simp-slot-muted";
 const MUSIC_KEY = "simp-slot-music";
-/** the site's own radio (components/SimpMusic.tsx) writes "on" here while it plays */
+/** the site's own radio (components/music/store.ts) writes "on" here while it plays */
 const RADIO_KEY = "simp-music";
 const REELS = 3;
 const PAN = [-0.4, 0, 0.4] as const;
@@ -104,6 +105,7 @@ function silence() {
   endMotor(true);
   riser = null;
   spin = null;
+  holdRadio(false);
   musicOff(0);
   cutBus(bus);
 }
@@ -459,6 +461,12 @@ let wantedRead = false;
 const musicSubs = new Set<() => void>();
 
 const radioOn = () => read(RADIO_KEY) === "on";
+/** the site's radio steps back while the reels turn; this lets it up again */
+let radioUp: (() => void) | null = null;
+function holdRadio(on: boolean) {
+  radioUp?.();
+  radioUp = on ? hold() : null;
+}
 const musicWanted = () => {
   if (!wantedRead) {
     wantedRead = true;
@@ -530,14 +538,15 @@ function musicOff(fade: number) {
   m.lfo.onended = () => m.fade.disconnect();
 }
 
-/** the band steps back under a win */
-function duckMusic(to: number, hold: number) {
+/** the band steps back under a win, and so does the site's radio */
+function duckMusic(to: number, secs: number) {
+  duck(secs);
   if (!band || !bus) return;
   const g = band.duck.gain;
   const t = bus.ac.currentTime;
   g.cancelScheduledValues(t);
   g.setTargetAtTime(to, t, 0.05);
-  g.setTargetAtTime(1, t + hold, 0.7);
+  g.setTargetAtTime(1, t + secs, 0.7);
 }
 
 /** runs every 180 ms: books the next bar shortly before it's due, and ends the music when it's time */
@@ -686,6 +695,7 @@ export const sfx = {
     tone(b, t, { f: 170, to: 84, dur: 0.12, peak: 0.16 });
     startMotor(b);
     driveMotor(0.42, 2.6, 0.16);
+    holdRadio(true);
     musicOn();
   },
   /** the DOM reels were started just now (the 3D drums report themselves) */
@@ -832,5 +842,6 @@ export const sfx = {
     endRiser();
     if (spin && bus) lastSpin = bus.ac.currentTime;
     spin = null;
+    holdRadio(false);
   },
 };

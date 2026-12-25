@@ -20,6 +20,9 @@ export type HandResponse = {
   nextNonce?: number | null;
   /** null if the balance couldn't be read back */
   balance: number | null;
+  sPoints?: number | null;
+  /** the hand is played with sPoints: wins are paid in Points, a push goes back to sPoints */
+  sp?: true;
   /** true if a payout could not be credited yet (it is logged for reconciliation) */
   creditPending?: boolean;
   /** true when this answers a request the table already handled (a retry or a double click) */
@@ -44,6 +47,8 @@ export type RecentHand = {
 export type BlackjackState = {
   address: string;
   balance: number;
+  /** bought points, the other balance a bet can come from */
+  sPoints?: number;
   /** sha256 of the server seed your next hand will use; null while a hand is live or settling */
   serverSeedHash: string | null;
   /** the hand number your next hand will use (committed with the hash, before you pick a seed) */

@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { sentence } from "@/lib/sentence";
+import { useTopLayer } from "@/lib/useTopLayer";
 import { Icon } from "./Icon";
 import s from "./chrome.module.css";
 
@@ -92,6 +94,7 @@ function subscribePhone(cb: () => void) {
 }
 
 export function Toaster() {
+  const root = useTopLayer();
   const list = useSyncExternalStore(subscribe, snapshot, serverSnapshot);
   const hidden = useSyncExternalStore(subscribeHidden, () => document.hidden, () => false);
   // phones: slips drop from the top (and leave upward), so they never sit on a sheet's bottom row
@@ -101,7 +104,7 @@ export function Toaster() {
   const paused = hover || focus || hidden;
   const dy = top ? -12 : 12;
 
-  return (
+  const stack = (
     <div
       className={`toast-host ${s.toastHost}`}
       aria-live="polite"
@@ -143,6 +146,8 @@ export function Toaster() {
       </AnimatePresence>
     </div>
   );
+  // a game showing its room full screen: the notes go inside it, or the browser wouldn't draw them
+  return root && root !== document.body ? createPortal(stack, root) : stack;
 }
 
 /** the slip's own timer: counts down only while nothing holds the stack, keeps what's left between pauses */

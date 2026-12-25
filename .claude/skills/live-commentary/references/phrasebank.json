@@ -6112,6 +6112,30 @@
      {
       "text": "Clean start. Nobody lost ground there.",
       "tier": 0
+     },
+     {
+      "text": "{a} looks sharp.",
+      "tier": 0
+     },
+     {
+      "text": "No nerves there, {pbp}.",
+      "tier": 0
+     },
+     {
+      "text": "That's a tidy break.",
+      "tier": 0
+     },
+     {
+      "text": "{a} means business.",
+      "tier": 0
+     },
+     {
+      "text": "Smart start, that.",
+      "tier": 0
+     },
+     {
+      "text": "Nice and relaxed, {a}.",
+      "tier": 0
      }
     ]
    },
@@ -9173,6 +9197,105 @@
      }
     ]
    },
+   "rest.replay": {
+    "needs": [
+     "a",
+     "b",
+     "shot",
+     "pbp"
+    ],
+    "fires": "a long break between rounds (script v9): over the slow-motion replay of the round's best moment ({a} landed it, {shot} = \"that hook\")",
+    "lines": [
+     {
+      "text": "Look again. {Shot}, from {a}.",
+      "tier": 1
+     },
+     {
+      "text": "One more time, {pbp}. Watch {shot}.",
+      "tier": 1
+     },
+     {
+      "text": "Slow it right down. There's {shot}!",
+      "tier": 1
+     },
+     {
+      "text": "That's the moment of the round.",
+      "tier": 1
+     },
+     {
+      "text": "Watch {a} here. Perfect timing.",
+      "tier": 1
+     },
+     {
+      "text": "This is the one everybody felt!",
+      "tier": 1
+     },
+     {
+      "text": "Here it comes again… ouch!",
+      "tier": 1
+     },
+     {
+      "text": "And again, slower. {Shot}, right there.",
+      "tier": 1
+     },
+     {
+      "text": "This is the one that counted, {pbp}.",
+      "tier": 1
+     },
+     {
+      "text": "Watch {b} here. Nowhere to go.",
+      "tier": 1
+     },
+     {
+      "text": "Even slowed down, {shot} looks quick!",
+      "tier": 1
+     },
+     {
+      "text": "{a} picked the perfect moment for {shot}.",
+      "tier": 1
+     }
+    ]
+   },
+   "rest.out": {
+    "needs": [
+     "round"
+    ],
+    "fires": "a long break between rounds: the stools go and the corners clear, just before the next bell ({round} = the round to come)",
+    "lines": [
+     {
+      "text": "Seconds out! Round {round} coming up!",
+      "tier": 1
+     },
+     {
+      "text": "Corners clear! Here comes round {round}!",
+      "tier": 1
+     },
+     {
+      "text": "They're up off the stools!",
+      "tier": 1
+     },
+     {
+      "text": "Stools away! Back to work!",
+      "tier": 1
+     },
+     {
+      "text": "The crowd's up for round {round}!",
+      "tier": 1
+     },
+     {
+      "text": "Breather's over! Listen to this place!",
+      "tier": 1
+     },
+     {
+      "text": "Both of them are up and ready!",
+      "tier": 1
+     },
+     {
+      "text": "That's the rest done. Round {round} next!",
+      "tier": 1
+     }
+    ]
+   },
    "colour.gasp": {
     "needs": [
      "pbp"
@@ -11076,6 +11199,105 @@
      },
      {
       "text": "That'll annoy {b}.",
+      "tier": 0
+     }
+    ]
+   },
+   "rest.replay": {
+    "needs": [
+     "a",
+     "b",
+     "shot",
+     "pbp"
+    ],
+    "fires": "a long break between rounds (script v10): over the slow-motion replay of the round's best shot ({a} landed it, {shot} = \"that hook\")",
+    "lines": [
+     {
+      "text": "Here it is again. {Shot}, from {a}.",
+      "tier": 0
+     },
+     {
+      "text": "Watch the feet, {pbp}. Then {shot}.",
+      "tier": 0
+     },
+     {
+      "text": "Slower now. {Shot}, nicely timed.",
+      "tier": 0
+     },
+     {
+      "text": "That was the best of the round.",
+      "tier": 0
+     },
+     {
+      "text": "See how {a} waits for it.",
+      "tier": 0
+     },
+     {
+      "text": "There. {Shot}, no wasted movement.",
+      "tier": 0
+     },
+     {
+      "text": "Worth another look, {shot}.",
+      "tier": 0
+     },
+     {
+      "text": "Good work from {a}, at any speed.",
+      "tier": 0
+     },
+     {
+      "text": "{b} is a touch late there. That's enough.",
+      "tier": 0
+     },
+     {
+      "text": "One more look, {pbp}. Clean as they come.",
+      "tier": 0
+     },
+     {
+      "text": "Balance first, then {shot}. Lovely.",
+      "tier": 0
+     },
+     {
+      "text": "This is the one the judges remember.",
+      "tier": 0
+     }
+    ]
+   },
+   "rest.out": {
+    "needs": [
+     "round"
+    ],
+    "fires": "a long break between rounds: the corners clear, just before the next bell ({round} = the round to come)",
+    "lines": [
+     {
+      "text": "Seconds out. Round {round}.",
+      "tier": 0
+     },
+     {
+      "text": "Rest over. Back to the sand.",
+      "tier": 0
+     },
+     {
+      "text": "Both of them are ready again.",
+      "tier": 0
+     },
+     {
+      "text": "Round {round} is moments away.",
+      "tier": 0
+     },
+     {
+      "text": "The break is almost done.",
+      "tier": 0
+     },
+     {
+      "text": "That's all the rest there is.",
+      "tier": 0
+     },
+     {
+      "text": "Back they come, for round {round}.",
+      "tier": 0
+     },
+     {
+      "text": "The pit settles for round {round}.",
       "tier": 0
      }
     ]

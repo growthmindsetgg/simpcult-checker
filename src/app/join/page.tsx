@@ -15,8 +15,8 @@ export default function JoinPage() {
         title="Join the cult"
         lead={
           <>
-            Prove a wallet is yours to start earning SIMP&nbsp;Points. Sign a free message, or send 0 MON to yourself
-            from any wallet app. Adding Telegram is optional and earns 3× points.
+            Prove a wallet is yours to start earning SIMP&nbsp;Points. Sign a free message, or send a 0 MON check
+            to yourself. Adding Telegram is optional and earns 3× points.
           </>
         }
       />

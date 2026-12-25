@@ -45,9 +45,9 @@ describe("Chog Fight v3 cutover", () => {
   it("gives version 5 to Chog rounds from the cutover only", () => {
     for (const slot of [0, 700, REAL - 1]) assert.equal(liveScriptVersion("chog-fight", slot, REAL), 3);
     // Infinity: no v6 or v7 cutover, so this checks the v3 switch alone (v6 and v7 are pinned in their own cutover tests)
-    for (const slot of [REAL, REAL + 1, REAL + 5000]) assert.equal(liveScriptVersion("chog-fight", slot, REAL, Infinity, Infinity), 5);
+    for (const slot of [REAL, REAL + 1, REAL + 5000]) assert.equal(liveScriptVersion("chog-fight", slot, REAL, Infinity, Infinity, Infinity, Infinity), 5);
     for (const slot of [0, REAL - 1, REAL, REAL + 5000]) {
-      assert.equal(liveScriptVersion("moncock-fight", slot, REAL), 3, "Moncock keeps v2 for good");
+      assert.equal(liveScriptVersion("moncock-fight", slot, REAL, Infinity, Infinity, Infinity, Infinity), 3, "Moncock keeps v2 (until the longer rests: rests.test.ts)");
       assert.equal(isChogV3("moncock-fight", slot, REAL), false);
     }
     // the Derby's own versions don't move

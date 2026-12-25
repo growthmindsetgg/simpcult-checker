@@ -64,6 +64,12 @@ describe("Chog Fight: the ring walks before the bell", () => {
   });
 
   it("keeps the referee out of the fighters' way on their walks, and walking (never jumping)", () => {
+    // he waits on the side away from whoever is on the steps: that walk's camera looks over the near corner
+    for (const [s, side] of [[0, 1], [1, -1]] as const) {
+      const climb = Array.from({ length: W / 50 }, (_, i) => preShowAt(W - i * 50)).filter((f) => f.shot.kind === "steps" && f.focus === s);
+      assert.ok(climb.length > 5);
+      for (const f of climb) assert.equal(Math.sign(refereePre(f, 0).x), side, `side ${s} u ${f.u}`);
+    }
     let last: { x: number; z: number } | null = null;
     for (let toBell = W + 400; toBell >= -1000; toBell -= 16) {
       const f = preShowAt(toBell);

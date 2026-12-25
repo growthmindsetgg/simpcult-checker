@@ -4,11 +4,12 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import type { LedgerEntry } from "@/lib/points/ledger";
 import type { Submission, SubmissionKind } from "@/lib/points/submissions";
 import type { BucketId, PoolId } from "@/lib/points/config";
+import type { NameChoice, NameVia, PublicName } from "@/lib/points/names";
 import { ApiError } from "./api-error";
 import { FIXTURES_ENABLED, fixtureApi, readFixture } from "./fixtures";
 
 export { ApiError };
-export type { LedgerEntry, Submission, SubmissionKind, PoolId, BucketId };
+export type { LedgerEntry, NameChoice, PublicName, Submission, SubmissionKind, PoolId, BucketId };
 
 /** partner: a "community holder" (a listed NFT / memecoin other than Simp Cult; src/lib/eligible.ts) */
 export type Category = "holder" | "card" | "active_monad" | "partner" | "none";
@@ -33,11 +34,13 @@ export type TodayPool = {
 export type Welcome =
   | { status: "granted"; amount: number; at: number }
   | { status: "pending"; amount: number; eta: number | null; reason: "holding_time" | "budget" | "season_closed" }
-  | { status: "not_eligible"; reason: "not_in_season" | "tokens_used" | "partner" };
+  | { status: "not_eligible"; reason: "not_in_season" | "tokens_used" | "partner" | "forfeited" };
 
 export type Me = {
   address: string;
   balance: number;
+  /** bought points; absent from older answers and design fixtures */
+  sPoints?: number;
   holder: boolean;
   nfts: number;
   monadCard: { enabled: boolean; holder: boolean };
@@ -67,6 +70,14 @@ export type Me = {
       cooldownHours: number;
       hiddenFactor: number;
     };
+  };
+  /** the names this wallet can go by, and the one everyone sees (lib/points/names.ts); absent from older answers and design fixtures */
+  name?: {
+    shown: PublicName | null;
+    /** a name was linked before names showed by default: ask whether to show it */
+    ask: boolean;
+    telegram: string | null;
+    x: string | null;
   };
   welcome: Welcome;
   seasonPost: { season: number; windowStart: number; windowEnd: number; open: boolean; state: "none" | "pending" | "approved" };
@@ -161,20 +172,32 @@ export type SeasonInfo = {
   now: number;
 };
 
+/** a row's public @name, when the wallet has one (absent: its short address stands there) */
+export type NameFields = { name?: string; nameVerified?: boolean; nameVia?: NameVia };
+
 /** points: season-earned (settlement basis); games: net game result this season; total: both */
-export type LeaderRow = { rank: number; address: string; points: number; games?: number; total?: number; name?: string; nameVerified?: boolean };
+export type LeaderRow = { rank: number; address: string; points: number; games?: number; total?: number } & NameFields;
 export type BoardKind = "season" | "games" | "week";
 /** the weekly game board (net game profit this UTC week; top 5 that qualify get a bonus) */
-export type WeekRow = { rank: number; address: string; net: number; rounds: number; qualifies: boolean; prize?: number; name?: string; nameVerified?: boolean };
+export type WeekRow = { rank: number; address: string; net: number; rounds: number; qualifies: boolean; prize?: number } & NameFields;
 export type WeekBoard = {
   season: number;
   week: string;
   endsAt: number;
   prizes: number[];
   minRounds: number;
+  /** the first week in which a prize is never higher than what its wallet bet that week */
+  limitFrom?: string;
   rows: WeekRow[];
-  lastWeek: { week: string; winners: { address: string; net: number; rounds: number; prize: number; name?: string; nameVerified?: boolean }[] } | null;
+  /** `checking`: the list waits for an admin's approval, so it has no winners yet; `readyAt`: it's only made then */
+  lastWeek: { week: string; winners: ({ address: string; net: number; rounds: number; prize: number } & NameFields)[]; checking?: boolean; readyAt?: number } | null;
 };
+
+/** what an admin reads when something is refused: the server's words, and where to sign in when it takes a wallet */
+export function adminError(e: unknown): string {
+  const text = (e as Error)?.message ?? "something went wrong";
+  return e instanceof ApiError && e.code === "wallet_admin_required" ? `${text}. The admin password alone isn’t enough for this. Sign in on the Join page.` : text;
+}
 
 /** production with no storage / session secret yet: show "warming up" */
 export function isWarming(e: unknown): boolean {
@@ -233,6 +256,8 @@ export const post = <T,>(url: string, body: unknown) => api<T>(url, { method: "P
 
 const nf = new Intl.NumberFormat("en-US");
 export const fmt = (n: number) => nf.format(Math.round(n));
+/** with its sign: "+1,200", "−300" */
+export const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${fmt(Math.abs(n))}`;
 export const compact = (n: number) =>
   new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 
@@ -280,13 +305,16 @@ export function reasonLabel(e: LedgerEntry): string {
   if (r === "alpha") return `Alpha approved${x3}`;
   if (r === "admin:grant") return `Bonus${e.meta?.note ? ` · ${String(e.meta.note)}` : ""}`;
   if (r === "admin:revoke") return `Correction${e.meta?.note ? ` · ${String(e.meta.note)}` : ""}`;
+  if (r === "shop:spoints") return `sPoints bought${e.meta?.mon ? ` · ${e.meta.mon} MON` : ""}`;
+  if (r === "shop:bonus") return "Points with your sPoints";
+  if (r === "follow") return `Follow on X · @${String(e.meta?.handle ?? "")}`;
   if (r.startsWith("game:")) {
     // v0.6 fight power boost: `game:arena-live:<game>:boost` → "Chog Fight · power boost"
     const boost = /^game:arena-live:([a-z-]+):boost$/.exec(r);
-    if (boost) return `${boost[1].split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ")} · power boost`;
+    if (boost) return `${boost[1].split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ")} · power boost${e.sp ? " · sPoints" : ""}`;
     const [, game, what] = r.split(":");
     const g = game.replace(/[-_]/g, " ");
-    return `${g.charAt(0).toUpperCase()}${g.slice(1)}${what ? ` · ${what}` : ""}`;
+    return `${g.charAt(0).toUpperCase()}${g.slice(1)}${what ? ` · ${what}` : ""}${e.sp === "win" ? " from sPoints" : e.sp ? " · sPoints" : ""}`;
   }
   return r;
 }

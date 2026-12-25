@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type InputHTMLAttributes } from "react";
+import { useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { formatUnits, isAddressEqual, zeroAddress, type Address } from "viem";
 import { NFT_ADDRESS } from "@/lib/config";
@@ -70,6 +70,21 @@ export function useDraft(treasury: Address, start: number = KIND.mon) {
   };
 }
 
+/** one of a few keys to choose from */
+export function Choice({ on, pick, children }: { on: boolean; pick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      data-on={on}
+      onClick={pick}
+      className="glass glass-hover min-h-11 rounded-lg px-4 py-2.5 text-left text-[14.5px] data-[on=true]:border-[var(--gold-hi)] data-[on=true]:shadow-[inset_0_0_0_1px_var(--gold-hi),var(--shadow-1)]"
+    >
+      {children}
+    </button>
+  );
+}
+
 export function ActionFields({ form, kinds }: { form: ReturnType<typeof useDraft>; kinds: readonly number[] }) {
   const { draft: d, set, held, token } = form;
   const amountHeld = d.kind === KIND.mon ? held && `${mon(held.mon)} MON` : token && held && `${formatUnits(held.tokens.find((t) => isAddressEqual(t.token.address, token.address))?.amount ?? 0n, token.decimals)} ${token.symbol}`;
@@ -88,16 +103,7 @@ export function ActionFields({ form, kinds }: { form: ReturnType<typeof useDraft
         <legend className="text-[14px] text-dim">What should happen</legend>
         <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
           {kinds.map((k) => (
-            <button
-              key={k}
-              type="button"
-              aria-pressed={d.kind === k}
-              data-on={d.kind === k}
-              onClick={() => set({ kind: k })}
-              className="glass glass-hover min-h-11 rounded-lg px-4 py-2.5 text-left text-[14.5px] data-[on=true]:border-[var(--gold-hi)] data-[on=true]:shadow-[inset_0_0_0_1px_var(--gold-hi),var(--shadow-1)]"
-            >
-              {NAMES[k]}
-            </button>
+            <Choice key={k} on={d.kind === k} pick={() => set({ kind: k })}>{NAMES[k]}</Choice>
           ))}
         </div>
       </fieldset>

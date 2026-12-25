@@ -1,4 +1,4 @@
-import { getBalance } from "@/lib/points";
+import { getPurse } from "@/lib/points";
 import { MONAD_CARD_ENABLED, POINTS_CONFIG, checkinReward, previousUtcDay, scaledReward, seasonAt, utcDay } from "@/lib/points/config";
 import { closeDueDays, quote, todayPool } from "@/lib/points/pace";
 import { throttled } from "@/lib/points/memo";
@@ -17,7 +17,7 @@ import { markLater } from "@/lib/points/users";
 import { simpDayStatus, simpDayTrigger } from "@/lib/points/simpday";
 import { getHandle, verifiedHandle } from "@/lib/points/xhandle";
 import { background, handle, HttpError, isAdminSession, ok, requireSession } from "@/lib/points/http";
-import { localLimit, rateLimit } from "@/lib/server/ratelimit";
+import { localLimit } from "@/lib/server/ratelimit";
 
 export const dynamic = "force-dynamic";
 // room for the after-response work (snapshot, closing yesterday's daily split)
@@ -32,9 +32,9 @@ export const maxDuration = 60;
 export const GET = handle(async () => {
   const s = await requireSession();
   const a = s.address;
-  // dozens of Redis commands per call: one wallet looping on it would drain the monthly budget.
-  // The memory check is free; the shared one costs two commands and holds across instances.
-  if (!localLimit("points-me", a.toLowerCase(), 30, 60) || !(await rateLimit("points-me", a.toLowerCase(), 60, 60))) {
+  // dozens of database commands per call: one wallet looping on it would drain the day's budget.
+  // Counted in memory: a count in the database would cost commands on every visit.
+  if (!localLimit("points-me", a.toLowerCase(), 30, 60)) {
     throw new HttpError(429, "too many refreshes. wait a minute and try again.", "rate_limited");
   }
   markLater(a, "seen");
@@ -44,8 +44,8 @@ export const GET = handle(async () => {
   // the tx count is cached (≥50 for good, otherwise 10 min); an RPC hiccup shows as null
   const profile = await walletProfile(a, { withTx: true }).catch(() => walletProfile(a));
   const welcome = await welcomeStatus(profile);
-  const [balance, checkin, x, xOk, caps, submissions, rank, tgSt, seasonPost, holding, snaps, projected, simpDay] = await Promise.all([
-    getBalance(a),
+  const [purse, checkin, x, xOk, caps, submissions, rank, tgSt, seasonPost, holding, snaps, projected, simpDay] = await Promise.all([
+    getPurse(a),
     checkinStatus(a),
     getHandle(a),
     verifiedHandle(a),
@@ -62,6 +62,13 @@ export const GET = handle(async () => {
   const tgLink = tgSt.link;
   const tg = tgLink !== null;
   background(() => syncPublicName(a, tgSt));
+  /** the names this wallet can go by (names.ts), and the one everyone sees */
+  const publicName = {
+    shown: tgSt.publicName?.via === "x" && !xOk ? null : tgSt.publicName,
+    ask: tgSt.askName,
+    telegram: tgLink && tgSt.showable ? tgLink.handle : null,
+    x: xOk?.handle ?? null,
+  };
   const slipTotal = await store().zcard(K.subsUser(a.toLowerCase()));
   // a holder that missed a snapshot earns as community for the rest of the season
   const holder = profile.category === "holder";
@@ -102,7 +109,9 @@ export const GET = handle(async () => {
   }
   return ok({
     address: a,
-    balance,
+    balance: purse.balance,
+    /** bought points (docs/v0.9/spoints.md): playable like points, on no board */
+    sPoints: purse.sPoints,
     holder,
     nfts: profile.tokens.length,
     monadCard: { enabled: MONAD_CARD_ENABLED, holder: profile.card },
@@ -138,6 +147,7 @@ export const GET = handle(async () => {
           }
         : {}),
     },
+    name: publicName,
     welcome,
     seasonPost,
     holding: {

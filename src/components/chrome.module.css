@@ -12,7 +12,7 @@
   position: absolute;
   inset: 0;
   z-index: 0;
-  background-color: rgba(33, 15, 48, 0.92);
+  background-color: rgb(28 9 72 / 0.92);
   -webkit-backdrop-filter: blur(14px) saturate(140%);
   backdrop-filter: blur(14px) saturate(140%);
   transition:
@@ -58,6 +58,58 @@
 .nav[data-open="true"]::before {
   background-color: var(--velvet-lo);
   opacity: 1;
+}
+/* a page is on its way (motion/LinkPending.tsx): a gold line runs along the header's lower
+   edge. A page that opens at once never shows it */
+.pending {
+  position: absolute;
+  inset: auto 0 -2px;
+  z-index: 3;
+  height: 2px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+/* clear of the strip, which is gold as well */
+.nav[data-strip] .pending {
+  bottom: -6px;
+}
+.nav:has([data-pending]) .pending {
+  opacity: 1;
+  transition: opacity 0.1s ease 0.15s;
+}
+.pending::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--gold-hi) 40% 60%, transparent);
+}
+.nav:has([data-pending]) .pending::before {
+  animation: run 1.2s linear 0.15s infinite backwards;
+}
+@keyframes run {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+/* the offer's strip under the bar (offer/OfferStrip.tsx). Its height goes to the whole page as
+   --offer-strip, for everything that keeps clear of the header; without a strip nobody sets it.
+   A page starts below the strip ("push"); on the front page it lies over the room's top edge ("over") */
+.nav[data-strip],
+.nav[data-strip] ~ * {
+  --offer-strip: 36px;
+}
+@media (max-width: 819.98px), (pointer: coarse) {
+  .nav[data-strip],
+  .nav[data-strip] ~ * {
+    --offer-strip: 40px;
+  }
+}
+.nav[data-strip="push"] ~ main {
+  padding-top: var(--offer-strip);
 }
 
 .bar {
@@ -187,7 +239,8 @@
 .toggle {
   position: relative;
   height: 44px;
-  margin-inline-end: -4px;
+  /* in front of it stands the radio's heart, 44px wide (SimpMusic.module.css) */
+  margin-inline: 44px -4px;
   padding: 0 8px 0 14px;
   font-family: var(--display);
   font-size: 15px;
@@ -261,9 +314,6 @@
   scrollbar-width: none;
   padding: calc(64px + env(safe-area-inset-top)) max(var(--gutter), env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom))
     max(var(--gutter), env(safe-area-inset-left));
-  background:
-    radial-gradient(90% 45% at 50% 0%, rgba(110, 84, 255, 0.28), transparent 70%),
-    linear-gradient(180deg, #2e1642 0%, var(--ink) 60%);
   clip-path: inset(0 0 100% 0);
   visibility: hidden;
   transition:
@@ -276,6 +326,23 @@
   transition:
     clip-path 0.36s var(--ease-drawer),
     visibility 0s;
+}
+/* the same ground lies once more behind the logo and Close, so the entries scroll away under it */
+.menu,
+.nav[data-open="true"] .bar::before {
+  background:
+    radial-gradient(90vw 45dvh at 50% 0, rgba(110, 84, 255, 0.28), transparent 70%),
+    var(--ink);
+}
+.nav[data-open="true"] .bar::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: calc(76px + env(safe-area-inset-top));
+  -webkit-mask-image: linear-gradient(0deg, transparent, #000 12px);
+  mask-image: linear-gradient(0deg, transparent, #000 12px);
+  pointer-events: none;
 }
 
 .menuCard {
@@ -328,12 +395,12 @@
   display: flex;
   align-items: baseline;
   gap: 10px;
-  padding-block: 18px;
+  padding-block: 10px;
 }
 .menuName {
   font-family: var(--display);
   font-optical-sizing: auto;
-  font-size: 32px;
+  font-size: 26px;
   font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.05;
@@ -349,27 +416,63 @@
   transform: translateY(-5px);
 }
 .menuNote {
-  max-width: 18ch;
-  text-align: right;
+  white-space: nowrap;
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1.4;
   letter-spacing: 0;
   color: var(--text-3);
 }
+/* the offer on the ATM's line */
+.menuNote[data-on] {
+  color: var(--gold-hi);
+}
+/* signing in is always in sight: where the entries don't fit, they scroll under it */
 .menuWallet {
+  position: sticky;
+  bottom: 0;
   margin-top: auto;
-  padding-top: 32px;
+  padding-block: 28px 8px;
+  background: linear-gradient(180deg, transparent, var(--ink) 20px);
 }
 .menuSmall {
   display: flex;
   justify-content: space-between;
   gap: 16px;
-  margin-top: 6px;
   font-size: 14px;
 }
 .menuSmall a {
   padding-block: 12px;
+}
+/* the smallest phones have no room for the notes */
+@media (max-width: 351.98px) {
+  .menuLeader,
+  .menuNote {
+    display: none;
+  }
+}
+/* a phone on its side: two columns, and nothing that isn't an entry */
+@media (orientation: landscape) and (max-height: 480px) {
+  .menuCard {
+    padding-top: 4px;
+  }
+  .menuKicker,
+  .menuLeader {
+    display: none;
+  }
+  .menuList {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 32px;
+    margin-top: 0;
+    border-top: 0;
+  }
+  .menuItem {
+    justify-content: space-between;
+  }
+  .menuWallet {
+    padding-top: 16px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -541,6 +644,13 @@
     gap: 24px;
   }
 }
+/* the radio button floats over the margin's end of these lines until the margin is wider than it
+   (SimpMusic.module.css): with this they can be scrolled clear of it */
+@media (min-width: 820px) and (max-width: 1487.98px) {
+  .fine {
+    padding-bottom: 76px;
+  }
+}
 .fine p {
   max-width: 72ch;
 }
@@ -556,7 +666,7 @@
 @media (pointer: coarse), (max-width: 640px) {
   :global(.toast-host).toastHost {
     /* 84px: under the 64px bar, and below a full-height sheet's Close (its bottom sits at 76px) */
-    top: calc(env(safe-area-inset-top, 0px) + 84px);
+    top: calc(env(safe-area-inset-top, 0px) + 84px + var(--offer-strip, 0px));
     bottom: auto;
     flex-direction: column;
   }

@@ -10,6 +10,7 @@
 import { sentence } from "@/lib/sentence";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
+import type { SpRound } from "./purse";
 import s from "./RoundResult.module.css";
 
 const fmt = (n: number) => Math.abs(n).toLocaleString("en-US");
@@ -24,8 +25,14 @@ export type RoundResultProps = {
   /** a different id each round, so the slip re-enters for every result */
   roundKey?: string | number | null;
   againLabel: string;
-  onAgain: () => void;
+  /** without it there's no "play again" key (the way on stands somewhere else on the page) */
+  onAgain?: () => void;
   againDisabled?: boolean;
+  /**
+   * a new round is out: the last result stays, dimmed, and the again key keeps its place (and the
+   * keyboard's focus) until the new result lands
+   */
+  running?: boolean;
   /** the arena games have no other play key on screen at the result: this one is lit */
   primary?: boolean;
   /** move keyboard focus to "play again" when a result lands (long shows only) */
@@ -39,17 +46,22 @@ export type RoundResultProps = {
   /** phones: leave it out (the game's pinned HUD already shows the result and the play key) */
   offOnPhone?: boolean;
   /**
-   * in place of "play again": a link (a signed-in wallet that can't cover the smallest stake gets
-   * the way to the portal instead of a dead key; games/shared/NoPoints.tsx)
+   * in place of "play again", also before the first round: a link (a signed-in wallet that can't
+   * cover the smallest stake gets the way to the portal instead of a dead key; games/shared/NoPoints.tsx)
    */
   againLink?: { href: string; label: string } | null;
+  /** the round was staked with sPoints: a win is in Points, a loss is in sPoints (`net` only sets the tone) */
+  sp?: SpRound | null;
 };
 
-export function RoundResult({ net, balance, unit, roundKey, againLabel, onAgain, againDisabled, primary, focusOnResult, note, demo, idle, offOnPhone, againLink }: RoundResultProps) {
+export function RoundResult({ net, balance, unit, roundKey, againLabel, onAgain, againDisabled, running, primary, focusOnResult, note, demo, idle, offOnPhone, againLink, sp }: RoundResultProps) {
   const againRef = useRef<HTMLButtonElement>(null);
   const slipRef = useRef<HTMLElement>(null);
   const done = net !== null;
-  const tone = !done ? "idle" : net > 0 ? "up" : net < 0 ? "down" : "flat";
+  // an sPoints stake: show what moved, in its own unit (Points in, or sPoints out)
+  const shown = !sp ? net : sp.win > 0 ? sp.win : -sp.stake;
+  const word = demo ? "pretend points" : sp && (shown ?? 0) < 0 ? "sPoints" : "points";
+  const tone = !done ? "idle" : (shown ?? 0) > 0 ? "up" : (shown ?? 0) < 0 ? "down" : "flat";
 
   useEffect(() => {
     if (!done || !focusOnResult) return;
@@ -66,17 +78,18 @@ export function RoundResult({ net, balance, unit, roundKey, againLabel, onAgain,
   }, [done, focusOnResult, roundKey]);
 
   return (
-    <section ref={slipRef} className={s.slip} data-tone={tone} data-phone-off={offOnPhone || undefined} data-bare={(!done && idle === "") || undefined} aria-label={`Last ${unit}`}>
+    <section ref={slipRef} className={s.slip} data-tone={tone} data-phone-off={offOnPhone || undefined} data-running={(done && running) || undefined} data-bare={(!done && idle === "") || undefined} aria-label={`Last ${unit}`}>
       <div className={s.readout} key={roundKey ?? "idle"} role="status" aria-live="polite" aria-atomic>
         {done ? (
           <>
             <span className={s.label}>Last {unit}</span>
             <strong className={s.net}>
-              {net > 0 ? "+" : net < 0 ? "−" : "±"}
-              {fmt(net)}
-              <small> {demo ? "pretend points" : "points"}</small>
+              {(shown ?? 0) > 0 ? "+" : (shown ?? 0) < 0 ? "−" : "±"}
+              {fmt(shown ?? 0)}
+              <small> {word}</small>
             </strong>
-            <span className={s.balance}>{balance === null ? "Balance updating…" : `Balance: ${fmt(balance)}`}</span>
+            <span className={s.balance}>{balance === null ? "Balance updating…" : sp ? `Balance: ${fmt(balance)} points · ${fmt(sp.left)} sPoints` : `Balance: ${fmt(balance)}`}</span>
+            {sp && sp.win > 0 && sp.stake > 0 ? <span className={s.note}>Won with {fmt(sp.stake)} sPoints, paid in points.</span> : null}
             {note ? <span className={s.note}>{sentence(note)}</span> : null}
           </>
         ) : (
@@ -84,12 +97,19 @@ export function RoundResult({ net, balance, unit, roundKey, againLabel, onAgain,
         )}
       </div>
       <div className={s.keys}>
-        {done && againLink ? (
+        {againLink ? (
           <Link href={againLink.href} className={`btn ${primary ? "btn-primary" : "btn-ghost"} ${s.key}`}>
             {againLink.label}
           </Link>
-        ) : done ? (
-          <button ref={againRef} type="button" className={`btn ${primary ? "btn-primary" : "btn-ghost"} ${s.key}`} onClick={onAgain} disabled={againDisabled}>
+        ) : done && onAgain ? (
+          <button
+            ref={againRef}
+            type="button"
+            className={`btn ${primary ? "btn-primary" : "btn-ghost"} ${s.key}`}
+            onClick={() => againDisabled || onAgain()}
+            disabled={againDisabled && !running}
+            aria-disabled={againDisabled || undefined}
+          >
             {againLabel}
           </button>
         ) : null}

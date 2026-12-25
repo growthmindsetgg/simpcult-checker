@@ -18,7 +18,7 @@
  */
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Suspense, startTransition, useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import { HalfFloatType, Object3D, WebGLRenderTarget, type FogExp2, type Camera, type Material, type PerspectiveCamera, type Scene } from "three";
+import { HalfFloatType, Object3D, WebGLRenderTarget, type FogExp2, type Group, type Camera, type Material, type PerspectiveCamera, type Scene } from "three";
 import type { EffectComposer as Composer } from "postprocessing";
 import { wheel, type WheelDriver } from "../wheelBridge";
 import { devCount } from "../devCount";
@@ -26,7 +26,7 @@ import { Croupier } from "@/casino/character/croupier/Croupier";
 import { ROULETTE_LOOK, croupierGeometry, croupierMaterials } from "@/casino/character/croupier/build";
 import type { CroupierController } from "@/casino/character/croupier/controller";
 import { assets, prepareJobs } from "./assets";
-import { CROUPIER, HAND_START, croupierAt, makeCues, makeMoveOut, type Cues } from "./croupierMoves";
+import { CROUPIER, HAND_START, croupierAt, handRest, makeCues, makeMoveOut, type Cues } from "./croupierMoves";
 import { Post } from "./Post";
 import { Table, Wheel3D, wheelPrepJobs, type WheelHandle } from "./Wheel3D";
 
@@ -228,35 +228,44 @@ const FOV = 28;
 const PHONE = "(max-width: 639px)";
 
 /**
- * Frames the wheel into the part of the canvas that is actually visible: the whole stage on
- * desktop (a little above the voice line). On phones the picture has two framings, eased between:
- * while betting, the short band over the felt, with her and the wheel close up at its right end (her
- * crown at the top, the front of the wheel running on under the last numbers) and the voice line
- * at its left; while the ball runs, the full stage. Lens shift (setViewOffset), never a tilt, so the wheel
- * keeps its angle as the frame changes.
+ * Frames the wheel into the part of the canvas that is actually visible. The stylesheet decides what
+ * that is: two unseen boxes in the stage, [data-band="bet"] and [data-band="spin"] (.band in
+ * roulette.module.css), one per moment, and the picture eases from one to the other. Upright phones
+ * frame the betting box their own way: her and the wheel close up at its right end (her crown at the
+ * top, the front of the wheel running on under the last numbers) and the voice line at its left.
+ * Lens shift (setViewOffset), never a tilt, so the wheel keeps its angle as the frame changes.
  */
-/** the layout facts the camera needs, kept current by listeners: never queried inside the frame loop
- * (matchMedia and innerHeight there forced a style recalc every frame: 15 ms a frame at 4x CPU) */
-const view = { phone: false, innerH: 800 };
-/** the phone's betting picture (CSS px): --row and --wheel in roulette.module.css */
-const PHONE_ROW = 46;
-const phoneWheel = () => Math.max(view.innerH * 0.23, 150);
+type Band = { top: number; height: number };
+/** the layout facts the camera needs, kept current by observers: never queried inside the frame loop
+ * (matchMedia and innerHeight there forced a style recalc every frame: 15 ms a frame at 4x CPU).
+ * `rev` counts the changes: a resized room is reframed at once, only a spin is eased */
+const view: { phone: boolean; bet: Band | null; spin: Band | null; rev: number } = { phone: false, bet: null, spin: null, rev: 0 };
 function useViewFacts() {
+  const canvas = useThree((s) => s.gl.domElement);
+  const invalidate = useThree((s) => s.invalidate);
   useEffect(() => {
+    let stage: HTMLElement | null = canvas.parentElement;
+    while (stage && !stage.querySelector("[data-band]")) stage = stage.parentElement;
+    const boxes = (["bet", "spin"] as const).map((k) => ({ k, el: stage?.querySelector<HTMLElement>(`[data-band="${k}"]`) }));
     const mq = window.matchMedia(PHONE);
     const update = () => {
       view.phone = mq.matches;
-      // the layout viewport is svh on phones; innerHeight grows as the address bar folds away
-      view.innerH = document.documentElement.clientHeight || window.innerHeight;
+      // offsets, not a bounding box: the big-win punch scales the stage while it plays
+      for (const { k, el } of boxes) view[k] = el ? { top: el.offsetTop, height: el.offsetHeight } : null;
+      view.rev++;
+      invalidate();
     };
     update();
+    const ro = new ResizeObserver(update);
+    for (const { el } of boxes) if (el) ro.observe(el);
     mq.addEventListener("change", update);
     window.addEventListener("resize", update);
     return () => {
+      ro.disconnect();
       mq.removeEventListener("change", update);
       window.removeEventListener("resize", update);
     };
-  }, []);
+  }, [canvas, invalidate]);
 }
 
 /**
@@ -320,6 +329,7 @@ function CameraRig({ focusRef, withCroupier }: { focusRef: RefObject<"bet" | "sp
   const last = useRef(0);
   const herW = useRef<number | null>(null);
   const betW = useRef<number | null>(null);
+  const rev = useRef(-1);
   useViewFacts();
   useFrame((state) => {
     const camera = state.camera as PerspectiveCamera;
@@ -328,22 +338,17 @@ function CameraRig({ focusRef, withCroupier }: { focusRef: RefObject<"bet" | "sp
     const t = performance.now();
     const dt = last.current ? Math.min(0.1, (t - last.current) / 1000) : 0.016;
     last.current = t;
-    // the band of the canvas the wheel must sit in (CSS px from the canvas top), clear of the
-    // drawer keys and the voice line (the phone's betting picture is framed on its own, below)
+    // the band of the canvas the wheel must sit in (CSS px from the canvas top). The phone's betting
+    // picture is framed on its own, below, so there the band is always the spin's
     const phone = view.phone;
     const spin = focusRef.current === "spin";
-    let top: number;
-    let bottom: number;
-    if (phone) {
-      top = PHONE_ROW + 4;
-      bottom = H - 8;
-    } else {
-      top = 24;
-      bottom = H - 76;
+    const box = spin || phone ? view.spin : view.bet;
+    const top = (box?.top ?? 0) + 6;
+    const bottom = (box ? box.top + box.height : H) - 8;
+    if (rev.current !== view.rev) {
+      rev.current = view.rev;
+      band.current = herW.current = betW.current = null;
     }
-    const k = spin && !phone ? 0.035 : 0; // desktop: a small push-in while the ball runs
-    top += (bottom - top) * k;
-    bottom -= (bottom - top) * k;
     if (!band.current) band.current = { top, bottom };
     const e = 1 - Math.exp(-dt / 0.14);
     band.current.top += (top - band.current.top) * e;
@@ -401,7 +406,8 @@ function CameraRig({ focusRef, withCroupier }: { focusRef: RefObject<"bet" | "sp
     if (betW.current > 1e-3) {
       const kpx = H / (2 * tanH);
       const pts = withCroupier ? allPoints : wheelPoints;
-      const tall = phoneWheel() * (withCroupier ? 1.2 : 1.02);
+      const at = view.bet ?? { top: 0, height: H };
+      const tall = at.height * (withCroupier ? 1.2 : 1.02);
       let lo = 1;
       let hi = 30;
       for (let i = 0; i < 24; i++) {
@@ -413,7 +419,7 @@ function CameraRig({ focusRef, withCroupier }: { focusRef: RefObject<"bet" | "sp
       extents(hi, pts, ext);
       const w = betW.current;
       d += (hi - d) * w;
-      ay += (PHONE_ROW + 4 + ext[1] * kpx - ay) * w;
+      ay += (at.top + 4 + ext[1] * kpx - ay) * w;
       ax += (W - 16 - ext[3] * kpx - ax) * w;
     }
     // lens shift: a virtual image (fullW × fullH) whose centre (the camera axis, on the wheel) lands
@@ -456,15 +462,19 @@ function RouletteCroupier({
 }) {
   const [env] = useState(() => assets().env);
   const out = useRef(makeMoveOut());
+  const stand = useRef<Group>(null);
   // each frame, before her controller: her goal from the wheel's cues (a plain function: the cues
   // ref is read at call time, never captured)
   const drive = (ctl: CroupierController) => {
     const o = croupierAt(cues.current, performance.now() / 1000, out.current);
-    const { phi } = CROUPIER;
-    // her hands rest palm-down on the felt just inside the rail, either side of her
-    const rr = 0.545;
-    ctl.rest.l.set(rr * Math.sin(phi - 0.24), 0.026, rr * Math.cos(phi - 0.24));
-    ctl.rest.r.set(rr * Math.sin(phi + 0.24), 0.026, rr * Math.cos(phi + 0.24));
+    // which way she faces is set on her own root, not on the group round it: the controller throws
+    // her elbows out, back and down in her root's own turn, and with the yaw on the parent they
+    // swung 40 degrees off, one of them into the rail
+    const root = stand.current?.children[0];
+    if (root) root.rotation.y = CROUPIER.phi + Math.PI;
+    // her hands lie palm down on the padded rail, either side of her
+    handRest("l", ctl.rest.l);
+    handRest("r", ctl.rest.r);
     const g = ctl.goal;
     for (const side of ["l", "r"] as const) {
       const h = o[side];
@@ -489,7 +499,7 @@ function RouletteCroupier({
   }, []);
   const { phi, R, floorY, scale } = CROUPIER;
   return (
-    <group position={[R * Math.sin(phi), floorY, R * Math.cos(phi)]} rotation={[0, phi + Math.PI, 0]} scale={scale}>
+    <group ref={stand} position={[R * Math.sin(phi), floorY, R * Math.cos(phi)]} scale={scale}>
       <Croupier quality={quality} look={ROULETTE_LOOK} env={env} reducedMotion={reducedMotion} castShadow={shadows} drive={drive} onController={onController} />
     </group>
   );

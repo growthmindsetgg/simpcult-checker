@@ -2,13 +2,15 @@
  * The live arena's clock, its betting limits and its house crowd. Pure and isomorphic (server,
  * browser, the sim), no I/O.
  *
- * Three live games, each with its own round every 5 minutes, staggered so their shows follow one
- * another: Chog Fight's bell at 0:00 of the cycle (a 110 s show), the Molandak Derby's gates at
- * 2:03 (≤ 40 s; from Derby v4, 1:54 and ≤ 57.5 s), Moncock Fight's bell at 2:56 (110 s). Each
- * game's betting opens 10–15 s after its own show ends (the result stays up that long), so at most
- * one show is on at a time and, while it runs, the other two games are both taking bets (bar a
- * short handover: since v4, Chog reopens ~11 s into the Derby's show). No scheduler to fail: any
- * server or browser derives every round from the clock.
+ * Three live games, each with its own round every cycle (6 minutes since LIVE.rests, 5 before it),
+ * staggered so their shows follow one another: Chog Fight's bell at 0:00 of the cycle (≤ 123.2 s),
+ * the Molandak Derby's gates at 2:12.5 (≤ 78.3 s), Moncock Fight's bell at 3:40.5 (≤ 130.2 s), about
+ * nine seconds between the longest shows. A game whose times changed keeps them by era (ERAS below:
+ * earlier rounds keep the times they had). Each game's betting opens 10–15 s after its own show ends
+ * (the result stays up that long), so at most one show is on at a time and, while it runs, the other
+ * two games are both taking bets (bar a short handover: Chog reopens a few seconds into the Derby's
+ * show, Moncock into Chog's). No scheduler to fail: any server or browser derives every round from
+ * the clock.
  *
  *   openAt ─── betting (betMs) ─── lockAt ─── the show ─── result (~15 s) ─── closeAt = the game's next openAt
  *
@@ -122,6 +124,40 @@ export const LIVE = {
    * the fight's seed is public from the bell, while boosts are still on sale.
    */
   boostBackAt: Date.UTC(2026, 11, 23, 14, 30, 0),
+  /**
+   * Derby v5 (script version 8, config.DERBY_V5): the oval is 1.5 × as long and the race runs 72 s
+   * (from 49.5), so the runners keep v4's pace. Lineup, field, odds and the winner's draw stay v4's. Two fights (≤ 110.2 s each)
+   * and this race fill the five minutes, so the timetable moves with it, both games from the same
+   * cycle (`derbyV5Slot`): the Derby's gates to 1:50.5 and Moncock's bell to 3:09 (its fight
+   * and its rules don't change). That leaves 0.3 s after Chog's longest show, 0.2 s after the
+   * Derby's and 0.8 s after Moncock's (nearly every show is shorter than its longest); every result is up ≥ 10 s in its own tab.
+   * `at` is the start of a cycle (Chog's bell). Never earlier than the deploy that ships v5 (a
+   * round's times and show must be derived by the code that shows it), and never moved once a v5
+   * race has aired (pinned in derby-field5.test.ts).
+   */
+  derbyV5: {
+    at: Date.UTC(2026, 11, 24, 9, 30, 0),
+    "molandak-race": { lockOffsetMs: 110_500, betMs: 211_000, showMaxMs: 78_300 },
+    "moncock-fight": { lockOffsetMs: 189_000, betMs: 179_000, showMaxMs: 110_200 },
+  },
+  /**
+   * The longer rests (config.FIGHT_RESTS; script versions 9, Chog, and 10, Moncock) and the longer
+   * cycle that makes room for them. From `at`, the start of a five-minute cycle (its slot is
+   * `restsSlot`), a cycle lasts `cycleMs` (6 minutes): slot k's cycle starts at
+   * `at + (k - restsSlot) × cycleMs`; every earlier round keeps its time. Winners, moves, odds and
+   * the Derby's race don't change. The longest shows (Chog 3.2 + 72 + 2 × 15 + 18 = 123.2 s, the
+   * Derby 78.3, Moncock 110.2 - 8 + 2 × 14 = 130.2) leave nine seconds or more between two shows, and a result is up
+   * ≥ 10 s in its own tab. `firstBetMs`: the first round of the era opens later, once the last
+   * five-minute round has shown its result. Never earlier than the deploy that ships it, and never
+   * moved once its first round has opened (pinned in derby-field5.test.ts).
+   */
+  rests: {
+    at: Date.UTC(2026, 11, 24, 14, 0, 0),
+    cycleMs: 360_000,
+    "chog-fight": { lockOffsetMs: 0, betMs: 221_000, firstBetMs: 175_000, showMaxMs: 123_200 },
+    "molandak-race": { lockOffsetMs: 132_500, betMs: 266_000, firstBetMs: 230_000, showMaxMs: 78_300 },
+    "moncock-fight": { lockOffsetMs: 220_500, betMs: 214_000, firstBetMs: 206_000, showMaxMs: 130_200 },
+  },
   boostTag: "simp-arena-boost:v1",
 } as const;
 
@@ -161,10 +197,18 @@ export function chogV7AtFrom(env: { NODE_ENV?: string; NEXT_PUBLIC_CHOG_V7_AT?: 
 export function boostBackAtFrom(env: { NODE_ENV?: string; NEXT_PUBLIC_BOOST_BACK_AT?: string }, at: number = LIVE.boostBackAt): number {
   return chogV6AtFrom({ NODE_ENV: env.NODE_ENV, NEXT_PUBLIC_CHOG_V6_AT: env.NEXT_PUBLIC_BOOST_BACK_AT }, at);
 }
+/** DEV ONLY: the Derby v5 cutover moved by NEXT_PUBLIC_DERBY_V5_AT, by the same rules (a time inside a cycle counts from the next one) */
+export function derbyV5AtFrom(env: { NODE_ENV?: string; NEXT_PUBLIC_DERBY_V5_AT?: string }, at: number = LIVE.derbyV5.at): number {
+  return chogV6AtFrom({ NODE_ENV: env.NODE_ENV, NEXT_PUBLIC_CHOG_V6_AT: env.NEXT_PUBLIC_DERBY_V5_AT }, at);
+}
+/** DEV ONLY: the longer rests' cutover moved by NEXT_PUBLIC_RESTS_AT, by the same rules (a time inside a cycle counts from the next one) */
+export function restsAtFrom(env: { NODE_ENV?: string; NEXT_PUBLIC_RESTS_AT?: string }, at: number = LIVE.rests.at): number {
+  return chogV6AtFrom({ NODE_ENV: env.NODE_ENV, NEXT_PUBLIC_CHOG_V6_AT: env.NEXT_PUBLIC_RESTS_AT }, at);
+}
 /** the env as built (each name written out in full, so Next.js inlines it; `process` may not exist outside Next) */
-function builtEnv(): { NODE_ENV?: string; NEXT_PUBLIC_CHOG_V3_AT?: string; NEXT_PUBLIC_CHOG_V6_AT?: string; NEXT_PUBLIC_CHOG_V7_AT?: string; NEXT_PUBLIC_BOOST_BACK_AT?: string } {
+function builtEnv(): { NODE_ENV?: string; NEXT_PUBLIC_CHOG_V3_AT?: string; NEXT_PUBLIC_CHOG_V6_AT?: string; NEXT_PUBLIC_CHOG_V7_AT?: string; NEXT_PUBLIC_BOOST_BACK_AT?: string; NEXT_PUBLIC_DERBY_V5_AT?: string; NEXT_PUBLIC_RESTS_AT?: string } {
   try {
-    return { NODE_ENV: process.env.NODE_ENV, NEXT_PUBLIC_CHOG_V3_AT: process.env.NEXT_PUBLIC_CHOG_V3_AT, NEXT_PUBLIC_CHOG_V6_AT: process.env.NEXT_PUBLIC_CHOG_V6_AT, NEXT_PUBLIC_CHOG_V7_AT: process.env.NEXT_PUBLIC_CHOG_V7_AT, NEXT_PUBLIC_BOOST_BACK_AT: process.env.NEXT_PUBLIC_BOOST_BACK_AT };
+    return { NODE_ENV: process.env.NODE_ENV, NEXT_PUBLIC_CHOG_V3_AT: process.env.NEXT_PUBLIC_CHOG_V3_AT, NEXT_PUBLIC_CHOG_V6_AT: process.env.NEXT_PUBLIC_CHOG_V6_AT, NEXT_PUBLIC_CHOG_V7_AT: process.env.NEXT_PUBLIC_CHOG_V7_AT, NEXT_PUBLIC_BOOST_BACK_AT: process.env.NEXT_PUBLIC_BOOST_BACK_AT, NEXT_PUBLIC_DERBY_V5_AT: process.env.NEXT_PUBLIC_DERBY_V5_AT, NEXT_PUBLIC_RESTS_AT: process.env.NEXT_PUBLIC_RESTS_AT };
   } catch {
     return {};
   }
@@ -202,11 +246,46 @@ export const derbyV4Slot = Math.ceil((LIVE.derbyV4.at - LIVE.epoch - LIVE.derbyV
 export const isDerbyV4 = (game: string, slot: number) => game === "molandak-race" && slot >= derbyV4Slot;
 /** the first Derby round with the five-runner floor (LIVE.derbyField5): its gates are the first at or after `at` */
 export const derbyField5Slot = Math.ceil((LIVE.derbyField5.at - LIVE.epoch - LIVE.derbyV4.lockOffsetMs) / LIVE.cycleMs);
+/** the first cycle of a v5 cutover at `at`: its Derby round is the first v5 race, its Moncock round the first on the new times */
+export const derbyV5SlotFor = (at: number): number => Math.ceil((at - LIVE.epoch) / LIVE.cycleMs);
+/** (= derbyV5SlotFor(LIVE.derbyV5.at), unless a dev build moved it) */
+export const derbyV5Slot = derbyV5SlotFor(derbyV5AtFrom(builtEnv()));
+/** a Derby round on the v5 oval (script version 8) */
+export const isDerbyV5 = (game: string, slot: number, from: number = derbyV5Slot) => game === "molandak-race" && slot >= from;
 
-/** where in the cycle a round's betting closes, how long it was open, and its longest show */
-export const lockOffsetOf = (game: LiveGame, slot: number): number => (isDerbyV4(game, slot) ? LIVE.derbyV4.lockOffsetMs : LIVE.lockOffsetMs[game]);
-export const betMsOf = (game: LiveGame, slot: number): number => (isDerbyV4(game, slot) ? LIVE.derbyV4.betMs : LIVE.betMs[game]);
-export const showMaxOf = (game: LiveGame, slot: number): number => (isDerbyV4(game, slot) ? LIVE.derbyV4.showMaxMs : LIVE.showMaxMs[game]);
+/** the first cycle of a `rests` cutover at `at` (counted in the five-minute cycles before it) */
+export const restsSlotFor = (at: number): number => Math.ceil((at - LIVE.epoch) / LIVE.cycleMs);
+/** (= restsSlotFor(LIVE.rests.at), unless a dev build moved it) */
+export const restsSlot = restsSlotFor(restsAtFrom(builtEnv()));
+
+/** when a slot's cycle starts, and how long it is: every game's round k is in cycle k */
+export const cycleMsOf = (slot: number): number => (slot >= restsSlot ? LIVE.rests.cycleMs : LIVE.cycleMs);
+export const cycleStart = (slot: number): number =>
+  LIVE.epoch + Math.min(slot, restsSlot) * LIVE.cycleMs + Math.max(0, slot - restsSlot) * LIVE.rests.cycleMs;
+/** the cycle (its slot number) that `t` falls in */
+export function cycleAt(t: number): number {
+  const k = Math.floor((t - LIVE.epoch) / LIVE.cycleMs);
+  return k < restsSlot ? k : restsSlot + Math.floor((t - cycleStart(restsSlot)) / LIVE.rests.cycleMs);
+}
+
+/** a game's times, by era: where in the cycle its betting closes, how long it was open, and its longest show */
+export type Era = { /** its first round */ from: number; lockOffsetMs: number; betMs: number; showMaxMs: number };
+/** the longer rests' eras: the first round, whose betting opens later, and the rest */
+const rested = (g: LiveGame): Era[] => {
+  const { lockOffsetMs, betMs, firstBetMs, showMaxMs } = LIVE.rests[g];
+  return [{ from: restsSlot + 1, lockOffsetMs, betMs, showMaxMs }, { from: restsSlot, lockOffsetMs, betMs: firstBetMs, showMaxMs }];
+};
+const first = (g: LiveGame): Era => ({ from: -Infinity, lockOffsetMs: LIVE.lockOffsetMs[g], betMs: LIVE.betMs[g], showMaxMs: LIVE.showMaxMs[g] });
+/** newest first */
+export const ERAS: Readonly<Record<LiveGame, readonly Era[]>> = {
+  "chog-fight": [...rested("chog-fight"), first("chog-fight")],
+  "molandak-race": [...rested("molandak-race"), { from: derbyV5Slot, ...LIVE.derbyV5["molandak-race"] }, { from: derbyV4Slot, lockOffsetMs: LIVE.derbyV4.lockOffsetMs, betMs: LIVE.derbyV4.betMs, showMaxMs: LIVE.derbyV4.showMaxMs }, first("molandak-race")],
+  "moncock-fight": [...rested("moncock-fight"), { from: derbyV5Slot, ...LIVE.derbyV5["moncock-fight"] }, first("moncock-fight")],
+};
+const eraOf = (game: LiveGame, slot: number): Era => ERAS[game].find((e) => slot >= e.from) ?? first(game);
+export const lockOffsetOf = (game: LiveGame, slot: number): number => eraOf(game, slot).lockOffsetMs;
+export const betMsOf = (game: LiveGame, slot: number): number => eraOf(game, slot).betMs;
+export const showMaxOf = (game: LiveGame, slot: number): number => eraOf(game, slot).showMaxMs;
 
 /** the first Chog round (by lock time) of a v3 cutover at `at` */
 export const chogV3SlotFor = (at: number): number => Math.ceil((at - LIVE.epoch - LIVE.lockOffsetMs["chog-fight"]) / LIVE.cycleMs);
@@ -235,10 +314,11 @@ export const chogV7Slot = chogV7SlotFor(chogV7AtFrom(builtEnv()));
  * `chogV7From`, its cutover slot), Chog v6 is 6 (from
  * `chogV6From`, its cutover slot), Chog v3 is 5 (from `chogFrom`, its cutover slot). Pass
  * chogV3SlotFor(LIVE.chogV3.at) and chogV6SlotFor(LIVE.chogV6.at) to ignore a dev override, or
- * Infinity as `chogV6From` for the rule before v6
+ * Infinity as `chogV6From` for the rule before v6. A Derby v5 race is 8 (from `derbyV5From`). The
+ * longer rests (from `restsFrom`): Chog is 9, Moncock 10.
  */
-export const liveScriptVersion = (game: LiveGame, slot: number, chogFrom: number = chogV3Slot, chogV6From: number = chogV6Slot, chogV7From: number = chogV7Slot): 2 | 3 | 4 | 5 | 6 | 7 =>
-  game === "chog-fight" && slot >= chogV7From ? 7 : isChogV6(game, slot, chogV6From) ? 6 : isChogV3(game, slot, chogFrom) ? 5 : game !== "molandak-race" ? 3 : isDerbyV4(game, slot) ? 4 : slotInfo(game, slot).lockAt < LIVE.raceV3At ? 2 : 3;
+export const liveScriptVersion = (game: LiveGame, slot: number, chogFrom: number = chogV3Slot, chogV6From: number = chogV6Slot, chogV7From: number = chogV7Slot, derbyV5From: number = derbyV5Slot, restsFrom: number = restsSlot): 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 =>
+  slot >= restsFrom && game !== "molandak-race" ? (game === "chog-fight" ? 9 : 10) : game === "chog-fight" && slot >= chogV7From ? 7 : isChogV6(game, slot, chogV6From) ? 6 : isChogV3(game, slot, chogFrom) ? 5 : game !== "molandak-race" ? 3 : isDerbyV5(game, slot, derbyV5From) ? 8 : isDerbyV4(game, slot) ? 4 : slotInfo(game, slot).lockAt < LIVE.raceV3At ? 2 : 3;
 
 /** a live round's lineup and odds, from its public commitment (v4 Derby rounds draw theirs from the v4 stable) */
 export const liveLineup = (game: LiveGame, slot: number, hash: string): Lineup =>
@@ -262,19 +342,21 @@ export type SlotInfo = {
 
 /** the game's round that is open (betting, showing or showing its result) at `now`: the latest one whose betting has opened */
 export function slotAt(game: LiveGame, now: number): number {
-  const at = (off: number, bet: number) => Math.floor((now - LIVE.epoch - off + bet) / LIVE.cycleMs);
-  if (game !== "molandak-race") return at(LIVE.lockOffsetMs[game], LIVE.betMs[game]);
-  const k4 = at(LIVE.derbyV4.lockOffsetMs, LIVE.derbyV4.betMs);
-  if (k4 >= derbyV4Slot) return k4;
-  return Math.min(at(LIVE.lockOffsetMs[game], LIVE.betMs[game]), derbyV4Slot - 1);
+  let before = Infinity;
+  for (const e of ERAS[game]) {
+    const k = Math.min(cycleAt(now - e.lockOffsetMs + e.betMs), before - 1);
+    if (k >= e.from) return k;
+    before = e.from;
+  }
+  throw new Error("no era holds this round");
 }
 
-const openOf = (game: LiveGame, slot: number) => LIVE.epoch + slot * LIVE.cycleMs + lockOffsetOf(game, slot) - betMsOf(game, slot);
+const openOf = (game: LiveGame, slot: number) => cycleStart(slot) + lockOffsetOf(game, slot) - betMsOf(game, slot);
 
 export function slotInfo(game: LiveGame, slot: number): SlotInfo {
-  const lockAt = LIVE.epoch + slot * LIVE.cycleMs + lockOffsetOf(game, slot);
+  const lockAt = cycleStart(slot) + lockOffsetOf(game, slot);
   const openAt = lockAt - betMsOf(game, slot);
-  // the result shows until the game's next round opens (one cycle later, bar the Derby's v4 handover)
+  // the result shows until the game's next round opens (one cycle later, bar a handover between eras)
   return { game, slot, openAt, lockAt, closeAt: openOf(game, slot + 1) };
 }
 
@@ -334,11 +416,12 @@ export function featuredGame(now: number): LiveGame {
 
 /** how long a round's betting runs, for its bots (an unknown game id: the shortest window) */
 const botWindow = (g: string, slot?: number) =>
-  isLiveGame(g) ? (slot === undefined ? Math.min(LIVE.betMs[g], g === "molandak-race" ? LIVE.derbyV4.betMs : Infinity) : betMsOf(g, slot)) : Math.min(...Object.values(LIVE.betMs), LIVE.derbyV4.betMs);
+  isLiveGame(g) ? (slot === undefined ? Math.min(...ERAS[g].map((e) => e.betMs)) : betMsOf(g, slot)) : Math.min(...LIVE_GAMES.flatMap((x) => ERAS[x].map((e) => e.betMs)));
 
 /* ── the house crowd ─────────────────────────────────────────────────────────────────────────
  * Simulated bettors so a quiet room still feels alive: 30–40 in most rounds, sometimes fewer or
- * more, each with a one-word name (BOT_NAMES). They never touch SIMP Points (nothing is debited or
+ * more, about half with a one-word name (BOT_NAMES) and half with a made-up wallet-style one
+ * (crowdName). They never touch SIMP Points (nothing is debited or
  * credited) and their bets are a pure function of the slot's public hash, so every viewer sees the
  * same ones arrive at the same moments. The data keeps them flagged (`bot`), and the room
  * tags them "House" and counts them apart: nobody should take them for real players or wallets.
@@ -376,6 +459,23 @@ export const BOT_NAMES = [
 ] as const;
 /** the house crowd member with this number (0 … BOT_NAMES.length-1) */
 export const botName = (i: number) => BOT_NAMES[i % BOT_NAMES.length];
+
+/** of 1: how many bots go by a wallet-style name instead of a word */
+export const BOT_ADDRESS_SHARE = 0.5;
+/**
+ * A made-up name in the short form a wallet has in the room ("0x3f9a…c41e"), from any source of numbers
+ * 0 … 1. It is eight random digits, never a whole address, so there is nothing to look up or link to.
+ * Wherever one is shown it must carry the "House" or "Bot" tag: it looks like a player without it.
+ */
+export const madeUpAddress = (r: () => number) => {
+  const hex = () => Math.floor(r() * 65_536).toString(16).padStart(4, "0");
+  return `0x${hex()}…${hex()}`;
+};
+/** what crowd member `id` goes by in the round with this public hash (its own numbers: the bets never move) */
+export function crowdName(hash: string, id: number): string {
+  const r = rng(parseInt(hash.slice(0, 8), 16) ^ Math.imul(id + 1, 0x85ebca6b) ^ 0x5f3759df);
+  return r() < BOT_ADDRESS_SHARE ? madeUpAddress(r) : botName(id);
+}
 
 const BOT_STYLES: readonly BotStyle[] = ["safe", "steady", "degen", "chalk", "wild"];
 /** how many of the crowd bet on a round: [out of 100, from, to] */
@@ -446,7 +546,7 @@ export function botBets(hash: string, lineup: Lineup, slot?: number): BotBet[] {
     const choices = STAKES[style];
     const stake = choices[Math.floor(r() * choices.length)];
     if (!(BET_STEPS as readonly number[]).includes(stake)) throw new Error(`bot stake ${stake} is not a bet step`);
-    out.push({ bot: `crowd-${id}`, name: botName(id), style, pick, stake, at: Math.round(4_000 + r() * (window - 12_000)) });
+    out.push({ bot: `crowd-${id}`, name: crowdName(hash, id), style, pick, stake, at: Math.round(4_000 + r() * (window - 12_000)) });
   });
   return out.sort((a, b) => a.at - b.at);
 }
