@@ -16,7 +16,8 @@ export const GET = handle(async (req: Request) => {
   background(() => maybeSnapshot());
   background(() => throttled("closeDueDays", 60_000, () => closeDueDays()));
   const q = Number(new URL(req.url).searchParams.get("season"));
-  const s = Number.isSafeInteger(q) && q >= 1 ? q : seasonAt();
+  // a season that hasn't started has no meters of its own yet
+  const s = Number.isSafeInteger(q) && q >= 1 && q <= Math.max(1, seasonAt()) ? q : seasonAt();
   try {
     // the same for everyone: one read per instance for 2 minutes (and the CDN keeps the answer)
     return okShared(await cached(`season:${s}`, 120_000, () => seasonView(s)));

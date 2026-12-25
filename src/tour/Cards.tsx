@@ -30,7 +30,7 @@ export function Cards({ feed }: { feed: Feed }) {
   const place = shown?.kind === "place" ? PLACES.find((p) => p.id === shown.id) : undefined;
   return (
     <>
-      <ModalShell open={!!open && !atm} onClose={close} sheet className="max-w-md" label={thing?.name ?? place?.name ?? "The big screen"}>
+      <ModalShell open={!!open && !atm} onClose={close} sheet className="max-w-md" label={thing?.name ?? place?.name ?? (shown?.kind === "leave" ? "Leave the casino?" : "The big screen")}>
         {thing && <ThingCard key={thing.id} t={thing} />}
         {place && (
           <div className={s.card}>
@@ -40,6 +40,19 @@ export function Cards({ feed }: { feed: Feed }) {
               <Link href={place.href} className="btn btn-primary w-full">
                 {place.cta}
               </Link>
+            </div>
+          </div>
+        )}
+        {shown?.kind === "leave" && (
+          <div className={s.card}>
+            <h2 className={s.cardName}>Leave the casino?</h2>
+            <div className={s.cardLinks}>
+              <Link href="/" className="btn btn-primary w-full" onClick={close}>
+                Leave
+              </Link>
+              <button type="button" className="btn btn-ghost w-full" onClick={close}>
+                Stay
+              </button>
             </div>
           </div>
         )}

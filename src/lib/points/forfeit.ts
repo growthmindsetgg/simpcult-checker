@@ -37,21 +37,22 @@ export async function forfeitRecord(address: string): Promise<ForfeitRecord | nu
   return store().get<ForfeitRecord>(K.forfeit(normAddr(address)));
 }
 
-/** the set of wallets currently forfeited (small: admin-made) */
+/** the same as forfeitedSet, but a database error is thrown: for whatever pays or fixes a record */
+export async function forfeitedOrThrow(): Promise<Set<string>> {
+  return new Set(await store().smembers(K.forfeitSet()));
+}
+
+/** the set of wallets currently forfeited (small: admin-made); empty when it can't be read, so only for what is shown */
 export async function forfeitedSet(): Promise<Set<string>> {
   try {
-    return new Set(await store().smembers(K.forfeitSet()));
+    return await forfeitedOrThrow();
   } catch {
     return new Set();
   }
 }
 
-export async function isForfeited(address: string): Promise<boolean> {
-  try {
-    return await store().sismember(K.forfeitSet(), normAddr(address));
-  } catch {
-    return false;
-  }
+export async function isForfeitedOrThrow(address: string): Promise<boolean> {
+  return store().sismember(K.forfeitSet(), normAddr(address));
 }
 
 export async function forfeitWallet(address: string, by: string, note: string): Promise<ForfeitRecord> {

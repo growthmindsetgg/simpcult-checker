@@ -1,7 +1,7 @@
 /**
  * Moncock, built in code after the community's Moncock: a lean, upright purple game-fowl fighter
  * (a tapering body rather than a ball), its smallish head carried on a long hackle cape, a ragged
- * pink comb swept back, a striped wattle, lacquered pink boxing gloves, a short pointed tail of
+ * pink comb swept back, a striped wattle, lacquered boxing gloves in its corner's colour, a short pointed tail of
  * sickles over coverts, and thin scaled shanks with horn spurs. The face: bare red skin round
  * each eye, an earlobe behind it, a broad flat salmon beak (the community art's wide "lips"), and
  * big white eyes with small pupils under a heavy hooded lid (the flat, unimpressed stare), with
@@ -9,7 +9,7 @@
  *
  * The rig is a tree of groups the pose code writes each frame (pose.ts). Local +z is forward,
  * +y up, feet at y = 0. Each fighter gets its own materials so it can be tinted by its colours
- * (body → feathers, accent → comb tint, cuff tape and tail tips) and carry its own rim and flash.
+ * (body → feathers, accent → comb tint; gloves, cuff tape and tail tips by corner) and carry its own rim and flash.
  *
  * v0.6: every fighter wears the SIMPCULT headband (a white terry band at the brow line, printed on
  * both temples and the back, the heart on the forehead; one shared texture), whatever its look.
@@ -39,7 +39,7 @@ import {
   TubeGeometry,
   type Texture,
 } from "three";
-import { COCK_ACCESSORIES, CORNER, type CockAccessory, type Look } from "../looks";
+import { COCK_ACCESSORIES, CORNER, CORNER_LIT, type CockAccessory, type Look } from "../looks";
 import { brass, fighterFx, mix, shiftHsl, shine, type FighterFx } from "./materials";
 import { Bag, merge, place } from "./util";
 
@@ -67,7 +67,7 @@ export type Rooster = {
   legs: [Group, Group];
   tail: Group;
   fx: FighterFx;
-  /** body → feathers, accent → comb tint, tail tips and the accessory; the look shifts the plumage and picks the accessory */
+  /** body → feathers, accent → comb tint and the accessory; the look shifts the plumage and picks the accessory */
   setColors(body: string, accent: string, look?: Look): void;
 };
 
@@ -541,8 +541,8 @@ export function buildRooster(tx: RoosterTextures, bag: Bag, shadows: boolean, si
       fx,
     ),
   );
-  const gloveMat = bag.add(shine(new MeshPhysicalMaterial({ color: "#e8429f", roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05, sheen: 0.25, sheenColor: new Color("#ffc2e6") }), 0.95, fx));
-  // the cuff tape is the corner's colour (red for the left fighter, blue for the right), whoever fights
+  const gloveMat = bag.add(shine(new MeshPhysicalMaterial({ color: CORNER_LIT[side], roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05, sheen: 0.25, sheenColor: new Color(CORNER_LIT[side]) }), 0.95, fx));
+  // gloves, cuff tape and tail tips are the corner's colour (red for the left fighter, blue for the right), whoever fights
   const cuffMat = bag.add(shine(new MeshPhysicalMaterial({ color: CORNER[side], roughness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.15 }), 0.8, fx));
   // the accessory: lacquer in the accent (same program as the gloves), its metal brass
   const accMat = bag.add(shine(new MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.32, clearcoat: 0.9, clearcoatRoughness: 0.08, sheen: 0.25, sheenColor: new Color("#ffffff") }), 0.95, fx));
@@ -763,7 +763,7 @@ export function buildRooster(tx: RoosterTextures, bag: Bag, shadows: boolean, si
     const flare = look?.cock === "tailFlare";
     for (let i = 0; i < N; i++) {
       const f = Math.abs(i / (N - 1) - 0.5) * 2; // 0 centre → 1 outer
-      if (f > (flare ? 0.4 : 0.9)) c.set(accent);
+      if (f > (flare ? 0.4 : 0.9)) c.set(CORNER_LIT[side]);
       else if (f > 0.5 || (flare && f > 0.1)) c.copy(mix(plume, "#1a0628", 0.35));
       else c.copy(mix(plume, "#ffffff", flare ? 0.3 : 0.08));
       tailMesh.setColorAt(i, c);

@@ -68,6 +68,8 @@ export type Look = {
 
 /** the two corners: the side-0 fighter wears red trim, the side-1 fighter blue (by side, never by contestant) */
 export const CORNER = ["#d3202f", "#1f5fe0"] as const;
+/** the same two corners lit up, for the dark back room of the Moncock pit (floor rings, gloves, tail tips) */
+export const CORNER_LIT = ["#ff3347", "#2f74ff"] as const;
 
 type Entry = Partial<Omit<Look, "quirk">> & { quirk?: Partial<Quirk> };
 

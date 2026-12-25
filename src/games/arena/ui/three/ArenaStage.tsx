@@ -5,16 +5,19 @@
  * (./scenes/<game>.tsx), with its set, characters, lights and camera, and reads the show from
  * `arenaShow` inside its frame loop.
  *
- * Frames run only while the stage is on screen and the tab is visible. The canvas fades in over
- * the flat poster once it has drawn a few frames (arenaStage.setReady).
+ * Frames run only while the stage is on screen and the tab is visible, and only once the scene's
+ * shaders are ready (WarmUp). The canvas fades in over the flat poster once it has drawn a few
+ * frames (arenaStage.setReady).
  */
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import type { EffectComposer as Composer } from "postprocessing";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { ACESFilmicToneMapping, NoToneMapping, PMREMGenerator, SRGBColorSpace } from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { Post } from "@/games/roulette/ui/three/Post";
 import type { ArenaGameId } from "../../config";
 import { arenaStage } from "../showStore";
+import { WarmUp } from "./WarmUp";
 
 const SCENES = {
   "chog-fight": lazy(() => import("./scenes/chog-fight")),
@@ -64,6 +67,11 @@ function ReadyAfterFrames({ n = 4 }: { n?: number }) {
 export default function ArenaStage({ game, quality, constrained, reducedMotion, className }: ArenaStageProps) {
   const host = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(true);
+  /** the scene is built, then its shaders and the post chain's are made ready, then frames run */
+  const [phase, setPhase] = useState<"build" | "compile" | "live">("build");
+  const composerRef = useRef<Composer>(null);
+  const onStaged = useCallback(() => setPhase("compile"), []);
+  const onDone = useCallback(() => setPhase("live"), []);
   useEffect(() => {
     const el = host.current;
     if (!el) return;
@@ -81,7 +89,7 @@ export default function ArenaStage({ game, quality, constrained, reducedMotion, 
   return (
     <div ref={host} className={className}>
       <Canvas
-        frameloop={visible ? "always" : "never"}
+        frameloop={visible && phase === "live" ? "always" : "never"}
         dpr={quality === "high" ? [1, 2] : constrained ? [1, 1.5] : [1, 1.5]}
         shadows={quality === "high" ? "percentage" : false}
         camera={{ fov: 32, near: 0.1, far: 80, position: [0, 2.2, 9] }}
@@ -97,9 +105,9 @@ export default function ArenaStage({ game, quality, constrained, reducedMotion, 
         <Env />
         <Suspense fallback={null}>
           <Scene quality={quality} constrained={constrained} reducedMotion={reducedMotion} />
-          <ReadyAfterFrames />
+          {phase === "live" ? <ReadyAfterFrames /> : <WarmUp composerRef={composerRef} onStaged={onStaged} onDone={onDone} />}
         </Suspense>
-        <Post quality={quality} constrained={constrained} />
+        {phase !== "build" && <Post quality={quality} constrained={constrained} composerRef={composerRef} />}
       </Canvas>
     </div>
   );

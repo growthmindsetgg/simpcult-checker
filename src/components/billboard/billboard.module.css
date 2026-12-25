@@ -69,6 +69,11 @@
   color: var(--text-2);
 }
 
+.track {
+  margin-top: -28px;
+  text-align: center;
+  font-size: var(--fs-sm);
+}
 .columns {
   display: grid;
   gap: 32px;

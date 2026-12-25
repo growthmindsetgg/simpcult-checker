@@ -8,7 +8,7 @@ import type { Reaction } from "./hours";
 import type { StopId } from "./plan";
 
 /** what a click opens: a card, a door to a game, the ATM, what the big screen says */
-export type Open = { kind: "thing"; id: string } | { kind: "place"; id: string } | { kind: "atm" } | { kind: "screen" };
+export type Open = { kind: "thing"; id: string } | { kind: "place"; id: string } | { kind: "atm" } | { kind: "screen" } | { kind: "leave" };
 
 export type TourState = {
   /** a stop of the guided tour, or null while walking about freely */
@@ -64,4 +64,15 @@ export function hear(fn: (m: Msg) => void) {
 export function goTo(stop: StopId) {
   tour.set({ stop, last: stop });
   say({ kind: "go", stop });
+  keepStop(stop);
+}
+/** the stop in the address (none for the first): Back from a game, a reload and a shared link land there */
+function keepStop(stop: StopId) {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  if ((url.searchParams.get("at") ?? "floor") === stop) return;
+  if (stop === "floor") url.searchParams.delete("at");
+  else url.searchParams.set("at", stop);
+  // null, not the current state: Next then takes the new address over (docs: native history)
+  window.history.replaceState(null, "", url);
 }

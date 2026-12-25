@@ -2,7 +2,7 @@ import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import type { Payment } from "../ads";
-import { BOARD_DAYS, DRAFTS_MAX, SPOTS, TEXT_MAX, checkLink, checkText, hostOf, isPunycode, isShowing, phaseAt, type Ad } from "../rules";
+import { BOARD_DAYS, DRAFTS_MAX, SPOTS, TEXT_MAX, checkLink, checkText, hostOf, isPunycode, isShowing, phaseAt, withScheme, type Ad } from "../rules";
 
 const { MemoryKV } = await import("@/lib/server/store");
 const { approve, listForReview, liveAds, markPaid, markReturned, myAds, refuse, removeDraft, saveDraft, waitFor, whyNotForSale } = await import("../ads");
@@ -55,6 +55,11 @@ test("the link: a public https address and nothing else", () => {
     "", null, "hats.xyz", "http://hats.xyz", "javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,<script>", "https:/hats.xyz", "https:hats.xyz", "https:///hats.xyz", "//hats.xyz",
     "https://user@hats.xyz", "https://hats.xyz:8443/", "https://localhost/", "https://127.0.0.1/", "https://2130706433/", "https://0x7f.1/", "https://[::1]/", "https://hats/", "https://box.local/", "https://ha ts.xyz", "https://hats.xyz/\u202Egpj", "https://hats.xyz\\@evil.com", `https://hats.xyz/${"a".repeat(300)}`, "java\nscript:alert(1)", "blob:https://hats.xyz/1",
   ]) assert.equal(checkLink(bad).ok, false, String(bad));
+});
+
+test("a name typed without https:// is completed, anything else is left for the check to refuse", () => {
+  assert.equal(withScheme(" example.com/a?b=1 "), "https://example.com/a?b=1");
+  for (const typed of ["https://example.com", "http://example.com", "javascript:alert(1)", "mailto:a@b.co", "//example.com", "example", "two words.com", ""]) assert.equal(withScheme(typed), typed);
 });
 
 test("a look-alike name is shown the way the browser opens it", () => {
@@ -211,6 +216,22 @@ test("a running advert can be taken down at once", async () => {
   const ad = await refuse(id, "The site changed to something else");
   assert.equal(ad.endsAt, clock);
   assert.deepEqual(await liveAds(), []);
+});
+
+test("the admins see who approved, refused and sent back; the advert's owner and the public don't", async () => {
+  const id = await paidAd();
+  await approve(id, "0xadmin1");
+  await approve(id, "0xadmin2");
+  assert.equal((await listForReview()).live[0].approvedBy, "0xadmin1", "whoever put it up, not whoever pressed again");
+  assert.doesNotMatch(JSON.stringify([await liveAds(), await globalThis.__simpKV!.get("billboard:live"), await myAds(A)]), /0xadmin/);
+  await refuse(id, "The site changed", "password");
+  await markReturned(id, "0xadmin3");
+  await markReturned(id, "0xadmin4");
+  const [ad] = (await listForReview()).done;
+  assert.deepEqual([ad.approvedBy, ad.refusedBy, ad.returnedBy], ["0xadmin1", "password", "0xadmin3"]);
+  const mine = await myAds(A);
+  assert.equal(mine.ads[0].reason, "The site changed");
+  assert.ok(!Object.keys(mine.ads[0]).some((k) => k.endsWith("By")));
 });
 
 test("approving twice keeps the first dates", async () => {

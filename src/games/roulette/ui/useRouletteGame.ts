@@ -36,6 +36,7 @@ export type Result = {
 };
 
 const RETRY_DELAY_MS = 700;
+const NOTICE_MS = 2500; // how long a passing word ("Not enough points…") keeps the croupier's line
 const LAND_TIMEOUT_MS = 16000; // a driver that never resolves (stage torn down mid-spin) can't hold a spin hostage
 const BREAK_NUDGE_EVERY = 8;
 const CHIP_KEY = "simp-roulette-chip";
@@ -51,6 +52,8 @@ const LINES = {
   idle: "Place your bets.",
   empty: "Place your chips, then spin. The lines between numbers take splits and corners.",
   emptyTouch: "Tap the felt to bet. Hold a number for splits and corners.",
+  removing: "Tap a chip to take it back.",
+  lastTry: "That was your last free try. Sign in to keep playing.",
   spinning: "No more bets.",
   loss: ["The house takes it.", "Not this time. The wheel turns again.", "No winning chips this spin."],
   breather: ["Taking a break is always a good move.", "The wheel will still be here tomorrow."],
@@ -155,6 +158,11 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
   const [lastSpin, setLastSpin] = useState<RouletteSpinResponse | null>(null);
   const [verification, setVerification] = useState<Verification>("none");
   const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [notice]);
   /** "take back" mode: a tap on a spot lifts its chips instead of adding one (touch has no right click) */
   const [removing, setRemoving] = useState(false);
   /** the last round's chips are still on the felt, waiting for the sweep: they are not a bet */
@@ -211,8 +219,11 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
   }, []);
 
   const loadState = useCallback(async () => {
-    const r = guestRef.current ? await guestApi.state() : await api<RouletteState>("/api/games/roulette/state");
-    if (!alive.current) return;
+    const asGuest = guestRef.current;
+    const r = asGuest ? await guestApi.state() : await api<RouletteState>("/api/games/roulette/state");
+    // an answer for the table this no longer is (a guest sat down, or signed in, while it was on its way):
+    // the switch asked for its own
+    if (!alive.current || asGuest !== guestRef.current) return;
     if (r.ok) {
       setPurse(purseOf(r.data));
       setServerPurse(purseOf(r.data));
@@ -642,6 +653,15 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     spinRef.current = spin;
   });
 
+  /** a line that holds for as long as the table is in that state; otherwise the croupier's last word */
+  const standing = (() => {
+    if (phase === "spinning") return null;
+    if ((status === "signedOut" || guestMode) && guestPhase(guest) === "locked" && !guestShowing) return LINES.lastTry;
+    if (removing) return LINES.removing;
+    if (phase === "betting" && total === 0 && status === "ready") return touch ? LINES.emptyTouch : LINES.empty;
+    return null;
+  })();
+
   return {
     // signed out with a guest try that can spin here: "loading" for the moment it takes to switch
     status: status === "signedOut" && guestCanPlay(guest, "roulette") ? ("loading" as const) : status,
@@ -666,7 +686,7 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     seedValid,
     muted,
     reduceMotion,
-    say: notice ?? (phase === "betting" && total === 0 && status === "ready" ? (touch ? LINES.emptyTouch : LINES.empty) : say),
+    say: notice ?? standing ?? say,
     banner,
     lastSpin,
     verification,

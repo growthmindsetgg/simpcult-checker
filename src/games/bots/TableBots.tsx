@@ -30,7 +30,7 @@ export function TableBots({ game }: { game: SoloGame }) {
       <ul className={styles.list} aria-live="polite">
         {plays.map((p) => (
           <li key={`${p.at}-${p.bot.id}`} className={styles.row}>
-            <span className={styles.avatar} style={{ background: `hsl(${hue(p.name)} 70% 45%)` }} aria-hidden>
+            <span className={styles.avatar} style={{ background: `hsl(${hue(p.name)} 75% 74%)` }} aria-hidden>
               {p.name.replace(/^0x/, "").slice(0, 2)}
             </span>
             <span className={styles.who}>

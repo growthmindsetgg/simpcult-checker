@@ -1,20 +1,34 @@
 import { NextResponse } from "next/server";
-import { linkedUsers, kick, unlink, GROUP_ID, bot } from "@/lib/server/telegram";
+import { linkedUsers, kick, unlink, GROUP_ID, bot, botError } from "@/lib/server/telegram";
 import { nftBalance } from "@/lib/server/chain";
 import { isCron } from "@/lib/points/http";
+import { lastHoldingRun, runHoldingAccrual } from "@/lib/points/holding";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /**
- * Hourly (vercel.json). Re-checks every linked wallet; non-holders are removed.
+ * Daily (vercel.json). Re-checks every linked wallet; non-holders are removed.
  * Vercel sends `Authorization: Bearer <CRON_SECRET>` automatically. Fails
  * closed: without CRON_SECRET set, nobody can run it. The response carries
  * counts only; addresses and error details go to the server log.
+ * It is also the second chance of the day's holding count (/api/admin/points/holding): when that
+ * left no record tonight, it is done here first.
  */
 export async function GET(req: Request) {
   if (!isCron(req)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  let counted = false;
+  try {
+    if (!(await lastHoldingRun())) {
+      await runHoldingAccrual();
+      counted = true;
+      console.log("[cron/recheck] tonight's holding count was missing: done now");
+    }
+  } catch (e) {
+    console.error("[cron/recheck] tonight's holding count is still missing:", (e as Error).message);
   }
 
   const users = await linkedUsers();
@@ -33,10 +47,10 @@ export async function GET(req: Request) {
           .catch(() => {});
       }
     } catch (e) {
-      errors++; // RPC hiccup → keep them, retry next hour
-      console.error("[cron/recheck]", u.address, (e as Error).message);
+      errors++; // RPC hiccup → keep them, retry tomorrow
+      console.error("[cron/recheck]", u.address, botError(e));
     }
   }
 
-  return NextResponse.json({ checked: users.length, removed, errors, at: new Date().toISOString() });
+  return NextResponse.json({ checked: users.length, removed, errors, counted, at: new Date().toISOString() });
 }

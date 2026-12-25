@@ -27,7 +27,8 @@
   grid-template-columns: auto 1fr auto;
   align-items: end;
   gap: 12px;
-  width: min(100%, calc((100svh - 96px) * 2));
+  /* as wide as the bar over the stage (arena.module.css) */
+  width: var(--strip-w, 100%);
   min-height: var(--tk-h);
   margin: 10px auto 0;
   padding: 10px 12px 12px 14px;
@@ -361,6 +362,12 @@
   .voice {
     grid-area: voice;
   }
+  /* 26 px to see, 44 px to touch: the ticker keeps its height */
+  .voice::after {
+    content: "";
+    position: absolute;
+    inset: -9px -10px -11px;
+  }
   .voice span {
     position: absolute;
     width: 1px;
@@ -377,6 +384,54 @@
   }
   .now {
     font-size: 14.5px;
+  }
+}
+
+/* full screen on a phone on its side: two lines over the picture's lower edge, between the sound key
+   and the clock (arena.module.css). The voice switch keeps its place as an icon */
+@media (max-height: 480px) {
+  [data-screen] .ticker {
+    --peak-fs: 15px;
+    position: absolute;
+    left: 62px;
+    right: 260px;
+    bottom: 10px;
+    z-index: 4;
+    grid-template-columns: auto 1fr;
+    grid-template-areas: "voice lines";
+    width: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    background: none;
+    box-shadow: none;
+    text-shadow: 0 1px 3px rgb(0 0 0 / 0.9);
+  }
+  [data-screen] .tag,
+  [data-screen] .flash,
+  [data-screen] .earlier li[data-age="2"] {
+    display: none;
+  }
+  [data-screen] .voice {
+    grid-area: voice;
+    align-self: end;
+  }
+  [data-screen] .voice span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  [data-screen] .lines {
+    grid-area: lines;
+    gap: 1px;
+  }
+  [data-screen] .now {
+    min-height: 0;
+    font-size: 15px;
   }
 }
 

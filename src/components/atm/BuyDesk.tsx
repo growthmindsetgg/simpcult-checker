@@ -47,8 +47,12 @@ export function BuyDesk({ buying, at, onNeedMon }: { buying: Buy; /** the server
   const perks = shop.perks ?? NO_PERKS;
   const mon = pack === "own" ? (/^\d{1,6}$/.test(own) ? Number(own) : NaN) : pack;
   const ready = isPackSize(mon);
-  const price = ready ? priceOf(mon, perks) : 0n;
-  const gets = ready ? worth(price, perks, now) : null;
+  // the receipt keeps the last amount that made sense, dimmed, so nothing under it moves
+  const [last, setLast] = useState(100);
+  if (ready && mon !== last) setLast(mon);
+  const shown = ready ? mon : last;
+  const price = priceOf(shown, perks);
+  const gets = worth(price, perks, now);
   const inWallet = useBalance({ address, chainId: CHAIN_ID, query: { enabled: mounted && !!address, staleTime: 20_000 } });
   const short = ready && inWallet.data !== undefined && inWallet.data.value < price;
   const wrongWallet = mounted && !!session && (!address || !isAddressEqual(address, session.address));
@@ -66,7 +70,7 @@ export function BuyDesk({ buying, at, onNeedMon }: { buying: Buy; /** the server
   });
 
   const pay = () => {
-    if (ready && gets && shop.paysTo) void buy({ product: "spoints", mon, shown: { price, total: gets.total, points: gets.points }, shop: shop.paysTo.address });
+    if (ready && shop.paysTo) void buy({ product: "spoints", mon, shown: { price, total: gets.total, points: gets.points }, shop: shop.paysTo.address });
   };
   const collect = async (e: FormEvent) => {
     e.preventDefault();
@@ -79,67 +83,71 @@ export function BuyDesk({ buying, at, onNeedMon }: { buying: Buy; /** the server
   };
 
   return (
-    <div className={s.split}>
+    <>
+      {/* outside the column below, so the sticking pay key can never lie on the offer */}
       {offerOn(live) && <OfferCard className={s.offer} />}
-      <div className={s.controls}>
-        <fieldset className={s.set} disabled={busy}>
-          <legend className="t-label">Pick a pack</legend>
-          <div className={s.packs}>
-            {PACKS.map(({ mon: m, rate }) => {
-              const brings = worth(priceOf(m, perks), perks, now);
-              return (
-                <label key={m} className={s.pack}>
-                  <input type="radio" name={`${id}-pack`} checked={pack === m} onChange={() => pick(m)} />
-                  <b>{whole(brings.total)}</b>
-                  <span>sPoints</span>
-                  {brings.points > 0 && <small>+&nbsp;{whole(brings.points)} Points</small>}
-                  <em>{monText(toMon(priceOf(m, perks)))} MON</em>
-                  {m > MIN_MON && <i>{(rate / PACKS[0].rate).toLocaleString("en-US", { maximumFractionDigits: 1 })}× the rate</i>}
-                </label>
-              );
-            })}
-          </div>
-          <label className={s.own}>
-            <input type="radio" name={`${id}-pack`} checked={pack === "own"} onChange={() => pick("own")} />
-            <span>Other MON</span>
-            <input
-              className="input"
-              inputMode="numeric"
-              autoComplete="off"
-              maxLength={6}
-              placeholder={`${MIN_MON} – ${whole(MAX_MON)}`}
-              aria-label="Another amount in MON, before any discount"
-              value={own}
-              onFocus={() => pick("own")}
-              onChange={(e) => setOwn(e.target.value.replace(/\D/g, ""))}
-            />
-          </label>
-        </fieldset>
-        <ul className={s.perks} aria-label="Extras for holders">
-          <li data-on={perks.holder || undefined}>
-            <b>+{HOLDER_EXTRA}%</b> with a Simp Cult NFT
-          </li>
-          <li data-on={perks.card || undefined}>
-            <b>+{CARD_EXTRA}%</b> with a Monad Card
-          </li>
-          <li data-on={perks.off === FRIEND_OFF || undefined}>
-            <b>{FRIEND_OFF}% off</b> with a r3tard or a Skrumpey
-          </li>
-          <li data-on={perks.off === OTHER_OFF || undefined}>
-            <b>{OTHER_OFF}% off</b> with another listed NFT or meme coin
-          </li>
-        </ul>
-        {signedIn && shop.perks === null && !shop.loading && <p className={s.small}>Monad didn’t say what your wallet holds, so extras aren’t in these prices yet. They are checked again before you pay.</p>}
-      </div>
+      <div className={`${s.split} ${s.buy}`}>
+        <div className={s.controls}>
+          <fieldset className={s.set} disabled={busy}>
+            <legend className="t-label">Pick a pack</legend>
+            <div className={s.packs}>
+              {PACKS.map(({ mon: m, rate }) => {
+                const brings = worth(priceOf(m, perks), perks, now);
+                return (
+                  <label key={m} className={s.pack}>
+                    <input type="radio" name={`${id}-pack`} checked={pack === m} onChange={() => pick(m)} />
+                    <b>{whole(brings.total)}</b>
+                    <span>sPoints</span>
+                    {brings.points > 0 && <small>+&nbsp;{whole(brings.points)} Points</small>}
+                    <em>{monText(toMon(priceOf(m, perks)))} MON</em>
+                    {m > MIN_MON && <i>{(rate / PACKS[0].rate).toLocaleString("en-US", { maximumFractionDigits: 1 })}× the sPoints per MON</i>}
+                    {m === PACKS[PACKS.length - 1].mon && <strong>Best value</strong>}
+                  </label>
+                );
+              })}
+            </div>
+            <label className={s.own}>
+              <input type="radio" name={`${id}-pack`} checked={pack === "own"} onChange={() => pick("own")} />
+              <span>Other MON</span>
+              <input
+                className="input"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={6}
+                placeholder={`${MIN_MON} – ${whole(MAX_MON)}`}
+                aria-label="Another amount in MON, before any discount"
+                value={own}
+                onFocus={() => pick("own")}
+                // a point stays in the field: dropped, 12.5 would read as 125
+                onChange={(e) => setOwn(e.target.value.replace(/[^\d.,]/g, ""))}
+              />
+            </label>
+          </fieldset>
+          <ul className={s.perks} aria-label="Extras for holders">
+            <li data-on={perks.holder || undefined}>
+              <b>+{HOLDER_EXTRA}%</b> with a Simp Cult NFT
+            </li>
+            <li data-on={perks.card || undefined}>
+              <b>+{CARD_EXTRA}%</b> with a Monad Card
+            </li>
+            <li data-on={perks.off === FRIEND_OFF || undefined}>
+              <b>{FRIEND_OFF}% off</b> with a r3tard or a Skrumpey
+            </li>
+            <li data-on={perks.off === OTHER_OFF || undefined}>
+              <b>{OTHER_OFF}% off</b> with another listed NFT or meme coin
+            </li>
+          </ul>
+          {signedIn && shop.perks === null && !shop.loading && <p className={s.small}>Monad didn’t say what your wallet holds, so extras aren’t in these prices yet. They are checked again before you pay.</p>}
+        </div>
 
-      <div className={s.printer}>
-        <div className={s.slot} aria-hidden />
-        <div className={s.receipt} key={`${mon}-${perks.off}-${gets?.total ?? 0}-${gets?.points ?? 0}`}>
-          {gets ? (
-            <dl>
+        <div className={s.printer}>
+          <div className={s.slot} aria-hidden />
+          {/* printed anew for another pack, not for every key typed */}
+          <div className={s.receipt} key={pack}>
+            <dl inert={!ready}>
               <div>
                 <dt>
-                  {whole(mon)} MON × {rateFor(BigInt(mon) * 10n ** 18n)}
+                  {whole(shown)} MON × {rateFor(BigInt(shown) * 10n ** 18n)}
                 </dt>
                 <dd>{whole(gets.base)}</dd>
               </div>
@@ -179,131 +187,148 @@ export function BuyDesk({ buying, at, onNeedMon }: { buying: Buy; /** the server
                 <dt>{perks.off > 0 ? `Price, ${perks.off}% off (${perks.offFor})` : "Price"}</dt>
                 <dd>{monText(toMon(price))} MON</dd>
               </div>
-              {shop.paysTo && (
+              {(shop.paysTo || shop.loading) && (
                 <>
                   <div>
                     <dt>Paid to our shop</dt>
                     <dd>
-                      <a href={explorerAddress(shop.paysTo.address)} target="_blank" rel="noopener noreferrer">
-                        {shortAddress(shop.paysTo.address)}
-                      </a>
+                      {shop.paysTo ? (
+                        <a className="tap" href={explorerAddress(shop.paysTo.address)} target="_blank" rel="noopener noreferrer">
+                          {shortAddress(shop.paysTo.address)}
+                        </a>
+                      ) : (
+                        "…"
+                      )}
                     </dd>
                   </div>
                   <div>
                     <dt>then our treasury</dt>
                     <dd>
-                      <a href={explorerAddress(shop.paysTo.treasury)} target="_blank" rel="noopener noreferrer">
-                        {shortAddress(shop.paysTo.treasury)}
-                      </a>
+                      {shop.paysTo ? (
+                        <a className="tap" href={explorerAddress(shop.paysTo.treasury)} target="_blank" rel="noopener noreferrer">
+                          {shortAddress(shop.paysTo.treasury)}
+                        </a>
+                      ) : (
+                        "…"
+                      )}
                     </dd>
                   </div>
                 </>
               )}
             </dl>
-          ) : (
-            <p>
-              Enter {MIN_MON} to {whole(MAX_MON)} MON, in whole MON.
-            </p>
-          )}
-        </div>
+            {!ready && (
+              <p className={s.wrong} role="status">
+                {/[.,]/.test(own) ? "Whole MON only. " : ""}Enter {MIN_MON} to {whole(MAX_MON)} MON{/[.,]/.test(own) ? "." : ", in whole MON."}
+              </p>
+            )}
+          </div>
 
-        {gets && gets.points > 0 && (
-          <p id={`${id}-both`} className={s.both}>
-            You get <b>{whole(gets.total)} sPoints</b> and <b>{whole(gets.points)} Points</b>.
-          </p>
-        )}
-        {!mounted || !signedIn ? (
-          <WalletButton className="btn-lg" label={shop.open || shop.loading ? "Sign in to buy" : "Sign in to see your price"} />
-        ) : (
-          <button
-            type="button"
-            className="btn btn-primary btn-lg"
-            disabled={!shop.open || !ready || busy || short || wrongWallet}
-            aria-describedby={gets && gets.points > 0 ? `${id}-both` : undefined}
-            onClick={pay}
-          >
-            {busy ? STEP[step] : ready ? `Pay ${monText(toMon(price))} MON` : "Pay"}
-          </button>
-        )}
-        <div ref={thanksBox} className={s.thanks} role="status">
-          {thanks && (
-            <>
-              <p className={s.thanksHead}>
-                <Icon name="check" className="h-5 w-5" /> Thank you. Both have arrived.
-              </p>
-              <p className={s.sums}>
-                <b>+{whole(thanks.sPoints)} sPoints</b> <b>+{whole(thanks.points)} Points</b>
-              </p>
-              {purse && (
-                <p>
-                  You now have <b>{whole(purse.balance)}</b> Points and <b>{whole(purse.sPoints)}</b> sPoints.
-                </p>
+          {/* in one column this stays at the foot of the screen, so a pack and its price are a tap from paying */}
+          <div className={s.pay}>
+            <p id={`${id}-both`} className={s.both} data-plain={gets.points > 0 ? undefined : true} data-off={!ready || undefined}>
+              You get <b>{whole(gets.total)} sPoints</b>
+              {gets.points > 0 && (
+                <>
+                  {" "}
+                  and <b>{whole(gets.points)} Points</b>
+                </>
               )}
-              <p className={s.next}>
-                <Link href="/games" className="btn btn-ghost">
-                  Go and play
-                </Link>
-                {tx && <Payment tx={tx} />}
-              </p>
-            </>
-          )}
-        </div>
-        <p className={s.small} role="status" data-tone={step === "error" ? "bad" : step === "done" && !thanks ? "ok" : undefined}>
-          {step === "error" && error}
-          {step === "done" && got && !thanks && `${gotLine(got)} Go and play.`}
-          {resting && !shop.open && !shop.loading && shop.note}
-          {resting && shop.open && wrongWallet && (
-            <>
-              <WalletLink>Connect the wallet you signed in with</WalletLink> to pay.
-            </>
-          )}
-          {resting && shop.open && !wrongWallet && short && (
-            <>
-              This wallet has {monText(toMon(inWallet.data!.value))} MON.{" "}
-              <button type="button" className="link" onClick={onNeedMon}>
-                Get MON
+              <span className={s.cost}> for {monText(toMon(price))} MON</span>.
+            </p>
+            {!mounted || !signedIn ? (
+              <WalletButton className="btn-lg" label={shop.open || shop.loading ? "Sign in to buy" : "Sign in to see your price"} />
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary btn-lg"
+                disabled={!shop.open || !ready || busy || short || wrongWallet}
+                aria-describedby={ready && gets.points > 0 ? `${id}-both` : undefined}
+                onClick={pay}
+              >
+                {busy ? STEP[step] : ready ? `Pay ${monText(toMon(price))} MON` : "Pay"}
               </button>
-            </>
-          )}
-          {tx && !thanks && (
-            <>
-              {" "}
-              <Payment tx={tx} />
-            </>
-          )}
-        </p>
-        {purse && !thanks && (
-          <p className={s.purse}>
-            You have <b>{whole(purse.balance)}</b> Points and <b>{whole(purse.sPoints)}</b> sPoints.
+            )}
+          </div>
+          <div ref={thanksBox} className={s.thanks} role="status">
+            {thanks && (
+              <>
+                <p className={s.thanksHead}>
+                  <Icon name="check" className="h-5 w-5" /> Thank you. Both have arrived.
+                </p>
+                <p className={s.sums}>
+                  <b>+{whole(thanks.sPoints)} sPoints</b> <b>+{whole(thanks.points)} Points</b>
+                </p>
+                {purse && (
+                  <p>
+                    You now have <b>{whole(purse.balance)}</b> Points and <b>{whole(purse.sPoints)}</b> sPoints.
+                  </p>
+                )}
+                <p className={s.next}>
+                  <Link href="/games" className="btn btn-ghost">
+                    Go and play
+                  </Link>
+                  {tx && <Payment tx={tx} />}
+                </p>
+              </>
+            )}
+          </div>
+          <p className={s.small} role="status" data-tone={step === "error" ? "bad" : step === "done" && !thanks ? "ok" : undefined}>
+            {step === "error" && error}
+            {step === "done" && got && !thanks && `${gotLine(got)} Go and play.`}
+            {resting && !shop.open && !shop.loading && shop.note}
+            {resting && shop.open && wrongWallet && (
+              <>
+                <WalletLink>Connect the wallet you signed in with</WalletLink> to pay.
+              </>
+            )}
+            {resting && shop.open && !wrongWallet && short && (
+              <>
+                This wallet has {monText(toMon(inWallet.data!.value))} MON.{" "}
+                <button type="button" className="link" onClick={onNeedMon}>
+                  Get MON
+                </button>
+              </>
+            )}
+            {tx && !thanks && (
+              <>
+                {" "}
+                <Payment tx={tx} />
+              </>
+            )}
           </p>
-        )}
-        <div className={s.rules}>
-          {offerOn(live) && (
-            <p>
-              {OFFER.name}: together with your sPoints you get the same number of real Points, and getting them moves nobody on a leaderboard. Start a purchase before the offer ends and it still counts for {QUOTE_MS / 60_000} minutes.
+          {purse && !thanks && (
+            <p className={s.purse}>
+              You have <b>{whole(purse.balance)}</b> Points and <b>{whole(purse.sPoints)}</b> sPoints.
             </p>
           )}
-          <p>Play any game with sPoints, one for one like Points. What a winning sPoints bet pays comes back as real Points, and those can be played again like any others.</p>
-          <p>Buying or playing sPoints never moves you up a leaderboard. A payment is final: sPoints can’t be turned back into MON.</p>
-          <SecondLook />
+          <div className={s.rules}>
+            {offerOn(live) && (
+              <p>
+                {OFFER.name}: together with your sPoints you get the same number of real Points, and getting them moves nobody on a leaderboard. Bet them and they count like any other Points. Start a purchase before the offer ends and it still counts for {QUOTE_MS / 60_000} minutes.
+              </p>
+            )}
+            <p>Play any game with sPoints, one for one like Points. What a winning sPoints bet pays comes back as real Points, and those can be played again like any others.</p>
+            <p>Buying or playing sPoints never moves you up a leaderboard. A payment is final: sPoints can’t be turned back into MON.</p>
+            <SecondLook />
+          </div>
+          {signedIn && (
+            <details className={s.lost}>
+              <summary>Paid, but nothing arrived?</summary>
+              <form onSubmit={collect}>
+                <label className="t-label" htmlFor={`${id}-hash`}>
+                  Transaction hash, from your wallet’s activity
+                </label>
+                <div className={s.amount}>
+                  <input id={`${id}-hash`} className="input" autoComplete="off" spellCheck={false} placeholder="0x…" value={hash} onChange={(e) => setHash(e.target.value)} />
+                  <button type="submit" className="btn btn-ghost btn-sm" disabled={busy || !PAID_HASH.test(hash.trim())}>
+                    Collect
+                  </button>
+                </div>
+              </form>
+            </details>
+          )}
         </div>
-        {signedIn && (
-          <details className={s.lost}>
-            <summary>Paid, but nothing arrived?</summary>
-            <form onSubmit={collect}>
-              <label className="t-label" htmlFor={`${id}-hash`}>
-                Transaction hash, from your wallet’s activity
-              </label>
-              <div className={s.amount}>
-                <input id={`${id}-hash`} className="input" autoComplete="off" spellCheck={false} placeholder="0x…" value={hash} onChange={(e) => setHash(e.target.value)} />
-                <button type="submit" className="btn btn-ghost btn-sm" disabled={busy || !PAID_HASH.test(hash.trim())}>
-                  Collect
-                </button>
-              </div>
-            </form>
-          </details>
-        )}
       </div>
-    </div>
+    </>
   );
 }

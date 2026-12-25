@@ -49,6 +49,27 @@
   position: absolute !important;
   inset: 0;
 }
+/* a picture of the room over the stage until the stage has drawn, so the page never opens on an
+   empty room; then it fades into the live one */
+.still {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition:
+    opacity 0.5s var(--ease),
+    visibility 0s 0.5s;
+}
+.still img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 33%;
+}
+.canvas[data-ready] ~ .still {
+  opacity: 0;
+  visibility: hidden;
+}
 .domWrap {
   display: grid;
   place-items: center;
@@ -424,11 +445,26 @@
 }
 .hudRow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  /* the outer columns hold the whole balance and all the side keys on one row */
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
   align-items: end;
-  gap: 20px;
+  gap: 16px;
   max-width: 1200px;
   margin: 0 auto;
+}
+/* the result tray lines up with the row above it */
+.hud > section {
+  max-width: 1200px;
+  margin: 14px auto 0;
+}
+/* until the page knows who is here, the row is as tall as the visitor's card that may stand in it:
+   the keys keep their place on its floor, and the machine says nothing it would have to move */
+.room[data-mode="stage"] .hud[data-status="loading"] .hudRow {
+  align-content: end;
+  min-height: 197px;
+}
+.hud[data-status="loading"] .hudVoice {
+  opacity: 0;
 }
 
 .plaque {
@@ -465,6 +501,11 @@
   white-space: nowrap;
   color: var(--gold-hi);
 }
+/* a million and up: smaller figures, so the keys beside it keep their room */
+.balance[data-long] {
+  font-size: clamp(26px, 2.4vw, 32px);
+  line-height: 1.3;
+}
 .thisSpin {
   font-family: var(--f-mono);
   font-weight: 600;
@@ -486,10 +527,18 @@
 .side {
   justify-self: end;
   display: flex;
-  flex-wrap: wrap; /* 320px with the 3D key: the row breaks instead of running off the edge */
   justify-content: flex-end;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+}
+/* no room for one row: the side keys break into two instead of running off the edge */
+@media (max-width: 1279px) {
+  .hudRow {
+    grid-template-columns: minmax(max-content, 1fr) auto minmax(0, 1fr);
+  }
+  .side {
+    flex-wrap: wrap;
+  }
 }
 /* tablets (761-1100px, iPad portrait and landscape): three columns squeezed the plaque and pushed
    the side keys over Spin. The plaque and the console share the first row, the side keys get
@@ -506,6 +555,9 @@
     grid-column: 1 / -1;
     justify-self: center;
     justify-content: center;
+  }
+  .room[data-mode="stage"] .hud[data-status="loading"] .hudRow {
+    min-height: 245px;
   }
 }
 
@@ -984,6 +1036,11 @@
 /* the art credits arrive with the art manifest, seconds after first paint: on narrow screens they
    wrap to four lines, so the line keeps that room from the start (the bottom-anchored HUD sat on
    it and jumped up by 50px, CLS 0.11 on a phone) */
+@media (max-width: 1170px) {
+  .credits {
+    min-height: calc(2lh + 20px);
+  }
+}
 @media (max-width: 760px) {
   .credits {
     min-height: calc(4lh + 20px);
@@ -996,6 +1053,9 @@
     grid-template-columns: 1fr;
     justify-items: stretch;
     gap: 10px;
+  }
+  .room[data-mode="stage"] .hud[data-status="loading"] .hudRow {
+    min-height: 264px;
   }
   .plaque {
     justify-self: stretch;
@@ -1071,17 +1131,6 @@
   }
   .room[data-mode="stage"] .credits {
     grid-row: 2;
-  }
-  /* the radio button sits up by the sign, clear of the machine's keys */
-  :global(body):has(.room) :global(button[data-simp-radio]) {
-    left: auto;
-    right: 14px;
-    top: 76px;
-    bottom: auto;
-    width: 40px;
-    min-height: 40px;
-    padding: 0;
-    justify-content: center;
   }
   .voiceSlot {
     min-height: 24px;
@@ -1162,6 +1211,11 @@
     grid-template-columns: minmax(0, 1fr);
     justify-items: stretch;
     gap: 8px;
+    width: 100%; /* the panel is a flex column: without it the row was as wide as whatever stood in it */
+  }
+  /* this column is centred: a taller row would move the keys */
+  .room[data-mode="stage"] .hud[data-status="loading"] .hudRow {
+    min-height: 0;
   }
   .room[data-mode="stage"] .plaque {
     justify-self: stretch;
@@ -1223,6 +1277,12 @@
 @media (hover: none) {
   .hint [data-howto] {
     display: none;
+  }
+}
+/* a finger's 44px for each of the two 36px icon keys (a phone has no room for it on one row) */
+@media (pointer: coarse) and (min-width: 761px) {
+  .side {
+    gap: 8px;
   }
 }
 

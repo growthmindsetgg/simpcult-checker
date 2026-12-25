@@ -242,6 +242,9 @@ export function useBlackjack() {
     guestRef.current = false;
     setGuestMode(false);
     setGuestShowing(false);
+    // a guest's pretend hand is not this wallet's last one
+    setLastHand(null);
+    setLastNet(null);
     void loadState();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new sign-in moves it
   }, [signedInAs]);

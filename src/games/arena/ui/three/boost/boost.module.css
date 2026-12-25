@@ -18,7 +18,8 @@
   --c: var(--boost-red);
   position: absolute;
   left: 50%;
-  bottom: 14%;
+  /* a phone: above the mute key in the corner */
+  bottom: max(14%, 60px);
   display: inline-flex;
   align-items: center;
   gap: 8px;

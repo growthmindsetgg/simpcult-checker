@@ -687,6 +687,10 @@
     0 1px 0 rgb(255 240 200 / 0.18);
   white-space: nowrap;
 }
+.cell[data-kind="column"] .word {
+  font-size: 13px;
+  letter-spacing: -0.02em;
+}
 /* red and black: a cut stone, four facets */
 .gem {
   position: relative;
@@ -793,6 +797,14 @@
 }
 .zone[data-chips]::before {
   opacity: 0;
+}
+/* a finger can't hit a 12 px line, and used to hit it when it meant the number: a tap on a number bets on
+   that number, holding it lists every split, street, corner and line (Board's Picker). A chip already on
+   a line can still be tapped, and taking chips back reaches all of them */
+@media (pointer: coarse) {
+  .room:not([data-removing]) .zone:not([data-chips]) {
+    pointer-events: none;
+  }
 }
 .room[data-phase="spinning"] .cell,
 .room[data-phase="spinning"] .zone {
@@ -1103,6 +1115,16 @@
     0 10px 0 var(--edge),
     0 14px 9px rgb(0 0 0 / 0.55);
 }
+/* on a bet with a name (1st 12, Even, red): to the side, so the name can still be read. The upright felt
+   puts it under the name instead (below) */
+@media (min-width: 640px) {
+  .cell:not([data-kind="straight"], [data-kind="column"])[data-chips] .tile {
+    padding-right: calc(var(--chip) * 1.05);
+  }
+  .cell:not([data-kind="straight"], [data-kind="column"]) .chipStack {
+    left: calc(100% - var(--chip) * 0.68);
+  }
+}
 /* on a line between numbers: smaller, so it doesn't hide a chip on the number beside it */
 .zone .chipStack {
   width: calc(var(--chip) * 0.8);
@@ -1154,7 +1176,7 @@
   border-radius: 50%;
   font-family: var(--f-display);
   font-weight: 800;
-  font-size: max(9px, calc(var(--chip) * 0.34));
+  font-size: max(11px, calc(var(--chip) * 0.34));
   font-variant-numeric: lining-nums tabular-nums;
   letter-spacing: -0.03em;
   line-height: 1;
@@ -1265,6 +1287,17 @@
 
 .console {
   display: contents;
+}
+.bar[data-opening] {
+  visibility: hidden;
+}
+/* no points for a spin: the reason, where the chips are, as tall as they are */
+.seat {
+  display: grid;
+  align-content: center;
+  width: 250px; /* the chips' own: the words inside don't ask for any (NoPoints.module.css) */
+  min-width: 0;
+  min-height: 57px;
 }
 .rack {
   display: flex;
@@ -1749,10 +1782,6 @@
     height: calc(var(--h) + var(--nav));
     min-height: 0;
   }
-  /* a card at the desk (signed out, out of tries, closed) is taller than the chips and Spin */
-  .room:has(.hud[data-card]) {
-    --foot: 176px;
-  }
   .stage {
     height: calc(var(--band-spin) + 40px);
   }
@@ -1813,7 +1842,8 @@
     height: var(--bh);
   }
   .hud {
-    min-height: var(--foot);
+    --desk: 123px; /* the tallest it gets (a guest's badge in the line under the chips) */
+    min-height: var(--desk);
     padding: 14px var(--gutter, 16px) 8px;
     background: var(--noise), linear-gradient(180deg, #331250, #1c0835 55%, #14052a);
     box-shadow:
@@ -1823,15 +1853,16 @@
       0 -5px 0 #3d2607,
       0 -22px 30px -8px rgb(6 1 16 / 0.7);
   }
+  /* "Who earns real points?" is a full-size key in a one-line place: it takes the free room round it */
+  .hint [data-no-points] {
+    display: block;
+    margin-block: -14px -6px;
+  }
   .bar {
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     gap: 24px;
     max-width: 1020px;
     margin: 0 auto;
-  }
-  .bar[data-broke] {
-    grid-template-columns: minmax(0, 420px);
-    justify-content: center;
   }
   .spin {
     justify-self: end;
@@ -1841,15 +1872,29 @@
   .hint {
     margin-top: 9px;
   }
+  /* a card keeps the desk's place, so the felt never moves; one that needs more (the guest's name, the
+     tries used up) rises over it */
   .hud[data-card] {
+    z-index: 2;
     display: grid;
-    align-items: center;
+    align-content: end;
     justify-items: center;
+    height: var(--desk);
+    padding-block: 7px;
   }
   .room .hud[data-card] > * {
-    /* the shared cards sit at the start of their row; at this desk everything is on the centre line */
     justify-self: center;
-    max-width: 860px;
+    width: min(720px, 100%);
+  }
+  .room .hud[data-card] > [data-guest="offer"]:not(:has(form)) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 20px;
+    padding: 9px 18px;
+    box-shadow: none;
+  }
+  .hud[data-card] > [data-guest="offer"]:not(:has(form)) > div {
+    grid-area: 1 / 2 / span 3;
+    align-self: center;
   }
 
   /* while the ball runs the felt slides down behind the desk; the numbers stay in sight */
@@ -1990,8 +2035,10 @@
   .hud {
     grid-column: 1 / -1;
     display: grid;
+    align-content: start;
     gap: 14px;
     width: 100%;
+    min-height: 190px;
     margin-top: 24px;
   }
   .bar {
@@ -2055,6 +2102,7 @@
   }
   .hud {
     gap: 10px;
+    min-height: 182px;
     margin-top: 18px;
   }
   .hud[data-card] {
@@ -2148,25 +2196,13 @@
     display: none;
   }
 }
-/* simp radio floats in the bottom left corner: under the wheel on a desktop, but over the desk here,
-   so it moves up onto the chip keys' line */
-@media (min-width: 640px) and (max-width: 899px) and (min-height: 501px) {
-  :global(body):has(.hud) :global(button[data-simp-radio]) {
-    /* the button is outside the room: the desk and the felt under it, added up again */
-    --foot: 112px;
-    --bw: min(100vw - 2 * var(--gutter, 16px) - 36px, (max(100svh, 640px) - 64px) * 0.98);
-    bottom: calc(var(--foot) + var(--bw) / 2.8 + 81px);
-    width: 44px;
-    padding: 0;
-    justify-content: center;
-  }
-  :global(body):has(.hud[data-card]) :global(button[data-simp-radio]) {
-    --foot: 216px;
-  }
-  :global(body):has(.hud) :global(button[data-simp-radio]) > :not(:first-child) {
-    display: none;
+/* from here the radio's heart stands in the bottom corner: the desk starts beside it */
+@media (min-width: 820px) and (max-width: 899px) and (min-height: 501px) {
+  .bar {
+    padding-left: 40px;
   }
 }
+
 /* ── a phone on its side ─────────────────────────────────────────────────────────────────────────
    One screen, no scrolling: a strip (voice, chip keys, last numbers), the felt on the centre line
    with the drawer keys either side of it, the desk. The wheel is behind the felt and has the
@@ -2182,9 +2218,6 @@
     --band-spin: var(--band-bet);
     height: calc(var(--h) + var(--nav));
     min-height: 0;
-  }
-  .room:has(.hud[data-card]) {
-    height: auto;
   }
   .stage {
     height: calc(var(--h) - var(--foot));
@@ -2339,13 +2372,16 @@
   }
   .readout {
     height: 19px;
-    font-size: 12px;
+    font-size: 13px;
   }
   .readout b {
     font-size: 13px;
   }
   .word {
     font-size: clamp(12px, calc(var(--uy) * 0.42), 16px);
+  }
+  .cell[data-kind="column"] .word {
+    font-size: 12px;
   }
   .room[data-phase="spinning"] :is(.boardWrap, .acts) {
     opacity: 0;
@@ -2356,6 +2392,12 @@
   }
   .room[data-phase="result"] :is(.boardWrap, .acts) {
     transition-delay: 0.9s;
+  }
+  /* a win's plate stands where the felt was: the felt comes back when the plate has gone */
+  .room:has(.banner) :is(.boardWrap, .acts) {
+    opacity: 0;
+    pointer-events: none;
+    transition-delay: 0s;
   }
 
   .hud {
@@ -2368,24 +2410,91 @@
       0 -2px 0 #c8953a,
       0 -3px 0 #3d2607;
   }
+  /* a card is the desk itself here, one line of it: what it is and its keys. Its small print is on the
+     same card in the other layouts and on the page the key leads to */
   .hud[data-card] {
-    margin-top: 14px;
-    padding-block: 12px;
+    position: relative;
+    height: var(--foot);
+    padding: 0;
   }
   .room .hud[data-card] > * {
-    justify-self: center;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    padding: 0 max(14px, var(--inset));
+    border-radius: 0;
+    box-shadow: none;
+    filter: none;
+  }
+  .hud[data-card] :is([data-guest] > p:not(:first-of-type), form > p:not([role="alert"]), ul, details, .slipBody) {
+    display: none;
+  }
+  .hud[data-card] :is([data-guest] > p, .slipText) {
+    margin-right: auto;
+    font-size: 17px;
+    white-space: nowrap;
+  }
+  .hud[data-card] .slipStamp {
+    position: static;
+    padding: 0;
+    color: var(--stamp);
+    background: none;
+  }
+  .hud[data-card] :is([data-guest], form) > div {
+    flex-wrap: nowrap;
+    padding: 0;
+  }
+  .hud[data-card] :global(.btn) {
+    flex: none;
+    height: 44px;
+    padding-inline: 14px;
+    font-size: 15px;
+  }
+  /* the guest's name: the field and its keys on the same line, what's wrong with it just above */
+  .hud[data-card] [data-guest]:has(form) > :not(form) {
+    display: none;
+  }
+  .hud[data-card] form {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .hud[data-card] form label {
+    flex: none;
+  }
+  .hud[data-card] form input {
+    flex: 1;
+    width: 0;
+    min-width: 0;
+  }
+  .hud[data-card] form [role="alert"] {
+    position: absolute;
+    left: var(--inset);
+    bottom: calc(100% + 6px);
+    min-height: 0;
+    padding: 5px 10px;
+    border-radius: 8px;
+    background: var(--paper-hi);
+  }
+  .hud[data-card] form [role="alert"]:empty {
+    display: none;
   }
   .bar {
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     gap: 14px;
   }
   .plaqueCell {
-    gap: 2px;
-    padding: 5px 9px 4px;
+    gap: 0;
+    padding: 3px 9px 2px;
   }
   .engraved {
-    font-size: 10px;
-    letter-spacing: 0.05em;
+    font-size: 13px;
+    letter-spacing: 0;
     white-space: nowrap;
   }
   .tryShort {
@@ -2400,6 +2509,9 @@
   .stake {
     font-size: 16px;
     line-height: 19px;
+  }
+  .seat {
+    min-height: 44px;
   }
   .rack {
     gap: 7px;
@@ -2423,7 +2535,7 @@
     inset: -2px;
   }
   .rackChip .chipFace {
-    font-size: 12px;
+    font-size: 13px;
   }
   .spin {
     justify-self: end;
@@ -2434,12 +2546,6 @@
   }
   .hint {
     display: none;
-  }
-  /* the radio's heart, over the points: it takes the free end of the row of keys instead */
-  :global(body):has(.hud) :global(button[data-simp-radio]) {
-    left: auto;
-    right: max(12px, env(safe-area-inset-right));
-    bottom: 60px;
   }
 }
 
@@ -2643,19 +2749,23 @@
     align-items: center;
     gap: 10px;
     height: var(--strip);
-    margin: 0 -12px;
-    padding: 0 12px;
-    overflow: hidden;
-    background: linear-gradient(to top, rgb(24 6 60 / 0.92) 30%, transparent);
   }
   .toteWord,
   .split {
     display: none;
   }
+  /* the numbers on a small plate of their own: a band across the screen cut the wheel in two */
   .pills {
-    flex: 1;
     gap: 4px;
-    mask-image: linear-gradient(to right, #000 86%, transparent);
+    width: fit-content;
+    padding: 3px 6px;
+    overflow: hidden;
+    border-radius: 8px;
+    background: rgb(24 6 60 / 0.82);
+  }
+  /* six reach as far as the wheel does */
+  .pill:nth-child(n + 7) {
+    display: none;
   }
   .pill {
     width: 24px;
@@ -2675,6 +2785,7 @@
   }
   .actsSlot {
     display: grid;
+    min-height: 46px;
   }
   .acts {
     padding: 1px;
@@ -2732,6 +2843,12 @@
   .word {
     font-size: 13.5px;
   }
+  .cell:not([data-kind="straight"], [data-kind="column"])[data-chips] .tile {
+    padding-bottom: calc(var(--chip) * 0.92);
+  }
+  .cell:not([data-kind="straight"], [data-kind="column"]) .chipStack {
+    top: calc(50% + var(--chip) * 0.42);
+  }
   .gem {
     width: 30px;
     height: 17px;
@@ -2760,21 +2877,19 @@
   }
   .readout {
     height: 23px;
-    font-size: 12.5px;
+    font-size: 13px;
   }
   .readout b {
     font-size: 14px;
   }
 
-  /* the points, the chips and Spin stay at the bottom of the screen; a card in their place (signed
-     out, out of tries) just follows the felt */
+  /* the points, the chips and Spin stay at the bottom of the screen, and so does a card in their place
+     (signed out, out of tries): the way in is on the first screen */
   .hud {
     z-index: 5;
     margin: auto -12px 0;
     width: auto;
     padding: 9px 12px calc(8px + env(safe-area-inset-bottom, 0px));
-  }
-  .hud:has(.plaque) {
     position: sticky;
     bottom: 0;
     background: var(--noise), linear-gradient(180deg, #331250, #14052a);
@@ -2784,35 +2899,25 @@
       0 -3.5px 0 #3d2607,
       0 -16px 24px -10px rgb(6 1 16 / 0.8);
   }
+  .room .hud[data-card] > * {
+    gap: 6px;
+    padding: 11px 14px 12px;
+    box-shadow: none;
+  }
   .bar {
     gap: 9px;
   }
-  /* simp radio floats over the bottom left corner, on top of the first chips: here it takes the slot
-     the plaque keeps free at its right end */
   .plaque {
     /* the balance takes what it needs (nine digits fit at 360 px) */
     grid-template-columns: minmax(max-content, 1.35fr) minmax(0, 1fr) minmax(0, 1fr);
-    padding-right: 44px;
-  }
-  :global(body):has(.hud .plaque) :global(button[data-simp-radio]) {
-    left: auto;
-    right: 16px;
-    bottom: calc(78px + env(safe-area-inset-bottom, 0px));
-    width: 38px;
-    min-height: 38px;
-    padding: 0;
-    justify-content: center;
-  }
-  :global(body):has(.hud .plaque) :global(button[data-simp-radio]) > :not(:first-child) {
-    display: none;
   }
   .plaqueCell {
     gap: 1px;
     padding: 5px 8px 5px;
   }
   .engraved {
-    font-size: 10.5px;
-    letter-spacing: 0.06em;
+    font-size: 13px;
+    letter-spacing: 0;
     white-space: nowrap;
   }
   .tryShort {
@@ -2833,6 +2938,10 @@
     display: flex;
     align-items: center;
     gap: 10px;
+  }
+  .seat {
+    flex: 1;
+    width: auto;
   }
   .rack {
     gap: 4px;
@@ -2859,7 +2968,7 @@
     inset: -2px;
   }
   .rackChip .chipFace {
-    font-size: 11.5px;
+    font-size: 13px;
   }
   .spin {
     min-width: 0;

@@ -1,4 +1,5 @@
-import { handle, HttpError, ok, requireAdmin } from "@/lib/points/http";
+import { requireAdmin } from "@/lib/points/admin";
+import { handle, HttpError, ok } from "@/lib/points/http";
 import { usersIn } from "@/lib/points/users";
 import { isDay } from "@/lib/points/usermath";
 

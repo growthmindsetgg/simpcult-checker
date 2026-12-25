@@ -12,6 +12,12 @@
   font-size: var(--fs-xs);
   cursor: pointer;
 }
+@media (max-width: 620px) {
+  .toggle {
+    min-height: 44px;
+    padding: 6px 16px;
+  }
+}
 .toggle:hover {
   background: rgb(217 168 69 / 0.18);
 }
@@ -72,6 +78,45 @@
   color: var(--gold, #d9a845);
   font-size: var(--fs-xs);
   text-align: center;
+}
+/* a longer part, closed until it's wanted: the group's gold, a key as tall as a finger */
+.part {
+  border-top: 1px solid rgb(255 255 255 / 0.1);
+}
+.part > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--gold, #d9a845);
+  font-size: var(--fs-xs);
+  list-style: none;
+  cursor: pointer;
+}
+.part > summary::-webkit-details-marker {
+  display: none;
+}
+.part > summary::after {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.part[open] > summary::after {
+  transform: translateY(2px) rotate(225deg);
+}
+.part[open] {
+  padding-bottom: 12px;
+}
+.hide {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
 }
 .row {
   display: grid;

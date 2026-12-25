@@ -16,6 +16,7 @@ import { GUEST_GAMES, GUEST_TRIAL, fmtPoints, guestResultLine, guestTriesLeft, g
 import { useGuest, useGuestSession } from "./useGuest";
 import s from "./GuestTrial.module.css";
 
+export { guestBetNote } from "./guest";
 export type GuestTone = "paper" | "night";
 
 const cap = (t: string) => (t ? t[0].toUpperCase() + t.slice(1) : t);
@@ -42,11 +43,6 @@ export function WhatCounts() {
   );
 }
 
-/** the short line a guest sees where they bet: how the last try went, else what the points are */
-export function guestBetNote(session?: GuestSession | null): string {
-  return sentence(guestResultLine(session?.last)) || "Pretend points: nothing real is won or lost.";
-}
-
 function keyCls(tone: GuestTone, primary: boolean) {
   if (primary) return "btn btn-primary";
   return tone === "paper" ? "btn btn-ghost btn-on-paper" : "btn btn-ghost";
@@ -56,7 +52,7 @@ function keyCls(tone: GuestTone, primary: boolean) {
  * "Play free as a guest" or "Sign in". With the trial off, or storage this browser won't keep, only
  * "Sign in" is offered.
  */
-export function GuestOffer({ game, tone, title }: { game: GuestGame; tone: GuestTone; title: string }) {
+export function GuestOffer({ game, tone, title, onStart }: { game: GuestGame; tone: GuestTone; title: string; /** the tries have begun (a game can hand the keyboard to its play key) */ onStart?: () => void }) {
   const { available, start } = useGuest(game);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
@@ -100,7 +96,16 @@ export function GuestOffer({ game, tone, title }: { game: GuestGame; tone: Guest
             e.preventDefault();
             const why = start(name);
             setError(why);
-            if (why) input.current?.focus();
+            if (why) {
+              input.current?.focus();
+              return;
+            }
+            // up to the game: on a phone this form stands a screen below it. The live room stays put
+            if (!GUEST_GAMES[game].live) {
+              const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+              window.scrollTo({ top: 0, behavior: still ? "auto" : "smooth" });
+            }
+            onStart?.();
           }}
         >
           <label className={s.label} htmlFor={fieldId}>

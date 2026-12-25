@@ -45,7 +45,7 @@ export function OpenPolls({ dao, polls }: { dao: Address | null | undefined; pol
             Switching it on is one transaction from any wallet, and costs only the network fee. The contract has no owner, holds nothing and can&apos;t touch the treasury. The address above can only ever be this contract, whoever sends it.
           </p>
           {!mounted || !address ? (
-            <WalletButton label="Connect a wallet" />
+            <WalletButton intent="connect" label="Connect a wallet" />
           ) : (
             <button
               type="button"

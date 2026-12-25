@@ -1,5 +1,6 @@
 import { approve, reject } from "@/lib/points/submissions";
-import { assertSameOrigin, handle, HttpError, ok, readJson, requireAdmin } from "@/lib/points/http";
+import { requireAdmin } from "@/lib/points/admin";
+import { assertSameOrigin, handle, HttpError, ok, readJson } from "@/lib/points/http";
 
 export const dynamic = "force-dynamic";
 

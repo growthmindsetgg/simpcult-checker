@@ -1,6 +1,6 @@
 import { getSession } from "@/lib/server/session";
 import { nftBalance } from "@/lib/server/chain";
-import { botConfigured, declareHandle, normalizeHandle, removeTelegram, telegramLink } from "@/lib/server/telegram";
+import { botConfigured, canTakeOver, declareHandle, normalizeHandle, removeTelegram, telegramLink } from "@/lib/server/telegram";
 import { clientIp, rateLimit } from "@/lib/server/ratelimit";
 import { crossSite, fail, guard, json, tooMany } from "@/lib/server/http";
 import { clearRemoved, isHandleBlocked, setPublicName, syncPublicName } from "@/lib/points/telegram";
@@ -11,7 +11,9 @@ export const dynamic = "force-dynamic";
 /**
  * The verified wallet's telegram link (optional; it earns 3x points).
  *   GET    → { link: { handle, method, at } | null, bot, holder }
- *   POST   { handle } → declare or change the handle ("this is my telegram")
+ *   POST   { handle } → declare or change the handle ("this is my telegram"). When
+ *          another wallet has it, `takeOver` says whether its owner can still get it
+ *          with the bot (POST /api/telegram/verify { handle })
  *   DELETE → remove it (and the bot link / chat seat, if any)
  *   PATCH  { name: "telegram" | "x" | "wallet" } → which name everyone sees for
  *          this wallet: its Telegram, its verified X, or its wallet address
@@ -20,6 +22,8 @@ export const dynamic = "force-dynamic";
  *          { show: boolean }: Telegram or the wallet address.
  * `bot` says whether the optional "verify with the bot" upgrade is available.
  */
+const busy = () => fail(409, "another change to your telegram is still being saved. try again in a moment.");
+
 export const GET = guard(async () => {
   const s = await getSession();
   if (!s) return fail(401, "verify your wallet first");
@@ -43,7 +47,8 @@ export const POST = guard(async (req: Request) => {
     return fail(409, `an admin removed @${handle} from this wallet. add your own handle, or ask an admin if that was a mistake`);
   }
   const r = await declareHandle(s.address, handle);
-  if (!r.ok) return fail(409, `@${handle} is already linked to another wallet`);
+  if (!r.ok && r.reason === "busy") return busy();
+  if (!r.ok) return json({ error: `@${handle} is already linked to another wallet`, takeOver: botConfigured() && (await canTakeOver(s.address, handle)) }, 409);
   await clearRemoved(s.address);
   await syncPublicName(s.address);
   return json({ link: r.link, bot: botConfigured() });
@@ -54,7 +59,7 @@ export const DELETE = guard(async (req: Request) => {
   const s = await getSession();
   if (!s) return fail(401, "verify your wallet first");
   if (!(await rateLimit("tg-link", s.address.toLowerCase(), 10, 600))) return tooMany("too many changes. wait a few minutes and try again.");
-  await removeTelegram(s.address);
+  if (!(await removeTelegram(s.address))) return busy();
   await syncPublicName(s.address); // a verified X name may take over
   return json({ link: null });
 });

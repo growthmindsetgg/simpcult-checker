@@ -87,6 +87,15 @@ export function Hud({ cardRef, you, hours }: { cardRef: RefObject<HTMLDivElement
   const ready = useTour((t) => t.ready);
   const coarse = useCoarsePointer();
   const [faces, setFaces] = useState(false);
+  // Escape only closes things: the tray first
+  useEffect(() => {
+    if (!faces) return;
+    const close = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented && !tour.get().open) setFaces(false);
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [faces]);
   const at = STOPS[stopIndex(last)];
   const walking = stop === null;
   const chips = walking ? [] : CHIPS[at.id];
@@ -198,7 +207,7 @@ function TourMap({ you, stop }: { you: RefObject<HTMLSpanElement | null>; stop: 
           style={{ left: X(PIN[t.id][0]), top: Z(PIN[t.id][1]) }}
           aria-current={t.id === stop ? "step" : undefined}
           aria-label={t.title}
-          title={t.title}
+          data-name={t.title}
           onClick={() => goTo(t.id)}
         />
       ))}

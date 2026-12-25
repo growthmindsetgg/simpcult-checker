@@ -17,7 +17,7 @@ import { markLater } from "@/lib/points/users";
 import { simpDayStatus, simpDayTrigger } from "@/lib/points/simpday";
 import { getHandle, verifiedHandle } from "@/lib/points/xhandle";
 import { background, handle, HttpError, isAdminSession, ok, requireSession } from "@/lib/points/http";
-import { localLimit, rateLimit } from "@/lib/server/ratelimit";
+import { localLimit } from "@/lib/server/ratelimit";
 
 export const dynamic = "force-dynamic";
 // room for the after-response work (snapshot, closing yesterday's daily split)
@@ -32,9 +32,9 @@ export const maxDuration = 60;
 export const GET = handle(async () => {
   const s = await requireSession();
   const a = s.address;
-  // dozens of Redis commands per call: one wallet looping on it would drain the monthly budget.
-  // The memory check is free; the shared one costs two commands and holds across instances.
-  if (!localLimit("points-me", a.toLowerCase(), 30, 60) || !(await rateLimit("points-me", a.toLowerCase(), 60, 60))) {
+  // dozens of database commands per call: one wallet looping on it would drain the day's budget.
+  // Counted in memory: a count in the database would cost commands on every visit.
+  if (!localLimit("points-me", a.toLowerCase(), 30, 60)) {
     throw new HttpError(429, "too many refreshes. wait a minute and try again.", "rate_limited");
   }
   markLater(a, "seen");

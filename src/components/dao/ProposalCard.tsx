@@ -1,11 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { short } from "@/lib/config";
-import { fmtDate, RULES, STATE, timeLeft, whyDefeated, type Proposal } from "@/lib/dao";
-import { Item, Spotlight } from "@/components/motion";
+import { fmtDate, fmtDay, RULES, STATE, timeLeft, whyDefeated, type Proposal } from "@/lib/dao";
 import { useActionLine } from "./Action";
+import { VoteCard } from "./VoteCard";
 
 const LOOK: Record<number, { pill: string; label: string }> = {
   [STATE.active]: { pill: "pill-simp", label: "Voting" },
@@ -32,18 +31,25 @@ export function VoteBars({
   const no = p.againstVotes + (pending === false ? 1 : 0);
   const total = yes + no;
   const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0);
-  const reached = total >= RULES.quorum;
   return (
     <div className="space-y-3 text-xs">
       <Row label="For" value={`${yes} · ${pct(yes)}%`} pct={pct(yes)} color="var(--ok)" flash={pending === true} />
       <Row label="Against" value={`${no} · ${pct(no)}%`} pct={pct(no)} color="var(--bad)" flash={pending === false} />
-      <Row
-        label={reached ? "Enough votes" : "Votes needed"}
-        value={`${total} of ${RULES.quorum}`}
-        pct={Math.min(100, (total / RULES.quorum) * 100)}
-        color={reached ? "var(--gold)" : "var(--lav)"}
-      />
+      <QuorumBar total={total} needed={RULES.quorum} />
     </div>
+  );
+}
+
+/** how far a vote is from counting; past that point "20 of 11" would only puzzle */
+export function QuorumBar({ total, needed }: { total: number; needed: number }) {
+  const reached = total >= needed;
+  return (
+    <Row
+      label={reached ? "Enough votes" : "Votes needed"}
+      value={reached ? `${total} votes, ${needed} needed` : `${total} of ${needed}`}
+      pct={Math.min(100, (total / needed) * 100)}
+      color={reached ? "var(--gold)" : "var(--lav)"}
+    />
   );
 }
 
@@ -87,34 +93,17 @@ export function Row({ label, value, pct, color, flash }: { label: ReactNode; val
 
 function timing(p: Proposal): string {
   if (p.state === STATE.active) return timeLeft(p.end);
+  if (p.state === STATE.passed) return `Passed, the signers have until ${fmtDay(p.end + RULES.carryOutDays * 86400)}`;
   if (p.state === STATE.executed) return `Carried out ${fmtDate(p.executedAt)}`;
   if (p.state === STATE.defeated) return whyDefeated(p);
   return p.state === STATE.canceled ? "Canceled before anyone voted" : `Ended ${fmtDate(p.end)}`;
 }
 
-export function ProposalCard({ p }: { p: Proposal }) {
+export function ProposalCard({ p, wide }: { p: Proposal; wide?: boolean }) {
   const line = useActionLine(p.action);
   return (
-    <Item className="h-full">
-      <Spotlight className="h-full">
-        <Link href={`/dao/${p.id}`} className="glass glass-hover flex h-full flex-col p-6">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="mono text-mute">
-                #{p.id} · by {short(p.proposer)}
-              </div>
-              <h3 className="t-h3 mt-2 text-[17px] [overflow-wrap:anywhere]">{p.title}</h3>
-            </div>
-            <StatePill state={p.state} />
-          </div>
-          <p className="mt-3 line-clamp-2 text-[15px] leading-relaxed text-dim [overflow-wrap:anywhere]">{p.description}</p>
-          <p className="mt-3 text-[14px] text-text [overflow-wrap:anywhere]">{line}</p>
-          <div className="mt-6 flex-1">
-            <VoteBars p={p} />
-          </div>
-          <div className="mt-4 text-xs text-mute">{timing(p)}</div>
-        </Link>
-      </Spotlight>
-    </Item>
+    <VoteCard href={`/dao/${p.id}`} label={`#${p.id} · by ${short(p.proposer)}`} pill={<StatePill state={p.state} />} title={p.title} text={p.description} line={line} foot={timing(p)} wide={wide}>
+      <VoteBars p={p} />
+    </VoteCard>
   );
 }

@@ -10,6 +10,7 @@ import { partnerHoldings } from "@/lib/points/eligibility";
 import { HttpError } from "@/lib/points/http";
 import { store } from "@/lib/points/store";
 import { publicClient } from "@/lib/server/chain";
+import { switchedOn } from "@/lib/server/redis";
 import { currentLaunch } from "@/lib/server/treasury";
 import { PRODUCT_ID, productOf, shopAbi, shopAddress, type ShopProduct } from "./contract";
 import { discountFor, isPackSize, MAX_MON, MIN_MON, NO_PERKS, offerOn, priceOf, QUOTE_MS, toMon, toWei, worth, type Perks, type Worth } from "./prices";
@@ -35,7 +36,7 @@ export async function currentShop(): Promise<Shop | null> {
 }
 
 /** SHOP_PAUSED=1 stops new sales. A payment that was already made is always handed over. */
-export const paused = () => process.env.SHOP_PAUSED === "1";
+export const paused = () => switchedOn(process.env.SHOP_PAUSED);
 
 export const SHUT_NOTE = "Sales open once the Simp treasury is live on Monad.";
 export const PAUSED_NOTE = "Sales are paused for now.";
@@ -92,6 +93,9 @@ const ORDER_SEC = 90 * 86_400;
 /** `shop` is the contract the buyer was sent to: a payment to it counts even if the treasury has moved since */
 type Order = { wallet: string; shop: Address; at: number; until: number; perks?: Perks; ad?: string; /** wei, for an advert */ price?: string };
 const orderKey = (ref: string) => `shop:o:${ref}`;
+/** a payment handed over in full is remembered for this long, so that asking for it again is one look-up; later it is worked through again, and still counts once */
+const DONE_SEC = 30 * 86_400;
+const doneKey = (wallet: string, tx: string) => `shop:done:${tx.toLowerCase()}:${wallet.toLowerCase()}`;
 const AD_PRICE = toWei(PRICE_MON);
 
 export type Quote = {
@@ -170,12 +174,37 @@ const monad: Chain = {
 export type Delivered = { product: ShopProduct; mon: number; sPoints?: number; /** ordinary Points that came with them (prices.ts, OFFER) */ points?: number; /** an advert has its payment, or why the MON goes back */ advert?: PaidFor; /** the board filled up before the payment came */ wait?: Wait };
 export type Claim = { status: "pending" } | { status: "done"; items: Delivered[]; purse: { balance: number; sPoints: number } };
 
+/** a line of a receipt; its place in there never changes, unlike its number in the block */
+type Line = { buyer: Address; product: Hex; ref: Hex; amount: bigint; at: number; shop: Address };
+type Bought = Line & { order: Order | null };
+
+const withOrders = async (lines: Line[]): Promise<Bought[]> => {
+  const orders = await store().mget<Order>(lines.map((l) => orderKey(l.ref)));
+  return lines.map((l, k) => ({ ...l, order: orders[k] }));
+};
+
+/** lines of contracts we don't know: so many of them are looked up to see whether an order names their contract */
+const UNKNOWN_MAX = 100;
+
+/** the lines that paid a shop of ours: every line of the one open now, and those whose order sent the buyer to an earlier one */
+async function ours(lines: Line[], shop: Shop | null): Promise<Bought[]> {
+  const open = (l: Line) => !!shop && isAddressEqual(l.shop, shop.address);
+  const here = lines.filter(open);
+  const elsewhere = lines.filter((l) => !open(l));
+  const known = await withOrders([...here, ...elsewhere.slice(0, UNKNOWN_MAX)]);
+  const sentTo = (l: Bought) => !!l.order?.shop && isAddressEqual(l.shop, l.order.shop);
+  // one order that names a contract makes it a shop of ours, and then none of its lines is left out
+  const earlier = new Set(known.filter(sentTo).map((l) => l.shop));
+  const rest = await withOrders(elsewhere.slice(UNKNOWN_MAX).filter((l) => earlier.has(l.shop)));
+  return [...known.slice(0, here.length), ...[...known.slice(here.length), ...rest].filter(sentTo)].sort((a, b) => a.at - b.at);
+}
+
 /**
  * Hand over what a transaction paid for. Everything is read from the chain, so the browser's word
  * counts for nothing: the receipt must be final, come from our shop, and name the signed-in wallet as
  * the buyer. "Our shop" is the one open now, or the one a saved order sent the buyer to. Safe to call
  * again and again: sPoints, and the Points with them, are added once per receipt line for good, and an
- * advert takes one payment.
+ * advert takes one payment. What the receipt alone can refuse is refused before the database is asked.
  */
 export async function claim(wallet: string, tx: Hex, from: { shop?: Shop | null; chain?: Chain } = {}): Promise<Claim> {
   const chain = from.chain ?? monad;
@@ -195,19 +224,21 @@ export async function claim(wallet: string, tx: Hex, from: { shop?: Shop | null;
   if (receipt.blockHash !== block.hash) return { status: "pending" };
   if (receipt.status !== "success") throw new HttpError(422, "That transaction failed on Monad, so nothing was paid.", "failed_tx");
 
-  // a line's place in its own receipt never changes, unlike its number in the block
-  const lines = receipt.logs.flatMap((log, at) => parseEventLogs({ abi: shopAbi, eventName: "Bought", logs: [log] }).map((l) => ({ ...l.args, at, shop: l.address })));
-  const orders = await Promise.all(lines.map((l) => store().get<Order>(orderKey(l.ref))));
-  const bought = lines
-    .map((l, k) => ({ ...l, order: orders[k] }))
-    .filter((l) => (shop && isAddressEqual(l.shop, shop.address)) || (l.order?.shop && isAddressEqual(l.shop, l.order.shop)));
-  if (bought.length === 0) {
+  const lines: Line[] = receipt.logs.flatMap((log, at) => parseEventLogs({ abi: shopAbi, eventName: "Bought", logs: [log] }).map((l) => ({ ...l.args, at, shop: l.address })));
+  const notOurs = () => new HttpError(404, "That transaction isn’t a payment to the Simp shop.", "not_a_purchase");
+  if (lines.length === 0) throw notOurs();
+  const own = lines.filter((l) => l.buyer.toLowerCase() === wallet.toLowerCase());
+  if (own.length === 0) throw new HttpError(403, "Another wallet made that payment. Sign in with the wallet that paid.", "other_wallet");
+
+  const before = await store().get<Delivered[]>(doneKey(wallet, tx));
+  if (before) return { status: "done", items: before, purse: await getPurse(wallet) };
+
+  const mine = await ours(own, shop);
+  if (mine.length === 0) {
     // without a shop there is nothing to compare with, so this is not a no for good
-    if (lines.length > 0 && !shop) throw new HttpError(409, SHUT_NOTE, "shop_closed");
-    throw new HttpError(404, "That transaction isn’t a payment to the Simp shop.", "not_a_purchase");
+    if (!shop) throw new HttpError(409, SHUT_NOTE, "shop_closed");
+    throw notOurs();
   }
-  const mine = bought.filter((l) => l.buyer.toLowerCase() === wallet.toLowerCase());
-  if (mine.length === 0) throw new HttpError(403, "Another wallet made that payment. Sign in with the wallet that paid.", "other_wallet");
 
   const paidAt = block.time;
   const items: Delivered[] = [];
@@ -234,5 +265,18 @@ export async function claim(wallet: string, tx: Hex, from: { shop?: Shop | null;
     }
   }
   if (items.length === 0) throw new HttpError(404, "That transaction isn’t a payment for anything we sell.", "not_a_purchase");
+  // only here is everything handed over. How long an advert waits changes, so that answer is not kept;
+  // and the goods are there: not being able to remember it is no reason to fail
+  if (!items.some((i) => i.wait)) await store().set(doneKey(wallet, tx), items, { ex: DONE_SEC }).catch(() => null);
   return { status: "done", items, purse: await getPurse(wallet) };
+}
+
+const running = new Map<string, Promise<Claim>>();
+
+/** the same payment asked for twice at the same moment is handed over by one run, which answers both */
+export function claimShared(wallet: string, tx: Hex, from: Parameters<typeof claim>[2] = {}): Promise<Claim> {
+  const key = doneKey(wallet, tx);
+  const now = running.get(key) ?? claim(wallet, tx, from).finally(() => running.delete(key));
+  running.set(key, now);
+  return now;
 }

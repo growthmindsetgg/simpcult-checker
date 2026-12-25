@@ -1,4 +1,5 @@
-import { assertSameOrigin, handle, HttpError, ok, readJson, requireAdmin } from "@/lib/points/http";
+import { requireAdmin } from "@/lib/points/admin";
+import { assertSameOrigin, handle, HttpError, ok, readJson } from "@/lib/points/http";
 import { defaults, flush, saveUsageConfig, usage } from "@/lib/server/usage";
 import { budget, monthOf, type GamesMode, type UsageConfig } from "@/lib/server/budget";
 import { isStorageLimit } from "@/lib/points/store";

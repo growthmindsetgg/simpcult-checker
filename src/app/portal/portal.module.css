@@ -122,6 +122,40 @@
   color: var(--d-dim);
   text-wrap: pretty;
 }
+/* a member's balance, where a visitor reads what the page is */
+.mastBalance {
+  min-height: 1.1em;
+  margin: 12px 0 0;
+  font-size: var(--fs-lead, 17px);
+  line-height: 1.3;
+  color: var(--d-dim);
+}
+.mastBalance b {
+  font-family: var(--mono);
+  font-size: clamp(34px, 3.4vw, 46px);
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--d-text);
+  font-variant-numeric: tabular-nums;
+}
+.mastBalance i {
+  color: var(--d-gold);
+}
+.mastWait {
+  display: block;
+  width: min(280px, 80%);
+  height: calc(clamp(34px, 3.4vw, 46px) * 1.1);
+  border-radius: var(--key-radius-sm, 6px);
+  background: rgba(238, 230, 255, 0.08);
+}
+.mastNote {
+  max-width: 34rem;
+  margin: 6px 0 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--d-dim);
+  text-wrap: pretty;
+}
 .clock {
   display: grid;
   justify-items: end;
@@ -144,7 +178,7 @@
   border: 1px solid var(--d-line-strong);
   border-radius: var(--key-radius, 8px);
   box-shadow: var(--d-panel-shadow);
-  scroll-margin-top: 20px;
+  scroll-margin-top: calc(88px + var(--offer-strip, 0px));
 }
 .velvet:focus {
   outline: none;
@@ -439,12 +473,8 @@
   }
 }
 
-/* the one points line under the board */
+/* the day's pot, under the board */
 .summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px 22px;
   margin: 4px 0 0;
   padding: 14px 0 0;
   font-size: 15px;
@@ -458,19 +488,13 @@
   color: var(--d-text);
   font-variant-numeric: tabular-nums;
 }
-.summary > span + span::before {
-  content: "·";
-  margin-right: 22px;
-  margin-left: -11px;
-  color: var(--d-gold);
-}
 
 /* ── unlock X posts: one quest card, one step at a time ──────── */
 .unlock {
   display: grid;
   align-content: start;
   gap: 8px 36px;
-  scroll-margin-top: 20px;
+  scroll-margin-top: calc(88px + var(--offer-strip, 0px));
 }
 .unlock:focus {
   outline: none;
@@ -540,12 +564,77 @@
 /* ── signed out / signing in ──────────────────────────────────── */
 .signin {
   display: grid;
-  gap: 22px 40px;
-  align-items: center;
+  gap: 24px 40px;
+  align-items: start;
+}
+/* what the points are for: three steps, each a full-width link */
+.path {
+  display: grid;
+  gap: 12px;
+  padding-top: 18px;
+  border-top: 1px solid var(--d-line);
+}
+.pathList {
+  display: grid;
+  gap: 4px;
+  margin: 0 -10px;
+  padding: 0;
+  list-style: none;
+}
+.pathLink {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  padding: 10px;
+  color: var(--d-dim);
+  border-radius: var(--key-radius-sm, 6px);
+}
+.pathNo {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--d-gold-hi);
+  border: 1.5px solid var(--d-gold);
+  border-radius: 50%;
+}
+.pathText {
+  display: grid;
+  gap: 2px;
+  font-size: 15px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.pathText b {
+  font-family: var(--serif);
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--d-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .pathLink:hover {
+    background: rgba(41, 19, 58, 0.5);
+  }
+  .pathLink:hover b {
+    color: var(--d-gold-hi);
+  }
 }
 @media (min-width: 900px) {
   .signin {
     grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  }
+  .path {
+    align-self: stretch;
+    align-content: center;
+    padding-top: 0;
+    padding-left: 32px;
+    border-top: 0;
+    border-left: 1px solid var(--d-line);
   }
 }
 .signinMain {
@@ -581,6 +670,15 @@
   letter-spacing: 0;
   text-transform: none;
   color: var(--d-gold-hi);
+}
+.todayNoteP + .todayNoteP {
+  margin-top: 8px;
+}
+.outActs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 14px 0;
 }
 .signinAct {
   display: grid;
@@ -650,6 +748,8 @@
 .tab:focus-visible,
 .rollSwitch button:focus-visible,
 .foldSum:focus-visible,
+.countsSum:focus-visible,
+.pathLink:focus-visible,
 .boardInviteBtn:focus-visible {
   outline: 2px solid var(--d-gold-hi);
   outline-offset: 2px;
@@ -840,6 +940,7 @@ textarea.field {
   font-family: var(--mono);
   font-size: 13px;
   line-height: 1.55;
+  overflow-wrap: anywhere;
   -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 12px 100%;
   mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 12px 100%;
   animation: print 320ms var(--ease) both;
@@ -893,6 +994,7 @@ textarea.field {
 }
 .lowerCol {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   min-width: 0;
 }
@@ -956,14 +1058,16 @@ textarea.field {
   transform: rotate(45deg);
   transition: transform 200ms var(--ease);
 }
-.fold[open] > .foldSum .chev {
+.fold[open] > .foldSum .chev,
+.countsFold[open] > .countsSum .chev {
   transform: translateY(5px) rotate(-135deg);
 }
 @media (hover: hover) and (pointer: fine) {
   .foldSum:hover .foldTitle {
     color: #fff;
   }
-  .foldSum:hover .chev {
+  .foldSum:hover .chev,
+  .countsSum:hover .chev {
     border-color: var(--d-gold-hi);
   }
 }
@@ -1072,6 +1176,24 @@ textarea.field {
 .lineWhat a {
   color: inherit;
 }
+@media (max-width: 560px) {
+  .lineWhat {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+/* why the team declined it */
+.lineNote {
+  grid-column: 2 / -1;
+  margin-top: -6px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--d-paper-ink-2);
+  overflow-wrap: anywhere;
+}
 .lineAmt {
   font-weight: 700;
   text-align: right;
@@ -1090,7 +1212,6 @@ textarea.field {
 }
 .lineTag[data-s="rejected"] {
   color: var(--d-red);
-  text-decoration: line-through;
 }
 .total {
   display: flex;
@@ -1206,6 +1327,20 @@ textarea.field {
   font-weight: 500;
   color: var(--d-mute);
 }
+@media (max-width: 520px) {
+  .rackRow {
+    grid-template-columns: 52px minmax(0, 1fr);
+    row-gap: 6px;
+  }
+  .rackAmt {
+    grid-column: 2;
+    text-align: left;
+  }
+  .rackAmt small {
+    display: inline;
+    margin: 0 0 0 8px;
+  }
+}
 .next {
   display: flex;
   justify-content: space-between;
@@ -1249,6 +1384,18 @@ textarea.field {
 }
 .boardRow[data-top="true"] {
   color: var(--d-text);
+}
+.boardRow[data-top="true"] > .boardRank {
+  font-weight: 700;
+}
+.boardRow[data-top="true"][data-rank="1"] > .boardRank {
+  color: #f6cf5c;
+}
+.boardRow[data-top="true"][data-rank="2"] > .boardRank {
+  color: #dfe3ee;
+}
+.boardRow[data-top="true"][data-rank="3"] > .boardRank {
+  color: #e6a06a;
 }
 .boardRow[data-me="true"] {
   border-radius: 4px;
@@ -1513,6 +1660,12 @@ textarea.field {
   font-family: var(--mono);
   font-size: 13px;
 }
+/* as tall as the tickets that take its place */
+@media (min-width: 900px) {
+  .printing {
+    min-height: 316px;
+  }
+}
 .printingLine {
   height: 9px;
   background: linear-gradient(90deg, rgba(43, 19, 32, 0.1), rgba(43, 19, 32, 0.22), rgba(43, 19, 32, 0.1));
@@ -1690,6 +1843,10 @@ textarea.field {
   font-size: 13.5px;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+}
+.profileGrid small {
+  font-size: 13px;
+  line-height: 1.45;
 }
 /* the name everyone sees: one button per name the wallet has */
 .profileGrid > .nameRow {
@@ -1883,7 +2040,10 @@ a.refusalHint {
    there it lines up with the title's left edge */
 @media (max-width: 560px), (orientation: landscape) and (max-height: 500px) {
   .clock {
-    justify-items: start;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
     text-align: left;
   }
 }
@@ -1915,12 +2075,8 @@ a.refusalHint {
   .stampBig {
     font-size: 18px;
   }
-  .summary {
-    display: grid;
-    gap: 4px;
-  }
-  .summary > span + span::before {
-    content: none;
+  .mastRank {
+    display: none;
   }
   .velvet {
     padding: 20px 16px;
@@ -1975,24 +2131,31 @@ a.refusalHint {
 .todayNoteP {
   margin: 0;
 }
+.countsSum {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--d-gold-hi);
+  cursor: pointer;
+  list-style: none;
+}
+.countsSum::-webkit-details-marker {
+  display: none;
+}
 .counts {
   display: grid;
   gap: 8px;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--d-line);
+  padding-top: 4px;
   font-size: 13.5px;
   line-height: 1.45;
   color: var(--d-text);
 }
-.countsHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-  margin: 0;
-}
 .countsAsOf {
+  margin: 0;
   font-family: var(--mono);
   font-size: 13px;
   color: var(--d-mute);

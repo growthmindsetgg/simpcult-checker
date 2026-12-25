@@ -1,5 +1,6 @@
 import "server-only";
 import { decodeEventLog, parseAbi, toEventSelector, type Address, type Hex } from "viem";
+import { readCapped } from "./capped";
 import { kv } from "./store";
 import { WMON } from "./treasuryValue";
 
@@ -91,7 +92,7 @@ async function ask<T>(calls: Call[], signal: AbortSignal): Promise<T[]> {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(calls.map((c, id) => ({ jsonrpc: "2.0", id, ...c }))),
     });
-    const answers: unknown = r.ok ? await r.json() : null;
+    const answers: unknown = r.ok ? JSON.parse(await readCapped(r, 20_000_000)) : null;
     if (Array.isArray(answers) && answers.length === calls.length && answers.every((a) => a?.result !== undefined)) {
       return answers.sort((a, b) => a.id - b.id).map((a) => a.result as T);
     }

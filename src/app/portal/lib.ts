@@ -34,7 +34,7 @@ export type TodayPool = {
 export type Welcome =
   | { status: "granted"; amount: number; at: number }
   | { status: "pending"; amount: number; eta: number | null; reason: "holding_time" | "budget" | "season_closed" }
-  | { status: "not_eligible"; reason: "not_in_season" | "tokens_used" | "partner" };
+  | { status: "not_eligible"; reason: "not_in_season" | "tokens_used" | "partner" | "forfeited" };
 
 export type Me = {
   address: string;
@@ -187,9 +187,15 @@ export type WeekBoard = {
   prizes: number[];
   minRounds: number;
   rows: WeekRow[];
-  /** `checking`: the list waits for an admin's approval, so it has no winners yet */
-  lastWeek: { week: string; winners: ({ address: string; net: number; rounds: number; prize: number } & NameFields)[]; checking?: boolean } | null;
+  /** `checking`: the list waits for an admin's approval, so it has no winners yet; `readyAt`: it's only made then */
+  lastWeek: { week: string; winners: ({ address: string; net: number; rounds: number; prize: number } & NameFields)[]; checking?: boolean; readyAt?: number } | null;
 };
+
+/** what an admin reads when something is refused: the server's words, and where to sign in when it takes a wallet */
+export function adminError(e: unknown): string {
+  const text = (e as Error)?.message ?? "something went wrong";
+  return e instanceof ApiError && e.code === "wallet_admin_required" ? `${text}. The admin password alone isn’t enough for this. Sign in on the Join page.` : text;
+}
 
 /** production with no storage / session secret yet: show "warming up" */
 export function isWarming(e: unknown): boolean {

@@ -1,68 +1,50 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import Link from "next/link";
+import { useState } from "react";
 import { isAddressEqual, type Address } from "viem";
 import { useAccount } from "wagmi";
-import { AnswerBar, PollPill, QuorumBar } from "@/components/dao/PollCard";
+import { AnswerBar, PollPill } from "@/components/dao/PollCard";
+import { QuorumBar } from "@/components/dao/ProposalCard";
+import { VoteColumns, VoteHead, VotePage, VoteText, VoteWaiting, WhoVoted } from "@/components/dao/VoteFrame";
 import { useStanding, useSteps, VoteTerms } from "@/components/dao/voting";
+import { leader } from "@/components/dao/words";
 import { Icon } from "@/components/Icon";
-import { Reveal } from "@/components/motion";
 import { toast } from "@/components/Toast";
-import { explorerAddress, short } from "@/lib/config";
-import { fmtDate, timeLeft, useMyVote } from "@/lib/dao";
+import { useMyVote } from "@/lib/dao";
 import { POLL_RULES, POLL_STATE, ranked, whyNoResult, type Poll } from "@/lib/poll-rules";
 import { usePoll, usePollTx, usePollVoters } from "@/lib/polls";
 import { useMounted } from "@/lib/useMounted";
 
-/** `polls`: the polls contract, null when Monad couldn't say which DAO there is */
-export function PollView({ polls, id }: { polls: Address | null; id: number }) {
-  const { data: p, error } = usePoll(polls, id);
-  const mounted = useMounted();
-  const back = <Link href="/dao" className="link text-[14px]">All proposals</Link>;
+/** `polls`: the polls contract, null when Monad couldn't say which DAO there is. `first`: the poll as the server read it */
+export function PollView({ polls, id, first }: { polls: Address | null; id: number; first?: Parameters<typeof usePoll>[2] }) {
+  const { data: p, errorUpdateCount, refetch } = usePoll(polls, id, first);
 
-  // the server already 404s ids the contract says don't exist; this is the chain not answering here
-  if (!polls || (error && !p))
-    return (
-      <Wrap>
-        {back}
-        <h1 className="t-h1 mt-3 text-[clamp(28px,4vw,40px)]">Poll #{id}</h1>
-        <p className="mt-3 text-sm text-bad" role="alert">Couldn’t load this poll from Monad. Try again in a moment.</p>
-      </Wrap>
-    );
-  if (!mounted || !p) return <Wrap><p className="text-sm text-dim" role="status">Loading poll…</p></Wrap>;
+  // the server already 404s ids the contract says don't exist; this is the chain not answering (see ProposalView)
+  if (!polls || !p) return <VoteWaiting name={`Poll #${id}`} failed={!polls || errorUpdateCount > 0} again={polls && refetch} />;
 
+  const open = p.state === POLL_STATE.active;
+  const ahead = open && leader(p);
   return (
-    <Wrap>
-      {back}
-      <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-xs text-mute">
-            Poll #{p.id} · by <a className="link mono" href={explorerAddress(p.proposer)} target="_blank" rel="noreferrer">{short(p.proposer)}</a>
+    <VotePage>
+      <VoteHead name={`Poll #${p.id}`} title={p.title} pill={<PollPill state={p.state} />} by={p.proposer} start={p.start} end={p.end} live={open} />
+      <VoteColumns
+        left={
+          <>
+            {p.description && <VoteText text={p.description} />}
+            <Answers polls={polls} p={p} />
+          </>
+        }
+        right={
+          <div className="glass min-w-0 p-6 text-xs max-md:order-1">
+            <h2 className="t-h3 mb-4 text-[17px]">Result</h2>
+            {ahead && <p className="mb-4 text-[15px] font-semibold leading-snug [overflow-wrap:anywhere]">{ahead}</p>}
+            <QuorumBar total={p.total} needed={POLL_RULES.quorum} />
+            <p className="mt-4 text-[14px] leading-relaxed text-dim [overflow-wrap:anywhere]"><Outcome p={p} /></p>
           </div>
-          <h1 className="t-h1 mt-2 text-[clamp(28px,4vw,40px)] [overflow-wrap:anywhere]">{p.title}</h1>
-        </div>
-        <PollPill state={p.state} />
-      </div>
-
-      <div className="mt-2 text-xs text-mute">
-        {fmtDate(p.start)} to {fmtDate(p.end)}
-        {p.state === POLL_STATE.active && <b className="text-simp-2">, {timeLeft(p.end)}</b>}
-      </div>
-
-      <div className="mt-10 grid gap-6 md:grid-cols-[1fr_340px]">
-        <div className="min-w-0 space-y-6">
-          {p.description && <div className="glass whitespace-pre-wrap p-7 text-[16px] leading-[1.75] text-text/90 [overflow-wrap:anywhere]">{p.description}</div>}
-          <Answers polls={polls} p={p} />
-          <Voters polls={polls} p={p} />
-        </div>
-        <div className="glass self-start p-6 text-xs">
-          <h2 className="t-h3 mb-4 text-[17px]">Result</h2>
-          <QuorumBar total={p.total} />
-          <p className="mt-4 text-[14px] leading-relaxed text-dim [overflow-wrap:anywhere]"><Outcome p={p} /></p>
-        </div>
-      </div>
-    </Wrap>
+        }
+        below={<Voters polls={polls} p={p} />}
+      />
+    </VotePage>
   );
 }
 
@@ -77,6 +59,7 @@ function Outcome({ p }: { p: Poll }) {
 /** the answers with their votes; pick one and its key appears right under it, because a vote can't be taken back */
 function Answers({ polls, p }: { polls: Address; p: Poll }) {
   const { address } = useAccount();
+  const mounted = useMounted();
   const { data: me, error } = useMyVote(polls, p);
   const send = usePollTx(polls);
   const { run, status } = useSteps();
@@ -86,7 +69,7 @@ function Answers({ polls, p }: { polls: Address; p: Poll }) {
   const open = p.state === POLL_STATE.active;
   const voted = me?.voted ? me.voted - 1 : null;
   const standing = useStanding({ open, me, error, picked: voted === null ? null : (p.answers[voted]?.name ?? null) });
-  const mayVote = !standing && voted === null;
+  const mayVote = open && !standing && voted === null;
   // in the order they were written while people choose, so no answer moves away under a finger
   const list = open ? p.answers.map((a, i) => ({ ...a, i })) : ranked(p);
 
@@ -108,16 +91,19 @@ function Answers({ polls, p }: { polls: Address; p: Poll }) {
   };
 
   return (
-    <div className="glass p-6 sm:p-7">
+    <div className="glass min-w-0 p-6 max-md:order-3">
       <h2 className="t-h3 mb-4 text-[17px]">{p.answers.length} answers</h2>
-      <div className="mb-5">
-        {standing ?? (
-          <p className="text-[14px] leading-relaxed text-dim [overflow-wrap:anywhere]">
-            {voted === null ? <>Pick one answer. <VoteTerms contract={polls} /></> : <>You voted <b className="text-text">{p.answers[voted]?.name}</b>. Votes can’t be changed.</>}
-          </p>
-        )}
-        {status}
-      </div>
+      {(open || voted !== null) && (
+        // whose vote it is only the browser knows: until then this only keeps its place
+        <div className={`mb-5 ${mounted ? "" : "invisible"}`}>
+          {standing ?? (
+            <p className="text-[14px] leading-relaxed text-dim [overflow-wrap:anywhere]">
+              {voted === null ? <>Pick one answer. <VoteTerms contract={polls} /></> : <>You voted <b className="text-text">{p.answers[voted]?.name}</b>. Votes can’t be changed.</>}
+            </p>
+          )}
+          {status}
+        </div>
+      )}
       <ul className="space-y-2.5 text-[14px]">
         {list.map(({ i, name }) => {
           const on = mayVote && pick === i;
@@ -142,7 +128,7 @@ function Answers({ polls, p }: { polls: Address; p: Poll }) {
           );
         })}
       </ul>
-      {address && open && isAddressEqual(address, p.proposer) && p.total === 0 && (
+      {mounted && address && open && isAddressEqual(address, p.proposer) && p.total === 0 && (
         <button type="button" className="btn btn-danger mt-5 w-full" onClick={cancel} disabled={doing !== null}>
           {doing === "cancel" ? <Icon name="spinner" /> : "Cancel poll"}
         </button>
@@ -152,27 +138,7 @@ function Answers({ polls, p }: { polls: Address; p: Poll }) {
 }
 
 function Voters({ polls, p }: { polls: Address; p: Poll }) {
-  const { data } = usePollVoters(polls, p.id, p.total);
-  if (!p.total) return null;
-  return (
-    <details className="glass p-7 text-[14px]">
-      <summary className="tap cursor-pointer">Who voted <span className="num text-mute">{p.total}</span></summary>
-      <ul className="mt-4 divide-y divide-line">
-        {data?.map((v) => (
-          <li key={v.voter} className="flex items-center justify-between gap-3 py-2">
-            <a className="link mono min-w-0 flex-1 truncate text-[13px]" href={explorerAddress(v.voter)} target="_blank" rel="noreferrer">{v.voter}</a>
-            <span className="max-w-[55%] text-right [overflow-wrap:anywhere]">{p.answers[v.answer]?.name}</span>
-          </li>
-        ))}
-      </ul>
-    </details>
-  );
-}
-
-function Wrap({ children }: { children: ReactNode }) {
-  return (
-    <section className="page max-w-5xl">
-      <Reveal>{children}</Reveal>
-    </section>
-  );
+  const { data, errorUpdateCount } = usePollVoters(polls, p.id, p.total);
+  const votes = data?.map((v) => ({ voter: v.voter, said: <span className="max-w-[55%] py-2 text-right [overflow-wrap:anywhere]">{p.answers[v.answer]?.name}</span> }));
+  return <WhoVoted total={p.total} votes={votes} failed={errorUpdateCount > 0} />;
 }

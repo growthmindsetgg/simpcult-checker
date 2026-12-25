@@ -4,6 +4,8 @@
  *           the laps, the bell, the run-in, the finish with its true margin). The spoken, live
  *           call is the commentary engine's (src/games/arena/commentary); this stays a terse
  *           status line beside it, worded with the same lengths.
+ *   leads   who leads from when (a lead held for 400 ms), so the caption never names a runner that
+ *           has just been passed
  *   shots   the camera plan: which shot is live when, keyed to where the leader is on the oval
  *           and to when the winner crosses, merged so no shot is shorter than MIN_SHOT
  * Both are sampled from the same functions the scene draws with, so the words and the pictures
@@ -32,6 +34,8 @@ export type Shot = { kind: ShotKind; from: number; to: number };
 
 export type Story = {
   events: RaceEvent[];
+  /** the leader at the off, then every change of leader that held */
+  leads: { ms: number; lane: number }[];
   shots: Shot[];
   /** winner's margin over second (lengths) */
   margin: number;
@@ -62,6 +66,7 @@ export function storyOf(s: RaceScript, winner: number, calm = false): Story {
   let leader = -1;
   let leaderSince = 0;
   let announcedLeader = -1;
+  const leads: Story["leads"] = [];
   let lastLap = 1;
   let runin = false;
   const lastSurge = new Array(n).fill(-1e9);
@@ -77,6 +82,7 @@ export function storyOf(s: RaceScript, winner: number, calm = false): Story {
       raw.push({ ms: ms - 150, kind: "off", lane: lead });
       leader = announcedLeader = lead;
       leaderSince = ms;
+      leads.push({ ms: ms - 150, lane: lead });
     }
     if (lead !== leader) {
       leader = lead;
@@ -85,6 +91,7 @@ export function storyOf(s: RaceScript, winner: number, calm = false): Story {
     // a lead change counts once the new leader has held it for 400 ms
     if (leader !== announcedLeader && ms - leaderSince >= 400) {
       raw.push({ ms: leaderSince, kind: "lead", lane: leader });
+      leads.push({ ms: leaderSince, lane: leader });
       announcedLeader = leader;
     }
     // a surge: up two or more places in two seconds, into the top three
@@ -207,7 +214,7 @@ export function storyOf(s: RaceScript, winner: number, calm = false): Story {
       shots.splice(i, 1);
     }
   }
-  const story = { events, shots, margin, behind };
+  const story = { events, leads, shots, margin, behind };
   cache.set(s, story);
   return story;
 }
@@ -254,6 +261,36 @@ export function eventText(e: RaceEvent, name: (lane: number) => string): string 
     case "finish":
       return e.photo ? `Photo · ${name(e.lane)} by ${photoLengthsShort(e.lengths)}` : `${name(e.lane)} by ${lengthsText(e.lengths)}`;
   }
+}
+
+/** how long a line of news stays before the caption goes back to the lap and who leads */
+const NEWS_MS = 3000;
+
+/**
+ * The HUD's caption at `ms` (null before the first): each line of news for NEWS_MS, then the lap and
+ * who leads. News about a leader ends early when that runner is passed, so the caption is never wrong
+ */
+export function captionAt(st: Story, ms: number, name: (lane: number) => string): string | null {
+  const ev = eventAt(st, ms);
+  if (!ev) return null;
+  if (ev.kind === "gate" || ev.kind === "photo" || ev.kind === "finish") return eventText(ev, name);
+  let lead = ev.lane;
+  for (const l of st.leads) {
+    if (l.ms > ms) break;
+    lead = l.lane;
+  }
+  const holds = ev.kind === "off" || (ev.kind === "surge" ? ev.lane !== lead : ev.lane === lead);
+  // with more news a moment away, the line stays until then
+  const next = st.events.find((e) => e.ms > ev.ms)?.ms ?? 0;
+  if (holds && ms - ev.ms < (next < ev.ms + NEWS_MS + 1200 ? Math.max(NEWS_MS, next - ev.ms) : NEWS_MS)) return eventText(ev, name);
+  let where = `Lap 1 of ${LAPS}`;
+  for (const e of st.events) {
+    if (e.ms > ms) break;
+    if (e.kind === "lap") where = `Lap ${e.lap} of ${LAPS}`;
+    else if (e.kind === "bell") where = "Final lap";
+    else if (e.kind === "runin") where = "Home straight";
+  }
+  return `${where} · ${name(lead)} leads`;
 }
 
 /** for the HUD's lap line: the leader's lap, or 0 before the off */

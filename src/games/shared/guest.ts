@@ -37,6 +37,8 @@
  * Storage (JSON, one key per game, `v` must match): see GuestSession below.
  */
 
+import { sentence } from "@/lib/sentence";
+
 export const GUEST_TRIAL = {
   /** false: signed-out visitors see only "Sign in", as before the trial existed */
   enabled: true,
@@ -361,6 +363,16 @@ export function guestResultLine(r: GuestRound | undefined): string {
   if (back > staked) return `you'd have won ${fmtPoints(back)} on ${fmtPoints(staked)} staked (+${fmtPoints(back - staked)}). Pretend points, not kept.`;
   if (back === staked) return `you'd have got your ${fmtPoints(staked)} pretend points back.`;
   return `you'd have got ${fmtPoints(back)} back on ${fmtPoints(staked)} staked (−${fmtPoints(staked - back)}). Pretend points.`;
+}
+
+/**
+ * The short line a guest sees where they bet: how the last try went, else what the points are. A solo
+ * game says whether its round is still `running` (its reels, wheel or cards not done): then only what
+ * the points are, and the try's own result as soon as it's on screen.
+ */
+export function guestBetNote(session?: GuestSession | null, { running }: { running?: boolean } = {}): string {
+  const shown = running ? undefined : running === false && session?.round?.returned !== undefined ? session.round : session?.last;
+  return sentence(guestResultLine(shown)) || "Pretend points: nothing real is won or lost.";
 }
 
 // ── storage ──────────────────────────────────────────────────────────────────

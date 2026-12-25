@@ -12,7 +12,7 @@
  *   headon   low and long-lens down the home straight as the field comes at us on the last lap
  *   photo    side-on at the post: the line crossing the frame, the photo-finish moment (a close
  *            finish freezes on the line, see frame.ts), then panning on with the winner
- *   winner   a slow orbit round the winner as the roses go on
+ *   winner   a slow orbit round the winner as the roses go on, turned so no rival stands in the way (winnerCam.ts)
  * Distances are fitted to the stage's aspect (16:8 desktop, about 4:3.4 on a phone), and from the
  * home straight on the lens widens if it must so the winner is never out of frame. The trackside
  * cameras' lenses are set from the distance (`lens`), so the runners are as big in the picture
@@ -31,12 +31,12 @@ import type { ShowFrame } from "./frame";
 import { BEND_R, HOME_RUN, assign, FINISH_X, STRAIGHT, S_END, S_START, TRACK_W, focusS, lerp, makePoint, pathAt, planOf, smooth, stallEdge } from "./layout";
 import { shotAt, type ShotKind } from "./story";
 import { STAND } from "./Track";
+import { WINNER_CAM, winnerAngle, winnerDist, winnerDrift, winnerTurn } from "./winnerCam";
 
 type Tier = { quality: "high" | "mid"; constrained: boolean };
 
 const H = STRAIGHT / 2;
 const pA = makePoint();
-const pB = makePoint();
 const basis = new Matrix4();
 const ax = { x: new Vector3(), y: new Vector3(), z: new Vector3(), p: new Vector3() };
 
@@ -66,6 +66,9 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
   const spot = useRef<SpotLight>(null);
   const targets = useMemo(() => ({ key: new Object3D(), fill: new Object3D(), rim: new Object3D(), spot: new Object3D() }), []);
   const v = useRef({ pos: new Vector3(), look: new Vector3(), tmp: new Vector3(), curPos: new Vector3(), curLook: new Vector3(), init: false, fov: 30, focus: new Vector3() });
+
+  /** the winner shot's turn, worked out once per race and stage shape */
+  const turn = useRef<{ script: ShowFrame["script"]; k: number; turn: number }>({ script: null, k: 0, turn: 0 });
 
   // an outdoor night: a longer view and a thinner haze than the back-room stage default
   const { scene, camera } = useThree();
@@ -102,8 +105,14 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
     const look = c.look;
     let fov = 30;
 
+    // a phone's picture is too narrow for the pack and a leader ahead of it: aim more than half way
+    // to the leader, and a little higher, so there's less empty track below the runners
+    const slim = aspect < 1.5;
+    const aimY = slim ? 0.95 : 0.45;
+
     // where the field is: a point mid-pack on the focus distance
-    const fs = f.round && f.script && f.started ? focusS(f.script, f.vms) : S_START + 1.2;
+    let fs = f.round && f.script && f.started ? focusS(f.script, f.vms) : S_START + 1.2;
+    if (slim && f.round && f.started) fs = lerp(fs, f.s[f.order[0]], 0.6);
     pathAt(fs, 1.7, pA);
     // a runaway leader (lengths clear of the rest) pulls the cameras with it, so the picture
     // isn't empty track between the leader and the pack
@@ -143,7 +152,10 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
       const ms = f.ms;
       // a photo holds the finish camera from the line to its cut
       const ph = f.photo && f.photoNow?.live ? f.photo : null;
-      const shot: { kind: ShotKind; from: number } = ph ? { kind: "photo", from: ph.from } : shotAt(f.story, ms);
+      const cut: { kind: ShotKind; from: number } = ph ? { kind: "photo", from: ph.from } : shotAt(f.story, ms);
+      // from high up the runners are a few pixels on a phone: the bend camera takes that turn
+      // (reduced motion keeps its one steady shot)
+      const shot = slim && !reduced && cut.kind === "wide" ? { kind: "bend1" as const, from: cut.from } : cut;
       const tIn = (ms - Math.max(0, shot.from)) / 1000;
       const w = f.winner;
       switch (shot.kind) {
@@ -155,7 +167,7 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
           break;
         }
         case "stand": {
-          look.copy(c.focus);
+          look.copy(c.focus).setY(aimY);
           const x = MathUtils.clamp(fx - 2.2, -H - 3, H + 3);
           pos.set(x, 2.6, BEND_R + TRACK_W + 1.9);
           pos.sub(look).multiplyScalar(back(0.7)).add(look);
@@ -165,7 +177,7 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
         case "bend1":
         case "bend2": {
           const sgn = shot.kind === "bend1" ? 1 : -1;
-          look.copy(c.focus);
+          look.copy(c.focus).setY(aimY);
           pos.set(sgn * (H + BEND_R + TRACK_W + 7), 7.4, sgn * -2);
           pos.sub(look).multiplyScalar(back(0.5)).add(look);
           fov = lens(pos, look, 6.4 - 1.0 * smooth(0, 3, tIn));
@@ -173,10 +185,12 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
         }
         case "back": {
           // the camera car: low on the outside rail, running alongside just ahead of the leader,
-          // the lens opening up as needed to hold the leader and the one chasing it
+          // the lens opening up as needed to hold the leader and the one chasing it; aimed over their
+          // heads, so the whole of the big LED board behind them is in the picture (higher on a
+          // narrow stage, where the lens is wider)
           const l0 = f.order[0];
           const l1 = f.order[1];
-          look.set(lerp(f.px[l0], fx, 0.35), 0.42, lerp(f.pz[l0], fz, 0.35));
+          look.set(lerp(f.px[l0], fx, 0.35), 1.1 + 0.2 * smooth(1, 1.5, fit), lerp(f.pz[l0], fz, 0.35));
           const x = MathUtils.clamp(look.x - 1.9, -H - 4, H + 4);
           pos.set(x, 1.5 + 0.04 * Math.sin(ms * 0.0061), -(BEND_R + TRACK_W + 1.3));
           pos.sub(look).multiplyScalar(back(0.7)).add(look);
@@ -236,18 +250,18 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
         }
         case "winner": {
           // a slow drift round the winner (swinging, so it never wanders out past the rails)
-          const a = (reduced ? 0.1 : 0.4) * Math.sin(tIn * 0.16);
+          const k = back(0.45);
+          const t = turn.current;
+          if (t.script !== f.script || t.k !== k) {
+            const from = Math.max(shot.from, f.photo?.end ?? 0);
+            Object.assign(t, { script: f.script, k, turn: winnerTurn(f.script, w, from, planOf(f.script).total, k, reduced) });
+          }
           const wx = f.px[w];
           const wz = f.pz[w];
           look.set(wx, 0.58, wz);
-          const r = 2.5 * back(0.45) * (1 - 0.1 * smooth(0, 6, tIn));
-          // from inside the rails: toward the middle of the track, a little ahead of the winner
-          pathAt(f.s[w], 0, pB);
-          const outward = f.d[w] < TRACK_W / 2 ? 1 : -1;
-          const base = Math.atan2(pB.nz * outward, pB.nx * outward);
-          const ahead = Math.atan2(pB.tz, pB.tx);
-          const lean = Math.atan2(Math.sin(ahead - base), Math.cos(ahead - base)) * 0.45;
-          pos.set(wx + Math.cos(base + lean + a) * r, 1.2, wz + Math.sin(base + lean + a) * r);
+          const a = winnerAngle(f.s[w], f.d[w], t.turn) + winnerDrift(tIn, reduced);
+          const r = winnerDist(tIn, k);
+          pos.set(wx + Math.cos(a) * r, WINNER_CAM.y, wz + Math.sin(a) * r);
           fov = 30;
           break;
         }
@@ -263,7 +277,7 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
       // the race's leader stays in the tracking shots, however strung out the field is
       if (f.started && (shot.kind === "stand" || shot.kind === "bend1" || shot.kind === "bend2" || shot.kind === "headon")) {
         const l0 = f.order[0];
-        fov = Math.max(fov, Math.min(60, fovToFit(pos, look, f.px[l0], 0.5, f.pz[l0], aspect, fov, 0.8)));
+        fov = Math.max(fov, Math.min(60, fovToFit(pos, look, f.px[l0], 0.5, f.pz[l0], aspect, fov, slim ? 0.5 : 0.8)));
       }
       // from the run-in on, the winner is never out of frame (feet to cap)
       if (w >= 0 && (shot.kind === "photo" || shot.kind === "winner" || shot.kind === "headon" || f.s[w] > S_END - HOME_RUN)) {

@@ -169,10 +169,9 @@ export class ChogBroadcast {
         plainText(c, sub, w / 2, h * 0.8, h * 0.085, "#f6d9ff", 800, 0.1);
       });
       const pop = reduced ? 1 : outBack(f.cardT);
-      // round 1's card rides over the intro (instructions, the touch of gloves, the bell), so it sits
-      // high and a little smaller, above the faces; the break cards keep the classic spot
-      const first = n === 1;
-      this.round.show(Math.min(1, f.cardT * 1.4), 0, first ? 0.64 : 0.34, fit(first ? 1.22 : 1.5) * (0.86 + 0.14 * pop), H);
+      // low, over the shorts and the canvas: both faces stay free (round 1's rides over the touch of
+      // gloves and is a little smaller)
+      this.round.show(Math.min(1, f.cardT * 1.4), 0, -0.62, fit(n === 1 ? 1.22 : 1.5) * (0.86 + 0.14 * pop), H);
     }
 
     if (plan.v3) this.v3(f, plan, info, reduced, H, fit, aspect);

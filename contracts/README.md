@@ -48,7 +48,8 @@ $ anvil
 ### Deploy
 
 ```shell
-$ forge script script/Counter.s.sol:CounterScript --rpc-url <your_rpc_url> --private-key <your_private_key>
+$ cast wallet import <name> --interactive    # once: asks for the key and a password, and keeps it encrypted
+$ forge script script/Counter.s.sol:CounterScript --rpc-url <your_rpc_url> --account <name>
 ```
 
 ### Cast

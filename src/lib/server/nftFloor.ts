@@ -1,6 +1,7 @@
 import "server-only";
 import { parseUnits } from "viem";
 import { eligibleNfts } from "@/lib/eligible";
+import { readCapped } from "./capped";
 
 /**
  * The floor of a collection: the cheapest one for sale on OpenSea right now. OpenSea only tells it to
@@ -19,7 +20,7 @@ export async function floorPrice(collection: string, key = process.env.OPENSEA_A
     headers: { accept: "application/json", "x-api-key": key },
   });
   if (!r.ok) throw new Error(`OpenSea ${r.status}`);
-  return floorIn(await r.json());
+  return floorIn(JSON.parse(await readCapped(r, 100_000)));
 }
 
 /** the floor in wei out of OpenSea's answer; null when nothing is for sale, or not for MON */

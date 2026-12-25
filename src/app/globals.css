@@ -280,6 +280,10 @@ time {
   outline: 2px solid var(--focus-ring, var(--gold-hi));
   outline-offset: var(--focus-offset, 3px);
 }
+/* a title that takes the focus so it gets read out isn't a control */
+:is(h1, h2, h3)[tabindex="-1"]:focus-visible {
+  outline: none;
+}
 button,
 a {
   touch-action: manipulation;
@@ -907,6 +911,30 @@ a {
       color: #fffaf0;
       text-decoration-color: var(--gold-hi);
     }
+  }
+  /* one arrow for every fold: to the right shut, down open. A summary that draws its own has it in an
+     aria-hidden child */
+  details > summary {
+    list-style: none;
+  }
+  details > summary::-webkit-details-marker {
+    display: none;
+  }
+  details > summary:not(:has(> [aria-hidden]))::before {
+    content: "";
+    display: inline-block;
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin: 0 10px 0 2px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    vertical-align: 0.12em;
+    transform: rotate(-45deg);
+    transition: transform 0.2s var(--ease-out);
+  }
+  details[open] > summary:not(:has(> [aria-hidden]))::before {
+    transform: translateY(-2px) rotate(45deg);
   }
   .bar {
     height: 6px;

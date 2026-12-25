@@ -4,6 +4,8 @@ import { POINTS_CONFIG, seasonAt, seasonBounds } from "./config";
 import { store } from "./store";
 import { K } from "./keys";
 import { SKIP_OWNERS, ownerMap } from "./chain";
+import { HttpError } from "./http";
+import { normAddr } from "./ledger";
 
 /**
  * Random holding snapshots: `POINTS_CONFIG.holding.snapshots` (5) a season.
@@ -22,7 +24,10 @@ import { SKIP_OWNERS, ownerMap } from "./chain";
  * holding cron — under an NX lock, so it lands close to its random time
  * when the site has traffic. Each record logs the scheduled and actual
  * time and every token → owner. A wallet that has NFT-days this season but
- * holds no NFT at a snapshot goes into `holdOut`: no holding drop.
+ * holds no NFT at a snapshot goes into `holdOut`: no holding drop. An admin
+ * can take a wallet off that list again (clearStrike, below).
+ * When the chain can't name every owner, nothing is taken and nobody is
+ * listed: the next request that finds the snapshot due tries again.
  * The API only ever reveals snapshots already taken, never upcoming times.
  */
 
@@ -47,7 +52,14 @@ let warned = false;
 
 function snapshotSecret(): string | null {
   const s = process.env.POINTS_SNAPSHOT_SECRET || process.env.CRON_SECRET || process.env.SESSION_SECRET || "";
-  if (s.length >= 16) return s;
+  if (s.length >= 16) {
+    if (process.env.NODE_ENV === "production" && !process.env.POINTS_SNAPSHOT_SECRET) {
+      // the times follow from the secret: when the one standing in is replaced, the times move
+      if (!warned) console.warn("[points] POINTS_SNAPSHOT_SECRET isn't set: another secret stands in for the snapshot times");
+      warned = true;
+    }
+    return s;
+  }
   if (process.env.NODE_ENV === "production") {
     if (!warned) console.error("[points] no snapshot secret set (POINTS_SNAPSHOT_SECRET) — holding snapshots are off");
     warned = true;
@@ -150,4 +162,71 @@ export async function takenSnapshots(season: number, full = false) {
 
 export async function snapshotCount(season: number): Promise<{ taken: number; total: number }> {
   return { taken: await store().num(K.snapCount(Math.max(1, season))), total: POINTS_CONFIG.holding.snapshots };
+}
+
+/* ------------------------------- the struck list, by hand ------------------------------- */
+
+export type StrikeChange = { action: "clear" | "undo_clear"; address: string; season: number; at: number; by: string };
+
+export type Strike = {
+  season: number;
+  /** on the season's list now: it isn't counted as a holder and gets no holding drop */
+  struck: boolean;
+  /** the season is settled, so the list can't be changed any more */
+  settled: boolean;
+  /** the snapshots that didn't find an NFT in the wallet; `tokens` = how many NFTs that snapshot saw in all */
+  missed: { index: number; takenAt: number; tokens: number }[];
+  /** the last change by an admin */
+  changed: StrikeChange | null;
+};
+
+const strikeLog = (season: number) => `${K.holdOut(season)}:log`;
+
+/** what a season's snapshots say about a wallet */
+export async function strikeOf(address: string, season: number): Promise<Strike> {
+  const a = normAddr(address);
+  const [struck, settlement, snaps, log] = await Promise.all([
+    store().sismember(K.holdOut(season), a),
+    store().get<unknown>(K.settle(season)),
+    store().lrange<SnapshotRecord>(K.snaps(season), 0, -1),
+    store().lrange<StrikeChange>(strikeLog(season), 0, -1),
+  ]);
+  return {
+    season,
+    struck,
+    settled: !!settlement,
+    missed: snaps
+      .filter((r) => r.missing.includes(a))
+      .map(({ index, takenAt, tokens }) => ({ index, takenAt, tokens }))
+      .reverse(),
+    changed: log.find((c) => c.address === a) ?? null,
+  };
+}
+
+/** this season's strike record of a wallet, and last season's while that isn't settled yet */
+export async function strikesOf(address: string): Promise<Strike[]> {
+  const season = seasonAt();
+  const rows = await Promise.all([season, season - 1].filter((n) => n >= 1).map((n) => strikeOf(address, n)));
+  return rows.filter((r) => r.season === season || !r.settled);
+}
+
+/**
+ * An admin takes a wallet off a season's struck list, or puts one back that an admin took off. Its
+ * NFT-days were never touched, so it counts as a holder again at once. A later snapshot that finds no
+ * NFT in it lists it again.
+ */
+export async function changeStrike(action: StrikeChange["action"], address: string, by: string, season = seasonAt()): Promise<void> {
+  const a = normAddr(address);
+  const now = await strikeOf(a, season);
+  if (now.settled) throw new HttpError(409, `season ${season} is already settled`, "season_frozen");
+  if (action === "clear") {
+    if (!now.struck) throw new HttpError(409, "that wallet isn't on the season's struck list", "not_struck");
+    await store().sremEach(K.holdOut(season), [a]);
+  } else {
+    if (now.struck || now.changed?.action !== "clear") throw new HttpError(409, "there is no cleared strike to put back for that wallet", "none");
+    await store().saddEach(K.holdOut(season), [a]);
+  }
+  console.log("[points] strike list", action, a, "season", season, "by", by);
+  const change: StrikeChange = { action, address: a, season, at: Date.now(), by };
+  await store().lpush(strikeLog(season), change, 500);
 }

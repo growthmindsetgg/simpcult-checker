@@ -4,7 +4,7 @@ import { publicClient } from "@/lib/server/chain";
 import { NFT_ADDRESS } from "@/lib/config";
 import { detailsOf, isCovered } from "@/lib/nft/details";
 import { NFT_BASE, paths } from "@/lib/nft/media";
-import { clientIp, rateLimit } from "@/lib/server/ratelimit";
+import { clientIp, localLimit } from "@/lib/server/ratelimit";
 
 export const dynamic = "force-dynamic";
 
@@ -110,7 +110,7 @@ const fail = (status: number, error: string) =>
     // misses are cached briefly at the edge so repeats (or a cache-busting loop) don't reach the gateways
     { status, headers: { "cache-control": status === 429 || status === 400 ? "no-store" : "public, s-maxage=300" } },
   );
-/** uncached work per IP: a cold slot page needs a few dozen faces, a loop of ids needs far more */
+/** uncached work per IP, counted in memory: a cold slot page needs a few dozen faces, a loop of ids needs far more */
 const COLD_PER_MIN = 60;
 
 export async function GET(req: Request) {
@@ -124,11 +124,7 @@ export async function GET(req: Request) {
 
   let hit = cache.get(id);
   if (!hit || Date.now() - hit.at > CACHE_MS) {
-    try {
-      if (!(await rateLimit("face", clientIp(req), COLD_PER_MIN, 60))) return fail(429, "slow down");
-    } catch {
-      /* limiter storage down: serve, the gateways have their own limits */
-    }
+    if (!localLimit("face", clientIp(req), COLD_PER_MIN, 60)) return fail(429, "slow down");
     let uri: string;
     try {
       uri = await publicClient.readContract({ address: NFT_ADDRESS, abi, functionName: "tokenURI", args: [BigInt(id)] });

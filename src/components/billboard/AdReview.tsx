@@ -18,6 +18,8 @@ const STRAY = {
 
 type Act = { id: string; action: "approve" | "refuse" | "returned"; reason?: string };
 
+/** who decided: an admin's wallet, or whoever had the shared password; older adverts don't say */
+const by = (who?: string) => (!who ? "" : who === "password" ? " with the shared password" : ` by ${short(who)}`);
 const REASONS = ["It reads like a scam.", "It promises profit.", "It pretends to be someone else.", "Hateful or adult content.", "The link doesn’t match the line."];
 
 /**
@@ -130,16 +132,16 @@ function Row({ ad, act, busy, canRefuse, children }: { ad: Ad; act(b: Act): void
         )}
         {ad.state === "live" && (
           <p className={s.small}>
-            From {atTime(ad.startsAt!)} to {atTime(ad.endsAt!)}.
+            From {atTime(ad.startsAt!)} to {atTime(ad.endsAt!)}.{ad.approvedBy && ` Approved${by(ad.approvedBy)}.`}
           </p>
         )}
         {ad.state === "refused" && (
           <p className={s.small}>
-            Refused on {onDay(ad.decidedAt!)}: {ad.reason}
+            Refused on {onDay(ad.decidedAt!)}{by(ad.refusedBy)}: {ad.reason}
           </p>
         )}
         {owed && ad.paid && <p className={s.warn}>Send {exactMon(ad.paid.wei)} back to {ad.paid.wallet}, then mark it here.</p>}
-        {ad.returnedAt && <p className={s.small}>MON sent back on {onDay(ad.returnedAt)}.</p>}
+        {ad.returnedAt && <p className={s.small}>MON sent back on {onDay(ad.returnedAt)}{by(ad.returnedBy)}.</p>}
       </div>
       <div className={s.buttons}>
         {children}

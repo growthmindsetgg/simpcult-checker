@@ -26,7 +26,7 @@ import { createPortal } from "react-dom";
 import { useDialog } from "@/components/motion";
 import { useMounted } from "@/lib/useMounted";
 import { useTopLayer } from "@/lib/useTopLayer";
-import { RULES_VERSION, rulesFor, rulesStorageKey, type RulesGame } from "@/lib/rules";
+import { RULES_VERSION, keyParts, rulesFor, rulesStorageKey, type RulesGame } from "@/lib/rules";
 import s from "./RulesGate.module.css";
 
 /* ── "I've read these" per game: localStorage, a memory fallback, and a tiny store over both ── */
@@ -185,9 +185,14 @@ function RulesDialog({ rules, step, onStep, onClose, again }: { rules: ReturnTyp
             {cur.title}
           </h2>
           <ul id={bodyId} className={s.lines}>
-            {cur.lines.map((l) => (
-              <li key={l}>{l}</li>
-            ))}
+            {cur.lines.map((l) => {
+              const parts = keyParts(l);
+              return (
+                <li key={l} data-keys={parts.every((p) => p.keys) || undefined}>
+                  {parts.map((p) => (p.keys ? <span key={p.text} data-keys>{p.text}</span> : p.text))}
+                </li>
+              );
+            })}
           </ul>
         </div>
 

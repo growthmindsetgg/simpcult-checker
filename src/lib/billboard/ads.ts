@@ -2,7 +2,7 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { kv } from "@/lib/server/store";
 import { HttpError } from "@/lib/points/http";
-import { DRAFTS_MAX, SPOTS, approved, asLive, checkLink, checkText, isAdId, isShowing, pay, phaseAt, refused, returned, waitOf, type Ad, type Checked, type LiveAd, type Wait } from "./rules";
+import { DRAFTS_MAX, SPOTS, approved, asLive, checkLink, checkText, isAdId, isShowing, pay, phaseAt, refused, returned, waitOf, withoutAdmins, type Ad, type Checked, type LiveAd, type Wait } from "./rules";
 
 /**
  * Where adverts are kept.
@@ -56,7 +56,7 @@ export type Mine = { ads: Ad[]; spots: Spots; /** by id: the paid ones the board
 export async function myAds(wallet: string, now = Date.now()): Promise<Mine> {
   const [drafts, paid] = await Promise.all([kv().hgetall<Ad>(K.mine(wallet)), kv().hgetall<Ad>(K.ads)]);
   const all = Object.values(paid ?? {});
-  const own = all.filter((a) => a.wallet === wallet.toLowerCase());
+  const own = all.filter((a) => a.wallet === wallet.toLowerCase()).map(withoutAdmins);
   // paid but not yet cleared out of the drafts (the server stopped in between): the paid one counts
   const waiting = Object.values(drafts ?? {}).filter((d) => !paid?.[d.id]);
   const waits = own.flatMap((a) => {
@@ -202,22 +202,29 @@ async function publish(all: Ad[]): Promise<void> {
   globalThis.__simpLiveAds = { at: now, ads };
 }
 
-/** On the board for seven days from now. Approving one that already runs changes nothing but writes the public list again. */
-export function approve(id: string, now = Date.now()): Promise<Ad> {
+/**
+ * On the board for seven days from now. Approving one that already runs changes nothing but writes the
+ * public list again. `by`, here and below: the admin who did it, kept with the advert.
+ */
+export function approve(id: string, by?: string, now = Date.now()): Promise<Ad> {
   return change(id, (ad, all) => {
     if (phaseAt(ad, now) === "live") return ad;
     const next = must(approved(ad, now), 409);
     const live = all.filter((a) => phaseAt(a, now) === "live");
     if (live.length >= SPOTS) throw new HttpError(409, `All ${SPOTS} spots are taken. The next one opens on ${new Date(Math.min(...live.map((a) => a.endsAt!))).toISOString().slice(0, 16).replace("T", " ")} UTC.`);
-    return next;
+    return { ...next, approvedBy: by };
   });
 }
 
 /** Refuses a waiting advert, or takes a running one down. The MON goes back by hand. */
-export const refuse = (id: string, reason: string, now = Date.now()): Promise<Ad> => change(id, (ad) => must(refused(ad, reason, now), 409));
+export const refuse = (id: string, reason: string, by?: string, now = Date.now()): Promise<Ad> => change(id, (ad) => ({ ...must(refused(ad, reason, now), 409), refusedBy: by }));
 
-/** the admin's note that a refused advert's MON was sent back; nothing is sent from here */
-export const markReturned = (id: string, now = Date.now()): Promise<Ad> => change(id, (ad) => must(returned(ad, now), 409));
+/** the admin's note that a refused advert's MON was sent back; nothing is sent from here, and the first note stands */
+export const markReturned = (id: string, by?: string, now = Date.now()): Promise<Ad> =>
+  change(id, (ad) => {
+    const next = must(returned(ad, now), 409);
+    return next === ad ? ad : { ...next, returnedBy: by };
+  });
 
 /* ─────────────────────────────── the board ─────────────────────────────── */
 

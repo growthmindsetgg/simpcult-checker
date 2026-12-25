@@ -41,6 +41,10 @@ export type Ad = {
   reason?: string;
   /** the MON of a refused advert was sent back by hand */
   returnedAt?: number;
+  /** which admin did it: a wallet, or "password" for the shared one. Only the admin's list shows these (withoutAdmins) */
+  approvedBy?: string;
+  refusedBy?: string;
+  returnedBy?: string;
   /** a payment with nothing to show for it: "twice" for an advert already paid, "lost" when the draft is gone, "short" for less than the price */
   orphan?: "twice" | "lost" | "short";
 };
@@ -74,6 +78,12 @@ export function checkText(raw: unknown): Checked<string> {
   if ((text.match(/[\p{L}\p{N}]/gu) ?? []).length < 3) return no("Use at least three letters or numbers.");
   return { ok: true, value: text };
 }
+
+/** a link typed without a scheme, as people type it ("example.com"): the form completes it, then checks it */
+export const withScheme = (typed: string): string => {
+  const s = typed.trim();
+  return /^[^\s/:?#]+\.[^\s/:?#]+(:\d+)?([/?#]|$)/.test(s) ? `https://${s}` : typed;
+};
 
 /** an https address on a public name; the browser's own parser turns look-alike letters into their plain xn-- form */
 export function checkLink(raw: unknown): Checked<string> {
@@ -113,6 +123,12 @@ export const isPunycode = (link: string) => hostOf(link).split(".").some((p) => 
 
 /** the state an advert is in at a moment: its last day ends by itself, no job has to run */
 export const phaseAt = (ad: Ad, now: number): AdPhase => (ad.state === "live" && (ad.endsAt ?? 0) <= now ? "over" : ad.state);
+
+/** an advert as its owner sees it: who decided stays with the admins */
+export const withoutAdmins = (ad: Ad): Ad => {
+  const { approvedBy: _a, refusedBy: _r, returnedBy: _b, ...rest } = ad;
+  return rest;
+};
 
 export const asLive = (ad: Ad): LiveAd => ({ id: ad.id, text: ad.text, link: ad.link, startsAt: ad.startsAt!, endsAt: ad.endsAt! });
 

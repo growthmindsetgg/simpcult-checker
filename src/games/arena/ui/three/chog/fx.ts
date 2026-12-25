@@ -1,7 +1,6 @@
 /**
- * Chog Fight effects, each one mesh: the floating HP bars (brass-framed glass, the fighter's
- * accent fill, a lagging damage ghost), the floor discs (contact shadow and the gold pick ring),
- * the impact star, the gold win confetti (instanced; its sparkle crosses the bloom threshold),
+ * Chog Fight effects, each one mesh: the floor discs (contact shadow and the gold pick ring), the
+ * impact star, the gold win confetti (instanced; its sparkle crosses the bloom threshold),
  * the KO dizzy stars and the dust in the key light. All of it is a pure function of the show
  * clock, so a frame skipped is a frame skipped, never a burst missed.
  */
@@ -29,66 +28,6 @@ import {
   type Texture,
 } from "three";
 import { rng, starTexture } from "./textures";
-
-/* ── HP bar ───────────────────────────────────────────────────────────────────────────────── */
-
-export class HpBar {
-  mesh: Mesh<PlaneGeometry, ShaderMaterial>;
-  constructor() {
-    const mat = new ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      depthTest: false,
-      fog: false,
-      uniforms: {
-        uHp: { value: 1 },
-        uGhost: { value: 1 },
-        uColor: { value: new Color(1, 0.5, 0.8) },
-        uFlash: { value: 0 },
-        uAlpha: { value: 0 },
-        uMirror: { value: 0 },
-      },
-      vertexShader: /* glsl */ `
-        varying vec2 vUv;
-        void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: /* glsl */ `
-        uniform float uHp, uGhost, uFlash, uAlpha, uMirror; uniform vec3 uColor;
-        varying vec2 vUv;
-        float box(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
-        void main() {
-          vec2 p = (vUv - 0.5) * vec2(1.0, 0.16);
-          float outer = box(p, vec2(0.5, 0.08), 0.06);
-          float inner = box(p, vec2(0.47, 0.05), 0.045);
-          float aa = fwidth(outer) * 1.2;
-          float frame = smoothstep(aa, -aa, outer) * smoothstep(-aa, aa, inner);
-          float inside = smoothstep(aa, -aa, inner);
-          // the bar drains toward the centre of the screen: mirrored for the right-hand fighter
-          float x = mix(vUv.x, 1.0 - vUv.x, uMirror);
-          float u = (x - 0.03) / 0.94;
-          float fill = step(u, uHp);
-          float ghost = step(u, uGhost) * (1.0 - fill);
-          // brass frame: a vertical gradient with a bright lip
-          vec3 brass = mix(vec3(0.42, 0.27, 0.07), vec3(1.15, 0.86, 0.42), smoothstep(-0.08, 0.06, p.y));
-          float low = 1.0 - smoothstep(0.18, 0.32, uHp);
-          vec3 c = mix(uColor, vec3(1.25, 0.18, 0.3), low);
-          vec3 glass = vec3(0.05, 0.02, 0.07);
-          float sheen = smoothstep(0.02, 0.05, p.y) * 0.5;
-          vec3 fillC = c * (1.05 + 0.45 * smoothstep(-0.05, 0.05, p.y)) + uFlash * vec3(2.2, 1.9, 2.1);
-          vec3 col = glass + fill * fillC + ghost * vec3(1.1, 0.95, 1.0) * 0.8 + sheen * 0.18;
-          col = mix(col, brass, frame);
-          float a = max(frame, inside * 0.92) * uAlpha;
-          gl_FragColor = vec4(col, a);
-        }`,
-    });
-    this.mesh = new Mesh(new PlaneGeometry(0.62, 0.1), mat);
-    this.mesh.renderOrder = 10;
-    this.mesh.frustumCulled = false;
-  }
-  dispose() {
-    this.mesh.geometry.dispose();
-    this.mesh.material.dispose();
-  }
-}
 
 /* ── floor disc: contact shadow + gold pick ring ──────────────────────────────────────────── */
 

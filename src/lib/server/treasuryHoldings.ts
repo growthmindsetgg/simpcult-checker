@@ -3,6 +3,7 @@ import { erc20Abi, multicall3Abi, parseAbi, type Address } from "viem";
 import { CHAIN } from "@/lib/config";
 import { eligibleMemes, eligibleNfts } from "@/lib/eligible";
 import { background } from "@/lib/points/http";
+import { readCapped } from "./capped";
 import { erc721Abi, publicClient } from "./chain";
 import { kept, type Kept } from "./kept";
 import { monPrice, type MonPrice } from "./monPrice";
@@ -36,6 +37,8 @@ const COLLECTIONS: Collection[] = eligibleNfts().filter((n) => n.standard === "e
 const PER_ASK = 30;
 /** that one is often a pool against another coin (USDC's is); this many coins are asked for all of their pools each time */
 const PER_LOOK = 8;
+/** all the pools of one busy coin are some hundred thousand characters */
+const MAX_POOLS = 5_000_000;
 
 async function dex(path: string, coins: readonly Coin[]): Promise<Map<string, Pool>> {
   const r = await fetch(`https://api.dexscreener.com/${path}/v1/monad/${coins.map((c) => c.address).join(",")}`, {
@@ -45,7 +48,7 @@ async function dex(path: string, coins: readonly Coin[]): Promise<Map<string, Po
     headers: { accept: "application/json" },
   });
   if (!r.ok) throw new Error(`DEX Screener ${r.status}`);
-  return pools(await r.json(), coins);
+  return pools(JSON.parse(await readCapped(r, MAX_POOLS)), coins);
 }
 
 /** `sure`: the coins whose pools were read, those without one we trust included */

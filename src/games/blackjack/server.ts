@@ -1,7 +1,7 @@
 import "server-only";
 import { createHmac } from "node:crypto";
 import { kv } from "@/lib/server/store";
-import { rateLimit } from "@/lib/server/ratelimit";
+import { localLimit, rateLimit } from "@/lib/server/ratelimit";
 import * as points from "./pointsAdapter";
 import { isValidBet } from "./config";
 import { ACTIONS, act, actionCost, cardCode, legal, replay, returned, staked, type Action, type Round } from "./engine";
@@ -24,7 +24,8 @@ import type { BlackjackError, BlackjackState, HandResponse, RecentHand } from ".
  * in storage to leak, and the client only ever gets `redact(round)`.
  *
  * ── idempotent, one request at a time ─────────────────────────────────────
- *   - every deal / action holds a short per-address lock (atomic SET NX).
+ *   - every deal / action holds a short per-address lock (atomic SET NX), and the hand is only
+ *     written while that lock is still held: a request that stalled past it saves nothing.
  *   - an action carries `seq`, the number of actions the client has seen. A
  *     repeat of an action already taken (a double click, a lost response)
  *     answers with the table as it stands; any other mismatch is refused with
@@ -39,6 +40,8 @@ import type { BlackjackError, BlackjackState, HandResponse, RecentHand } from ".
 
 const COMMIT_TTL = 60 * 60 * 24 * 7;
 const LIVE_TTL = 60 * 60 * 24 * 7; // an unfinished hand waits a week for you
+/** hands dealt before the hand moved into the table's hash are still played to their end; none is left after this */
+const OLD_LIVE_UNTIL = Date.UTC(2027, 1, 1);
 const DONE_TTL = 60 * 60 * 24; // settled results stay replayable for a day
 const AUDIT_TTL = 60 * 60 * 24 * 30;
 const NONCE_TTL = 60 * 60 * 24 * 365;
@@ -47,6 +50,10 @@ const RECENT_KEEP = 20;
 
 /** per address, per minute (atomic fixed window) */
 export const RATE = { deals: 40, actions: 150 };
+/** moves that don't fit the table, per minute, counted in this instance's memory only */
+export const MISS = { wallet: 30, address: 300 };
+/** how long an instance answers such moves by itself once there are too many */
+const HOLD_MS = 10_000;
 
 /** a seed commitment, and the hand number it will deal (fixed before the player picks a client seed) */
 type Commit = { serverSeed: string; hash: string; nonce: number; at: number };
@@ -63,9 +70,15 @@ type Settled = Omit<HandResponse, "balance" | "sPoints" | "nextServerSeedHash" |
 
 const K = {
   commit: (a: string) => `bj:commit:${a}`,
-  live: (a: string) => `bj:live:${a}`,
+  /** a hash, so its writes can be fenced by the lock; the hand is its field "live" */
+  table: (a: string) => `bj:table:${a}`,
+  /** where the hand was kept before (see OLD_LIVE_UNTIL) */
+  oldLive: (a: string) => `bj:live:${a}`,
   done: (a: string, handId: string) => `bj:done:${a}:${handId}`,
-  lock: (a: string) => `bj:lock:${a}`,
+  /** the lock that went with it: an instance that still runs the earlier version plays under this one */
+  oldLock: (a: string) => `bj:lock:${a}`,
+  /** same cluster slot as the hash it guards */
+  lock: (a: string) => `{bj:table:${a}}:lock`,
   nonce: (a: string) => `bj:nonce:${a}`,
   recent: (a: string) => `bj:recent:${a}`,
   audit: (handId: string) => `bj:hand:${handId}`,
@@ -119,19 +132,56 @@ async function stale(addr: string, error: string): Promise<never> {
 
 // ── locking ────────────────────────────────────────────────────────────────
 
-async function withLock<T>(addr: string, fn: () => Promise<T>): Promise<T> {
-  const token = randomHex(8);
-  if (!(await kv().setnx(K.lock(addr), token, LOCK_TTL))) {
-    throw new TableError(409, { code: "busy", error: "the dealer is still on your last move" });
-  }
+const busy = () => new TableError(409, { code: "busy", error: "the dealer is still on your last move" });
+
+/** put the hand on the table (null clears it); refused as busy once the lock has passed to another request */
+type Save = (live: Live | null) => Promise<void>;
+
+async function withLock<T>(addr: string, fn: (save: Save) => Promise<T>): Promise<T> {
+  // a letter first: the client reads a string of digits back as a number
+  const token = `t${randomHex(8)}`;
+  if (!(await kv().setnx(K.lock(addr), token, LOCK_TTL))) throw busy();
   try {
-    return await fn();
+    return await fn(async (live) => {
+      if ((await kv().hwriteIf(K.lock(addr), token, K.table(addr), "live", live)) === "lost") throw busy();
+    });
   } finally {
     try {
-      if ((await kv().get<string>(K.lock(addr))) === token) await kv().del(K.lock(addr));
+      await kv().delIf(K.lock(addr), token);
     } catch {
       // expires by itself
     }
+  }
+}
+
+/** the hand on the table */
+async function liveHand(addr: string): Promise<Live | null> {
+  const live = await kv().hget<Live>(K.table(addr), "live");
+  return live || Date.now() > OLD_LIVE_UNTIL ? live : kv().get<Live>(K.oldLive(addr));
+}
+
+/** the same inside the lock: a hand from the old place moves over first (or goes, when it is already settled) */
+async function takeUp(addr: string, save: Save): Promise<Live | null> {
+  const live = await kv().hget<Live>(K.table(addr), "live");
+  if (live || Date.now() > OLD_LIVE_UNTIL) return live;
+  if (!(await kv().get<Live>(K.oldLive(addr)))) return null;
+  // its old lock too, so nobody plays the hand in the old place while it moves
+  const token = `t${randomHex(8)}`;
+  if (!(await kv().setnx(K.oldLock(addr), token, LOCK_TTL))) throw busy();
+  try {
+    // read again: a move may have landed (or ended the hand) before the lock was ours
+    const old = await kv().get<Live>(K.oldLive(addr));
+    if (!old) return null;
+    const over = await kv().get(K.audit(handIdFor(old.commit.hash)));
+    if (!over) {
+      await save(old);
+      await kv().expire(K.table(addr), LIVE_TTL);
+    }
+    await kv().del(K.oldLive(addr));
+    return over ? null : old;
+  } finally {
+    // one that can't be released expires by itself
+    await kv().delIf(K.oldLock(addr), token).catch(() => {});
   }
 }
 
@@ -179,14 +229,14 @@ const named = (sp: boolean | undefined) => (sp ? "sPoints" : "points");
  * (the balance is short): the hand never happened, it is dropped and its seed
  * handed back.
  */
-async function ensureOpened(address: string, addr: string, live: Live): Promise<boolean> {
+async function ensureOpened(address: string, addr: string, live: Live, save: Save): Promise<boolean> {
   if (live.opened) return true;
   const handId = handIdFor(live.commit.hash);
   try {
-    await points.debit(address, live.bet, "game:blackjack:bet", `${handId}:bet`, { sp: live.sp });
+    await points.debit(address, live.bet, "game:blackjack:bet", `${handId}:bet`, { sp: live.sp, at: live.at });
   } catch (e) {
     if (points.isInsufficient(e)) {
-      await kv().del(K.live(addr));
+      await save(null);
       const stored = await kv().get<Commit>(K.commit(addr));
       if (!stored) await kv().set(K.commit(addr), live.commit, COMMIT_TTL);
       return false;
@@ -195,12 +245,13 @@ async function ensureOpened(address: string, addr: string, live: Live): Promise<
     throw new TableError(503, { code: "server", error: "points are unavailable right now. try again.", serverSeedHash: null });
   }
   live.opened = true;
-  await kv().set(K.live(addr), live, LIVE_TTL);
+  await kv().expire(K.table(addr), LIVE_TTL);
+  await save(live);
   return true;
 }
 
 /** pay every hand, record the result, clear the table. Safe to repeat (refIds). */
-async function settle(address: string, addr: string, live: Live, round: Round): Promise<Settled> {
+async function settle(address: string, addr: string, live: Live, round: Round, save: Save): Promise<Settled> {
   const handId = handIdFor(live.commit.hash);
   let creditPending = false;
   let creditFinal = false;
@@ -211,7 +262,7 @@ async function settle(address: string, addr: string, live: Live, round: Round): 
     const reason = outcome === "push" ? "game:blackjack:push" : "game:blackjack:win";
     const ref = `${handId}:p${i}`;
     // an sPoints hand: a push hands the stake back to sPoints, a win is paid in Points
-    const side = live.sp ? { sp: outcome === "push" ? ("stake" as const) : ("win" as const) } : undefined;
+    const side = { at: live.at, ...(live.sp ? { sp: outcome === "push" ? ("stake" as const) : ("win" as const) } : {}) };
     try {
       await points.credit(address, payout, reason, ref, side);
     } catch {
@@ -270,7 +321,7 @@ async function settle(address: string, addr: string, live: Live, round: Round): 
       kv().set(K.audit(handId), { address, ...record }, AUDIT_TTL),
       kv().set(K.recent(addr), [record, ...recent].slice(0, RECENT_KEEP), AUDIT_TTL),
     ]);
-    await kv().del(K.live(addr));
+    await save(null);
   } catch (e) {
     console.error("[blackjack] bookkeeping failed", handId, e);
   }
@@ -286,24 +337,24 @@ const faultsOn = () => process.env.NODE_ENV !== "production" && process.env.BJ_T
  * charged again), apply it, save. Returns the round after it, or the round unchanged (and the
  * pending move dropped) when the balance can't cover a move that was never charged.
  */
-async function finishPending(address: string, addr: string, live: Live, round: Round, fault: Fault = null): Promise<{ round: Round; refused: boolean }> {
+async function finishPending(address: string, live: Live, round: Round, save: Save, fault: Fault = null): Promise<{ round: Round; refused: boolean }> {
   const p = live.pending;
   if (!p) return { round, refused: false };
   const handId = handIdFor(live.commit.hash);
   // the move landed before a crash cleared the marker: nothing left to do
   if (p.seq < live.actions.length || round.phase !== "player" || !legal(round)[p.action]) {
     delete live.pending;
-    await kv().set(K.live(addr), live, LIVE_TTL);
+    await save(live);
     return { round, refused: false };
   }
   const ref = `${handId}:a${p.seq}`;
   try {
-    await points.debit(address, actionCost(round, p.action), p.action === "split" ? "game:blackjack:split" : "game:blackjack:double", ref, { sp: live.sp });
+    await points.debit(address, actionCost(round, p.action), p.action === "split" ? "game:blackjack:split" : "game:blackjack:double", ref, { sp: live.sp, at: live.at });
   } catch (e) {
     if (points.isInsufficient(e)) {
       // a repeated refId is recognised before the balance is checked: this move was never charged
       delete live.pending;
-      await kv().set(K.live(addr), live, LIVE_TTL);
+      await save(live);
       return { round, refused: true };
     }
     console.error("[blackjack] action debit failed", ref, e);
@@ -313,16 +364,16 @@ async function finishPending(address: string, addr: string, live: Live, round: R
   const next = act(shoeFor(live), round, p.action);
   live.actions = [...next.actions];
   delete live.pending;
-  await kv().set(K.live(addr), live, LIVE_TTL);
+  await save(live);
   return { round: next, refused: false };
 }
 
 /** a live hand, opened and replayed; settles it if it is already over (an interrupted settle) */
-async function resume(address: string, addr: string, live: Live, replayed: boolean): Promise<HandResponse | null> {
-  if (!(await ensureOpened(address, addr, live))) return null;
+async function resume(address: string, addr: string, live: Live, replayed: boolean, save: Save): Promise<HandResponse | null> {
+  if (!(await ensureOpened(address, addr, live, save))) return null;
   // a double / split interrupted after its debit is finished, never dropped
-  const { round } = await finishPending(address, addr, live, roundOf(live));
-  if (round.phase === "done") return finished(address, addr, await settle(address, addr, live, round), replayed);
+  const { round } = await finishPending(address, live, roundOf(live), save);
+  if (round.phase === "done") return finished(address, addr, await settle(address, addr, live, round, save), replayed);
   return liveView(live, round, await balanceOrNull(address), replayed);
 }
 
@@ -333,12 +384,12 @@ export async function getState(address: string): Promise<BlackjackState> {
   let hand: HandResponse | null = null;
   let serverSeedHash: string | null = null;
   let nonce: number | null = null;
-  const live = await kv().get<Live>(K.live(addr));
+  const live = await liveHand(addr);
   if (live) {
     try {
-      hand = await withLock(addr, async () => {
-        const again = await kv().get<Live>(K.live(addr));
-        return again ? resume(address, addr, again, true) : null;
+      hand = await withLock(addr, async (save) => {
+        const again = await takeUp(addr, save);
+        return again ? resume(address, addr, again, true, save) : null;
       });
     } catch (e) {
       if (!(e instanceof TableError)) throw e;
@@ -377,21 +428,21 @@ export async function dealHand(address: string, req: DealRequest): Promise<HandR
   const handId = handIdFor(hash);
   const same = (r: { clientSeed: string; bet: number }) => r.clientSeed === clientSeed && r.bet === bet;
 
-  return withLock(addr, async () => {
+  const dealt = await withLock(addr, async (save) => {
     // a repeat of a hand that's already over: answer with it
     const done = await kv().get<Settled>(K.done(addr, handId));
     if (done) {
       if (same(done)) return finished(address, addr, done, true);
       return stale(addr, "that seed commitment was already used");
     }
-    const live = await kv().get<Live>(K.live(addr));
+    const live = await takeUp(addr, save);
     if (live) {
       if (live.commit.hash === hash && same(live)) {
-        const resumed = await resume(address, addr, live, true);
+        const resumed = await resume(address, addr, live, true, save);
         if (resumed) return resumed;
         throw new TableError(402, { code: "insufficient", error: `not enough ${named(live.sp)} for that bet`, serverSeedHash: hash, nonce: live.commit.nonce });
       }
-      const current = await resume(address, addr, live, false);
+      const current = await resume(address, addr, live, false, save);
       throw new TableError(409, { code: "hand-live", error: "finish the hand on the table first", hand: current, serverSeedHash: null });
     }
 
@@ -422,14 +473,39 @@ export async function dealHand(address: string, req: DealRequest): Promise<HandR
 
     // from here the hand exists: any repeat of this request resumes it
     const fresh: Live = { commit, clientSeed, nonce: commit.nonce, bet, actions: [], at: Date.now(), opened: false, ...(sp ? { sp } : {}) };
-    await kv().set(K.live(addr), fresh, LIVE_TTL);
-    const view = await resume(address, addr, fresh, false);
+    await save(fresh);
+    const view = await resume(address, addr, fresh, false, save);
     if (!view) throw new TableError(402, { code: "insufficient", error: `not enough ${named(sp)} for that bet`, serverSeedHash: commit.hash, nonce: commit.nonce });
     return view;
   });
+  held.delete(addr);
+  return dealt;
 }
 
-export type ActionRequest = { handId: unknown; seq: unknown; action: unknown; fault?: Fault };
+/** `ip`: the caller's address, when known */
+export type ActionRequest = { handId: unknown; seq: unknown; action: unknown; fault?: Fault; ip?: string };
+
+/**
+ * Moves that don't fit the table (an old move number, another hand, a repeat) are counted in
+ * memory. Past MISS, this instance answers the next ones for the wallet by itself for a few
+ * seconds, without the lock or the store. The move that fits the table the wallet was last shown
+ * always goes through, and so does one other request, in case the table moved on elsewhere.
+ */
+type Hold = { until: number; hand: HandResponse | null; asked: boolean };
+const held = new Map<string, Hold>();
+
+const fits = (hand: HandResponse | null, handId: string, seq: number, a: Action) => !!hand && hand.handId === handId && hand.table.seq === seq && hand.table.legal[a];
+
+function missed(addr: string, ip: string | undefined, hand: HandResponse | null, shared: boolean) {
+  const own = localLimit("bj-miss", addr, MISS.wallet, 60);
+  // phones share addresses: a wallet is only held for a miss of its own
+  const all = !shared || !ip || ip === "unknown" || localLimit("bj-miss-ip", ip, MISS.address, 60);
+  if (own && all) return;
+  const now = Date.now();
+  if (held.size > 2_000) for (const [k, h] of held) if (h.until <= now) held.delete(k);
+  const before = held.get(addr);
+  held.set(addr, { until: now + HOLD_MS, hand: hand ?? before?.hand ?? null, asked: !!before && before.until > now });
+}
 
 export async function takeAction(address: string, req: ActionRequest): Promise<HandResponse> {
   const addr = norm(address);
@@ -439,22 +515,40 @@ export async function takeAction(address: string, req: ActionRequest): Promise<H
   if (typeof action !== "string" || !ACTIONS.includes(action as Action)) throw new TableError(400, { code: "bad-request", error: "hit, stand, double or split" });
   const a = action as Action;
 
-  return withLock(addr, async () => {
-    const live = await kv().get<Live>(K.live(addr));
+  const h = held.get(addr);
+  if (h && h.until > Date.now() && !fits(h.hand, handId, seq, a)) {
+    if (h.asked) throw new TableError(429, { code: "rate-limited", error: "easy, simp. the dealer needs a breath.", retryAfterMs: h.until - Date.now() });
+    h.asked = true;
+  }
+
+  try {
+    const hand = await makeMove(address, addr, handId, seq, a, req.fault ?? null);
+    if (hand.replayed) missed(addr, req.ip, hand, true);
+    else held.delete(addr);
+    return hand;
+  } catch (e) {
+    if (e instanceof TableError && (e.status === 409 || e.status === 429)) missed(addr, req.ip, e.body.hand ?? null, e.body.code !== "busy");
+    throw e;
+  }
+}
+
+function makeMove(address: string, addr: string, handId: string, seq: number, a: Action, fault: Fault): Promise<HandResponse> {
+  return withLock(addr, async (save) => {
+    const live = await takeUp(addr, save);
     if (!live || handIdFor(live.commit.hash) !== handId) {
       // a repeat of the move that ended this hand: answer with the result
       const done = await kv().get<Settled>(K.done(addr, handId));
       if (done && done.actions && done.actions[seq] === a) return finished(address, addr, done, true);
-      const hand = done ? await finished(address, addr, done, false) : live ? await resume(address, addr, live, false) : null;
+      const hand = done ? await finished(address, addr, done, false) : live ? await resume(address, addr, live, false, save) : null;
       throw new TableError(409, { code: "no-hand", error: done ? "that hand is already over" : "no hand on the table", hand });
     }
-    if (!(await ensureOpened(address, addr, live))) throw new TableError(409, { code: "no-hand", error: "no hand on the table", hand: null });
+    if (!(await ensureOpened(address, addr, live, save))) throw new TableError(409, { code: "no-hand", error: "no hand on the table", hand: null });
 
     // a pending double / split is finished first, whatever this request asks for
     const hadPending = live.pending;
     let round = replay(shoeFor(live), live.bet, live.actions);
     if (hadPending) {
-      const r = await finishPending(address, addr, live, round, req.fault ?? null);
+      const r = await finishPending(address, live, round, save, fault);
       round = r.round;
       if (r.refused && hadPending.seq === seq && hadPending.action === a) {
         const hand = round.phase === "done" ? null : liveView(live, round, await balanceOrNull(address));
@@ -462,7 +556,7 @@ export async function takeAction(address: string, req: ActionRequest): Promise<H
       }
     }
     const view = async (replayed = false) =>
-      round.phase === "done" ? finished(address, addr, await settle(address, addr, live, round), replayed) : liveView(live, round, await balanceOrNull(address), replayed);
+      round.phase === "done" ? finished(address, addr, await settle(address, addr, live, round, save), replayed) : liveView(live, round, await balanceOrNull(address), replayed);
 
     if (seq < live.actions.length) {
       if (live.actions[seq] === a) return view(true);
@@ -479,16 +573,16 @@ export async function takeAction(address: string, req: ActionRequest): Promise<H
     if (actionCost(round, a) > 0) {
       // write-ahead: the move is on the hand before any point moves
       live.pending = { seq, action: a };
-      await kv().set(K.live(addr), live, LIVE_TTL);
-      const r = await finishPending(address, addr, live, round, req.fault ?? null);
+      await save(live);
+      const r = await finishPending(address, live, round, save, fault);
       if (r.refused) throw new TableError(402, { code: "insufficient", error: `not enough ${named(live.sp)} to ${a}`, hand: await view() });
       next = r.round;
     } else {
       next = act(shoeFor(live), round, a);
       live.actions = [...next.actions];
-      await kv().set(K.live(addr), live, LIVE_TTL);
+      await save(live);
     }
-    if (next.phase === "done") return finished(address, addr, await settle(address, addr, live, next), false);
+    if (next.phase === "done") return finished(address, addr, await settle(address, addr, live, next, save), false);
     return liveView(live, next, await balanceOrNull(address));
   });
 }

@@ -68,6 +68,8 @@ export function takeControls(d: Deps) {
     if (e.button || drag) return;
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, far: false, touch: e.pointerType !== "mouse", at: e.timeStamp };
     player.coast(false);
+    // a focus set by a script looks like the keyboard's to the browser: no ring until a key is pressed
+    stage.dataset.pointer = "";
     stage.focus({ preventScroll: true });
     if (drag.touch) {
       const h = at(e.clientX, e.clientY);
@@ -141,6 +143,7 @@ export function takeControls(d: Deps) {
   const WALK: Record<string, [number, number]> = { KeyW: [0, 1], KeyS: [0, -1], KeyA: [-1, 0], KeyD: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
   const TURN: Record<string, number> = { ArrowLeft: 1, ArrowRight: -1 };
   const keydown = (e: KeyboardEvent) => {
+    delete stage.dataset.pointer;
     if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || !d.awake() || tour.get().open) return;
     if (!(e.code in WALK) && !(e.code in TURN)) return;
     const arrow = e.code.startsWith("Arrow");
@@ -200,7 +203,7 @@ export function takeControls(d: Deps) {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     const x = Math.min(w - half - 8, Math.max(half + 8, ((v.x + 1) / 2) * w));
-    const y = Math.min(h - 8, Math.max(high + 72, ((1 - v.y) / 2) * h));
+    const y = Math.min(h - 8, Math.max(high + 126, ((1 - v.y) / 2) * h));
     el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
     el.dataset.on = "true";
   };

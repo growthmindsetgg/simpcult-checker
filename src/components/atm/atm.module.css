@@ -58,6 +58,22 @@
 .close {
   margin-left: auto;
 }
+/* in the tour's card the sign stays, so the way out is always in view */
+.sign[data-card] {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  margin: -14px -14px 0;
+  padding: 20px 72px 12px 24px;
+  background: #2f1a5e;
+}
+.sign[data-card] .close {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  width: 44px;
+  height: 44px;
+}
 
 .tabs {
   display: grid;
@@ -98,8 +114,7 @@
 }
 /* the offer card fills the top of the desk from edge to edge */
 .offer {
-  grid-column: 1 / -1;
-  margin: -20px -16px 0;
+  margin: -20px -16px 20px;
 }
 .controls,
 .out,
@@ -206,6 +221,19 @@
 .pack:has(small) {
   grid-template-rows: auto auto auto 1fr auto;
   align-content: stretch;
+}
+.pack strong {
+  position: absolute;
+  top: -8px;
+  right: 8px;
+  padding: 1px 7px;
+  border-radius: var(--r-sm);
+  background: var(--gold);
+  color: var(--ink);
+  font-family: var(--display);
+  font-size: 12px;
+  line-height: 1.35;
+  pointer-events: none;
 }
 .pack small {
   grid-row: 5;
@@ -316,6 +344,24 @@
     conic-gradient(from -45deg at 50% 100%, #000 90deg, #0000 0) bottom / var(--tooth) calc(var(--tooth) / 2) repeat-x;
   mask-composite: add;
   animation: print 320ms var(--ease-out) both;
+  /* one height before and after the shop answers */
+  min-height: 250px;
+}
+.receipt dl[inert] {
+  opacity: 0.2;
+}
+.wrong {
+  position: absolute;
+  inset: 18px 14px auto;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--paper-ink-2);
+  background: var(--paper);
+  font-family: var(--display);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
 }
 @keyframes print {
   from {
@@ -405,6 +451,17 @@
 .both b {
   font-family: var(--display);
   color: var(--gold-hi);
+}
+.both[data-off] {
+  visibility: hidden;
+}
+/* what the button stands for: two columns have the receipt beside it */
+.pay {
+  display: grid;
+  gap: 10px;
+}
+.cost {
+  display: none;
 }
 /* what a purchase brought. While empty it takes no room, but it is there already, so its words are read out when they come */
 .thanks {
@@ -555,6 +612,11 @@
   color: var(--text);
 }
 
+.note {
+  /* room for two lines, so the key under it stays put */
+  min-height: 3em;
+}
+
 /* one column: what you get comes right after what you choose, the small print last */
 @container (max-width: 759.98px) {
   .split {
@@ -565,6 +627,62 @@
   }
   .rules {
     order: 1;
+  }
+  /* buying: a column, so that the pay key can stick to the foot of the screen (a grid row would hold it) */
+  .buy {
+    display: flex;
+    flex-direction: column;
+  }
+  .buy .printer {
+    display: contents;
+  }
+  .buy .slot {
+    margin-bottom: -6px;
+  }
+  .buy .perks,
+  .buy .controls > .small {
+    order: 1;
+  }
+  .buy .rules,
+  .buy .lost {
+    order: 2;
+  }
+  .buy .pay {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin: -10px -16px;
+    padding: 10px 16px max(10px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line-strong);
+    background: var(--deep);
+  }
+  .both {
+    min-height: 3em;
+  }
+  .cost {
+    display: inline;
+  }
+  .pack input,
+  .own input {
+    scroll-margin-bottom: 130px;
+  }
+}
+/* a wide single column (a tablet, a phone on its side): one low row */
+@container (min-width: 500px) and (max-width: 759.98px) {
+  .buy .pay {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+}
+@container (min-width: 760px) {
+  .both[data-plain] {
+    display: none;
+  }
+}
+@container (max-width: 311.98px) {
+  .buy .pay {
+    margin-inline: -10px;
+    padding-inline: 10px;
   }
 }
 @container (min-width: 480px) {
@@ -584,7 +702,7 @@
     gap: 40px;
   }
   .offer {
-    margin: -28px -28px -12px;
+    margin: -28px -28px 28px;
   }
 }
 /* two columns side by side leave a third pack too little room for its Points */

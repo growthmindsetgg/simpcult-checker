@@ -53,6 +53,8 @@ export type LedgerEntry = {
   meta?: Record<string, unknown>;
   /** sPoints: "stake" moved the sPoints balance; "win" is Points won with an sPoints stake */
   sp?: SpSide;
+  /** games: the week it counts for, where that isn't the week of `ts` ("": no week's board) */
+  week?: string;
 };
 
 export type SpSide = "stake" | "win";
@@ -92,6 +94,24 @@ export function gameWeekId(now = Date.now()): string {
   const d = new Date(now);
   const day = (d.getUTCDay() + 6) % 7; // Monday = 0
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day)).toISOString().slice(0, 10);
+}
+
+/** a week's list is written this long after the week ends (06:00 UTC on Monday): its last rounds are paid by then */
+export const WEEK_LIST_WAIT_MS = 6 * 3_600_000;
+/** the week's board takes its last bookings a little earlier, so none lands while the list is written */
+const WEEK_BOARD_OPEN_MS = WEEK_LIST_WAIT_MS - 5 * 60_000;
+
+/**
+ * The week a game booking counts for: the one its bet was placed in (`at`), so a stake and what
+ * comes back for it are always on the same board. No time, or one that can't be right (not a
+ * number, in the future), counts as now. Null: that week's board is closed, no week counts it.
+ */
+export function weekOfBet(at?: number, now = Date.now()): string | null {
+  const week = gameWeekId(now);
+  if (at === undefined || !Number.isFinite(at) || at <= 0 || at >= now) return week;
+  const placed = gameWeekId(at);
+  if (placed === week) return week;
+  return now < Date.parse(`${placed}T00:00:00Z`) + 7 * 86_400_000 + WEEK_BOARD_OPEN_MS ? placed : null;
 }
 
 export function normAddr(addr: string): string {
@@ -135,6 +155,8 @@ type ApplyOpts = {
   countRound?: boolean;
   /** an sPoints transfer: "stake" moves the sPoints balance, "win" the Points balance; no board moves */
   sp?: SpSide;
+  /** games: when the bet this belongs to was placed (default: now); picks the week's board, nothing else */
+  at?: number;
   /** the refId never expires (a purchase: the same payment must never be credited twice) */
   keepRef?: boolean;
 };
@@ -154,6 +176,12 @@ function spStat(o: ApplyOpts): string {
 
 async function apply(o: ApplyOpts): Promise<Receipt> {
   const season = o.season ?? seasonAt();
+  const isEmission = o.bucket !== null;
+  // display-only boards: games (reason "game:…") move the game-net board;
+  // instant emissions and games both move the "with games" total board
+  const isGame = !isEmission && o.reason.startsWith("game:");
+  const now = Date.now();
+  const week = weekOfBet(o.at, now);
   const entry: LedgerEntry = {
     id: `${o.dir}:${o.refId}`,
     refId: o.refId,
@@ -163,23 +191,19 @@ async function apply(o: ApplyOpts): Promise<Receipt> {
     pool: o.bucket ? BUCKET_POOL[o.bucket] : null,
     ...(o.bucket ? { bucket: o.bucket } : {}),
     season,
-    ts: Date.now(),
+    ts: now,
     ...(o.meta ? { meta: o.meta } : {}),
     ...(o.sp ? { sp: o.sp } : {}),
+    ...(isGame && !o.sp && week !== gameWeekId(now) ? { week: week ?? "" } : {}),
   };
-  const isEmission = o.bucket !== null;
   const b = o.bucket!;
-  // display-only boards: games (reason "game:…") move the game-net board;
-  // instant emissions and games both move the "with games" total board
-  const isGame = !isEmission && o.reason.startsWith("game:");
   const boards =
     !o.sp && (isGame || (isEmission && !o.end))
       ? {
           ...(isGame
             ? {
                 gameKey: K.gameNet(season),
-                weekKey: K.gameWeek(gameWeekId()),
-                weekRoundsKey: K.gameWeekRounds(gameWeekId()),
+                ...(week ? { weekKey: K.gameWeek(week), weekRoundsKey: K.gameWeekRounds(week) } : {}),
                 // a round played: a game's bet debit, unless the game counts its rounds itself
                 countRound: o.delta < 0 && o.reason.endsWith(":bet") && o.countRound !== false,
               }
@@ -269,13 +293,14 @@ export async function getPurse(addr: string): Promise<Purse> {
  * `{ sp: "win" }`: won with an sPoints stake (Points, off every board);
  * `{ sp: "stake" }`: an sPoints stake handed back (to the sPoints balance).
  * `{ keepRef: true }`: once per refId for good, not just while the receipt is kept.
+ * `{ at }`: when the bet it belongs to was placed; the weekly board counts it in that week (weekOfBet).
  */
-export async function credit(addr: string, amount: number, reason: string, refId: string, opts?: { sp?: SpSide; keepRef?: boolean; meta?: Record<string, unknown> }): Promise<Receipt> {
+export async function credit(addr: string, amount: number, reason: string, refId: string, opts?: { sp?: SpSide; keepRef?: boolean; meta?: Record<string, unknown>; at?: number }): Promise<Receipt> {
   const address = normAddr(addr);
   checkAmount(amount);
   checkReason(reason);
   checkRef(refId);
-  return apply({ dir: "c", address, delta: amount, reason, refId, bucket: null, ...(opts?.sp ? { sp: opts.sp } : {}), ...(opts?.keepRef ? { keepRef: true } : {}), ...(opts?.meta ? { meta: opts.meta } : {}) });
+  return apply({ dir: "c", address, delta: amount, reason, refId, bucket: null, ...(opts?.sp ? { sp: opts.sp } : {}), ...(opts?.keepRef ? { keepRef: true } : {}), ...(opts?.meta ? { meta: opts.meta } : {}), at: opts?.at });
 }
 
 /**
@@ -298,13 +323,14 @@ export async function creditSPoints(addr: string, amount: number, refId: string,
  * round with `countGameRound` once it really was played (the live arena: at
  * settlement, so a bet that is cancelled or voided counts nothing).
  * `{ sp: true }` takes it from the sPoints balance instead, off every board.
+ * `{ at }`: when the bet was placed, for one taken (or finished) later; see `credit`.
  */
-export async function debit(addr: string, amount: number, reason: string, refId: string, opts?: { countRound?: boolean; sp?: boolean }): Promise<Receipt> {
+export async function debit(addr: string, amount: number, reason: string, refId: string, opts?: { countRound?: boolean; sp?: boolean; at?: number }): Promise<Receipt> {
   const address = normAddr(addr);
   checkAmount(amount);
   checkReason(reason);
   checkRef(refId);
-  return apply({ dir: "d", address, delta: -amount, reason, refId, bucket: null, ...(opts?.countRound === false ? { countRound: false } : {}), ...(opts?.sp ? { sp: "stake" as const } : {}) });
+  return apply({ dir: "d", address, delta: -amount, reason, refId, bucket: null, ...(opts?.countRound === false ? { countRound: false } : {}), ...(opts?.sp ? { sp: "stake" as const } : {}), at: opts?.at });
 }
 
 /** the weekly board's zset TTL (60 days, as the ledger's own writes keep it) */
@@ -313,14 +339,17 @@ const WEEK_BOARD_TTL_SEC = 5_184_000;
 /**
  * Count one round played on the weekly game board (POINTS_CONFIG.gameWeek:
  * the minimum and the rounds tie-break), once per (address, refId): a repeat
- * changes nothing. `at` picks the UTC week (default: now). For games whose bet
- * debits pass `{ countRound: false }`. True when this call counted it.
+ * changes nothing. `at` picks the UTC week (default: now; see weekOfBet: a week whose
+ * board is closed counts nothing more). For games whose bet debits pass
+ * `{ countRound: false }`. True when this call counted it.
  */
 export async function countGameRound(addr: string, refId: string, at = Date.now()): Promise<boolean> {
   const address = normAddr(addr);
   checkRef(refId);
   if (!Number.isFinite(at)) throw new PointsError("invalid_ref", "bad round time");
-  return store().countOnce({ refKey: K.ref("n", address, refId), refTtl: HOUSE_REF_TTL_SEC, zkey: K.gameWeekRounds(gameWeekId(at)), member: address, zTtl: WEEK_BOARD_TTL_SEC });
+  const week = weekOfBet(at);
+  if (!week) return false;
+  return store().countOnce({ refKey: K.ref("n", address, refId), refTtl: HOUSE_REF_TTL_SEC, zkey: K.gameWeekRounds(week), member: address, zTtl: WEEK_BOARD_TTL_SEC });
 }
 
 /** most recent entries first */

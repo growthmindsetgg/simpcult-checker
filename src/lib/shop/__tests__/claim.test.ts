@@ -4,7 +4,7 @@ import { encodeAbiParameters, encodeEventTopics, getAddress, type Address, type 
 import { freshStores, wallet } from "@/lib/server/__tests__/harness";
 
 /** Handing over what was paid for: only from Monad's own receipt, only to the wallet that paid, only once. */
-const { claim } = await import("@/lib/shop/server");
+const shopServer = await import("@/lib/shop/server");
 const { PRODUCT_ID, shopAbi, shopAddress } = await import("@/lib/shop/contract");
 const { OFFER, QUOTE_MS, SALE, worth, NO_PERKS } = await import("@/lib/shop/prices");
 const { store } = await import("@/lib/points/store");
@@ -22,6 +22,14 @@ const REF = `0x${"11".repeat(32)}` as Hex;
 const AT = SALE.until - 86_400_000;
 const DAY = 86_400_000;
 const BLOCK = `0x${"b1".repeat(32)}` as Hex;
+
+/** what the site remembers of a payment it handed over */
+const doneKey = (tx: string, who = buyer) => `shop:done:${tx.toLowerCase()}:${who.toLowerCase()}`;
+/** claimed as if the site had forgotten that it handed this over: worked through from the start each time */
+const claim: typeof shopServer.claim = async (who, tx, from) => {
+  await store().del(doneKey(tx, getAddress(who)));
+  return shopServer.claim(who, tx, from);
+};
 
 type Line = { from?: Address; buyer?: Address; product?: Hex; ref?: Hex; amount: bigint };
 const chain = (lines: Line[], over: { status?: "success" | "reverted"; block?: bigint; final?: bigint; at?: number; none?: boolean; hash?: Hex; first?: number } = {}) => ({
@@ -157,6 +165,7 @@ test("an advert paid for after the board filled up is kept, and the buyer is tol
     const out = await claim(buyer, TX, { shop, chain: chain([{ product: PRODUCT_ID.billboard, amount: 10_000n * MON }]) });
     assert.ok(out.status === "done");
     assert.deepEqual(out.items, [{ product: "billboard", mon: 10_000, advert: "paid", wait: { from: endsAt } }], `time ${again}`);
+    assert.equal(await store().get(doneKey(TX)), null, "how long it waits changes, so the answer isn't kept");
     assert.match(gotLine(out), /paid for\. All 6 spots are taken, so it waits its turn\. A spot should open for it on .+ full 7 days\.$/);
   }
 });
@@ -181,6 +190,113 @@ test("an advert takes its payment, too little is written down to send back", asy
     ["short", cheap, 0, String(9_999n * MON + 1n)],
     ["twice", TX, 1, String(12_000n * MON)],
   ]);
+});
+
+/* ───────────── asked for again and again ───────────── */
+
+/** counts the keys that are read, and the bookings that are tried */
+function counted(pts: ReturnType<typeof freshStores>["pts"]) {
+  const n = { keys: 0, applies: () => pts.applies };
+  const mget = pts.mget.bind(pts);
+  const get = pts.get.bind(pts);
+  pts.mget = async <T>(keys: string[]) => ((n.keys += keys.length), mget<T>(keys));
+  pts.get = async <T>(key: string) => (n.keys++, get<T>(key));
+  return n;
+}
+const many = (n: number, line: Omit<Line, "ref">): Line[] => Array.from({ length: n }, (_, i) => ({ ...line, ref: `0x${(i + 1).toString(16).padStart(64, "0")}` as Hex }));
+
+test("a payment that was handed over is remembered: asked for again, one look-up answers, with today's balance", async () => {
+  const { pts } = freshStores();
+  await order();
+  const lines = [{ amount: 50n * MON }, ...many(40, { amount: MON })];
+  const first = await shopServer.claim(buyer, TX, { shop, chain: chain(lines) });
+  assert.ok(first.status === "done" && first.items.length === 41);
+  await points.creditSPoints(buyer, 5, "something-else");
+  const n = counted(pts);
+  const tried = pts.applies;
+  for (const tx of [TX, TX.toUpperCase().replace("0X", "0x") as Hex]) {
+    const again = await shopServer.claim(buyer, tx, { shop, chain: chain(lines) });
+    assert.deepEqual(again, { ...first, purse: { ...first.purse, sPoints: first.purse.sPoints + 5 } });
+  }
+  assert.equal(pts.applies, tried, "nothing is booked, or tried");
+  assert.equal(n.keys, 2, "one key each time, and no orders");
+});
+
+test("only what was handed over in full is remembered", async () => {
+  const { pts } = freshStores();
+  await order();
+  const kept = () => store().get(doneKey(TX));
+  const c = chain([{ amount: 50n * MON }]);
+  await shopServer.claim(buyer, TX, { shop, chain: chain([{ amount: 50n * MON }], { final: 99n }) });
+  assert.equal(await kept(), null, "not final yet");
+  await assert.rejects(shopServer.claim(buyer, TX, { shop, chain: chain([{ from: other, amount: 50n * MON }]) }), refused("not_a_purchase"));
+  assert.equal(await kept(), null, "not a payment to us");
+  breakPoints(pts, false);
+  await assert.rejects(shopServer.claim(buyer, TX, { shop, chain: c }), /simulated/);
+  assert.equal(await kept(), null, "the Points are still missing");
+  assert.deepEqual(await shopServer.claim(buyer, TX, { shop, chain: c }), both(50, 7_500));
+  assert.deepEqual(await kept(), [{ product: "spoints", mon: 50, sPoints: 7_500, points: 7_500 }]);
+  // it is the buyer's: another wallet still hears whose payment it is
+  await assert.rejects(shopServer.claim(other, TX, { shop, chain: c }), refused("other_wallet"));
+});
+
+test("a payment is handed over even if it can't be remembered", async () => {
+  const { pts } = freshStores();
+  await order();
+  const set = pts.set.bind(pts);
+  pts.set = async (key, ...rest) => {
+    if (key.startsWith("shop:done:")) throw new Error("simulated redis timeout");
+    return set(key, ...rest);
+  };
+  for (const again of [1, 2]) assert.deepEqual(await shopServer.claim(buyer, TX, { shop, chain: chain([{ amount: 50n * MON }]) }), both(50, 7_500), `time ${again}`);
+});
+
+test("what the receipt alone can refuse never reaches the database", async () => {
+  const { pts } = freshStores();
+  const n = counted(pts);
+  await assert.rejects(shopServer.claim(other, TX, { shop, chain: chain(many(300, { amount: 50n * MON })) }), refused("other_wallet"));
+  await assert.rejects(shopServer.claim(other, TX, { shop, chain: chain(many(300, { from: other, amount: 50n * MON })) }), refused("other_wallet"));
+  await assert.rejects(shopServer.claim(buyer, TX, { shop, chain: chain([]) }), refused("not_a_purchase"));
+  await assert.rejects(shopServer.claim(buyer, TX, { shop, chain: chain([{ amount: 50n * MON }], { status: "reverted" }) }), refused("failed_tx"));
+  assert.equal((await shopServer.claim(buyer, TX, { shop, chain: chain([{ amount: 50n * MON }], { final: 99n }) })).status, "pending");
+  assert.equal(n.keys, 0);
+});
+
+test("lines of a contract nobody was sent to are not all looked up", async () => {
+  const { pts } = freshStores();
+  const n = counted(pts);
+  await assert.rejects(shopServer.claim(buyer, TX, { shop, chain: chain(many(3_000, { from: other, amount: 50n * MON })) }), refused("not_a_purchase"));
+  assert.equal(n.keys, 101);
+});
+
+test("a bundle is handed over whole, however many payments are in it", async () => {
+  const lines = many(150, { amount: MON });
+  freshStores();
+  const out = await claim(buyer, TX, { shop, chain: chain([...many(200, { from: other, amount: MON }), ...lines]) });
+  assert.ok(out.status === "done" && out.items.length === 150);
+  // the same at a shop the treasury has left since
+  freshStores();
+  for (const l of lines) await store().set(`shop:o:${l.ref}`, { wallet: buyer.toLowerCase(), shop: shop.address, at: AT - 60_000, until: AT + 60_000, perks: NO_PERKS });
+  const moved = { address: shopAddress(getAddress(wallet(0x7eb))), treasury: getAddress(wallet(0x7eb)) };
+  const late = await claim(buyer, TX, { shop: moved, chain: chain(lines) });
+  assert.ok(late.status === "done" && late.items.length === 150);
+  assert.deepEqual(late.purse, out.purse);
+});
+
+test("asked twice at the same moment, one hand-over answers both", async () => {
+  freshStores();
+  await order();
+  const c = chain([{ amount: 50n * MON }]);
+  let read = 0;
+  const slow = { ...c, receipt: async () => (read++, c.receipt()) };
+  const all = await Promise.all([1, 2, 3].map(() => shopServer.claimShared(buyer, TX, { shop, chain: slow })));
+  for (const out of all) assert.deepEqual(out, both(50, 7_500));
+  assert.equal(read, 1);
+  // one that failed is not held against the next one
+  const down = { ...c, receipt: async () => Promise.reject(new Error("down")) };
+  const TX2 = `0x${"cd".repeat(32)}` as Hex;
+  for (const no of await Promise.allSettled([1, 2].map(() => shopServer.claimShared(buyer, TX2, { shop, chain: down })))) assert.ok(no.status === "rejected" && refused("chain_unavailable")(no.reason));
+  assert.equal((await shopServer.claimShared(buyer, TX2, { shop, chain: c })).status, "done");
 });
 
 /* ───────────── the Christmas double: as many Points as sPoints ───────────── */

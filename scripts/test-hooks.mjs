@@ -10,7 +10,7 @@ import { join } from "node:path";
 // "production" (production refuses the in-memory stores). Child processes the tests spawn inherit
 // this environment.
 for (const k of Object.keys(process.env)) {
-  if (/^(SIMPDB_KV_|UPSTASH_REDIS_|KV_REST_API_|KV_URL$|REDIS_URL$)/.test(k)) delete process.env[k];
+  if (/^(POINTS_DB_|SIMPDB_KV_|UPSTASH_REDIS_|KV_REST_API_|KV_URL$|REDIS_URL$)/.test(k)) delete process.env[k];
 }
 if (process.env.NODE_ENV === "production" || !process.env.NODE_ENV) process.env.NODE_ENV = "test";
 

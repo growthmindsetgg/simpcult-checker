@@ -14,7 +14,14 @@
  *
  * `since`: only rounds whose first stake was taken at or after it (the week's start).
  */
-export type RoundEntry = { refId: string; amount: number; reason: string; ts: number; sp?: string };
+export type RoundEntry = { refId: string; amount: number; reason: string; ts: number; sp?: string; week?: string };
+
+/**
+ * When an entry counts for the weekly board: a line carries `week` only when that isn't the week it
+ * was booked in (a bet from before Monday, settled after it); "" is no week at all.
+ */
+export const countsAt = (e: Pick<RoundEntry, "ts" | "week">): number =>
+  e.week === undefined ? Number(e.ts) : e.week ? Date.parse(e.week) : -Infinity;
 
 const LIVE_STAKE = /^(live-[a-z][a-z0-9-]*-\d+)(?::\d+)?$/;
 const HANDED_BACK = /^(.+):(cancel|void|refund)$/;
@@ -36,10 +43,10 @@ function tally(all: readonly RoundEntry[], since: number): { solo: number; live:
     const m = LIVE_STAKE.exec(String(e.refId));
     if (m && (reason.endsWith(":bet") || reason.endsWith(":add"))) {
       const r = rounds.get(m[1]) ?? { first: Infinity, stood: false };
-      r.first = Math.min(r.first, Number(e.ts));
+      r.first = Math.min(r.first, countsAt(e));
       if (!back.has(e.refId)) r.stood = true;
       rounds.set(m[1], r);
-    } else if (reason.endsWith(":bet") && Number(e.ts) >= since) solo++;
+    } else if (reason.endsWith(":bet") && countsAt(e) >= since) solo++;
   }
   const live = [...rounds].filter(([, r]) => r.stood && r.first >= since).map(([id]) => id);
   return { solo, live };

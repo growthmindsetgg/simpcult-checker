@@ -8,7 +8,7 @@ import { useAccount } from "wagmi";
 import { toast } from "@/components/Toast";
 import { WalletButton } from "@/components/wallet/WalletButton";
 import { WalletLink } from "@/components/wallet/WalletLink";
-import { BOARD_DAYS, DRAFTS_MAX, PRICE_MON, SPOTS, TEXT_MAX, checkLink, checkText, hostOf, isPunycode, textLength, type Ad } from "@/lib/billboard/rules";
+import { BOARD_DAYS, DRAFTS_MAX, PRICE_MON, SPOTS, TEXT_MAX, checkLink, checkText, hostOf, isPunycode, textLength, withScheme, type Ad } from "@/lib/billboard/rules";
 import type { Mine } from "@/lib/billboard/ads";
 import { explorerAddress, explorerTx, short } from "@/lib/config";
 import { useNews } from "@/lib/news/client";
@@ -29,6 +29,23 @@ const STEP: Partial<Record<BuyStep, string>> = {
   delivering: "Recording your payment…",
 };
 
+/** what was typed and not yet saved: a reload (or a wallet app on a phone) mustn't lose it */
+const KEEP = "simp.billboard.draft";
+const kept = (): { text: string; link: string } => {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(KEEP) ?? "null") as { text?: unknown; link?: unknown } | null;
+    return { text: typeof v?.text === "string" ? v.text : "", link: typeof v?.link === "string" ? v.link : "" };
+  } catch {
+    return { text: "", link: "" };
+  }
+};
+const keep = (text: string, link: string) => {
+  try {
+    if (text || link) window.localStorage.setItem(KEEP, JSON.stringify({ text, link }));
+    else window.localStorage.removeItem(KEEP);
+  } catch {}
+};
+
 /** /billboard: write a line, see it on the board, save it, pay for it, follow it. */
 export function BillboardDesk() {
   const mounted = useMounted();
@@ -46,6 +63,14 @@ export function BillboardDesk() {
   const [editing, setEditing] = useState<string | null>(null);
   /** complaints wait until the field was left once, or a save was tried */
   const [seen, setSeen] = useState({ text: false, link: false });
+  // filled in once, after the server's empty form has been taken over
+  const [restored, setRestored] = useState(false);
+  if (mounted && !restored) {
+    setRestored(true);
+    const was = kept();
+    setText(was.text);
+    setLink(was.link);
+  }
   const textBox = useRef<HTMLInputElement>(null);
   const linkBox = useRef<HTMLInputElement>(null);
   const okText = checkText(text);
@@ -59,6 +84,13 @@ export function BillboardDesk() {
     setLink("");
     setEditing(null);
     setSeen({ text: false, link: false });
+    keep("", "");
+  };
+  /** the fields as typed; a saved draft being changed is the server's to keep */
+  const write = (nextText: string, nextLink: string) => {
+    setText(nextText);
+    setLink(nextLink);
+    if (!editing) keep(nextText, nextLink);
   };
   const refresh = () => qc.invalidateQueries({ queryKey: ["billboard", "mine"] });
 
@@ -74,13 +106,19 @@ export function BillboardDesk() {
     e.preventDefault();
     setSeen({ text: true, link: true });
     if (!okText.ok) return textBox.current?.focus();
-    if (!okLink.ok) return linkBox.current?.focus();
-    if (address && !save.isPending) save.mutate({ ...(editing ? { id: editing } : {}), text: okText.value, link: okLink.value });
+    const full = checkLink(withScheme(link));
+    if (!full.ok) return linkBox.current?.focus();
+    if (address && !save.isPending) save.mutate({ ...(editing ? { id: editing } : {}), text: okText.value, link: full.value });
   };
 
   return (
     <div className={s.desk}>
       <BoardPreview line={{ text: text.trim() ? [...text.trim()].slice(0, TEXT_MAX).join("") : "Your line goes here", source: okLink.ok ? hostOf(okLink.value) : "your-site.com" }} />
+      <p className={s.track}>
+        <Link className="link tap" href="/games/molandak-race">
+          See it on the track
+        </Link>
+      </p>
 
       <div className={s.columns}>
         <form className={`glass ${s.card}`} onSubmit={submit} noValidate>
@@ -99,7 +137,7 @@ export function BillboardDesk() {
               id={`${id}-text`}
               className="input"
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => write(e.target.value, link)}
               onBlur={() => text && setSeen((v) => ({ ...v, text: true }))}
               autoComplete="off"
               aria-invalid={!!textError}
@@ -122,8 +160,13 @@ export function BillboardDesk() {
               inputMode="url"
               placeholder="https://"
               value={link}
-              onChange={(e) => setLink(e.target.value)}
-              onBlur={() => link && setSeen((v) => ({ ...v, link: true }))}
+              onChange={(e) => write(text, e.target.value)}
+              onBlur={() => {
+                if (!link) return;
+                const full = withScheme(link);
+                if (full !== link) write(text, full);
+                setSeen((v) => ({ ...v, link: true }));
+              }}
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}

@@ -52,7 +52,7 @@ export function OpenShop({ treasury, shop }: { treasury: Address | null | undefi
             Opening it is one transaction from any wallet, and costs only the network fee. The address above can only ever be this shop, paying this treasury, whoever sends it.
           </p>
           {!mounted || !address ? (
-            <WalletButton label="Connect a wallet" />
+            <WalletButton intent="connect" label="Connect a wallet" />
           ) : (
             <button
               type="button"

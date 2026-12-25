@@ -131,6 +131,15 @@ test("the price service is down: balances still show, the coins say no price", a
   assert.deepEqual(h.unread, ["coin prices"], "and the page says why");
 });
 
+test("an answer of the price service that never ends is not read to the end", async (t) => {
+  const treasury = wallet();
+  const long = JSON.stringify([pool(chog.address!, "0.05")]) + " ".repeat(5_000_000);
+  world(t, { mon: 5n, coins: { [at(chog)]: parseEther("1") }, dex: () => new Response(long) });
+  const h = await holdingsOf(async () => treasury, quiet)();
+  assert.ok(h.treasury);
+  assert.deepEqual([h.total, h.unread], ["5", ["coin prices"]]);
+});
+
 test("one contract doesn't answer: it is named, the rest stands; a collection that can't list ids shows its count", async (t) => {
   const treasury = wallet();
   world(t, { mon: 9n, nfts: { [at(simp)]: [1n], [at(listless)]: [5n, 6n] }, broken: [at(chog), at(simp)] });

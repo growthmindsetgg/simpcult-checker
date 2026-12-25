@@ -15,6 +15,8 @@ export type Offer = {
   /** the exchange gives everything back rather than pay less than this */
   least: string;
   impact: number;
+  /** so much less MON than the market's price brings, in hundredths of a percent; only there from 400 on */
+  worse?: number;
   /** the most Monad's network fee can be, for both steps together */
   fee: string;
   /** milliseconds: after this the exchange refuses it */

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { decodeFunctionData, encodeAbiParameters, encodeErrorResult, parseAbi, parseAbiParameters, RawContractError, type Hex } from "viem";
 import { COINS, EXCHANGE, leastOf, readCall } from "@/lib/atm/dirol";
 import { REHEARSAL_CODE } from "@/lib/atm/rehearsal-code";
-import { prepareSwap } from "@/lib/atm/server";
+import { askDirol, prepareSwap } from "@/lib/atm/server";
 import { HttpError } from "@/lib/points/http";
 
 const ME = "0x1111111111111111111111111111111111111111";
@@ -12,23 +12,31 @@ const RAW = 10_000_000n;
 const OUT = 1165n * 10n ** 18n;
 const run = parseAbi(["function run(address coin, uint256 amount, address exchange, bytes swap) returns (uint256 got, uint256 spent, uint256 left)"]);
 
-const data: Hex = `0x938bf18e${encodeAbiParameters(parseAbiParameters("uint256, address, address, uint256, uint256, uint256, address, uint256, uint256, uint256"), [
+const bytes = (least: bigint): Hex => `0x938bf18e${encodeAbiParameters(parseAbiParameters("uint256, address, address, uint256, uint256, uint256, address, uint256, uint256, uint256"), [
   32n,
   COINS.USDC.address,
   "0x0000000000000000000000000000000000000000",
   RAW,
-  leastOf(OUT),
+  least,
   256n,
   ME,
   BigInt(NOW / 1000 + 1200),
   0n,
   1n,
 ]).slice(2)}`;
+const data = bytes(leastOf(OUT));
+/** an exchange that offers and pays only this many ten-thousandths of OUT */
+const less = (part: bigint): World => {
+  const got = (OUT * part) / 10_000n;
+  return { got, said: dirol({ amountOut: String(got), tx: { to: EXCHANGE, data: bytes(leastOf(got)), value: "0" } }) };
+};
 const dirol = (part: object = {}) => ({ chainId: 143, tokenIn: COINS.USDC.address, tokenOut: "0x3bd359C1119dA7Da1D913D1C4D2B7c461115433A", amountIn: String(RAW), amountOut: String(OUT), priceImpactBps: 0, tx: { to: EXCHANGE, data, value: "0" }, ...part });
 
-type World = { coins?: bigint; mon?: bigint; got?: bigint; spent?: bigint; left?: bigint; call?: () => never; said?: unknown };
+/** what one MON costs in dollars elsewhere, and how many ms ago that was read */
+type Market = { usd: number; age?: number } | null | "broken";
+type World = { coins?: bigint; mon?: bigint; got?: bigint; spent?: bigint; left?: bigint; call?: () => never; said?: unknown; market?: Market };
 /** a wallet on a pretend Monad, and what the rehearsal finds there */
-function world({ coins = RAW, mon = 10n ** 19n, got = OUT, spent = RAW, left = 0n, call, said = dirol() }: World = {}) {
+function world({ coins = RAW, mon = 10n ** 19n, got = OUT, spent = RAW, left = 0n, call, said = dirol(), market = null }: World = {}) {
   const calls: { to: string; data: Hex; stateOverride: { address: string; code: Hex }[] }[] = [];
   const client = {
     readContract: async () => coins,
@@ -41,7 +49,11 @@ function world({ coins = RAW, mon = 10n ** 19n, got = OUT, spent = RAW, left = 0
       return { data: encodeAbiParameters(parseAbiParameters("uint256, uint256, uint256"), [got, spent, left]) };
     },
   };
-  return { calls, tools: { ask: async () => said, client: client as never, now: NOW } };
+  const price = async () => {
+    if (market === "broken") throw new Error("no price");
+    return market && { at: NOW - (market.age ?? 0), value: { usd: market.usd, source: "CoinGecko" as const } };
+  };
+  return { calls, tools: { ask: async () => said, market: price, client: client as never, now: NOW } };
 }
 const ask = (part: object = {}) => ({ coin: "USDC", amount: "10", to: ME, ...part });
 const refuses = (work: Promise<unknown>, code: string, status?: number) =>
@@ -122,10 +134,71 @@ test("nonsense is turned away before anybody is asked", async () => {
   assert.equal(calls.length, 0);
 });
 
-test("SWAP_PAUSED=1 stops it", async () => {
-  process.env.SWAP_PAUSED = "1";
+/* 10 USDC bring 1,165 MON here: the market agrees at $0.0085837 for one MON */
+const EVEN = 10 / 1165;
+const MIN = 60_000;
+
+test("a price a little below the market's passes without a word, a clearly worse one carries a warning", async () => {
+  const worse = async (market: Market, part: World = {}) => (await prepareSwap(ask(), world({ market, ...part }).tools)).worse;
+  assert.equal(await worse({ usd: EVEN }), undefined);
+  assert.equal(await worse({ usd: EVEN * 2 }), undefined, "better than the market is fine");
+  assert.equal(await worse({ usd: EVEN }, less(9_610n)), undefined, "3.9%");
+  assert.equal(await worse({ usd: EVEN }, less(9_600n)), 400);
+  assert.equal(await worse({ usd: EVEN }, less(9_010n)), 990);
+  assert.equal(await worse({ usd: EVEN, age: 29 * MIN }, less(9_500n)), 500, "an older price still warns");
+});
+
+test("far below the market the ATM says no, but only on a price read minutes ago", async () => {
+  const quiet = console.warn;
+  console.warn = () => {};
   try {
-    await refuses(prepareSwap(ask(), world().tools), "paused", 503);
+    for (const age of [0, 5 * MIN]) await refuses(prepareSwap(ask(), world({ market: { usd: EVEN, age }, ...less(9_000n) }).tools), "bad_price", 409);
+    await refuses(prepareSwap(ask({ least: "7" }), world({ market: { usd: EVEN }, ...less(5_000n) }).tools), "bad_price", 409);
+    const old = await prepareSwap(ask(), world({ market: { usd: EVEN, age: 5 * MIN + 1 }, ...less(9_000n) }).tools);
+    assert.equal(old.worse, 1_000, "an older one only warns: the market can have moved since");
+  } finally {
+    console.warn = quiet;
+  }
+});
+
+test("without a market price a swap goes on as before", async () => {
+  for (const market of [null, "broken"] as const) {
+    const offer = await prepareSwap(ask(), world({ market, ...less(5_000n) }).tools);
+    assert.equal(offer.out, String((OUT * 5_000n) / 10_000n));
+    assert.ok(!("worse" in offer));
+  }
+});
+
+test("Dirol's answer is read up to a size, never from another address, and a broken one is none", async (t) => {
+  const quiet = console.warn;
+  console.warn = () => {};
+  t.after(() => void (console.warn = quiet));
+  let init: RequestInit | undefined;
+  let answer = () => Response.json({ amountOut: "5" });
+  t.mock.method(globalThis, "fetch", async (_: unknown, i?: RequestInit) => {
+    init = i;
+    return answer();
+  });
+  assert.deepEqual(await askDirol("https://exchange.test/quote"), { amountOut: "5" });
+  assert.equal(init?.redirect, "error");
+  answer = () => Response.json({ amountOut: "5", more: "x".repeat(1_000_000) });
+  assert.equal(await askDirol("https://exchange.test/quote"), null);
+  answer = () => new Response("<html>");
+  assert.equal(await askDirol("https://exchange.test/quote"), null);
+  answer = () => Response.json({ amountOut: "5" }, { status: 500 });
+  assert.equal(await askDirol("https://exchange.test/quote"), null);
+});
+
+test("SWAP_PAUSED stops it, with any plain yes", async () => {
+  try {
+    for (const yes of ["1", "true", " Yes ", "ON"]) {
+      process.env.SWAP_PAUSED = yes;
+      await refuses(prepareSwap(ask(), world().tools), "paused", 503);
+    }
+    for (const no of ["", "0", "false", "off"]) {
+      process.env.SWAP_PAUSED = no;
+      assert.ok(await prepareSwap(ask(), world().tools), no);
+    }
   } finally {
     delete process.env.SWAP_PAUSED;
   }

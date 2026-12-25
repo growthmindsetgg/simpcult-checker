@@ -1,6 +1,7 @@
 import "server-only";
 import { liveAds } from "@/lib/billboard/ads";
 import { hostOf, type LiveAd } from "@/lib/billboard/rules";
+import { readStart } from "@/lib/server/capped";
 import { MAX_BODY, blogNews, coingeckoPrice, crshVolume, forumNews, paprikaPrice, pressNews, releaseNews } from "./feeds";
 import { CRASHMARKET, crashmarketLine, houseLines } from "./house";
 import { mix } from "./mix";
@@ -55,21 +56,6 @@ const state = () => (globalThis.__simpNews ??= { good: new Map(), answer: null, 
 
 export type Fetcher = (url: string, init: RequestInit & { next?: { revalidate: number } }) => Promise<Response>;
 
-/** the body as text, cut off at MAX_BODY however long the source goes on */
-async function readCapped(res: Response): Promise<string> {
-  if (!res.body) return "";
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let out = "";
-  while (out.length < MAX_BODY) {
-    const { done, value } = await reader.read();
-    if (done) return out + decoder.decode();
-    out += decoder.decode(value, { stream: true });
-  }
-  void reader.cancel().catch(() => {});
-  return out.slice(0, MAX_BODY);
-}
-
 async function ask(url: string, kind: Source["kind"], read: Read, now: number, get: Fetcher): Promise<NewsItem[]> {
   const res = await get(url, {
     next: { revalidate: ASK_S[kind] },
@@ -79,7 +65,8 @@ async function ask(url: string, kind: Source["kind"], read: Read, now: number, g
   if (!res.ok) throw new Error(`answered ${res.status}`);
   // a redirect to somewhere else isn't the source any more
   if (res.url && new URL(res.url).hostname !== new URL(url).hostname) throw new Error("moved to another host");
-  return read(await readCapped(res), now);
+  // the newest stands on top, so the start of a very long page is enough
+  return read((await readStart(res, MAX_BODY)).text, now);
 }
 
 /** one source, falling back to its spare, then to its last good answer */

@@ -60,6 +60,7 @@ contracts/lib/
 # private notes: never in the public repo (also in .git/info/exclude)
 /BRIEF.md
 /research/
+/data/*whitelist*.json
 
 # local build folders
 /.next-*/

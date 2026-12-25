@@ -14,7 +14,13 @@ import { liveArena, type LiveArena } from "./core";
  * commitment are refunded at settlement (see core.ts).
  */
 function secret(): string {
-  const s = process.env.LIVE_ARENA_SECRET || process.env.SESSION_SECRET;
+  const own = process.env.LIVE_ARENA_SECRET;
+  // asked once per server (the key is kept): one line in the log, the rounds stay as they are
+  if (process.env.NODE_ENV === "production") {
+    if (own && own.length < 32) console.error("[live] LIVE_ARENA_SECRET IS TOO SHORT: it needs 32 characters or more. replace it in a quiet minute: open bets are refunded and rounds not shown yet are redrawn");
+    else if (!own) console.warn("[live] LIVE_ARENA_SECRET is not set, SESSION_SECRET is used. a change refunds open bets and redraws rounds not shown yet");
+  }
+  const s = own || process.env.SESSION_SECRET;
   if (s) return s;
   if (process.env.NODE_ENV === "production") throw Object.assign(new Error("LIVE_ARENA_SECRET / SESSION_SECRET must be set"), { code: "storage-unconfigured" });
   return "dev-live-arena-secret-dev-live-arena-secret";

@@ -26,16 +26,21 @@ import {
   Sprite,
   SpriteMaterial,
   Vector3,
+  type PerspectiveCamera,
 } from "three";
 import { cornerOf, type BoostGame } from "../../../live/boost";
 import type { AnyScript } from "../../../engine";
-import { canvasFonts, font } from "../fight/overlay";
+import { barsBottom, canvasFonts, font } from "../fight/overlay";
 import { boostStage } from "./store";
 import { hitsBetween, landedHits } from "./hits";
 
 export const BOOST_COLORS = { RED: "#ff3858", BLUE: "#3f8cff", hot: "#ffe9a8" } as const;
 
 const BURSTS = 4;
+/** the "POWER BOOST" plate (m), and the most of the picture's half height it may take in a close shot */
+const PLATE_W = 1.35;
+const PLATE_H = 0.42;
+const PLATE_MAX = 0.34;
 const BURST_MS = 460;
 const BIG_BURST_MS = 680;
 
@@ -244,6 +249,7 @@ export type BoostFrame = {
   radius: number;
   floorY: number | undefined;
   reducedMotion: boolean;
+  camera: PerspectiveCamera;
   /** half the drawing buffer's height × the projection's focal term: a point's pixels per metre at 1 m */
   pointScale: number;
 };
@@ -257,6 +263,7 @@ export class BoostWorld {
   private ringGeo: RingGeometry;
   private v = new Vector3();
   private w = new Vector3();
+  private u = new Vector3();
   /** the show clock at the last frame (-1: none) */
   private last = -1;
   /** the shaders' animation clock (s) */
@@ -322,6 +329,19 @@ export class BoostWorld {
     }
   }
 
+  /** in the close shots there is no room above the head: the plate comes down the screen, to under the health bars, and stays a sign's size */
+  private keepInPicture(side: Side, camera: PerspectiveCamera) {
+    side.plate.scale.set(PLATE_W, PLATE_H, 1);
+    const at = this.u.copy(side.group.position).add(side.plate.position).applyMatrix4(camera.matrixWorldInverse);
+    if (at.z > -0.1) return;
+    // one metre at the plate's distance, in NDC
+    const m = camera.projectionMatrix.elements[5] / -at.z;
+    const k = Math.min(1, PLATE_MAX / (PLATE_H * m));
+    side.plate.scale.multiplyScalar(k);
+    const over = (at.y + (PLATE_H * k) / 2) * m - barsBottom(camera.aspect);
+    if (over > 0) side.plate.position.addScaledVector(this.u.setFromMatrixColumn(camera.matrixWorld, 1), -over / m);
+  }
+
   update(f: BoostFrame) {
     const { now, game, elapsed, height, radius } = f;
     const onStage = elapsed >= 0 && boostStage.get().game === game;
@@ -355,7 +375,7 @@ export class BoostWorld {
       eu.uScale.value = f.pointScale;
       const bob = f.reducedMotion ? 0 : Math.sin(t * 2.2) * 0.04;
       side.plate.position.set(0, height + 0.42 + bob, 0);
-      side.plate.scale.set(1.35, 0.42, 1);
+      this.keepInPicture(side, f.camera);
       side.plate.material.opacity = k;
       // the crowd surges as a boost lands (its first 2.5 s), then settles
       surge = Math.max(surge, k * (lv.ms < 2500 ? 1 : Math.max(0, 1 - (lv.ms - 2500) / 800)));

@@ -4,6 +4,7 @@ import { emit, normAddr, PointsError, type LedgerEntry } from "./ledger";
 import { store } from "./store";
 import { K } from "./keys";
 import { ownedAtAge } from "./chain";
+import { forfeitedOrThrow } from "./forfeit";
 import type { WalletProfile } from "./eligibility";
 
 /**
@@ -34,6 +35,8 @@ import type { WalletProfile } from "./eligibility";
  *                 would collect a welcome in each. If the wallet later makes
  *                 50+ Monad transactions it becomes an active Monad user and
  *                 gets the 100 then.
+ *   forfeited wallets — none while the forfeit stands (a token it would have
+ *                 used stays free).
  *   An empty instant budget leaves it pending (retried on the next visit).
  *   Welcome payouts may use at most 20% (`maxShareOfInstant`) of a sub-pool's
  *   season instant budget, so a flood of new wallets can't starve the daily
@@ -44,7 +47,7 @@ import type { WalletProfile } from "./eligibility";
 export type WelcomeStatus =
   | { status: "granted"; amount: number; at: number }
   | { status: "pending"; amount: number; eta: number | null; reason: "holding_time" | "budget" | "season_closed" }
-  | { status: "not_eligible"; reason: "not_in_season" | "tokens_used" | "partner" };
+  | { status: "not_eligible"; reason: "not_in_season" | "tokens_used" | "partner" | "forfeited" };
 
 const refFor = (a: string) => `welcome:${a}`;
 const CHAIN_CHECK_COOLDOWN_SEC = 300;
@@ -104,6 +107,10 @@ export async function welcomeStatus(profile: WalletProfile): Promise<WelcomeStat
 }
 
 async function pay(bucket: BucketId, a: string, amount: number, meta: Record<string, unknown>): Promise<WelcomeStatus> {
+  const forfeited = await forfeitedOrThrow().catch(() => null);
+  // the list can't be read: the next visit pays it
+  if (!forfeited) return { status: "pending", amount, eta: null, reason: "budget" };
+  if (forfeited.has(a)) return { status: "not_eligible", reason: "forfeited" };
   const season = seasonAt();
   const paidKey = K.welcomePaid(season, bucket);
   if ((await store().num(paidKey)) + amount > instantCap(bucket, season) * POINTS_CONFIG.welcome.maxShareOfInstant) {

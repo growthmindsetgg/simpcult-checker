@@ -64,9 +64,12 @@ export type LiveKV = {
 export type LiveDeps = {
   kv: LiveKV;
   points: {
-    /** `countRound: false`: this stake-0 debit doesn't count a played round (settlement counts it: countRound) */
-    debit(address: string, amount: number, reason: string, refId: string, opts?: { countRound?: boolean; sp?: boolean }): Promise<unknown>;
-    credit(address: string, amount: number, reason: string, refId: string, opts?: { sp?: "stake" | "win" }): Promise<unknown>;
+    /**
+     * `countRound: false`: this stake-0 debit doesn't count a played round (settlement counts it: countRound).
+     * `at`: when the bet was placed; the weekly board counts everything about a bet in that week.
+     */
+    debit(address: string, amount: number, reason: string, refId: string, opts?: { countRound?: boolean; sp?: boolean; at?: number }): Promise<unknown>;
+    credit(address: string, amount: number, reason: string, refId: string, opts?: { sp?: "stake" | "win"; at?: number }): Promise<unknown>;
     getBalance(address: string): Promise<number>;
     /** both balances in one read (absent on a ledger without sPoints) */
     getPurse?(address: string): Promise<Purse>;
@@ -157,10 +160,10 @@ const cancelPending = () => new LiveBetError(503, { code: "pending", error: "can
 
 /** Points and sPoints (bought points; docs/v0.9/spoints.md) */
 type Purse = { balance: number; sPoints: number };
-/** where a stake that is handed back goes: the balance it came from */
-const handBack = (r: { sp?: true }) => (r.sp ? ({ sp: "stake" } as const) : undefined);
+/** where a stake that is handed back goes: the balance it came from (and the week it was placed in) */
+const handBack = (r: { sp?: true }, at: number) => ({ at, ...(r.sp ? ({ sp: "stake" } as const) : {}) });
 /** a win is always paid in Points; from an sPoints stake it stays off the boards */
-const payWin = (r: { sp?: true }) => (r.sp ? ({ sp: "win" } as const) : undefined);
+const payWin = (r: { sp?: true }, at: number) => ({ at, ...(r.sp ? ({ sp: "win" } as const) : {}) });
 const shortOf = (r: { sp?: true }) => `not enough ${r.sp ? "sPoints" : "points"}`;
 
 /** a stake's hash field: `<address>#<n>`; a record from before v4 sits under the bare address (stake 0) */
@@ -171,6 +174,11 @@ export function parseField(f: string): { addr: string; n: number } {
 }
 /** the ledger ref of stake n's debit and win (stake 0 keeps the round id, as before v4) */
 const stakeRef = (roundId: string, n: number) => (n === 0 ? roundId : `${roundId}:${n}`);
+/** a boost belongs to its wallet's bet on that fighter: the time of the first one (`own`: the boost's, without a bet to go by) */
+function betTime(bets: Record<string, LiveBetRecord>, addr: string, pick: number, own: number): number {
+  const times = Object.entries(bets).filter(([f, b]) => parseField(f).addr === addr && b.pick === pick && Number.isFinite(b.at)).map(([, b]) => b.at);
+  return times.length ? Math.min(...times) : own;
+}
 /** a stake that holds points on the round right now (or will, once its debit is confirmed) */
 const LIVE_STAKE = new Set(["placing", "placed"]);
 /** a stake the bettors list shows */
@@ -265,11 +273,11 @@ export function liveArena(d: LiveDeps) {
     let b = b0;
     if (b.status === "placing") {
       try {
-        const rcpt = (await d.points.debit(addr, b.stake, `game:${game}:${n === 0 ? "bet" : "add"}`, ref, { ...debitOpts(r.info.lockAt), ...(b.sp ? { sp: true } : {}) })) as { entry?: { ts?: unknown } } | null | undefined;
+        const rcpt = (await d.points.debit(addr, b.stake, `game:${game}:${n === 0 ? "bet" : "add"}`, ref, { ...debitOpts(r.info.lockAt), at: b.at, ...(b.sp ? { sp: true } : {}) })) as { entry?: { ts?: unknown } } | null | undefined;
         const ts = rcpt?.entry?.ts;
         if (typeof ts === "number" && ts < r.info.lockAt) b = { ...b, status: "placed" };
         else {
-          await d.points.credit(addr, b.stake, `game:${game}:win`, `${ref}:void`, handBack(b));
+          await d.points.credit(addr, b.stake, `game:${game}:win`, `${ref}:void`, handBack(b, b.at));
           b = { ...b, status: "void" };
         }
       } catch (e) {
@@ -278,17 +286,17 @@ export function liveArena(d: LiveDeps) {
       }
     }
     if (b.status === "cancelling") {
-      await d.points.credit(addr, b.stake, `game:${game}:cancel`, `${ref}:cancel`, handBack(b));
+      await d.points.credit(addr, b.stake, `game:${game}:cancel`, `${ref}:cancel`, handBack(b, b.at));
       b = { ...b, status: "cancelled" };
     }
     if (b.status === "placed") {
       if (b.hash !== r.hash) {
         d.log(`[live] settlement mismatch: ${game} round ${slot} bet hash ${b.hash} != revealed ${r.hash}; refunding ${addr} stake ${n}`);
-        await d.points.credit(addr, b.stake, `game:${game}:win`, `${ref}:refund`, handBack(b));
+        await d.points.credit(addr, b.stake, `game:${game}:win`, `${ref}:refund`, handBack(b, b.at));
         b = { ...b, status: "refunded", win: b.stake };
       } else {
         const s = settle(r.lineup, b.pick, b.stake, saved ? b.pick : r.winner, r.info.lockAt);
-        if (s.win > 0) await d.points.credit(addr, s.win, `game:${game}:win`, ref, payWin(b));
+        if (s.win > 0) await d.points.credit(addr, s.win, `game:${game}:win`, ref, payWin(b, b.at));
         b = { ...b, status: "settled", win: s.win, ...(saved ? { saved: true as const } : {}) };
       }
     }
@@ -296,7 +304,7 @@ export function liveArena(d: LiveDeps) {
   }
 
   /** one wallet's paid-for boosts on one fighter */
-  type Boosted = { addr: string; pick: number; list: { field: string; rec: LiveBoostRecord }[]; saved: boolean };
+  type Boosted = { addr: string; pick: number; at: number; list: { field: string; rec: LiveBoostRecord }[]; saved: boolean };
 
   /**
    * A round's boosts, decided (before its stakes settle). A boost whose debit never answered is
@@ -305,7 +313,7 @@ export function liveArena(d: LiveDeps) {
    * back. Then each wallet that boosted the loser gets its one roll. `undecided`: wallets whose
    * boost couldn't be asked about; nothing of theirs settles until a retry can.
    */
-  async function decideBoosts(r: Round, game: LiveGame, slot: number): Promise<{ groups: Map<string, Boosted>; undecided: Set<string> }> {
+  async function decideBoosts(r: Round, game: LiveGame, slot: number, bets: Record<string, LiveBetRecord>): Promise<{ groups: Map<string, Boosted>; undecided: Set<string> }> {
     const groups = new Map<string, Boosted>();
     const undecided = new Set<string>();
     if (!r.boost) return { groups, undecided };
@@ -314,15 +322,16 @@ export function liveArena(d: LiveDeps) {
     for (const [field, b0] of Object.entries(all)) {
       const addr = boostFieldOwner(field);
       let b = b0;
+      const at = betTime(bets, addr, b.pick, b.at);
       if (b.status === "pending")
         try {
           const ref = boostRef(game, slot, b.req);
           let status: LiveBoostRecord["status"] = "void";
           try {
-            const rcpt = (await d.points.debit(addr, b.cost, boostReason(game), ref, { countRound: false, ...(b.sp ? { sp: true } : {}) })) as { entry?: { ts?: unknown } } | null | undefined;
+            const rcpt = (await d.points.debit(addr, b.cost, boostReason(game), ref, { countRound: false, at, ...(b.sp ? { sp: true } : {}) })) as { entry?: { ts?: unknown } } | null | undefined;
             const ts = rcpt?.entry?.ts;
             if (typeof ts === "number" && ts < until) status = "on";
-            else await d.points.credit(addr, b.cost, boostReason(game), `${ref}:void`, handBack(b));
+            else await d.points.credit(addr, b.cost, boostReason(game), `${ref}:void`, handBack(b, at));
           } catch (e) {
             if (!d.points.isInsufficient(e)) throw e;
           }
@@ -335,7 +344,7 @@ export function liveArena(d: LiveDeps) {
         }
       if (b.status === "void") continue;
       const key = `${addr}:${b.pick}`;
-      const g = groups.get(key) ?? { addr, pick: b.pick, list: [], saved: false };
+      const g = groups.get(key) ?? { addr, pick: b.pick, at, list: [], saved: false };
       g.list.push({ field, rec: b });
       groups.set(key, g);
     }
@@ -350,7 +359,7 @@ export function liveArena(d: LiveDeps) {
     for (const { field, rec } of g.list) {
       spent += rec.cost;
       const status = back ? "back" : "spent";
-      if (back && rec.status !== "back") await d.points.credit(g.addr, rec.cost, boostReason(game), `${boostRef(game, slot, rec.req)}:back`, handBack(rec));
+      if (back && rec.status !== "back") await d.points.credit(g.addr, rec.cost, boostReason(game), `${boostRef(game, slot, rec.req)}:back`, handBack(rec, g.at));
       if (rec.status !== status) await d.kv.hset(K.boosts(game, slot), field, { ...rec, status });
     }
     return { spent, back: back ? spent : 0 };
@@ -385,22 +394,23 @@ export function liveArena(d: LiveDeps) {
     const payouts: LivePayout[] = [];
     try {
       const bets = (await d.kv.hgetall<LiveBetRecord>(K.bets(game, slot))) ?? {};
-      const boosts = await decideBoosts(r, game, slot);
+      const boosts = await decideBoosts(r, game, slot, bets);
       /** where each wallet's boosts on a contestant are reported: its first counted stake there */
       const boostNoteOn = new Map<string, { field: string; b: LiveBetRecord }>();
       /** each wallet's settled stakes, per contestant, for the payouts list */
       const mine = new Map<string, { addr: string; pick: number; stake: number; win: number; saved?: true }>();
       /** wallets with a stake that ran to the result (won or lost): they played the round */
       const played = new Set<string>();
-      /** each wallet's first stake time in the round, any status: the week the round counts in (the
-       *  week its first bet debit was taken, as the ledger counted it before and the backfill does) */
+      /** wallets with a stake left to retry: their round is counted once all of theirs are through */
+      const waiting = new Set<string>();
+      /** each wallet's first stake that ran to the result: the week the round counts in (a stake that
+       *  was cancelled, voided or refunded doesn't place it) */
       const firstAt = new Map<string, number>();
       for (const [field, b0] of Object.entries(bets)) {
         const { addr, n } = parseField(field);
-        // a stake from sPoints is on no board, so it doesn't place the round in a week either
-        if (Number.isFinite(b0.at) && !b0.sp) firstAt.set(addr, Math.min(firstAt.get(addr) ?? Infinity, b0.at));
         if (boosts.undecided.has(addr)) {
           incomplete++;
+          waiting.add(addr);
           continue;
         }
         let b = b0;
@@ -414,7 +424,11 @@ export function liveArena(d: LiveDeps) {
             const gk = `${addr}:${b.pick}`;
             if (boosts.groups.has(gk) && !boostNoteOn.has(gk)) boostNoteOn.set(gk, { field, b });
             if (b.status === "settled") {
-              if (!b.sp) played.add(addr);
+              // a stake from sPoints is on no board, so it doesn't place the round in a week either
+              if (!b.sp) {
+                played.add(addr);
+                if (Number.isFinite(b.at)) firstAt.set(addr, Math.min(firstAt.get(addr) ?? Infinity, b.at));
+              }
               const key = `${addr}:${b.pick}`;
               const row = mine.get(key) ?? { addr, pick: b.pick, stake: 0, win: 0 };
               row.stake += b.stake;
@@ -425,6 +439,7 @@ export function liveArena(d: LiveDeps) {
           }
         } catch (e) {
           incomplete++;
+          waiting.add(addr);
           d.log(`[live] settle ${game} round ${slot} ${field} failed; will retry`, e);
         }
       }
@@ -446,12 +461,13 @@ export function liveArena(d: LiveDeps) {
       // for a round that was all cancelled, voided or refunded; a failure is retried with the round
       if (countsAtSettle(r.info.lockAt))
         for (const addr of played)
-          try {
-            await d.points.countRound(addr, liveRoundId(game, slot), firstAt.get(addr) ?? r.info.lockAt);
-          } catch (e) {
-            incomplete++;
-            d.log(`[live] round count for ${game} round ${slot} ${addr} failed; will retry`, e);
-          }
+          if (!waiting.has(addr))
+            try {
+              await d.points.countRound(addr, liveRoundId(game, slot), firstAt.get(addr) ?? r.info.lockAt);
+            } catch (e) {
+              incomplete++;
+              d.log(`[live] round count for ${game} round ${slot} ${addr} failed; will retry`, e);
+            }
       if (incomplete) return null;
       // players first: the house crowd never pushes one off the short list
       const all = [...payouts, ...botPayouts(r)].sort((a, b) => Number(a.bot) - Number(b.bot) || b.win - a.win || b.stake - a.stake);
@@ -616,7 +632,7 @@ export function liveArena(d: LiveDeps) {
     const reason = `game:${game}:${n === 0 ? "bet" : "add"}`;
     const debit = async () => {
       held.check(betPending);
-      return d.points.debit(addr, rec.stake, reason, ref, { ...debitOpts(lockAt), ...(rec.sp ? { sp: true } : {}) });
+      return d.points.debit(addr, rec.stake, reason, ref, { ...debitOpts(lockAt), at: rec.at, ...(rec.sp ? { sp: true } : {}) });
     };
     try {
       try {
@@ -756,7 +772,7 @@ export function liveArena(d: LiveDeps) {
       // the mark is down: from here a request past its budget leaves the refund to settlement
       held.check(cancelPending);
       try {
-        await d.points.credit(addr, b.stake, `game:${game}:cancel`, `${stakeRef(liveRoundId(game, slot), n)}:cancel`, handBack(b));
+        await d.points.credit(addr, b.stake, `game:${game}:cancel`, `${stakeRef(liveRoundId(game, slot), n)}:cancel`, handBack(b, b.at));
       } catch (e) {
         d.log(`[live] cancel refund for ${game} round ${slot} ${at} failed; settlement pays it`, e);
         throw cancelPending();
@@ -853,10 +869,10 @@ export function liveArena(d: LiveDeps) {
       const mine = Object.entries(all).filter(([f]) => boostFieldOwner(f) === addr);
 
       /** take the boost's points (one immediate retry: idempotent per request id) and mark it on */
-      const pay = async (field: string, rec: LiveBoostRecord): Promise<LiveBoostResponse> => {
+      const pay = async (field: string, rec: LiveBoostRecord, betAt: number): Promise<LiveBoostResponse> => {
         const debit = () => {
           held.check(boostPending);
-          return d.points.debit(addr, rec.cost, reason, ref, { countRound: false, ...(rec.sp ? { sp: true } : {}) });
+          return d.points.debit(addr, rec.cost, reason, ref, { countRound: false, at: betAt, ...(rec.sp ? { sp: true } : {}) });
         };
         let rcpt: unknown;
         try {
@@ -882,7 +898,7 @@ export function liveArena(d: LiveDeps) {
         const at = typeof ts === "number" ? ts : d.now();
         if (at >= win.to + (r.boost ? BOOST_BACK.lateMs : LIVE_BETS.lockBudgetMs)) {
           try {
-            await d.points.credit(addr, rec.cost, reason, `${ref}:void`, handBack(rec));
+            await d.points.credit(addr, rec.cost, reason, `${ref}:void`, handBack(rec, betAt));
           } catch (e) {
             d.log(`[live] late boost refund for ${game} round ${slot} ${field} failed; a retry pays it`, e);
             throw boostPending();
@@ -903,11 +919,12 @@ export function liveArena(d: LiveDeps) {
         if (b.pick !== pick || !!b.sp !== sp) throw new LiveBetError(409, { code: "already", error: "that request was already used for another boost." });
         if (b.status === "void") throw boostClosed();
         if (b.status !== "pending") return { boost: { name: b.name, pick: b.pick, at: b.at, cost: b.cost }, balance: null, boosts: publicBoosts(all, d.now()) };
-        return pay(field, b);
+        return pay(field, b, betTime(await roundBets(game, slot, r), addr, pick, b.at));
       }
       if (d.now() >= win.to) throw boostClosed();
       if (mine.length >= BOOST.maxPerRound) throw new LiveBetError(409, { code: "limit", error: `that's the most boosts one wallet can buy in a fight (${BOOST.maxPerRound}).` });
-      const { pot, own } = potAndOwn(await roundBets(game, slot, r), addr, pick);
+      const bets = await roundBets(game, slot, r);
+      const { pot, own } = potAndOwn(bets, addr, pick);
       const who = r.lineup.entrants[pick]?.name ?? `the ${cornerOf(pick).toLowerCase()} corner`;
       if (own <= 0) throw new LiveBetError(403, { code: "no-stake", error: `only bettors can boost: you need a bet on ${who} this fight.` });
       const cost = boostCost(pot, own);
@@ -922,7 +939,7 @@ export function liveArena(d: LiveDeps) {
       if (d.now() >= win.to) throw boostClosed();
       if ((await held.write(field, rec, boostBusy, true)) === "exists") throw boostBusy();
       if (!Object.keys(all).length) await d.kv.expire(K.boosts(game, slot), r.boost ? BOOST_BACK.ttlSec : BOOST.ttlSec).catch(() => {});
-      return pay(field, rec);
+      return pay(field, rec, betTime(bets, addr, pick, rec.at));
     });
   }
 
