@@ -18,9 +18,9 @@ export type Move = { id: number; to: Address };
 
 /**
  * "12 0x…" on each line: which NFT goes to which wallet. `held` is what the treasury has now, `taken`
- * what the same transaction gives away already.
+ * what the same transaction gives away already, `listed` what a waiting one does.
  */
-export function readMoves(text: string, held: readonly number[], treasury: Address, taken: readonly number[] = []): { moves: Move[]; problems: string[] } {
+export function readMoves(text: string, held: readonly number[], treasury: Address, taken: readonly number[] = [], listed: readonly number[] = []): { moves: Move[]; problems: string[] } {
   const moves: Move[] = [];
   const problems: string[] = [];
   const seen = new Set(taken);
@@ -36,6 +36,7 @@ export function readMoves(text: string, held: readonly number[], treasury: Addre
     if (!to) return wrong("that isn’t a full wallet address. Copy it again.");
     if (isAddressEqual(to, treasury) || isAddressEqual(to, NFT_ADDRESS)) return wrong("that address is Simp Cult’s own, not somebody’s wallet.");
     if (seen.has(id)) return wrong(`#${id} is in this transaction already.`);
+    if (listed.includes(id)) return wrong(`#${id} is in a waiting transaction already.`);
     if (!held.includes(id)) return wrong(`#${id} isn’t in the treasury.`);
     seen.add(id);
     moves.push({ id, to });
@@ -64,4 +65,26 @@ export function readUpdate(tx: Pick<SafeTx, "to" | "value" | "data" | "operation
     }
   }
   return base === undefined && !moves.length ? null : { ...(base !== undefined && { base }), moves };
+}
+
+/**
+ * What the waiting transactions do to the collection, in the order they run: from the artwork that is on now
+ * (`on`) to the one after all of them (`base`), and the NFTs they give away. The page plans from this, so a
+ * change that waits already is never prepared a second time. A copy changes nothing any more or can't run.
+ */
+export function planned<W extends { tx: SafeTx }>(on: string, waiting: readonly W[], treasury: Address, held?: readonly number[]) {
+  const plan: { base: string; ids: number[]; next?: W; copies: W[] } = { base: on, ids: [], copies: [] };
+  for (const w of [...waiting].sort((a, b) => Number(a.tx.nonce - b.tx.nonce))) {
+    const u = readUpdate(w.tx, treasury);
+    if (!u) continue;
+    const base = u.base ?? plan.base;
+    if (base === plan.base && u.moves.every((m) => plan.ids.includes(m.id) || held?.includes(m.id) === false)) {
+      plan.copies.push(w);
+      continue;
+    }
+    plan.next ??= w;
+    plan.base = base;
+    plan.ids.push(...u.moves.map((m) => m.id));
+  }
+  return plan;
 }

@@ -3,13 +3,13 @@ import { existsSync } from "node:fs";
 import test from "node:test";
 import { getAddress, isAddressEqual, size, zeroAddress } from "viem";
 import { NFT_ADDRESS } from "@/lib/config";
-import { describe, sendMon } from "@/lib/treasury/actions";
+import { describe, sendMon, setArtwork } from "@/lib/treasury/actions";
 import { toSafeTx } from "@/lib/treasury/safe";
 import { oldOnes } from "../chain";
 import { checkFiles } from "../check";
 import { detailsOf, isCovered } from "../details";
 import { FIRST_BASE, FOUNDERS, FOUNDER_STYLE, IDS, NFT_BASE, NFT_HOST, smallOf, traitOf } from "../media";
-import { MOST_MOVES, readMoves, readUpdate, updateCalls } from "../update";
+import { MOST_MOVES, planned, readMoves, readUpdate, updateCalls } from "../update";
 
 const a = (n: number) => getAddress(`0x${n.toString(16).padStart(40, "0")}`);
 const [treasury, friend] = [a(0x111), a(0x222)];
@@ -76,6 +76,7 @@ test("the list of who gets what is read line by line", () => {
   assert.match(bad(`20 ${friend}`), /isn’t in the treasury/);
   assert.match(bad(`12 ${friend}\n12 ${friend}`), /Line 2.*already/);
   assert.match(bad(`1 ${friend}`, [1]), /already/);
+  assert.match(readMoves(`13 ${friend}`, held, treasury, [], [13]).problems.join(), /#13 is in a waiting transaction already/);
   assert.match(bad(`12 ${treasury}`), /own/);
   assert.match(bad(`12 ${NFT_ADDRESS}`), /own/);
   assert.notEqual(bad(`12 ${zeroAddress}`), "");
@@ -94,6 +95,33 @@ test("one transaction carries the artwork and the gifts, and reads back the same
   // the same function on somebody else's collection doesn't count
   const elsewhere = updateCalls(treasury, true, moves).map((c) => (isAddressEqual(c.to, NFT_ADDRESS) ? { ...c, to: friend } : c));
   assert.equal(readUpdate(toSafeTx(elsewhere, 7n), treasury), null);
+});
+
+test("what waits already is planned in, so no change is prepared twice", () => {
+  const wait = (nonce: bigint, artwork: boolean, ...ids: number[]) => ({ tx: toSafeTx(updateCalls(treasury, artwork, ids.map((id) => ({ id, to: friend }))), nonce) });
+  const read = (on: string, list: { tx: ReturnType<typeof toSafeTx> }[], held?: number[]) => {
+    const p = planned(on, list, treasury, held);
+    return [p.base, p.ids, p.next?.tx.nonce, p.copies.map((w) => w.tx.nonce)];
+  };
+  assert.deepEqual(read(FIRST_BASE, []), [FIRST_BASE, [], undefined, []]);
+
+  // the same change three times: the first one counts, and once it is on the others are only copies
+  const three = [wait(5n, true), wait(3n, true), wait(4n, true)];
+  assert.deepEqual(read(FIRST_BASE, three), [NFT_BASE, [], 3n, [4n, 5n]]);
+  assert.deepEqual(read(NFT_BASE, three.filter((w) => w.tx.nonce > 3n)), [NFT_BASE, [], undefined, [4n, 5n]]);
+
+  // gifts after the artwork are a change of their own, the same gift again is not
+  assert.deepEqual(read(FIRST_BASE, [wait(3n, true), wait(4n, false, 1, 2), wait(5n, false, 2), wait(6n, false, 2, 3)]), [NFT_BASE, [1, 2, 2, 3], 3n, [5n]]);
+  assert.deepEqual(read(NFT_BASE, [wait(4n, true, 1)], [1, 2]), [NFT_BASE, [1], 4n, []]);
+  // it has left the treasury already, so the transaction can't run any more; while that isn't known, nothing is said
+  assert.deepEqual(read(NFT_BASE, [wait(4n, false, 1)], [2]), [NFT_BASE, [], undefined, [4n]]);
+  assert.deepEqual(read(NFT_BASE, [wait(4n, false, 1)]), [NFT_BASE, [1], 4n, []]);
+
+  // the first artwork put back is a change, and so is the new one after it; other transactions don't count
+  const back = { tx: toSafeTx([setArtwork(NFT_ADDRESS, FIRST_BASE)], 4n) };
+  assert.deepEqual(read(NFT_BASE, [back]), [FIRST_BASE, [], 4n, []]);
+  assert.deepEqual(read(NFT_BASE, [back, wait(5n, true)]), [NFT_BASE, [], 4n, []]);
+  assert.deepEqual(read(NFT_BASE, [{ tx: toSafeTx([sendMon(friend, 5n)], 4n) }]), [NFT_BASE, [], undefined, []]);
 });
 
 test("the biggest update fits in a waiting transaction", () => {
