@@ -299,8 +299,8 @@ function Prepare({ launch, state, waiting, base, plan }: { launch: Launch; state
         </button>
         {stop && <p className="mt-3 text-[14px] text-mute" role="status">{stop}</p>}
         <p className="mt-4 max-w-[62ch] text-[14px] leading-relaxed text-mute">
-          After your signature it waits at the top of this page. The other key signs it there, and then anybody can send it. Marketplaces may show the old pictures until
-          you press “refresh metadata” on an NFT there.
+          After your signature it waits at the top of this page. The other key signs it there, and then anybody can send it. Marketplaces may show the old pictures for
+          a few hours. “Refresh Metadata” on an NFT there is faster.
         </p>
         {isOn && plan.base === NFT_BASE && (
           <details className="mt-5 text-[14px] text-dim">
