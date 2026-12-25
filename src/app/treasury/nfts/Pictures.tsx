@@ -107,20 +107,20 @@ export function CollectionPicture() {
             <a className="link" href={`${MEDIA}/collection-banner-phone.jpg`} download="simp-cult-banner-phone.jpg">banner for phones</a>.
           </li>
           <li>
-            Open <a {...out} href="https://studio.opensea.io">OpenSea Studio</a> with the main wallet and pick the collection. The treasury can’t sign in there: OpenSea
-            doesn’t take wallets that need two signatures.
+            Ask <a {...out} href="https://support.opensea.io">OpenSea’s support</a> to let the main wallet edit the collection. OpenSea names only the treasury as its
+            editor, and the treasury can’t sign in there: OpenSea doesn’t take wallets that need two signatures.
+          </li>
+          <li>
+            Then open <a {...out} href="https://studio.opensea.io">OpenSea Studio</a> with the main wallet and pick the collection.
           </li>
           <li>
             Under “Overview Page”, press the pencil, put both banners in and press “Publish Changes”. For the logo, look under “Collection Details”.
           </li>
-          <li>
-            If the main wallet isn’t allowed to edit the collection, ask <a {...out} href="https://support.opensea.io">OpenSea’s support</a> to let it.
-          </li>
-          <li>
-            Once the update is sent, open an NFT of <a {...out} href="https://opensea.io/collection/monad-simp-cult/overview">the collection</a>, press “More” and
-            then “Refresh Metadata”. For all 421 at once, ask the support.
-          </li>
         </ol>
+        <p className="mt-3">
+          The 421 NFTs need nothing there: OpenSea had their new artwork within three hours of the update. Should one still show its old picture, open it in{" "}
+          <a {...out} href="https://opensea.io/collection/monad-simp-cult/overview">the collection</a>, press “More” and then “Refresh Metadata”.
+        </p>
         {/* eslint-disable-next-line @next/next/no-img-element -- shown once, at the size it was made for */}
         <img src={`${MEDIA}/collection-banner-wide.jpg`} alt="The new collection banner" loading="lazy" className="mt-4 aspect-[8/3] w-full rounded-lg object-cover" />
       </div>

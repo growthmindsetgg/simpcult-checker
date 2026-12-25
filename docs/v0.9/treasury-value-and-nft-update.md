@@ -51,7 +51,7 @@ Under that, **What was changed** keeps each finished update: its day, transactio
 - The treasury owns the NFT contract, so the main wallet alone can't change the artwork: it needs the second key.
 - The contract puts the number straight after the address, without `.json`, so the last `/` matters.
 - **Never call `lockURI` in this flow.** It would fix the address for good.
-- The contract doesn't announce new artwork, so marketplaces show the old pictures until somebody presses "refresh metadata".
+- The contract doesn't announce new artwork, so marketplaces may show the old pictures for a while. The change of 25 December 2026 was sent at 12:17 UTC. At 15:00 UTC OpenSea had the new artwork of all 421, though "Refresh Metadata" had been pressed for eight of them only.
 
 ### Where the files are
 
@@ -98,12 +98,12 @@ The NFT contract has no field for a collection picture and announces no changes,
 **OpenSea**
 
 - The treasury can't sign in there: OpenSea [doesn't support wallets that need several signatures](https://support.opensea.io/en/articles/8867089-what-crypto-wallets-can-i-use-with-opensea).
-- Only the collection's owner or somebody they added [may edit it](https://docs.opensea.io/reference/update_collection_metadata). OpenSea [reads the owner from the contract](https://docs.opensea.io/docs/contract-level-metadata), and that is the treasury since 24 December 2026. The main wallet owned it before, so try that one first. No page says whether a former owner keeps the right to edit.
+- Only the collection's owner or somebody they added [may edit it](https://docs.opensea.io/reference/update_collection_metadata). OpenSea [reads the owner from the contract](https://docs.opensea.io/docs/contract-level-metadata), and that is the treasury since 24 December 2026. OpenSea's own data on the collection (`GET /api/v2/collections/monad-simp-cult`, read on 25 December 2026) names the treasury as its only editor. So the main wallet, which owned the contract before, most likely can't edit any more: ask support.opensea.io first to let it.
 - [Banners](https://support.opensea.io/en/articles/8867024): studio.opensea.io, the collection, "Overview Page", the pencil, one banner for computers and one for phones, "Publish Changes".
 - [Name, text and links](https://support.opensea.io/en/articles/8867025-how-do-i-edit-my-collection-details): "Collection Details". "Add collaborator" there lets another wallet edit too. No page says where the square logo is changed; look there first.
 - [Sizes](https://support.opensea.io/en/articles/8867028-creator-faq): banner 8:3, on phones 16:9, up to 50 MB.
-- If the main wallet can't edit, ask support.opensea.io to let it.
-- An NFT that shows its old picture: "More", then "Refresh Metadata" on its page. For all of them at once OpenSea [sends you to its support](https://support.opensea.io/en/articles/9981745-why-is-my-nft-content-unavailable).
+- An NFT that shows its old picture: "More", then "Refresh Metadata" on its page. For all of them at once OpenSea [sends you to its support](https://support.opensea.io/en/articles/9981745-why-is-my-nft-content-unavailable). Its API [does it one by one](https://docs.opensea.io/reference/refresh_nft_metadata), about 30 an hour with a free key.
+- To see what OpenSea has: `GET /api/v2/chain/monad/contract/0xd8830709f8527033e03f44217ad093624997e60f/nfts?limit=200` with a free key, three reads for all 421. OpenSea names its copies by the MD5 of the file, so they can be compared with `public/nft/v1` without loading a picture. On 25 December 2026 all 421 pictures and videos were the same.
 - OpenSea [advises pictures of 3000 px](https://docs.opensea.io/docs/metadata-standards). Ours are 1000 px, which keeps the site light. The artwork exists in 3000 px, should that ever be wanted.
 
 **Magic Eden** [closed its markets for Ethereum-style chains](https://decrypt.co/359422/magic-eden-pulls-plug-bitcoin-ethereum-doubles-down-solana) in March 2026. Monad is one of those, though the reports don't name it, so there is most likely nothing to change there.
