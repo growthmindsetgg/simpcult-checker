@@ -274,10 +274,13 @@ export async function confirmTelegram(address: string, by: string): Promise<Conf
   return c;
 }
 
-export async function unconfirmTelegram(address: string): Promise<void> {
+/** admin: drop that mark again; `by` is the admin, for the log */
+export async function unconfirmTelegram(address: string, by?: string): Promise<void> {
   const a = address.toLowerCase();
+  const was = await readConfirmed(a);
   await store().del(K.tgConfirmed(a));
   await syncPublicName(a);
+  if (was) await store().lpush(K.tgLog(), { action: "unconfirm", address: a, handle: was.handle, at: Date.now(), by: by ?? "admin", confirmedBy: was.by }, 500);
 }
 
 /**
@@ -293,7 +296,8 @@ export async function removeHandle(address: string, by: string, reason: string):
   await store().set(K.tgRemoved(a), rec);
   // the wallet can't simply type the same handle back in; only an admin undo frees it
   await store().hsetStr(K.tgBlocked(a), link.handle.toLowerCase(), String(rec.at));
-  await removeTelegram(getAddress(a));
+  // the wallet's own change was running: the press can be repeated, everything above stays as it is
+  if ((await removeTelegram(getAddress(a))) === false) throw new Error("busy");
   await store().del(K.tgConfirmed(a));
   await dropPublicName(a);
   await syncPublicName(a); // a verified X name may take over
@@ -318,6 +322,7 @@ export async function undoRemoveHandle(address: string, by: string): Promise<"re
   }
   // with the date it was first linked: a name from before names showed by default is asked about, not shown
   const r = await declareHandle(getAddress(a), rec.handle, rec.linkedAt ?? 0);
+  if (!r.ok && r.reason === "busy") throw new Error("busy");
   if (!r.ok) return "taken";
   if (rec.confirmed && rec.confirmed.handle.toLowerCase() === rec.handle.toLowerCase()) await store().set(K.tgConfirmed(a), rec.confirmed);
   await store().del(K.tgRemoved(a));

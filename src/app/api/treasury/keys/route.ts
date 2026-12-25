@@ -1,6 +1,6 @@
 import { getAddress, isAddress } from "viem";
 import { crossSite, fail, guard, json, tooMany } from "@/lib/server/http";
-import { clientIp, rateLimit } from "@/lib/server/ratelimit";
+import { clientIp, localLimit, rateLimit } from "@/lib/server/ratelimit";
 import { addKeyProof, keyProofs } from "@/lib/server/treasury";
 import { isPairCode, isSignature } from "@/lib/treasury/wire";
 
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export const GET = guard(async (req: Request) => {
   const code = new URL(req.url).searchParams.get("code");
   if (!isPairCode(code)) return fail(400, "bad code");
-  if (!(await rateLimit("treasury-keys", clientIp(req), 60, 60))) return tooMany();
+  if (!localLimit("treasury-keys", clientIp(req), 120, 60)) return tooMany(); // the page asks every few seconds: counted in memory
   return json({ keys: await keyProofs(code) });
 });
 

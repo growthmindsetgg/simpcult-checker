@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import "./harness";
 
-const { passValid, passwordMatches, passwordSet, sealPass } = await import("../adminpass");
+const { passValid, passwordMatches, passwordSet, passwordTries, sealPass } = await import("../adminpass");
 const { decodeSession } = await import("../session");
 const NOW = Date.UTC(2026, 11, 22, 10);
 
@@ -51,4 +51,25 @@ test("a pass lasts 12 hours, can't be edited, and dies with its password", () =>
     assert.equal(decodeSession(pass), null, "never a wallet session");
   });
   withPassword("another password", () => assert.equal(passValid(pass, NOW), false, "password changed"));
+});
+
+test("a password of 16 characters or more leaves room for many tries, a shorter one works with few and is named in the log once", () => {
+  const said: string[] = [];
+  const warn = console.warn;
+  console.warn = (m: string) => void said.push(m);
+  try {
+    withPassword("sixteen letters.", () => assert.equal(passwordTries(), 400));
+    assert.equal(said.length, 0);
+    withPassword("fifteen letters", () => {
+      assert.equal(passwordTries(), 40);
+      assert.equal(passwordTries(), 40);
+      assert.equal(passwordMatches("fifteen letters"), true);
+    });
+    withPassword("   fifteen letters   ", () => assert.equal(passwordTries(), 40));
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(said.length, 1);
+  assert.match(said[0], /ADMIN_PASSWORD is shorter than 16/);
+  assert.doesNotMatch(said[0], /fifteen/);
 });

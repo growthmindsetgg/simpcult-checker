@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/components/Toast";
@@ -74,7 +74,8 @@ function Spin() {
 
 /**
  * What a wallet can hold to join, from src/lib/eligible.ts (Simp Cult first): each name links to
- * where to see it, memecoins with the amount that counts. On the dark panels (sign-in, "can't earn").
+ * where to see it, memecoins with the amount that counts. On the dark panels (sign-in, "can't earn"),
+ * folded, because the list is longer than a phone.
  */
 export function WhatCounts() {
   const simp = NFT_ADDRESS.toLowerCase();
@@ -89,41 +90,45 @@ export function WhatCounts() {
     ) : (
       label
     );
+  const many = (n: number, one: string) => (n > 0 ? `${n} ${one}${n === 1 ? "" : "s"}` : null);
   return (
-    <div className={s.counts}>
-      <p className={s.countsHead}>
-        <span className={s.whoK}>What counts</span>
-        <span className={s.countsAsOf}>list of {ELIGIBLE_AS_OF}</span>
-      </p>
-      {nfts.length > 0 && (
-        <div className={s.countsRow}>
-          <span className={s.countsK}>NFTs, 1 is enough</span>
-          <ul className={s.countsList}>
-            {nfts.map((n) => (
-              <li key={n.address}>
-                {name(n.name, n.url)}
-                {n.address?.toLowerCase() === simp ? <small> (holders’ pool)</small> : null}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {memes.length > 0 && (
-        <div className={s.countsRow}>
-          <span className={s.countsK}>Memecoins, at least</span>
-          <ul className={s.countsList}>
-            {memes.map((m) => (
-              <li key={m.address}>{name(`$${m.ticker} ${m.minHolding.toLocaleString("en-US")}+`, m.url)}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <p className={s.countsNote}>
-        A Simp Cult NFT earns in the holders’ pool. Any other item on the list earns in the community pool, like a Monad user
-        with {POINTS_CONFIG.tx.activeUser}+ transactions (no welcome bonus for list holders). Sold it? The wallet drops out
-        within about 10 minutes.
-      </p>
-    </div>
+    <details className={s.countsFold}>
+      <summary className={s.countsSum}>
+        What counts: {[many(nfts.length, "NFT"), many(memes.length, "memecoin")].filter(Boolean).join(" and ")}
+        <span className={s.chev} aria-hidden />
+      </summary>
+      <div className={s.counts}>
+        <p className={s.countsAsOf}>List of {ELIGIBLE_AS_OF}</p>
+        {nfts.length > 0 && (
+          <div className={s.countsRow}>
+            <span className={s.countsK}>NFTs, 1 is enough</span>
+            <ul className={s.countsList}>
+              {nfts.map((n) => (
+                <li key={n.address}>
+                  {name(n.name, n.url)}
+                  {n.address?.toLowerCase() === simp ? <small> (holders’ pool)</small> : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {memes.length > 0 && (
+          <div className={s.countsRow}>
+            <span className={s.countsK}>Memecoins, at least</span>
+            <ul className={s.countsList}>
+              {memes.map((m) => (
+                <li key={m.address}>{name(`$${m.ticker} ${m.minHolding.toLocaleString("en-US")}+`, m.url)}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <p className={s.countsNote}>
+          A Simp Cult NFT earns in the holders’ pool. Any other item on the list earns in the community pool, like a Monad user
+          with {POINTS_CONFIG.tx.activeUser}+ transactions (no welcome bonus for list holders). Sold it? The wallet drops out
+          within about 10 minutes.
+        </p>
+      </div>
+    </details>
   );
 }
 
@@ -132,19 +137,44 @@ function potAt(now: number | null): string {
   return now !== null ? `${localTime(nextUtcMidnight(now))} (00:00 UTC)` : "00:00 UTC";
 }
 
-/** scroll a section into view and move focus there (no smooth scroll under reduced motion) */
+/** scroll a section into view (a folded one opens) and move focus there (no smooth scroll under reduced motion) */
 export function goTo(id: string, focusId?: string) {
   const el = document.getElementById(id);
   if (!el) return;
+  if (el instanceof HTMLDetailsElement) el.open = true;
   const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
-  const target = (focusId && document.getElementById(focusId)) || el;
+  // a fold takes the focus on its heading, so the keyboard goes on from there
+  const target = (focusId && document.getElementById(focusId)) || (el instanceof HTMLDetailsElement && el.querySelector("summary")) || el;
   (target as HTMLElement).focus({ preventScroll: true });
 }
 
 /* ───────────────────────────── masthead ───────────────────────────── */
 
-export function Mast({ info }: { info?: SeasonInfo }) {
+/** a number that counts up when it grows (a check-in, a paid post); at once under reduced motion */
+function CountUp({ to }: { to: number }) {
+  const [shown, setShown] = useState(to);
+  const at = useRef(to);
+  useEffect(() => {
+    const from = at.current;
+    if (from === to) return;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const ms = to > from && !reduce ? 600 : 0;
+    let t0 = 0;
+    let raf = requestAnimationFrame(function step(t) {
+      t0 ||= t;
+      const k = ms ? Math.min(1, (t - t0) / ms) : 1;
+      at.current = Math.round(from + (to - from) * (1 - (1 - k) ** 3));
+      setShown(at.current);
+      if (k < 1) raf = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [to]);
+  return <>{fmt(shown)}</>;
+}
+
+/** `me`: a member reads the balance here instead of what the page is; `member` keeps its line while it loads */
+export function Mast({ info, me, member }: { info?: SeasonInfo; me?: Me; member?: boolean }) {
   const now = useNow();
   // without the API (warming up) the clock still runs off the config
   const n = info?.season ?? Math.max(1, seasonAt(now ?? undefined));
@@ -156,9 +186,49 @@ export function Mast({ info }: { info?: SeasonInfo }) {
       <div>
         <p className="t-eyebrow">Season rewards</p>
         <h1 className={s.mastTitle}>SIMP Points</h1>
-        <p className={s.mastLead}>
-          Check in, post on X and share alpha. Each one earns points, and each season pays out half of what’s left.
-        </p>
+        {me || member ? (
+          <>
+            {me ? (
+              <p className={s.mastBalance}>
+                <b>
+                  <CountUp to={me.balance} />
+                </b>{" "}
+                points
+                {!!me.sPoints && (
+                  <>
+                    <i aria-hidden> · </i>
+                    {fmt(me.sPoints)} sPoints
+                  </>
+                )}
+                {me.rank.rank ? (
+                  <>
+                    <i aria-hidden> · </i>#{me.rank.rank}
+                    <span className={s.mastRank}> this season</span>
+                  </>
+                ) : null}
+              </p>
+            ) : (
+              <p className={s.mastBalance} aria-hidden>
+                <span className={s.mastWait} />
+              </p>
+            )}
+            <p className={s.mastNote}>
+              Play them in{" "}
+              <Link className={s.goldLink} href="/games">
+                every game
+              </Link>
+              . sPoints are bought with MON at the{" "}
+              <Link className={s.goldLink} href="/atm">
+                ATM
+              </Link>
+              , for games only. Wins come back as Points.
+            </p>
+          </>
+        ) : (
+          <p className={s.mastLead}>
+            SIMP Points are play points. Earn them here every day, play them in every game, climb the season board.
+          </p>
+        )}
       </div>
       <div className={s.clock}>
         <span className="t-eyebrow">Season {n}</span>
@@ -171,6 +241,65 @@ export function Mast({ info }: { info?: SeasonInfo }) {
 }
 
 /* ───────────────────────────── signed out / signing in ───────────────────────────── */
+
+/** what the points are for, in the order it happens; Earn and Climb jump to their section on this page */
+function PointsPath() {
+  const steps = [
+    { name: "Earn", say: "Check-ins and posts pay right away, alpha after a review.", to: "how-points-work" },
+    { name: "Play", say: "Bet them in every game. Play points only, never money.", href: "/games" },
+    {
+      name: "Climb",
+      say: `What you earn moves you up the season board. Post in the last ${POINTS_CONFIG.split.finalWindowHours} hours to share the bonus at the end.`,
+      to: "leaderboard",
+    },
+  ];
+  return (
+    <div className={s.path}>
+      <ol className={s.pathList}>
+        {steps.map((st, i) => {
+          const body = (
+            <>
+              <span className={s.pathNo} aria-hidden>
+                {i + 1}
+              </span>
+              <span className={s.pathText}>
+                <b>{st.name}</b>
+                <span>{st.say}</span>
+              </span>
+            </>
+          );
+          return (
+            <li key={st.name}>
+              {st.href ? (
+                <Link className={s.pathLink} href={st.href}>
+                  {body}
+                </Link>
+              ) : (
+                <a
+                  className={s.pathLink}
+                  href={`#${st.to}`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    goTo(st.to!);
+                  }}
+                >
+                  {body}
+                </a>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      <p className={s.signinNote}>
+        sPoints are bought with MON at the{" "}
+        <Link className={s.goldLink} href="/atm">
+          ATM
+        </Link>
+        , for games only. Wins come back as Points.
+      </p>
+    </div>
+  );
+}
 
 export function SignInCard({
   variant,
@@ -193,38 +322,39 @@ export function SignInCard({
           Earn points every day
         </h2>
         <p className={s.signinLead}>
-          Three ways to earn: <b>check in</b>, <b>post on X</b> and <b>share alpha</b>. Each one earns points
-          right away, plus a share of the day’s pot.
+          Three ways to earn: <b>check in</b>, <b>post on X</b> and <b>share alpha</b>. Each one pays points and
+          a share of the day’s pot.
         </p>
+        <div className={s.signinAct}>
+          {closed && <p className={s.signinNote}>Season 1 hasn’t started yet. Sign in now to be ready when it opens.</p>}
+          <button
+            type="button"
+            className={cx("btn btn-primary btn-lg", s.wide)}
+            disabled={pending}
+            aria-busy={pending}
+            onClick={onSignIn}
+          >
+            {pending ? <Spin /> : null} Sign in to start earning
+          </button>
+          {status}
+          {variant === "signin" ? (
+            <>
+              <p className={s.signinNote}>One free signature proves the wallet is yours. No transaction, and it can’t move anything.</p>
+              <Link className={s.textBtn} href="/join">
+                Or send a 0 MON check instead
+              </Link>
+            </>
+          ) : (
+            <p className={s.signinNote}>Free. Connect a wallet, then sign one message.</p>
+          )}
+        </div>
         <p className={s.who}>
           <span className={s.whoK}>Who can earn</span>
           <span>{WHO_CAN_EARN}</span>
         </p>
         <WhatCounts />
-        {closed && <p className={s.signinNote}>Season 1 hasn’t started yet. Sign in now to be ready when it opens.</p>}
       </div>
-      <div className={s.signinAct}>
-        <button
-          type="button"
-          className={cx("btn btn-primary btn-lg", s.wide)}
-          disabled={pending}
-          aria-busy={pending}
-          onClick={onSignIn}
-        >
-          {pending ? <Spin /> : null} Sign in to start earning
-        </button>
-        {status}
-        {variant === "signin" ? (
-          <>
-            <p className={s.signinNote}>One free signature proves the wallet is yours. No transaction, and it can’t move anything.</p>
-            <Link className={s.textBtn} href="/join">
-              Or verify with a 0 MON transaction to yourself
-            </Link>
-          </>
-        ) : (
-          <p className={s.signinNote}>Free. Connect a wallet, then sign one message.</p>
-        )}
-      </div>
+      <PointsPath />
     </section>
   );
 }
@@ -321,6 +451,41 @@ function Quest({
   );
 }
 
+/** the board of a wallet that isn't in this season: no locked tickets, but the way in and what works already */
+export function OutBoard({ me }: { me: Me }) {
+  const now = useNow(30_000);
+  return (
+    <section className={s.today} aria-labelledby="today-title">
+      <div className={s.todayHead}>
+        <h2 id="today-title" className={s.panelTitle}>
+          Today
+        </h2>
+        <span className={s.todayDate}>{now !== null ? utcDay(now) : ""}</span>
+      </div>
+      <div className={s.todayNote}>
+        <p className={s.todayNoteP}>
+          This wallet can’t earn this season. To join, hold a Simp Cult NFT{MONAD_CARD_ENABLED ? ", a Monad Card" : ""} or
+          one of the NFTs or memecoins below, or make {POINTS_CONFIG.tx.activeUser}+ transactions on Monad
+          {me.txCount !== null ? ` (you have ${fmt(me.txCount)})` : ""}.{" "}
+          <a className={s.goldLink} href={LINKS.opensea} target="_blank" rel="noreferrer">
+            Find a Simp
+          </a>
+        </p>
+        <p className={s.todayNoteP}>The games are open to every wallet. sPoints from the ATM work in all of them.</p>
+        <div className={s.outActs}>
+          <Link className="btn btn-primary" href="/games">
+            Play the games
+          </Link>
+          <Link className="btn btn-ghost" href="/atm">
+            Get sPoints
+          </Link>
+        </div>
+        <WhatCounts />
+      </div>
+    </section>
+  );
+}
+
 export function TodayBoard({
   me,
   live,
@@ -339,17 +504,12 @@ export function TodayBoard({
   const checkin = useMutation({
     mutationFn: () => post<{ amount: number; streak: number; balance: number; simpDay?: number; bonus?: number }>("/api/points/checkin", {}),
     onSuccess: (d) => {
-      setPaidNow(d.amount);
-      toast.ok(
-        `+${fmt(d.amount)} points now`,
-        `${d.streak > 1 ? `Day ${d.streak}.` : "Streak started."}${(d.bonus ?? 1) > 1 ? ` Holder bonus: it counted ${d.bonus}×.` : (d.simpDay ?? 1) > 1 ? ` Simp day: it counted ${d.simpDay}×.` : ""} Your share of today’s pot lands at ${potAt(Date.now())}.`,
-      );
+      setPaidNow(d.amount); // the ticket itself says the rest
       qc.invalidateQueries({ queryKey: ["points"] });
     },
     onError: (e) => toast.bad("Check-in didn’t go through", plain((e as Error).message)),
   });
 
-  const out = me.category === "none";
   const t = me.today;
   const ready = me.profile.ready;
   const community = isCommunity(me);
@@ -359,10 +519,9 @@ export function TodayBoard({
   const sd = me.simpDay;
   // past 00:00 UTC the day is over even before the next /me says so
   const simpLive = !!sd?.enabled && sd.active && (now === null || sd.endsAt === null || now < sd.endsAt);
-  const simpOn = simpLive && !out && live;
-  const simpHint = !!sd?.enabled && !simpLive && !out && live;
+  const simpOn = simpLive && live;
+  const simpHint = !!sd?.enabled && !simpLive && live;
   const simpLeft = simpOn && now !== null ? timeLeft(sd!.endsAt ?? nextUtcMidnight(now), now) : null;
-  const notIn = out ? "Not in this season" : null;
   const back = now !== null ? `Back at ${localTime(nextUtcMidnight(now))}.` : "Back after 00:00 UTC.";
 
   // check-in
@@ -371,7 +530,7 @@ export function TodayBoard({
   const holder2x = c.holderBonus ?? 1;
   const checkedIn = c.checkedInToday;
   const holes = Math.min(streak, MAX_STREAK_DAYS);
-  const checkState: QuestState = notYet || notIn ? "locked" : checkedIn ? "done" : "todo";
+  const checkState: QuestState = notYet ? "locked" : checkedIn ? "done" : "todo";
   // weights never print as points: without a live amount, say it in shares
   const checkReward =
     checkState === "done"
@@ -391,8 +550,8 @@ export function TodayBoard({
 
   // post on X
   const postLeft = me.caps[postKind] ?? 0;
-  const postState: QuestState = notYet || notIn || !ready ? "locked" : postLeft < 1 ? "done" : "todo";
-  const postReason = notYet ?? notIn ?? (!ready ? "Verify your X handle first" : undefined);
+  const postState: QuestState = notYet || !ready ? "locked" : postLeft < 1 ? "done" : "todo";
+  const postReason = notYet ?? (!ready ? "Verify your X handle first" : undefined);
   const postWeight = scaledReward(
     postKind === "x_post" ? POINTS_CONFIG.rewards.xPost.reward : POINTS_CONFIG.rewards.simpPost.reward,
     Math.max(1, season),
@@ -401,12 +560,12 @@ export function TodayBoard({
   // alpha
   const alphaAllowed = me.holder || me.categories.card;
   const alphaLeft = me.caps.alpha;
-  const alphaState: QuestState = notYet || notIn || !alphaAllowed ? "locked" : alphaLeft < 1 ? "done" : "todo";
+  const alphaState: QuestState = notYet || !alphaAllowed ? "locked" : alphaLeft < 1 ? "done" : "todo";
   const inReview = me.submissions.filter((x) => x.kind === "alpha" && x.status === "pending").length;
 
   // the claim post, only while the last 48 hours are open
   const sp = me.seasonPost;
-  const claimOpen = sp.open && !out;
+  const claimOpen = sp.open;
   const claimState: QuestState = !ready
     ? "locked"
     : sp.state !== "none" || (me.caps.season_post ?? 0) < 1
@@ -445,20 +604,6 @@ export function TodayBoard({
         </p>
       )}
 
-      {out && (
-        <div className={s.todayNote}>
-          <p className={s.todayNoteP}>
-            This wallet can’t earn this season. To join, hold a Simp Cult NFT{MONAD_CARD_ENABLED ? ", a Monad Card" : ""} or
-            one of the NFTs or memecoins below, or make {POINTS_CONFIG.tx.activeUser}+ transactions on Monad
-            {me.txCount !== null ? ` (you have ${fmt(me.txCount)})` : ""}.{" "}
-            <a className={s.goldLink} href={LINKS.opensea} target="_blank" rel="noreferrer">
-              Find a Simp
-            </a>
-          </p>
-          <WhatCounts />
-        </div>
-      )}
-
       <ul className={s.quests} data-cols={claimOpen ? 4 : 3}>
         <li>
           <Quest
@@ -468,7 +613,7 @@ export function TodayBoard({
             meta="Daily ticket"
             reward={checkReward}
             state={checkState}
-            reason={notYet ?? notIn ?? undefined}
+            reason={notYet ?? undefined}
             note={checkNote}
             action={
               checkState === "todo" ? (
@@ -495,11 +640,15 @@ export function TodayBoard({
                 {streak >= MAX_STREAK_DAYS ? " · 2× shares" : ` · +10% shares a day, 2× on day ${MAX_STREAK_DAYS}`}
               </span>
             </div>
-            {holder2x > 1 && !out && (
+            {holder2x > 1 && (
               <p className={s.simpHint}>
                 <b>Holder {holder2x}×:</b> {checkState === "done" ? "counted in today’s check-in." : "added when you check in, every day."}
               </p>
             )}
+            {/* the stamp, for a screen reader */}
+            <span className="sr-only" role="status">
+              {paidNow !== null ? `Checked in: ${fmt(paidNow)} points paid.` : ""}
+            </span>
             {checkState === "done" && (
               <span className={s.stamp} data-fresh={paidNow !== null} aria-hidden>
                 <small>paid</small>
@@ -510,7 +659,7 @@ export function TodayBoard({
         </li>
 
         {/* profile first: right after the check-in on phones, a full-width row on wide screens */}
-        {!ready && !out && live && (
+        {!ready && live && (
           <li className={s.questWide}>
             <UnlockX me={me} step={step} />
           </li>
@@ -559,7 +708,7 @@ export function TodayBoard({
                 ? `Plus your share of today’s pot. ${postLeft} left today.`
                 : postState === "done"
                   ? `That’s today’s ${postKind === "x_post" ? POINTS_CONFIG.rewards.xPost.dailyCap : POINTS_CONFIG.rewards.simpPost.dailyCap}. ${back}`
-                  : !ready && !notYet && !notIn
+                  : !ready && !notYet
                     ? "One-time setup in 3 steps. After that, posts pay on the spot."
                     : undefined
             }
@@ -568,7 +717,7 @@ export function TodayBoard({
                 <button type="button" className={cx(key("post"), s.wide)} onClick={() => onOpen(postKind)}>
                   Submit a post
                 </button>
-              ) : postState === "locked" && !ready && !notYet && !notIn ? (
+              ) : postState === "locked" && !ready && !notYet ? (
                 goStep
               ) : undefined
             }
@@ -589,7 +738,7 @@ export function TodayBoard({
             meta="Reviewed by the team"
             reward={`Up to ${sharesLabel(scaledReward(POINTS_CONFIG.rewards.alpha.max, Math.max(1, season)))}`}
             state={alphaState}
-            reason={notYet ?? notIn ?? (!alphaAllowed ? HOLDERS_ONLY : undefined)}
+            reason={notYet ?? (!alphaAllowed ? HOLDERS_ONLY : undefined)}
             note={
               alphaState === "todo"
                 ? `Share something useful you found, built or made. Points arrive once it’s approved.${inReview ? ` ${inReview} in review.` : ""}`
@@ -609,21 +758,12 @@ export function TodayBoard({
 
       </ul>
 
-      <p className={s.summary}>
-        <span>
-          Your points: <b>{fmt(me.balance)}</b>
-        </span>
-        {!!me.sPoints && (
-          <span>
-            sPoints: <b>{fmt(me.sPoints)}</b>
-          </span>
-        )}
-        {t && (
-          <span>
-            Today’s pot: <b>{fmt(t.allowance)}</b>, paid at <b>{now !== null ? localTime(nextUtcMidnight(now)) : "00:00 UTC"}</b>
-          </span>
-        )}
-      </p>
+      {t && (
+        <p className={s.summary}>
+          Today’s pot: <b>{fmt(t.allowance)}</b> points, paid at <b>{potAt(now)}</b>. Check-ins, posts and alpha earn shares
+          of it: more shares, bigger slice.
+        </p>
+      )}
     </section>
   );
 }
@@ -650,7 +790,6 @@ function UnlockX({ me, step }: { me: Me; step: 1 | 2 | 3 }) {
     mutationFn: () => post("/api/points/x-handle", { url }),
     onSuccess: () => {
       if (x) setCodePosted(x.handle, false);
-      toast.ok("X handle verified", "Your posts now pay on the spot.");
       setUrl("");
       refresh();
     },
@@ -664,10 +803,8 @@ function UnlockX({ me, step }: { me: Me; step: 1 | 2 | 3 }) {
     };
     const code = x.code;
     void copyText(code).then((ok) => {
-      if (ok) {
-        done();
-        toast.ok("Code copied", "Paste it into a post on X.");
-      } else toast.info("Couldn’t copy", `Select ${code} and copy it by hand.`);
+      if (ok) done();
+      else toast.info("Couldn’t copy", `Select ${code} and copy it by hand.`);
     });
   };
 
@@ -719,7 +856,11 @@ function UnlockX({ me, step }: { me: Me; step: 1 | 2 | 3 }) {
               autoCapitalize="none"
               spellCheck={false}
             />
-            <button className="btn btn-monad" disabled={!handle.trim() || claim.isPending} aria-busy={claim.isPending}>
+            <button
+              className={handle.trim() ? "btn btn-monad" : "btn btn-ghost btn-on-paper"}
+              disabled={!handle.trim() || claim.isPending}
+              aria-busy={claim.isPending}
+            >
               {claim.isPending ? <Spin /> : null} Get my code
             </button>
           </div>
@@ -752,7 +893,7 @@ function UnlockX({ me, step }: { me: Me; step: 1 | 2 | 3 }) {
           <div className={s.inline}>
             <a
               className="btn btn-monad"
-              href={`https://x.com/intent/post?text=${encodeURIComponent(x.code ?? "")}`}
+              href={`https://x.com/intent/post?text=${encodeURIComponent(`Verifying my wallet for @monadsimpcult: ${x.code ?? ""}`)}`}
               target="_blank"
               rel="noreferrer"
               onClick={() => setCodePosted(x.handle, true)}
@@ -793,11 +934,15 @@ function UnlockX({ me, step }: { me: Me; step: 1 | 2 | 3 }) {
               inputMode="url"
               autoComplete="off"
             />
-            <button className="btn btn-monad" disabled={!url.trim() || verify.isPending} aria-busy={verify.isPending}>
+            <button
+              className={url.trim() ? "btn btn-monad" : "btn btn-ghost btn-on-paper"}
+              disabled={!url.trim() || verify.isPending}
+              aria-busy={verify.isPending}
+            >
               {verify.isPending ? <Spin /> : null} {verify.isPending ? "Checking your post…" : "Verify"}
             </button>
           </div>
-          <span className={s.slipHint}>We check the post on X, then locks @{x.handle} to this wallet.</span>
+          <span className={s.slipHint}>We check the post on X, then lock @{x.handle} to this wallet.</span>
           <Refusal error={verify.error} />
           <button type="button" className={s.inkBtn} onClick={() => setCodePosted(x.handle, false)}>
             Back to the code
@@ -839,7 +984,7 @@ export function SlipDesk({
     <section id="submit" className={s.velvet} aria-labelledby="slip-title" tabIndex={-1}>
       <div className={s.panelHead}>
         <h2 id="slip-title" className={s.panelTitle}>
-          Submit a post
+          {tab === "alpha" ? "Share alpha" : "Submit a post"}
         </h2>
         <span className="t-label">
           {fmt(me.caps[tab] ?? 0)} {tab === "season_post" ? "tries left" : "left today"}
@@ -1020,7 +1165,7 @@ function PostSlip({
                   : `From @${me.profile.x?.handle}, posted in the last ${maxAge} days, never used before. Put “simp” early: only the first 280 characters are read.`}
         </span>
         <button
-          className={ready ? "btn btn-monad" : "btn btn-ghost btn-on-paper"}
+          className={ready && url.trim() ? "btn btn-monad" : "btn btn-ghost btn-on-paper"}
           disabled={!ready || !url.trim() || m.isPending}
           aria-busy={m.isPending}
         >
@@ -1060,6 +1205,7 @@ function AlphaSlip({ me, onDone }: { me: Me; onDone: (s: Submission) => void }) 
   });
   const allowed = me.holder || me.categories.card;
   const off = !allowed || left < 1;
+  const filled = !off && title.trim().length >= 4 && !!proof.trim();
 
   return (
     <form
@@ -1126,8 +1272,8 @@ function AlphaSlip({ me, onDone }: { me: Me; onDone: (s: Submission) => void }) 
               : "Reviewed weekly. Three a day."}
         </span>
         <button
-          className={!off ? "btn btn-monad" : "btn btn-ghost btn-on-paper"}
-          disabled={off || title.trim().length < 4 || !proof.trim() || m.isPending}
+          className={filled ? "btn btn-monad" : "btn btn-ghost btn-on-paper"}
+          disabled={!filled || m.isPending}
           aria-busy={m.isPending}
         >
           {m.isPending ? <Spin /> : null} Send for review
@@ -1138,6 +1284,7 @@ function AlphaSlip({ me, onDone }: { me: Me; onDone: (s: Submission) => void }) 
 }
 
 function PrintedReceipt({ sub }: { sub: Submission }) {
+  const now = useNow(30_000);
   const paid = sub.status === "approved";
   return (
     <div className={cx(s.paper, s.printed)} role="status" key={sub.id}>
@@ -1148,13 +1295,13 @@ function PrintedReceipt({ sub }: { sub: Submission }) {
       <div>{KIND_LABEL[sub.kind]}</div>
       <div className={s.ellipsis}>{sub.url ? sub.url.replace(/^https:\/\//, "") : sub.title}</div>
       <span className={s.printedStatus} data-tone={paid ? "ok" : undefined}>
-        {paid ? `paid +${fmt(sub.reward ?? 0)}` : "in review"}
+        {paid ? `Paid +${fmt(sub.reward ?? 0)}` : "In review"}
       </span>
       <div className={s.printedNote}>
         {paid
           ? sub.kind === "season_post"
             ? "X confirmed it. You’re in the season-end bonus split."
-            : "X confirmed it. That’s the part paid now; your share of today’s pot lands at 00:00 UTC."
+            : `X confirmed it. That’s the part paid now; your share of today’s pot lands at ${potAt(now)}.`
           : "The team reviews alpha. Points arrive once it’s approved."}
         {paid && sub.simpDayStarted
           ? ` Simp day on: everything you earn until 00:00 UTC counts ${sub.simpDay ?? SIMP_X}×, this post included.`
@@ -1388,7 +1535,7 @@ export function ProfileCard({ me }: { me: Me }) {
               {p.slips.total !== undefined && p.slips.total > 20 ? `${fmt(p.slips.total)} total · latest 20: ` : ""}
               {fmt(p.slips.paid)} paid
               {p.slips.review ? ` · ${fmt(p.slips.review)} in review` : ""}
-              {p.slips.void ? ` · ${fmt(p.slips.void)} void` : ""}
+              {p.slips.void ? ` · ${fmt(p.slips.void)} declined` : ""}
             </dd>
           </div>
         </dl>
@@ -1480,7 +1627,7 @@ export function Standing({ me, info }: { me: Me; info?: SeasonInfo }) {
         </div>
         {me.today && (
           <div>
-            <div className={s.standK}>Today’s pot (paid at midnight UTC)</div>
+            <div className={s.standK}>Today’s pot, paid at {potAt(now)}</div>
             <div className={s.engravedV}>{fmt(me.today.allowance)} points</div>
             <p className={s.standNote}>
               Shared by {fmt(me.today.participants)} simp{me.today.participants === 1 ? "" : "s"} so far.{" "}
@@ -1489,7 +1636,7 @@ export function Standing({ me, info }: { me: Me; info?: SeasonInfo }) {
                 : me.today.mine.roomLeft === 0
                   ? // at the cap the close adds nothing more, so no "~0" share line
                     "You’ve already had your full slice of today’s pot. Check-ins and posts still pay on the spot."
-                  : `Your share so far: about ${fmt(me.today.mine.provisional)}, paid at ${potAt(now)}.`}
+                  : `Your share so far: about ${fmt(me.today.mine.provisional)} points.`}
               {me.today.yesterdayShare ? ` Yesterday you got +${fmt(me.today.yesterdayShare)}.` : ""}
             </p>
           </div>
@@ -1542,7 +1689,9 @@ export function Standing({ me, info }: { me: Me; info?: SeasonInfo }) {
                   ? "Your Simp already brought a welcome bonus to another wallet."
                   : wl.reason === "partner"
                     ? `Not for wallets that join with a listed NFT or memecoin: one token passed from new wallet to new wallet could collect it again and again. ${POINTS_CONFIG.tx.activeUser}+ Monad transactions bring it.`
-                    : "For wallets in the season."}
+                    : wl.reason === "forfeited"
+                      ? "Not while this wallet’s points are taken away."
+                      : "For wallets in the season."}
           </p>
         </div>
       </div>
@@ -1642,7 +1791,7 @@ export function ReceiptRoll({ me }: { me: Me }) {
             {me.submissions.map((x) => (
               <li key={x.id} className={s.line}>
                 <span className={s.lineWhen}>{stamp(x.createdAt)}</span>
-                <span className={s.lineWhat} title={x.reviewNote ?? undefined}>
+                <span className={s.lineWhat}>
                   {x.url ? (
                     <a href={x.url} target="_blank" rel="noreferrer">
                       {KIND_LABEL[x.kind]} · {x.url.replace(/^https:\/\/x\.com\//, "")}
@@ -1652,8 +1801,9 @@ export function ReceiptRoll({ me }: { me: Me }) {
                   )}
                 </span>
                 <span className={cx(s.lineAmt, s.lineTag)} data-s={x.status}>
-                  {x.status === "approved" ? `+${fmt(x.reward ?? 0)}` : x.status === "pending" ? "review" : "void"}
+                  {x.status === "approved" ? `Paid +${fmt(x.reward ?? 0)}` : x.status === "pending" ? "In review" : "Declined"}
                 </span>
+                {x.status === "rejected" && x.reviewNote && <span className={s.lineNote}>{x.reviewNote}</span>}
               </li>
             ))}
           </ul>
@@ -1929,7 +2079,7 @@ function WeekPanel({ mine, warming }: { mine?: string; warming?: boolean }) {
       )}
       <ol className={s.boardRows}>
         {(d?.rows ?? []).map((r) => (
-          <li key={r.address} className={s.boardRow} data-top={!!r.prize && r.rank <= 3} data-me={r.address === mine} data-out={!r.qualifies}>
+          <li key={r.address} className={s.boardRow} data-top={!!r.prize && r.rank <= 3} data-rank={r.rank} data-me={r.address === mine} data-out={!r.qualifies}>
             <span className={s.boardRank}>{r.rank}</span>
             <span title={r.name ? short(r.address) : undefined}>
               {who(r)}
@@ -1951,7 +2101,13 @@ function WeekPanel({ mine, warming }: { mine?: string; warming?: boolean }) {
           Last week: {d.lastWeek.winners.map((w, i) => `${i + 1}. ${whoText(w)} +${fmt(w.prize)}`).join(" · ")}
         </p>
       )}
-      {d?.lastWeek?.checking && <p className={s.weekLast}>Last week’s top 5 are being checked. Their bonuses are paid after that.</p>}
+      {d?.lastWeek?.checking && (
+        <p className={s.weekLast}>
+          {d.lastWeek.readyAt && d.lastWeek.readyAt > now
+            ? "Last week’s top 5 come on Monday at 06:00 UTC, once the last rounds are paid."
+            : "Last week’s top 5 are being checked. Their bonuses are paid after that."}
+        </p>
+      )}
       <p className={s.boardFoot}>
         Net profit from the games this week (wins minus bets). To place you need a profit, at least {min} rounds in the week and a
         wallet that earns points. After the Monday reset we check the top 5, then pay their bonus; if a wallet is left out, its bonus
@@ -2052,7 +2208,7 @@ export function Board({
                 const isMe = r.address === mine;
                 const value = board === "games" ? (r.total ?? r.points) : r.points;
                 return (
-                  <li key={r.address} className={s.boardRow} data-top={r.rank <= 3} data-me={isMe}>
+                  <li key={r.address} className={s.boardRow} data-top={r.rank <= 3} data-rank={r.rank} data-me={isMe}>
                     <span className={s.boardRank}>{r.rank}</span>
                     <span title={r.name ? short(r.address) : undefined}>
                       {who(r)}
@@ -2104,6 +2260,7 @@ export function Board({
 /* ───────────────────────────── how points work ───────────────────────────── */
 
 export function Paytable() {
+  const now = useNow(60_000);
   const n = Math.max(1, seasonAt());
   const r = POINTS_CONFIG.rewards;
   const w = POINTS_CONFIG.welcome;
@@ -2158,7 +2315,7 @@ export function Paytable() {
       : []),
     { k: "Holding", n: "Paid once at season end, split by the days you’ve held each NFT.", v: "21% of the season" },
     {
-      k: "Today’s pot (paid at midnight UTC)",
+      k: `Today’s pot (paid at ${potAt(now)})`,
       n: `Each day’s budget, split by that day’s shares, up to ${CAP_PCT}% of the pot each. Check-ins and posts pay on the spot either way.`,
       v: `${CAP_PCT}% max each`,
     },
@@ -2173,7 +2330,7 @@ export function Paytable() {
     <section className={cx(s.paper, s.paytable)} aria-label="How points work">
       <p className={s.payLead}>
         Every action earns <b>shares</b> in today’s pot: in Season {n}, one check-in is{" "}
-        {sharesLabel(checkinReward(n, 1))}. At midnight UTC the pot is split by shares, so quiet days pay more each.
+        {sharesLabel(checkinReward(n, 1))}. At {potAt(now)} the pot is split by shares, so quiet days pay more each.
       </p>
       <ul className={s.payRows}>
         {rows.map((x) => (
@@ -2195,8 +2352,8 @@ export function Paytable() {
       </ul>
       <p className={s.payFine}>
         Each season pays out half of what’s left, and every reward halves with it. In the active and community pools, 10%
-        is paid day by day: each day gets an even slice, a little is paid the moment you act, and the rest is split at
-        00:00 UTC among everyone who showed up, up to {CAP_PCT}% of the pot each; anything left rolls
+        is paid day by day: each day gets an even slice, a little is paid the moment you act, and the rest is split at the
+        end of the day among everyone who showed up, up to {CAP_PCT}% of the pot each; anything left rolls
         into the next days, and whatever is still unspent at season end joins the season-end bonus. The other 90% is the
         season-end bonus, split by points earned among wallets that post a claim post in the last 48 hours. Holders split
         the holding pool by the days they’ve held each NFT, if they hold through all 5 surprise checks and have made a
@@ -2345,7 +2502,7 @@ export function Printing({ label = "Loading your quests" }: { label?: string }) 
         {[86, 64, 72].map((wd, i) => (
           <li key={i}>
             <div className={cx(s.paper, s.quest, s.printing)}>
-              {i === 0 ? <span>{label}…</span> : <span aria-hidden> </span>}
+              {i === 0 ? <span>{label}…</span> : <span aria-hidden>{"\u00a0"}</span>}
               <span className={s.printingLine} style={{ width: `${wd}%` }} />
               <span className={s.printingLine} style={{ width: `${wd - 20}%` }} />
               <span className={s.printingLine} style={{ width: `${wd - 8}%` }} />
@@ -2367,7 +2524,7 @@ export function Jammed({ message, onRetry }: { message: string; onRetry: () => v
           Try again
         </button>
       </div>
-      <span className={s.stamp} style={{ top: 18, bottom: "auto" }} aria-hidden>
+      <span className={s.stamp} style={{ top: "auto", bottom: 18 }} aria-hidden>
         <span className={s.stampBig}>jammed</span>
       </span>
     </section>

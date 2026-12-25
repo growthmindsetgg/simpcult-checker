@@ -380,6 +380,16 @@ function FightLog({ e, c }: { e: FormEntry; c?: string }) {
   );
 }
 
+/** a longer part of the guide, closed until it's wanted */
+function Part({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <details className={f.part}>
+      <summary>{title}</summary>
+      {children}
+    </details>
+  );
+}
+
 function FightCard({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
   const [a, b] = guide.entries;
   if (!a || !b) return null;
@@ -476,43 +486,46 @@ function FightCard({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
         </>
       ) : null}
 
-      <div className={f.group}>The fighters</div>
-      <div className={f.pair}>
-        <Bio e={a} p={pa} c={ca} />
-        <Bio e={b} p={pb} c={cb} />
-      </div>
-
-      <div className={f.group}>{`Key rates · last ${n} fights`}</div>
-      <Duel label="Win rate" a={a.rates?.win} b={b.rates?.win} fmt={whole} ca={ca} cb={cb} />
-      <Duel label="Consistency" a={a.rates?.consistency} b={b.rates?.consistency} fmt={whole} ca={ca} cb={cb} hint="Share of its fights in which it landed at least 85% of its usual output" />
-      <Duel label="Drops opponents" a={A?.dropRate} b={B?.dropRate} fmt={whole} ca={ca} cb={cb} hint="Share of its fights in which it scored a knockdown" />
-      <Duel label="Gets dropped" a={A?.droppedRate} b={B?.droppedRate} fmt={whole} hi={false} ca={ca} cb={cb} hint="Share of its fights in which it was knocked down" />
-      <Duel label="Accuracy" a={a.fight?.accuracy} b={b.fight?.accuracy} fmt={whole} ca={ca} cb={cb} hint="Landed ÷ thrown" />
-      <Duel label="Landed per fight" a={A?.landed} b={B?.landed} fmt={one} scale={15} ca={ca} cb={cb} />
-      <Duel label="Damage per landed blow" a={A?.power} b={B?.power} fmt={one} scale={12} ca={ca} cb={cb} />
-
-      <div className={f.group}>Recent fights · newest first</div>
-      <div className={f.pair}>
-        <FightLog e={a} c={ca} />
-        <FightLog e={b} c={cb} />
-      </div>
-
-      <div className={f.group}>The record</div>
-      {rows.map((r) => (
-        <div key={r.label} className={f.row}>
-          <span className={f.val} data-best={r.win?.[0] ? "1" : undefined}>
-            {r.v[0]}
-          </span>
-          <span className={f.label}>{r.label}</span>
-          <span className={f.val} data-best={r.win?.[1] ? "1" : undefined}>
-            {r.v[1]}
-          </span>
+      <Part title="The fighters">
+        <div className={f.pair}>
+          <Bio e={a} p={pa} c={ca} />
+          <Bio e={b} p={pb} c={cb} />
         </div>
-      ))}
+      </Part>
+
+      <Part title={`Key rates · last ${n} fights`}>
+        <Duel label="Win rate" a={a.rates?.win} b={b.rates?.win} fmt={whole} ca={ca} cb={cb} />
+        <Duel label="Consistency" a={a.rates?.consistency} b={b.rates?.consistency} fmt={whole} ca={ca} cb={cb} hint="Share of its fights in which it landed at least 85% of its usual output" />
+        <Duel label="Drops opponents" a={A?.dropRate} b={B?.dropRate} fmt={whole} ca={ca} cb={cb} hint="Share of its fights in which it scored a knockdown" />
+        <Duel label="Gets dropped" a={A?.droppedRate} b={B?.droppedRate} fmt={whole} hi={false} ca={ca} cb={cb} hint="Share of its fights in which it was knocked down" />
+        <Duel label="Accuracy" a={a.fight?.accuracy} b={b.fight?.accuracy} fmt={whole} ca={ca} cb={cb} hint="Landed ÷ thrown" />
+        <Duel label="Landed per fight" a={A?.landed} b={B?.landed} fmt={one} scale={15} ca={ca} cb={cb} />
+        <Duel label="Damage per landed blow" a={A?.power} b={B?.power} fmt={one} scale={12} ca={ca} cb={cb} />
+      </Part>
+
+      <Part title="Recent fights · newest first">
+        <div className={f.pair}>
+          <FightLog e={a} c={ca} />
+          <FightLog e={b} c={cb} />
+        </div>
+      </Part>
+
+      <Part title="The record">
+        {rows.map((r) => (
+          <div key={r.label} className={f.row}>
+            <span className={f.val} data-best={r.win?.[0] ? "1" : undefined}>
+              {r.v[0]}
+            </span>
+            <span className={f.label}>{r.label}</span>
+            <span className={f.val} data-best={r.win?.[1] ? "1" : undefined}>
+              {r.v[1]}
+            </span>
+          </div>
+        ))}
+      </Part>
 
       {guide.matchup?.notes.length ? (
-        <>
-          <div className={f.group}>The matchup</div>
+        <Part title="The matchup">
           <ul className={f.notes}>
             {guide.matchup.notes.map((x) => (
               <li key={x.k}>
@@ -520,7 +533,7 @@ function FightCard({ guide, lineup }: { guide: FormGuide; lineup: Lineup }) {
               </li>
             ))}
           </ul>
-        </>
+        </Part>
       ) : null}
       <p className={f.h2h}>
         <strong>Head to head:</strong>{" "}

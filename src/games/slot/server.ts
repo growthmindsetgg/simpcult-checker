@@ -149,11 +149,12 @@ async function respond(address: string, addr: string, settled: Settled, replayed
  */
 async function settle(address: string, addr: string, run: Run): Promise<Settled> {
   const { commit, clientSeed, bet, sp } = run;
-  const paid = sp ? { sp: "win" as const } : undefined;
+  // both halves count for the week the round was played in, also when it is finished later
+  const paid = { at: run.at, ...(sp ? { sp: "win" as const } : {}) };
   const spinId = spinIdFor(commit);
 
   try {
-    await points.debit(address, bet, "game:slot:bet", spinId, { sp });
+    await points.debit(address, bet, "game:slot:bet", spinId, { sp, at: run.at });
   } catch (e) {
     if (points.isInsufficient(e)) {
       // The Points API checks for a repeated refId before it checks the balance,

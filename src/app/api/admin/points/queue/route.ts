@@ -1,5 +1,6 @@
 import { adminPile, recentlyReviewed, rewardBounds, defaultReward, SUBMISSION_KINDS } from "@/lib/points/submissions";
-import { handle, ok, requireAdmin } from "@/lib/points/http";
+import { requireAdmin } from "@/lib/points/admin";
+import { handle, ok } from "@/lib/points/http";
 
 export const dynamic = "force-dynamic";
 

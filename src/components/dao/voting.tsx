@@ -8,6 +8,7 @@ import { WalletButton } from "@/components/wallet/WalletButton";
 import { explorerAddress, explorerTx, short } from "@/lib/config";
 import { StillGoing } from "@/lib/treasury/hooks";
 import { humanError } from "@/lib/useSession";
+import { useMounted } from "@/lib/useMounted";
 
 /** what a vote is and what the wallet is about to ask, said before it opens. `contract`: the one the vote goes to */
 export function VoteTerms({ contract }: { contract: Address }) {
@@ -51,25 +52,20 @@ export function useSteps() {
 
 type Me = { voted: number; holds: number; token: number | null };
 
-/** where the connected wallet stands, when it can't vote (any more); null when it can. `picked`: what it voted. */
+/** where the connected wallet stands in a vote it can't vote in (any more), or null. `picked`: what it voted. */
 export function useStanding({ open, me, error, picked }: { open: boolean; me: Me | undefined; error: unknown; picked: string | null }) {
-  const { address } = useAccount();
+  const wallet = useAccount().address;
+  // the server and the browser's first look must agree, so a wallet counts from the second on
+  const address = useMounted() ? wallet : undefined;
+  if (!open) return picked === null ? null : <p className="text-[14px] text-dim [overflow-wrap:anywhere]">You voted <b className="text-text">{picked}</b>.</p>;
   if (!address)
-    return open ? (
+    return (
       <>
         <p className="mb-3 text-[14px] text-dim">Connect the wallet that holds your NFT to vote.</p>
         <WalletButton className="w-full" label="Connect to vote" />
       </>
-    ) : (
-      <p className="text-[14px] text-dim">Voting is over.</p>
     );
   if (!me) return <p className="text-[14px] text-dim" role="status">{error ? "Couldn’t look up your NFTs. Reload the page to try again." : "Looking up your NFTs…"}</p>;
-  if (!open)
-    return (
-      <p className="text-[14px] text-dim [overflow-wrap:anywhere]">
-        Voting is over. {picked === null ? "This wallet didn’t vote." : <>You voted <b className="text-text">{picked}</b>.</>}
-      </p>
-    );
   if (picked === null && me.token === null)
     return (
       <p className="text-[14px] leading-relaxed text-dim">

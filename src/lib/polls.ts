@@ -3,7 +3,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { BaseError, ContractFunctionZeroDataError, encodeFunctionData, type Address, type ContractFunctionArgs, type Hex } from "viem";
 import { simpPollsAbi } from "@/lib/abi/simpPolls";
-import { useCheckedTx } from "@/lib/dao";
+import { oneLine } from "@/components/dao/words";
+import { useCheckedTx, type First } from "@/lib/dao";
 import { answerNames, POLL_STATE, type Poll } from "@/lib/poll-rules";
 import { cleanText } from "@/lib/text";
 import { useMonad } from "@/lib/treasury/hooks";
@@ -29,7 +30,7 @@ function fromChain(id: number, p: Raw): Poll {
     start: Number(p.start),
     end: Number(p.end),
     state: p.state,
-    title: cleanText(p.title).replace(/\s+/g, " ").trim() || "Untitled",
+    title: oneLine(p.title) || "Untitled",
     description: cleanText(p.description),
     answers: names.map((name, i) => ({ name, votes: p.counts[i] })),
     total: Number(p.total),
@@ -65,11 +66,13 @@ export function usePolls(polls: Address | null, limit = 30) {
   });
 }
 
-export function usePoll(polls: Address | null, id: number) {
+export function usePoll(polls: Address | null, id: number, first?: First<Raw>) {
   const client = useMonad();
   return useQuery({
     queryKey: ["dao", polls, "one", id],
     enabled: !!polls,
+    initialData: first && (() => fromChain(id, first.raw)),
+    initialDataUpdatedAt: first?.at,
     refetchInterval: 15_000,
     queryFn: async () => fromChain(id, await client.readContract({ address: polls!, abi: simpPollsAbi, functionName: "getPoll", args: [BigInt(id)] })),
   });
@@ -81,6 +84,7 @@ export function usePollVoters(polls: Address, id: number, total: number) {
   return useQuery({
     queryKey: ["dao", polls, "voters", id, total],
     enabled: total > 0,
+    refetchInterval: (q) => (q.state.status === "error" ? 10_000 : false),
     placeholderData: (before) => before,
     queryFn: async () => {
       const size = 200;

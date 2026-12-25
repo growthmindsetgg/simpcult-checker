@@ -17,6 +17,7 @@ import { endGuestTryAfter, useGuestLock, useGuestSession, useSignedInAs } from "
 import { usePayWith } from "../../shared/PayWith";
 import { NO_PURSE, amountIn, answered, purseOf, spent, type Purse } from "../../shared/purse";
 import { guestSlot } from "./guestSlot";
+import { spinsWait, type SpinsLeft } from "./spinsLeft";
 
 /**
  * All of the slot's game logic, with no opinion about how reels are drawn.
@@ -55,8 +56,7 @@ const LEVER_TIMEOUT_MS = 1800;
 const COUNT_LEAD_MS: Partial<Record<Tier, number>> = { nice: 150, big: 230, mega: 260 };
 export const ATTRACT_GRID = gridFromStops([6, 30, 52]);
 
-/** spins this wallet may still start (the proxy says so with every spin) */
-export type SpinsLeft = { hour: number; day: number };
+/** `left`: spins this wallet may still start (the proxy says so with every spin) */
 type ApiResult<T> = { ok: true; data: T; left?: SpinsLeft } | { ok: false; status: number; err: SlotError };
 
 // the machine's voice (research/lore/COPY-IDEAS.md): "aw dangit", never "keep going"
@@ -225,8 +225,16 @@ export function useSlotGame({
   const [say, setSay] = useState<string>(LINES.idle);
   const [banner, setBanner] = useState<{ tier: Tier; amount: number; key: number } | null>(null);
   const [lastSpin, setLastSpin] = useState<SpinResponse | null>(null);
+  const [toldSpin, setToldSpin] = useState<SpinResponse | null>(null); // the last spin whose win has been counted out (the tray waits for it)
   const [verification, setVerification] = useState<Verification>("none");
   const [spinsLeft, setSpinsLeft] = useState<SpinsLeft | null>(null);
+  // used up: Spin stays grey until the next hour or day begins, then the count is open again
+  useEffect(() => {
+    const wait = spinsLeft && spinsWait(spinsLeft, Date.now());
+    if (!wait) return;
+    const t = setTimeout(() => setSpinsLeft(null), wait + 1000);
+    return () => clearTimeout(t);
+  }, [spinsLeft]);
 
   /**
    * Guest mode (games/shared/guest.ts): the server says signed out and a guest try is started, so
@@ -277,6 +285,7 @@ export function useSlotGame({
       setFaceOwner(guestRef.current ? null : r.data.address);
     } else if (r.status === 401) {
       setStatus("signedOut");
+      setSpinsLeft(null); // that wallet's count
       setFaceOwner(null);
     } else setStatus("error");
   }, [guestApi]);
@@ -301,6 +310,9 @@ export function useSlotGame({
     guestRef.current = false;
     setGuestMode(false);
     setGuestShowing(false);
+    // a guest's pretend spin is not this wallet's last one
+    setLastSpin(null);
+    setToldSpin(null);
     void loadState();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new sign-in moves it
   }, [signedInAs]);
@@ -393,7 +405,9 @@ export function useSlotGame({
   const stageReady = !stageExpected || (!!controls && (introDone || introGraceOver));
   /** a guest with a try to play (the last one's result has been seen) */
   const guestReady = !guestMode || guestPhase(guest) === "ready";
-  const canSpin = status === "ready" && !!hash && canAfford && seedValid && artReady && stageReady && guestReady;
+  /** the hour's or the day's spins are used up (a guest's tries have their own count) */
+  const spinsOut = !guestMode && !!spinsLeft && Math.min(spinsLeft.hour, spinsLeft.day) <= 0;
+  const canSpin = status === "ready" && !!hash && canAfford && seedValid && artReady && stageReady && guestReady && !spinsOut;
 
   // ── the spin ──────────────────────────────────────────────────────────────
   const spin = async () => {
@@ -487,7 +501,7 @@ export function useSlotGame({
         // the proxy's answer; with a wait: this wallet's spins are used up. Without: the games rest
         if ((r.err.code as string) === "resting") {
           const wait = r.err.retryAfterMs;
-          if (wait) setSpinsLeft({ hour: 0, day: 0 });
+          if (wait) setSpinsLeft({ hour: 0, day: 0, waitMs: wait });
           toast.warn(wait ? "No spins left for now" : "The games are resting", r.err.error);
         }
         else toast.bad("That spin didn’t go through", r.err.error);
@@ -551,6 +565,7 @@ export function useSlotGame({
       setSay(pick(nudge ? LINES.breather : LINES.loss));
       sfx.lose();
       setPurse((p) => answered(p, res));
+      setToldSpin(res);
       guestAfter(0);
       return;
     }
@@ -574,7 +589,9 @@ export function useSlotGame({
     if (showBanner) setBanner({ tier: won, amount: res.totalWin, key: Date.now() });
     const ms = reduceMotion ? 0 : won === "mega" ? 2600 : won === "big" ? 1700 : won === "nice" ? 650 : 300;
     const settleBalance = () => {
-      if (alive.current) setPurse((p) => answered(p, res));
+      if (!alive.current) return;
+      setPurse((p) => answered(p, res));
+      setToldSpin(res);
     };
     // the winning line leads (the cabinet holds for its hit-stop, then draws it); the counter follows a beat later
     const lead = reduceMotion ? 0 : (COUNT_LEAD_MS[won] ?? 0);
@@ -634,6 +651,7 @@ export function useSlotGame({
     say,
     banner,
     lastSpin,
+    toldSpin,
     verification,
     /** null until this page's first spin */
     spinsLeft,

@@ -3,10 +3,10 @@ import { createHash } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 import { evenFight, walkoutCalls } from "../commentary";
 import { fightScript, lineupFor, lineupForDerbyV4, raceScriptV4, settle, winnerFromDigest, type Lineup, type RaceScript } from "../engine";
-import { LIVE, LIVE_BETS, cycleAt, cycleMsOf, cycleStart, derbyV5Slot, onStage, restsSlot, showMaxOf, slotAt, slotInfo } from "../live/schedule";
+import { LIVE, LIVE_BETS, cycleAt, cycleMsOf, cycleStart, derbyV5Slot, onStage, phaseAt, restsSlot, showMaxOf, slotAt, slotInfo } from "../live/schedule";
 import { raceCues } from "../ui/conductor";
 import { showDuration } from "../ui/timeline";
-import { CANCEL_STOPS_BEFORE_CLOSE_MS, FOLLOW, betsCloseAt, cancelLeftOf, cancelWindowAt, followGame, maxPicksFor, shownPickOf, winFor } from "../ui/liveRules";
+import { CANCEL_STOPS_BEFORE_CLOSE_MS, FOLLOW, betsCloseAt, cancelLeftOf, cancelWindowAt, followGame, liveElsewhere, maxPicksFor, openElsewhere, resultLine, shownPickOf, signedPoints, winFor } from "../ui/liveRules";
 import { arenaShow } from "../ui/showStore";
 import { billing as fav } from "../ui/three/chog/billing";
 import { makeFrame, picksOf, updateFrame } from "../ui/three/molandak/frame";
@@ -158,13 +158,20 @@ describe("follow the action", () => {
     for (let t = mon.lockAt; t < mon.lockAt + showMaxOf("moncock-fight", mon.slot) + FOLLOW.resultHoldMs && t < end; t += 100) assert.equal(followGame(t), "moncock-fight", `${t - R} ms`);
     assert.equal(followGame(end), "chog-fight", "the bell");
   });
-  it("otherwise follows each show as its bell rings (no pre-show to catch)", () => {
+  it("the Derby and Moncock Fight take the stage a few seconds early, once the last result has had its moment", () => {
     for (const [c, gates, bell] of [[OLD, 114_000, 176_000], [C, 110_500, 189_000], [R, 132_500, 220_500]]) {
-      assert.equal(followGame(c + gates - 500), "chog-fight", "Chog's result until the Derby's gates");
-      assert.equal(followGame(c + gates), "molandak-race");
-      assert.equal(followGame(c + bell - 500), "molandak-race", "the race's result until Moncock's bell");
-      assert.equal(followGame(c + bell), "moncock-fight");
+      for (const [at, was, next] of [[c + gates, "chog-fight", "molandak-race"], [c + bell, "molandak-race", "moncock-fight"]] as const) {
+        const show = slotInfo(was, slotAt(was, at - 1));
+        const cur = show.lockAt > at ? slotInfo(was, show.slot - 1) : show;
+        const from = Math.max(at - FOLLOW.preShowMs[next], cur.lockAt + showMaxOf(was, cur.slot) + FOLLOW.resultHoldMs);
+        assert.equal(followGame(Math.min(from, at) - 1), was, `${was}'s result until then`);
+        assert.equal(followGame(Math.min(from, at)), next);
+        assert.equal(followGame(at), next, "the start");
+      }
     }
+    // with the longer rests there's room for it, even after the longest shows
+    assert.equal(followGame(R + 132_500 - 5_500), "molandak-race");
+    assert.equal(followGame(R + 220_500 - 5_500), "moncock-fight");
   });
   it("never takes a show off before its result, at any moment of a cycle", () => {
     for (const C0 of [OLD, C, R]) for (let t = C0; t < C0 + cycleMsOf(cycleAt(C0)); t += 250) {
@@ -174,7 +181,8 @@ describe("follow the action", () => {
       let cur = slotInfo(on, slotAt(on, t));
       if (cur.lockAt > t) cur = slotInfo(on, cur.slot - 1);
       assert.ok(t >= cur.lockAt + showMaxOf(on, cur.slot) + FOLLOW.resultHoldMs, `cut ${on} at ${t - C0}`);
-      assert.equal(g, "chog-fight");
+      const next = slotInfo(g, slotAt(g, t));
+      assert.ok(next.lockAt > t && next.lockAt - t <= FOLLOW.preShowMs[g], `${g} on early at ${t - C0}`);
     }
   });
 });
@@ -328,6 +336,50 @@ describe("Derby photo finish: nothing singles the winner out until the judge's c
       assert.ok(Math.abs(f.fete - f.celebrate) < 0.05);
     }
     arenaShow.set({ lineup: null, pick: -1, picks: undefined, round: null });
+  });
+});
+
+describe("the other games, from the bar over the stage", () => {
+  it("offers a game that takes bets, with time to pick, and never the one on screen", () => {
+    const from = Date.UTC(2026, 11, 24);
+    let offered = 0;
+    let watched = 0;
+    for (let now = from; now < from + 40 * 60_000; now += 3_700) {
+      for (const game of ["chog-fight", "molandak-race", "moncock-fight"] as const) {
+        const next = openElsewhere(game, now);
+        if (next) {
+          offered++;
+          assert.notEqual(next.game, game);
+          assert.equal(phaseAt(next, now), "betting");
+          assert.ok(betsCloseAt(next) - now > 0);
+        }
+        const live = liveElsewhere(game, now);
+        if (!live) continue;
+        watched++;
+        assert.notEqual(live.game, game);
+        assert.ok(live.lockAt <= now, "its show has started");
+        assert.notEqual(liveElsewhere(game, now, { [live.game]: live.slot })?.slot, live.slot, "seen to its end: not live any more");
+      }
+    }
+    assert.ok(offered > 100 && watched > 100, `${offered} offers, ${watched} shows`);
+  });
+});
+
+describe("your result on the stage", () => {
+  const r = (stake: number, win: number, refunded = false) => ({ stake, win, refunded });
+  it("says what you're up or down, the stake taken off", () => {
+    assert.equal(resultLine(r(200, 545), "points"), "You won +345");
+    assert.equal(resultLine(r(1200, 0), "points"), "You lost −1,200");
+    assert.equal(resultLine(r(300, 180), "points"), "You lost −120", "one of two picks came in");
+    assert.equal(resultLine(r(200, 200), "points"), "You broke even");
+    assert.equal(resultLine(r(200, 200, true), "points"), "Your points came back");
+    assert.equal(signedPoints(0), "0");
+  });
+  it("keeps sPoints and points apart, and a guest's points pretend", () => {
+    assert.equal(resultLine(r(200, 545), "sPoints"), "You won 545 points");
+    assert.equal(resultLine(r(200, 0), "sPoints"), "You lost 200 sPoints");
+    assert.equal(resultLine(r(200, 545), "points", true), "You'd have won +345");
+    assert.equal(resultLine(r(200, 0), "points", true), "You'd have lost −200");
   });
 });
 

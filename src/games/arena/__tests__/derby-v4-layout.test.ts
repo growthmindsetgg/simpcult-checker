@@ -4,9 +4,11 @@ import { describe, it } from "node:test";
 import { DERBY_V4, DERBY_V5 } from "../config";
 import { lineupForDerbyV4, raceScriptV4, raceScriptV5, winnerFromDigest, type RaceScript } from "../engine";
 import { showDuration } from "../ui/timeline";
-import { OUT, RAIL, SEP_L, SEP_W, lateralOf } from "../ui/three/molandak/lateral";
-import { LAP, MAX_FIELD, OVAL_GROWTH, STALL_W, TRACK_SCALE, TRACK_W, V3_LAP, distancesAt, focusS, gateD, planOf, stallEdge } from "../ui/three/molandak/layout";
+import { OUT, RAIL, SEP_L, SEP_W, lateralAt, lateralOf, makeLatFrame } from "../ui/three/molandak/lateral";
+import { LAP, MAX_FIELD, OVAL_GROWTH, STALL_W, TRACK_SCALE, TRACK_W, V3_LAP, distancesAt, focusS, gateD, makePoint, pathAt, planOf, stallEdge } from "../ui/three/molandak/layout";
 import { PHOTO, photoAt, photoPlanOf } from "../ui/three/molandak/photo";
+import { shotAt, storyOf } from "../ui/three/molandak/story";
+import { hiddenShare, winnerAngle, winnerDist, winnerDrift, winnerTurn, WINNER_CAM } from "../ui/three/molandak/winnerCam";
 
 /**
  * The Derby track in 3D (ui/three/molandak), for v4 and v5 races (both are shown on the v5 oval,
@@ -141,5 +143,44 @@ describe("Derby track: the photo finish", () => {
       assert.equal(photoAt(p, p.end).vms, p.end);
       assert.equal(photoAt(p, p.from + 10, false).vms, p.from + 10, "reduced motion: no freeze");
     }
+  });
+});
+
+describe("Derby track: the winner shot", () => {
+  it("no rival stands in front of the winner, on a wide stage or a phone", () => {
+    const lat = makeLatFrame();
+    const pt = makePoint();
+    const dist: number[] = [];
+    let turned = 0;
+    let steps = 0;
+    let hidden = 0;
+    for (const s of [...photos.slice(0, 6), ...photos.slice(-6), ...[...byField.values()].flat()]) {
+      const w = s.order[0];
+      const total = showDuration(s);
+      const shot = storyOf(s, w, false).shots.at(-1)!;
+      assert.equal(shot.kind, "winner");
+      const from = Math.max(shot.from, photoPlanOf(s, w)?.end ?? 0);
+      for (const k of [1, 1.27]) {
+        const turn = winnerTurn(s, w, from, total, k);
+        assert.equal(turn, winnerTurn(s, w, from, total, k), "the same every time");
+        if (turn !== 0) turned++;
+        for (let ms = from; ms <= total; ms += 300) {
+          assert.equal(shotAt(storyOf(s, w, false), ms).kind, "winner");
+          distancesAt(s, ms, dist);
+          lateralAt(s, ms, lat);
+          const at = s.splits.map((_, i) => {
+            pathAt(dist[i], lat.d[i], pt);
+            return { x: pt.x, z: pt.z };
+          });
+          const t = (ms - from) / 1000;
+          const a = winnerAngle(dist[w], lat.d[w], turn) + winnerDrift(t, false);
+          const r = winnerDist(t, k);
+          steps++;
+          if (hiddenShare(at[w].x + Math.cos(a) * r, WINNER_CAM.y, at[w].z + Math.sin(a) * r, at, w) > 0.4) hidden++;
+        }
+      }
+    }
+    assert.ok(turned > 0, "some rounds need the turn");
+    assert.ok(hidden / steps < 0.02, `the winner is hidden ${((100 * hidden) / steps).toFixed(1)}% of the time`);
   });
 });

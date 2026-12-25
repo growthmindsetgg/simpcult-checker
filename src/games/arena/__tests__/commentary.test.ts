@@ -15,7 +15,7 @@ import { FIGHT_LINES, KIND_WORD, SHOTS } from "../commentary/fightLines";
 import { BOXING_KIND_WORD, BOXING_LINES, BOXING_SHOTS } from "../commentary/boxingLines";
 import { WALKOUT_LINES } from "../commentary/walkoutLines";
 import { fightPlan, RACE, raceFrame, showDuration } from "../ui/timeline";
-import { eventAt, eventText, storyOf } from "../ui/three/molandak/story";
+import { captionAt, eventAt, eventText, storyOf } from "../ui/three/molandak/story";
 import { photoPlanOf } from "../ui/three/molandak/photo";
 import { raceCues } from "../ui/conductor";
 import * as layout from "../ui/three/molandak/layout";
@@ -234,6 +234,7 @@ describe("commentary: the Derby race call", () => {
       for (let t = pp.from; t < pp.resolve; t += 50) {
         const ev = eventAt(st, t);
         assert.ok(ev && !eventText(ev, (l) => names[l]).includes(wname), `race ${i}: caption "${ev && eventText(ev, (l) => names[l])}" at ${t}`);
+        assert.equal(captionAt(st, t, (l) => names[l]), "Photo · too close to call");
       }
       const fin = st.events.find((e) => e.kind === "finish");
       assert.ok(fin && fin.ms >= pp.resolve && /a nose|a short head/.test(eventText(fin, (l) => names[l])));
@@ -243,6 +244,35 @@ describe("commentary: the Derby race call", () => {
       }
     }
     assert.ok(photos >= 40, `${photos} photos`);
+  });
+
+  it("the picture's caption never names a leader who has been passed, and gives every lead that holds", () => {
+    let changes = 0;
+    for (const [i, r] of [...V4.slice(0, 80), ...V5.slice(0, 80)].entries()) {
+      const st = storyOf(r.s, r.winner);
+      const wc = Math.min(...layout.planOf(r.s).cross.filter((x) => x > 0));
+      const dist: number[] = [];
+      const ord: number[] = [];
+      let ahead = -1;
+      let since = 0;
+      for (let t = st.leads[0].ms + 200; t < wc; t += 50) {
+        layout.distancesAt(r.s, t, dist);
+        layout.orderOf(dist, [], ord);
+        if (ord[0] !== ahead) {
+          if (ahead >= 0) changes++;
+          ahead = ord[0];
+          since = t;
+        }
+        if (t - since < 500) continue;
+        const text = captionAt(st, t, (l) => `#${l}#`) ?? "";
+        const said = /#(\d+)# (?:leads|by )/.exec(text);
+        if (said) assert.equal(Number(said[1]), ahead, `race ${i}: "${text}" at ${t}`);
+        // news is news for three seconds (a little more if the next is close): after that the caption is where they are and who leads
+        const ev = eventAt(st, t)!;
+        if (t - ev.ms > 4200) assert.match(text, /^(Lap [12] of 3|Final lap|Home straight) · #\d+# leads$/);
+      }
+    }
+    assert.ok(changes > 100, `${changes} changes of leader`);
   });
 
   it("makes sense for a match race and for a full field of ten", () => {

@@ -125,6 +125,9 @@ export function useLiveArena(game: LiveGame) {
   const [verification, setVerification] = useState<Verification>("none");
   const [muted, setMutedState] = useState(false);
   const [now, setNow] = useState(0);
+  const [trouble, setTrouble] = useState<"offline" | "break" | null>(null);
+  /** round requests lost in a row */
+  const missed = useRef(0);
   const lastSlot = useRef<number | null>(null);
   const shown = useRef<number | null>(null);
   const stopSound = useRef<Conducting | null>(null);
@@ -176,6 +179,10 @@ export function useLiveArena(game: LiveGame) {
 
   const serverNow = useCallback(() => liveNow(), []);
 
+  // a new room starts with an empty stage: the last room's lineup and round never flash in this one's set
+  useEffect(() => {
+    arenaShow.set({ game, lineup: null, pick: -1, picks: undefined, round: null, closesAt: null });
+  }, [game]);
   useEffect(() => {
     void Promise.resolve().then(() => setMutedState(loadMuted()));
     // the first tap anywhere on the page wakes the sound up (browsers only allow audio after one),
@@ -209,7 +216,13 @@ export function useLiveArena(game: LiveGame) {
   const loadPublic = useCallback(async (key: string) => {
     const t0 = Date.now();
     const r = await get<LivePublic>(`/api/games/arena/live?game=${game}&k=${encodeURIComponent(key)}`);
-    if (!r.ok) return null;
+    if (!r.ok) {
+      // one lost answer is nothing (it asks again by itself); from the second in a row the page says so
+      if (++missed.current >= 2) setTrouble(r.status === 0 ? "offline" : "break");
+      return null;
+    }
+    missed.current = 0;
+    setTrouble(null);
     // the CDN may hand back a copy a few seconds old: its Age corrects the server's `now`
     clock.offset = r.data.now + r.age * 1000 + (Date.now() - t0) / 2 - Date.now();
     // a new slot: the old pick doesn't carry over
@@ -942,6 +955,8 @@ export function useLiveArena(game: LiveGame) {
 
   return {
     pub,
+    /** the rounds aren't arriving: no connection, or the server isn't answering (null: all well) */
+    trouble,
     slot,
     phase,
     now: t,

@@ -22,7 +22,8 @@ export const dynamic = "force-dynamic";
 export const GET = handle(async (req: Request) => {
   const params = new URL(req.url).searchParams;
   const q = Number(params.get("season"));
-  const season = Number.isSafeInteger(q) && q >= 1 ? q : Math.max(1, seasonAt());
+  const now = Math.max(1, seasonAt());
+  const season = Number.isSafeInteger(q) && q >= 1 && q <= now ? q : now; // a season that hasn't started has no board yet
   const b = params.get("board");
   const kind: BoardKind = b === "week" || b === "season" ? b : "games";
   if (kind === "week") background(() => throttled("closeDueGameWeeks", 60_000, () => closeDueGameWeeks()));

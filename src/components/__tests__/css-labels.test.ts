@@ -17,8 +17,6 @@ test("no stylesheet selects by an aria-label, a title or an alt text", () => {
   assert.deepEqual(bad, []);
 });
 
-test("the radio button carries the mark the game pages move it by", () => {
+test("the radio button carries the mark other parts find it by", () => {
   assert.match(fs.readFileSync(path.join(SRC, "components/SimpMusic.tsx"), "utf8"), /<button[^>]*\sdata-simp-radio\b/);
-  for (const g of ["slot", "roulette", "blackjack"])
-    assert.match(fs.readFileSync(path.join(SRC, `games/${g}/ui/${g}.module.css`), "utf8"), /button\[data-simp-radio\]/, g);
 });

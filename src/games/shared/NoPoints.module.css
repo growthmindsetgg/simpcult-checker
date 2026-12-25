@@ -1,0 +1,48 @@
+/* the reason, in the stake's own box (every game's `.bet` is a grid: this takes all its columns, and
+   the box keeps the width its keys gave it) */
+.line {
+  grid-column: 1 / -1;
+  contain: inline-size;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.3;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--text-2);
+}
+/* the way on, in the play key's place and size: its longer words break in two before the key grows.
+   :where, so the game's own key class decides the width */
+:where(.key) {
+  width: min-content;
+  padding-inline: 16px;
+  font-size: 19px;
+  line-height: 1.1;
+  white-space: normal;
+  text-align: center;
+  text-wrap: balance;
+}
+.more {
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.more:hover {
+  color: var(--text);
+}
+.more:focus-visible {
+  outline: 2px solid var(--gold-hi);
+  outline-offset: -4px;
+  border-radius: 4px;
+}
+.list {
+  display: block;
+}
+.list[hidden] {
+  display: none;
+}

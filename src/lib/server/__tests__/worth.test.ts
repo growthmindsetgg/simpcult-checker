@@ -79,7 +79,7 @@ test("the dollar price: the first source, the second when that one fails, an err
   const asked = answers(t, (url) => (url.includes("coingecko") ? first() : second()));
   assert.deepEqual(await readMonPrice(), { usd: 0.0086, source: "CoinGecko" });
   assert.equal(asked.length, 1);
-  for (const bad of [() => new Response("busy", { status: 429 }), () => Response.json({}), () => Response.json({ monad: { usd: 0 } }), () => Response.json({ monad: { usd: "0.01" } }), () => new Response("<html>")]) {
+  for (const bad of [() => new Response("busy", { status: 429 }), () => Response.json({}), () => Response.json({ monad: { usd: 0 } }), () => Response.json({ monad: { usd: "0.01" } }), () => new Response("<html>"), () => Response.json({ monad: { usd: 0.0086 }, rest: "x".repeat(100_000) })]) {
     first = bad;
     assert.deepEqual(await readMonPrice(), { usd: 0.0087, source: "CoinPaprika" });
   }

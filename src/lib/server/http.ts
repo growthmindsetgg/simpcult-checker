@@ -1,6 +1,5 @@
 import "server-only";
 import { NextResponse } from "next/server";
-import { StorageUnconfiguredError } from "./store";
 
 /** JSON response that is never cached */
 export function json(body: unknown, status = 200, headers?: Record<string, string>) {
@@ -36,7 +35,8 @@ export function guard<A extends unknown[]>(fn: (...args: A) => Promise<Response>
     try {
       return await fn(...args);
     } catch (e) {
-      if (e instanceof StorageUnconfiguredError) return fail(503, "sign-in is offline for a moment. try again soon.");
+      // also what a preview's refused write is (redis.ts)
+      if ((e as { code?: unknown } | null)?.code === "storage-unconfigured") return fail(503, "sign-in is offline for a moment. try again soon.");
       console.error("[auth]", (e as Error)?.message ?? e);
       return fail(502, "something went wrong on our side. try again.");
     }

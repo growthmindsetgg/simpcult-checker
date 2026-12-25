@@ -23,18 +23,32 @@ import { toast } from "../Toast";
 import { StalledNote, WalletWaiting, STALLED_COPY, WAITING_COPY } from "./StalledNote";
 import { useStalled } from "./useStalled";
 
-export function WalletModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** "connect": only a connected wallet is wanted (a swap), so no steps, no 0 MON check, nothing to sign */
+export type WalletIntent = "signin" | "connect";
+const TITLE: Record<WalletIntent, string> = { signin: "Sign in with your wallet", connect: "Connect a wallet" };
+
+export function WalletModal({ open, onClose, intent = "signin" }: { open: boolean; onClose: () => void; intent?: WalletIntent }) {
   return (
-    <ModalShell open={open} onClose={onClose} sheet label="Sign in with your wallet">
-      <Body onClose={onClose} />
+    <ModalShell open={open} onClose={onClose} sheet label={TITLE[intent]}>
+      <Body onClose={onClose} intent={intent} />
     </ModalShell>
   );
 }
 
-function Body({ onClose }: { onClose: () => void }) {
+function Body({ onClose, intent }: { onClose: () => void; intent: WalletIntent }) {
   const { address, isConnected, chainId, connector } = useAccount();
   const { session } = useSession();
   const [connecting, setConnecting] = useState(false);
+  // opened to connect: done as soon as a wallet is, on the right chain
+  const [toConnect] = useState(intent === "connect" && !isConnected);
+  const wrongChain = isConnected && chainId !== CHAIN_ID;
+  const connected = toConnect && isConnected && !wrongChain;
+  const finish = useEffectEvent(onClose);
+  useEffect(() => {
+    if (connected) finish();
+  }, [connected]);
+
+  if (toConnect) return wrongChain ? <WrongChain /> : <Connect onClose={onClose} intent="connect" />;
 
   // signed in with a 0 MON check, no wallet connected here
   if ((!isConnected || !address) && session && !connecting) {
@@ -50,7 +64,7 @@ function Body({ onClose }: { onClose: () => void }) {
   return (
     <>
       <StepIndicator step={step} />
-      {step === 1 && (!isConnected || !address ? <Connect onClose={onClose} /> : <WrongChain />)}
+      {step === 1 && (!isConnected || !address ? <Connect onClose={onClose} intent="signin" /> : <WrongChain />)}
       {step >= 2 && address && (
         <Verify
           address={address}
@@ -107,17 +121,19 @@ let wcDirty = false;
 
 type Eip1193 = { request(args: { method: string }): Promise<unknown> };
 
-function Connect({ onClose }: { onClose: () => void }) {
+function Connect({ onClose, intent }: { onClose: () => void; intent: WalletIntent }) {
   return (
     <>
-      <Header title="Sign in with your wallet" sub={`${CHAIN_LABEL} only. Signing in never asks for an approval.`} />
+      <Header title={TITLE[intent]} sub={`${CHAIN_LABEL} only.`} />
       <div className="mt-6">
-        <WalletList onClose={onClose} />
+        <WalletList onClose={onClose} intent={intent} showSend={intent === "signin"} />
       </div>
-      <SafetyToggle />
+      <SafetyToggle intent={intent} />
     </>
   );
 }
+
+const GET_WALLET = { metamask: "https://metamask.io/download/", phantom: "https://phantom.com/download" };
 
 /*
  * Wallet deep links: open this page inside the wallet app's own browser, where it has an injected
@@ -138,7 +154,7 @@ function walletLinks(path: string) {
  * The wallet choices, used in the modal and inline on /join.
  *  - a browser with a wallet (desktop extension, or a wallet app's in-app browser): the wallets it announced
  *  - a phone browser with no wallet: open this page in a wallet app, WalletConnect, or a 0 MON check
- *  - a desktop with no extension: says so, then WalletConnect / 0 MON check
+ *  - a desktop with no extension: says so and where to get one, then WalletConnect / 0 MON check
  * `onSendInstead` replaces the link to /join?via=send; `showSend={false}` drops that row where the
  * page already offers the 0 MON check beside the list (/join), or where only a real wallet will do (/treasury).
  */
@@ -146,10 +162,12 @@ export function WalletList({
   onClose,
   onSendInstead,
   showSend = true,
+  intent = "signin",
 }: {
   onClose?: () => void;
   onSendInstead?: () => void;
   showSend?: boolean;
+  intent?: WalletIntent;
 }) {
   const connectors = useConnectors();
   const { connectAsync, isPending, variables, reset, submittedAt } = useConnect();
@@ -189,8 +207,8 @@ export function WalletList({
       try {
         await connectAsync({ connector: c, chainId: CHAIN_ID });
         wcDirty = false;
-        // the treasury setup only needs the connection: there is no message to sign there
-        toast.ok("Wallet connected", path === "/treasury/setup" ? undefined : "Sign the message to finish.");
+        // the treasury setup and a swap only need the connection: there is no message to sign there
+        toast.ok("Wallet connected", intent === "connect" || path === "/treasury/setup" ? undefined : "Sign the message to finish.");
       } catch (e) {
         const msg = humanError(e);
         if (/cancelled|closed|rejected|request reset/i.test(msg)) return; // they shut the QR modal
@@ -199,7 +217,7 @@ export function WalletList({
           isPendingRequestError(e, { fromWallet: true })
             ? PENDING_REQUEST_MSG
             : WC_MISSING.test(msg)
-              ? "It isn’t available right now. Send a transaction instead, or open this site in your wallet app."
+              ? `It isn’t available right now. ${showSend || onSendInstead ? "Send the 0 MON check instead, or open" : "Open"} this site in your wallet app.`
               : msg,
         );
       }
@@ -265,7 +283,7 @@ export function WalletList({
         <Icon name="chip" className="h-5 w-5 text-gold" />
       </span>
       <span className="flex-1">
-        <span className="block text-[16px] font-medium text-text">Send a transaction instead</span>
+        <span className="block text-[16px] font-medium text-text">Send the 0 MON check instead</span>
         <span className="block text-[14px] text-mute">Works with any wallet. Send 0 MON to yourself; there is nothing to connect.</span>
       </span>
     </>
@@ -275,10 +293,20 @@ export function WalletList({
     <>
       <div className="space-y-2.5">
         {noWallet && !coarse && (
-          <p className="text-[14px] text-dim">
-            No wallet extension found in this browser.
-            {!showSend && (onSendInstead ? " Install one, or send the 0 MON check instead." : " Open this page in a browser that has your wallet.")}
-          </p>
+          <div>
+            <p className="text-[14px] text-dim">
+              No wallet extension found in this browser. Get one and reload this page
+              {showSend || onSendInstead ? "." : ", or open it in a browser that has your wallet."}
+            </p>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <a className="btn btn-ghost" href={GET_WALLET.metamask} target="_blank" rel="noreferrer">
+                Get MetaMask
+              </a>
+              <a className="btn btn-ghost" href={GET_WALLET.phantom} target="_blank" rel="noreferrer">
+                Get Phantom
+              </a>
+            </div>
+          </div>
         )}
         {noWallet && coarse && (
           <div className="glass px-4 py-3.5" data-testid="open-in-wallet">
@@ -288,7 +316,7 @@ export function WalletList({
               </span>
               <span className="flex-1">
                 <span className="block text-[16px] font-medium text-text">Open in my wallet app</span>
-                <span className="block text-[14px] text-mute">This page opens in the wallet’s own browser. Sign in there.</span>
+                <span className="block text-[14px] text-mute">This page opens in the wallet’s own browser. {intent === "connect" ? "Connect" : "Sign in"} there.</span>
               </span>
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2">
@@ -653,7 +681,7 @@ export function FreeNote({ className = "" }: { className?: string }) {
 }
 
 /** the security note, one tap away instead of a paragraph under every step */
-export function SafetyToggle() {
+export function SafetyToggle({ intent = "signin" }: { intent?: WalletIntent }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   return (
@@ -672,7 +700,9 @@ export function SafetyToggle() {
         </span>
       </button>
       <p id={id} hidden={!open} className="mt-1 text-[14px] leading-relaxed text-mute">
-        Signing in never asks for an approval. If a prompt asks to approve tokens or switch networks here, reject it.
+        {intent === "connect"
+          ? "Connecting only shows this page your address. Nothing moves, and no approval is asked for."
+          : "Signing in never asks for an approval. If a prompt asks to approve tokens or switch networks here, reject it."}
       </p>
     </div>
   );

@@ -5,7 +5,6 @@
  * graphics chip gives up halfway, nothing is out of reach.
  */
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { type Tier, useReducedMotion, useTier } from "@/casino/quality";
 import { Cards } from "./Cards";
@@ -53,7 +52,6 @@ export function TourPage() {
 }
 
 function Rooms({ tier, feed, hours, onLost }: { tier: Tier | null; feed: Feed; hours: Hours | null; onLost: () => void }) {
-  const router = useRouter();
   const still = useReducedMotion();
   const wrap = useRef<HTMLElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -82,13 +80,12 @@ function Rooms({ tier, feed, hours, onLost }: { tier: Tier | null; feed: Feed; h
       // only while the room has the page's attention: the radio, the menu and dialogs keep their own keys
       if (!seen || tour.get().open || !(on === document.body || wrap.current?.contains(on))) return;
       if (document.querySelector('[aria-modal="true"]')) return;
-      if (e.key === "Escape") router.push("/");
-      else if (e.key === "n" || e.key === "N") step(1);
+      if (e.key === "n" || e.key === "N") step(1);
       else if (e.key === "p" || e.key === "P") step(-1);
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [seen, router]);
+  }, [seen]);
 
   return (
     <section className={s.rooms} ref={wrap} aria-labelledby="tour-title" data-ready={ready}>
@@ -116,7 +113,7 @@ function Rooms({ tier, feed, hours, onLost }: { tier: Tier | null; feed: Feed; h
             stage={stage}
             tag={tag}
             you={you}
-            onLeave={() => router.push("/")}
+            onLeave={() => tour.set({ open: { kind: "leave" } })}
             onLost={onLost}
           />
         )}
@@ -127,6 +124,7 @@ function Rooms({ tier, feed, hours, onLost }: { tier: Tier | null; feed: Feed; h
       </div>
       <div className={s.curtain} aria-hidden={ready}>
         <p>Opening the doors</p>
+        <span aria-hidden />
       </div>
       <div className={s.shade} aria-hidden />
       <Hud cardRef={card} you={you} hours={hours} />

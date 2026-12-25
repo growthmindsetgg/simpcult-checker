@@ -21,6 +21,8 @@
  * Safety:
  *   - credentials are read from the environment only, never written, never
  *     printed (error text is scrubbed of them);
+ *   - the site's other databases (POINTS_DB_*, SIMPDB_KV_*) are forgotten before
+ *     anything is loaded: the site would take one of them before Upstash's;
  *   - every key lives under a fresh `test:<random>:` prefix (POINTS_KEY_PREFIX)
  *     and is deleted at the end, pass or fail.
  */
@@ -35,6 +37,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SRC = path.join(ROOT, "src");
 const args = new Set(process.argv.slice(2));
 const MODE = args.has("--gate") ? "gate" : args.has("--memory") ? "memory" : "upstash";
+
+// this process only: nothing but the Upstash database named above is ever asked
+for (const k of Object.keys(process.env)) if (/^(POINTS_DB_|SIMPDB_KV_|KV_REST_API_|KV_URL$|REDIS_URL$)/.test(k)) delete process.env[k];
 
 const URL_ENV = process.env.UPSTASH_REDIS_REST_URL ?? "";
 const TOKEN_ENV = process.env.UPSTASH_REDIS_REST_TOKEN ?? "";
@@ -1568,7 +1573,7 @@ async function runStore() {
     assert.equal(await gw.prepareGameWeek(week), null, "a running week doesn't close");
 
     const before = await Promise.all([A, B, C, G, H, F].map((w) => L.getBalance(w)));
-    setNow(gw.weekEndMs(week) + 3600_000);
+    setNow(gw.weekEndMs(week) + 7 * 3600_000);
     const waiting = await gw.closeDueGameWeeks();
     assert.equal(waiting.week, week);
     assert.equal(waiting.done, false);

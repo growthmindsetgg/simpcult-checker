@@ -141,6 +141,6 @@ All of it but the history and the admin's numbers reads the dates from `OFFER` a
 | | |
 | --- | --- |
 | Open the shop | `/shop/setup`: one signature, from any wallet. Possible once the treasury owns the NFT contract |
-| Stop sales | `SHOP_PAUSED=1` in the site's settings. Payments already made are still credited |
-| Stop swaps at the ATM | `SWAP_PAUSED=1` in the site's settings. Prices still show |
+| Stop sales | `SHOP_PAUSED=1` in the site's settings (`true`, `yes` and `on` work too). Payments already made are still credited |
+| Stop swaps at the ATM | `SWAP_PAUSED=1` in the site's settings (`true`, `yes` and `on` work too). Prices still show |
 | Change prices, sale, bonuses, the Christmas double | `src/lib/shop/prices.ts` |

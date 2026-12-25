@@ -8,6 +8,7 @@ import {
   createGuestStore,
   expireGuestRound,
   finishGuestRound,
+  guestBetNote,
   guestCanPlay,
   guestChipRefusal,
   guestNameError,
@@ -200,6 +201,19 @@ describe("guest trial: three tries of a game, then it locks", () => {
     assert.equal(guestPhase(s), "locked");
     assert.equal(s.played, 1);
     assert.match(guestResultLine(s.round), /you'd have lost 100/);
+  });
+
+  it("the note where a guest bets: the points while a round runs, then how it went", () => {
+    const points = "Pretend points: nothing real is won or lost.";
+    assert.equal(guestBetNote(null), points);
+    let s = sess(playGuestRound(fresh(), { game: "slot", id: "n-1", amount: 100, at: T0, returned: 250 }));
+    assert.equal(guestBetNote(s, { running: true }), points);
+    assert.match(guestBetNote(s, { running: false }), /^You'd have won 250 on 100 staked/);
+    // a live room doesn't say: only the try before this one
+    assert.equal(guestBetNote(s), points);
+    s = sess(finishGuestRound(s, T0 + 1));
+    assert.match(guestBetNote(s), /^You'd have won 250/);
+    assert.equal(guestBetNote(s, { running: true }), points);
   });
 
   it("before the result there is nothing to lock", () => {

@@ -34,12 +34,12 @@ import type { BlowKind } from "../../../engine";
 import { staminaAt } from "../fight/stamina";
 import { shotAt, stagingAt, traumaAt } from "../fight/director";
 import { FightOverlay, screenBox, type ScreenBox } from "../fight/overlay";
-import { lookFor, type Quirk } from "../looks";
+import { CORNER_LIT, lookFor, type Quirk } from "../looks";
 import { shiftHsl } from "./materials";
 import { buildPitEnv } from "./env";
 import { buildFx } from "./fx";
 import { PIT_R, buildPit, hpRingMaterial } from "./pit";
-import { HIT_T, HOLD_END, applyPose, attack, block, circle, clinch, corner, crow, dodge, flinch, floored, guard, hitStop, idle, koLose, koWin, newPose, react, read, telegraph, whiff, type Pose } from "./pose";
+import { HIT_T, HOLD_END, LIE_BACK, LIE_X, applyPose, attack, block, circle, clinch, corner, crow, dodge, flinch, floored, guard, hitStop, idle, koLose, koWin, newPose, react, read, telegraph, whiff, type Pose } from "./pose";
 import { buildRooster, type Rooster } from "./rooster";
 import { bodyDetail, carpetTexture, eyeTexture, featherNormal, headbandTexture, lockupTexture, padTexture, sandTextures, stripeTexture, tuftNormal } from "./textures";
 import { Bag, clamp01, easeIn, easeInOut, lerp, seg, smooth } from "./util";
@@ -215,7 +215,7 @@ export function createMoncockWorld(opts: WorldOpts) {
       birds[i].setColors(c.body, c.accent, look);
       // the feathers knocked loose on a hit match the shifted plumage
       shiftHsl(bodyCol[i].set(c.body), look);
-      (rings[i].mat.uniforms.uColor.value as Color).set(c.accent).lerp(new Color("#ff7ac8"), 0.25);
+      (rings[i].mat.uniforms.uColor.value as Color).set(CORNER_LIT[i]);
     }
   }
 
@@ -401,7 +401,7 @@ export function createMoncockWorld(opts: WorldOpts) {
             lastHit = key;
             hitNow = { e, vic, power, seed: e.i * 977 + plan.events.length * 13 + (round!.startedAt | 0) + (replay ? 7 : 0) };
           }
-          if (e.ko && ms >= e.hit) koLose(poses[vic], Math.min(1, (ms - e.hit) / 1600), now, Math.PI / 2 - 0.44);
+          if (e.ko && ms >= e.hit) koLose(poses[vic], Math.min(1, (ms - e.hit) / 1600), now);
           // the knockdown blow: dust where the bird lands
           if (e.down && ms >= e.hit + 0.6 * (e.end - e.hit) && lastDust !== key) {
             lastDust = key;
@@ -434,7 +434,7 @@ export function createMoncockWorld(opts: WorldOpts) {
         }
         aftermath(e.i, 1);
         // a knockdown: down from the blow, on the sand through the count, back up
-        for (let i = 0; i < 2; i++) if (stg.down[i] > 0) floored(poses[i], easeInOut(stg.down[i]), now, Math.PI / 2 - 0.44);
+        for (let i = 0; i < 2; i++) if (stg.down[i] > 0) floored(poses[i], easeInOut(stg.down[i]), now);
       } else if (f.phase === "ko") {
         const koMs = ms - plan.koStart;
         koWin(poses[winner], Math.min(1, koMs / 1600), now);
@@ -444,7 +444,7 @@ export function createMoncockWorld(opts: WorldOpts) {
           poses[winner].y += Math.abs(Math.sin(koMs / 260)) * 0.1 * c * (reduced ? 0 : 1);
           poses[winner].turn += 0.3 * c;
         }
-        koLose(poses[1 - winner], Math.min(1, (ms - plan.koHit) / 1600), now, Math.PI / 2 - 0.44);
+        koLose(poses[1 - winner], Math.min(1, (ms - plan.koHit) / 1600), now);
       }
       // the KO thud: dust and a flash (the real show and the replay each throw their own)
       if (ms >= plan.koHit + 420 && lastKoDust !== (replay ? 2 : 1) && ms < plan.koHit + 3000) {
@@ -586,9 +586,9 @@ export function createMoncockWorld(opts: WorldOpts) {
       u.uPick.value = rim[i];
       u.uFlash.value = flash[i] * 1.6;
       u.uTime.value = now;
-      // the rings follow the birds round the pit (corners, clinches)
-      rings[i].mesh.position.x = birds[i].root.position.x;
-      rings[i].mesh.position.z = birds[i].root.position.z;
+      // the rings follow the birds round the pit (corners, clinches), and stay where a fallen one stood
+      rings[i].mesh.position.x = birds[i].root.position.x - DIR[i] * LIE_X * poses[i].lie;
+      rings[i].mesh.position.z = birds[i].root.position.z + LIE_BACK * poses[i].lie;
     }
 
     // the lights: hard key and rims, kicked up for a beat on the big impacts
@@ -671,13 +671,13 @@ export function createMoncockWorld(opts: WorldOpts) {
           yaw = shot.side * 0.32;
           break;
         case "down":
-          // high over the bird where it actually lies (its face up, not its feet), from the pit's middle
+          // over the bird where it actually lies, side-on, from the pit's middle
           birds[shot.focus].torso.getWorldPosition(bodyAt);
           dist = fit(0.75, 1.05);
           tx = bodyAt.x * 0.85;
           tz = bodyAt.z;
           ty = 0.3;
-          elev = 0.72;
+          elev = 0.38;
           yaw = (bodyAt.x < 0 ? 0.3 : -0.3) + (reduced ? 0 : 0.04 * drift);
           break;
         case "corner":
@@ -695,7 +695,7 @@ export function createMoncockWorld(opts: WorldOpts) {
           tx = bodyAt.x * 0.8;
           tz = bodyAt.z;
           ty = 0.32;
-          elev = 0.62;
+          elev = 0.38;
           yaw = bodyAt.x < 0 ? 0.35 : -0.35;
           break;
         }

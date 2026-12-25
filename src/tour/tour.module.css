@@ -32,12 +32,13 @@
   touch-action: pan-y;
   cursor: grab;
 }
-.stage:focus-visible::after {
+/* the ring is for the keyboard: control.ts marks a focus that came from a press */
+.stage:focus-visible:not([data-pointer])::after {
   content: "";
   position: absolute;
   inset: 3px;
   z-index: 1;
-  border: 2px solid var(--cyan);
+  border: 2px solid var(--gold);
   border-radius: 6px;
   pointer-events: none;
 }
@@ -46,14 +47,16 @@
   inset: 0;
   pointer-events: none;
   background:
-    linear-gradient(180deg, rgb(12 4 34 / 0.72) 0, rgb(12 4 34 / 0.34) 76px, transparent 150px),
+    linear-gradient(180deg, rgb(12 4 34 / 0.96) 0, rgb(12 4 34 / 0.9) 60px, rgb(12 4 34 / 0.34) 92px, transparent 150px),
     linear-gradient(0deg, rgb(12 4 34 / 0.6) 0, transparent 190px);
 }
 .curtain {
   position: absolute;
   inset: 0;
   display: grid;
-  place-items: center;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
   background: radial-gradient(ellipse 70% 60% at 50% 46%, #3c158f 0%, #210a5c 55%, #12052f 100%);
   transition:
     opacity 0.7s var(--ease-out),
@@ -63,6 +66,28 @@
   margin: 0;
   color: var(--gold-hi);
   font: 700 clamp(24px, 4vw, 34px) / 1.1 var(--callout);
+}
+/* a thin line under the words, so a slow first load is seen to be working */
+.curtain span {
+  width: 176px;
+  height: 2px;
+  background: linear-gradient(90deg, var(--gold), var(--gold-hi)) 0 0 / 40% 100% no-repeat rgb(217 168 69 / 0.24);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .curtain span {
+    animation: doors 1.4s ease-in-out infinite alternate;
+  }
+}
+@keyframes doors {
+  to {
+    background-position: 100% 0;
+  }
+}
+.rooms[data-ready="true"] .curtain span {
+  animation: none;
+}
+.rooms[data-ready="false"] .you {
+  visibility: hidden;
 }
 .rooms[data-ready="true"] .curtain {
   opacity: 0;
@@ -149,7 +174,7 @@
 .pin:focus-visible,
 .all a:focus-visible,
 .all button:focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--gold-hi);
   outline-offset: 3px;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -166,13 +191,14 @@
 /* the tour's card: a plum plaque with a brass edge */
 .deck {
   position: absolute;
+  right: 16px;
   bottom: var(--floor);
-  left: 50%;
+  left: max(146px, calc(50% - 330px));
   z-index: 2;
   display: grid;
   grid-template: "text controls" auto "chips chips" auto / minmax(0, 1fr) auto;
   gap: 12px 20px;
-  width: min(660px, calc(100% - 440px));
+  max-width: 660px;
   padding: 16px 16px 16px 22px;
   border: 1px solid rgb(217 168 69 / 0.5);
   border-radius: 14px;
@@ -180,7 +206,15 @@
   box-shadow:
     inset 0 1px 0 rgb(246 220 149 / 0.22),
     0 18px 40px -18px rgb(0 0 0 / 0.8);
-  transform: translateX(-50%);
+}
+/* beside the floor plan and the reactions; one height at every stop, so Next stays under the pointer */
+@media (min-width: 1100px) and (min-height: 561px) {
+  .deck {
+    right: 176px;
+    left: max(268px, calc(50% - 330px));
+    align-content: start;
+    min-height: 144px;
+  }
 }
 .plaque {
   grid-area: text;
@@ -358,6 +392,32 @@
   background: var(--gold);
   transition: inset 0.14s ease;
 }
+/* the stop's name over its pin, in the room's own little sign */
+.pin::after {
+  content: attr(data-name);
+  position: absolute;
+  bottom: calc(100% + 2px);
+  left: 50%;
+  z-index: 1;
+  padding: 5px 9px;
+  border: 1px solid rgb(246 220 149 / 0.55);
+  border-radius: 8px;
+  background: rgb(18 5 47 / 0.94);
+  color: #fff;
+  font: 700 14px/1.2 var(--callout);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+  visibility: hidden;
+}
+.pin:hover::after,
+.pin:focus-visible::after {
+  visibility: visible;
+}
+.pin:hover,
+.pin:focus-visible {
+  z-index: 1;
+}
 .pin:hover::before {
   inset: 6px;
   background: var(--gold-hi);
@@ -391,6 +451,11 @@
     display: flex;
     gap: 6px;
   }
+  /* the reactions are in the row already */
+  .deck:has(.inline) .round[data-toggle],
+  .deck:has(.inline) .tray {
+    display: none;
+  }
   .tray {
     position: absolute;
     right: 0;
@@ -411,12 +476,11 @@
     left: var(--edge-l);
     grid-template: "text" auto "chips" auto "controls" 44px / minmax(0, 1fr);
     gap: 0;
-    width: auto;
+    max-width: none;
     padding: 0;
     border: 0;
     background: none;
     box-shadow: none;
-    transform: none;
     pointer-events: none;
   }
   .deck > * {
@@ -455,7 +519,7 @@
   }
   .shade {
     background:
-      linear-gradient(180deg, rgb(12 4 34 / 0.72) 0, rgb(12 4 34 / 0.34) 76px, transparent 150px),
+      linear-gradient(180deg, rgb(12 4 34 / 0.96) 0, rgb(12 4 34 / 0.9) 60px, rgb(12 4 34 / 0.34) 92px, transparent 150px),
       linear-gradient(0deg, rgb(12 4 34 / 0.92) 0, rgb(12 4 34 / 0.74) 130px, transparent 280px);
   }
   .wide {
@@ -475,17 +539,16 @@
 @media (max-height: 480px) and (min-width: 560px) {
   .deck {
     right: var(--edge);
-    left: calc(var(--edge-l) + 144px);
+    left: calc(var(--edge-l) + 60px);
     display: flex;
     align-items: center;
     gap: 14px;
-    width: auto;
+    max-width: none;
     height: 44px;
     padding: 0;
     border: 0;
     background: none;
     box-shadow: none;
-    transform: none;
   }
   .plaque {
     flex: none;
@@ -514,7 +577,7 @@
   }
   .shade {
     background:
-      linear-gradient(180deg, rgb(12 4 34 / 0.7) 0, transparent 110px),
+      linear-gradient(180deg, rgb(12 4 34 / 0.96) 0, rgb(12 4 34 / 0.9) 60px, rgb(12 4 34 / 0.34) 92px, transparent 110px),
       linear-gradient(0deg, rgb(12 4 34 / 0.86) 0, transparent 110px);
   }
   .hint {

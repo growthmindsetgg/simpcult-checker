@@ -123,6 +123,34 @@
   }
 }
 
+/* a phone on its side: the picture, the headline, the buttons and the switch on one screen. 310 px is
+   what the two pills on the right and the row of buttons take under the bar */
+@media (orientation: landscape) and (max-height: 480px) {
+  .hero {
+    min-height: calc(310px + var(--offer-strip, 0px));
+  }
+  .heroCopy {
+    padding-bottom: calc(max(16px, env(safe-area-inset-bottom)) + 52px);
+  }
+  .heroEyebrow,
+  .heroLead {
+    display: none;
+  }
+  .heroTitle {
+    max-width: none;
+    font-size: 40px;
+  }
+  .heroActions {
+    margin-top: 16px;
+  }
+}
+/* there the switch has a line of its own */
+@media (orientation: landscape) and (max-height: 480px) and (max-width: 590px) {
+  .hero {
+    min-height: calc(368px + var(--offer-strip, 0px));
+  }
+}
+
 /* the brand rail (v0.6): top right of the hero, under the bar. Monad × Simp Cult (each opens its X)
    and OpenSea (the collection) at the very corner. A dark pill, so it reads over the poster and the
    live room alike; 44 px targets */
@@ -160,7 +188,7 @@
     background-color 0.2s ease;
 }
 .brandLink:focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--gold-hi);
   outline-offset: -2px;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -243,7 +271,9 @@
 /* ═══ earn: night band, three slips dealt across the counter ═══ */
 .earn {
   overflow-x: clip; /* the deal starts above the table, never beside it */
+  /* the first one carries the hero's last colour on: no line where the two meet */
   background:
+    linear-gradient(180deg, #2c0e6b 0, rgb(44 14 107 / 0) 200px),
     radial-gradient(50% 55% at 72% 70%, rgba(110, 84, 255, 0.2), transparent 72%),
     radial-gradient(35% 40% at 12% 8%, rgba(255, 174, 69, 0.07), transparent 70%);
 }
@@ -578,6 +608,12 @@
     inset 0 0 0 3px var(--paper),
     inset 0 0 0 4px rgba(43, 19, 32, 0.16);
   pointer-events: none;
+}
+/* clear of the words, which stand closer to the edge there */
+@media (max-width: 639px) {
+  .card::before {
+    inset: 6px;
+  }
 }
 .cardHead {
   display: grid;

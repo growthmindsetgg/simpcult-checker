@@ -401,7 +401,8 @@ export default function TableStage({ quality, constrained, reducedMotion, classN
         onCreated={({ gl }) => {
           gl.toneMappingExposure = EXPOSURE[quality];
           gl.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
-          gl.domElement.addEventListener("webglcontextlost", () => setStage({ failed: true }), { once: true });
+          // a canvas taken off the page (3D switched off, or leaving) also loses its context: that is no fault
+          gl.domElement.addEventListener("webglcontextlost", () => gl.domElement.isConnected && setStage({ failed: true }), { once: true });
         }}
         camera={{ fov: 32, near: 0.05, far: 30, position: [0, 1.1, 1.3] }}
         aria-hidden

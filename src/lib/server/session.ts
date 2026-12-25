@@ -5,7 +5,7 @@ import type { Address } from "viem";
 
 export const SESSION_COOKIE = "simp_session";
 const SESSION_TTL_SEC = 60 * 60 * 24 * 7; // 7 days
-const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+const ADDRESS_RE = /^0x(?!0{40}$)[0-9a-fA-F]{40}$/; // the zero address is nobody's
 
 export type Session = {
   address: Address;

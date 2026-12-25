@@ -20,7 +20,7 @@ import { useEffect, useMemo, useRef, type RefObject } from "react";
 import type { ShowFrame } from "./frame";
 import { LAP, LAPS, LENGTH_M, MAX_FIELD, lapOf } from "./layout";
 import { boardOrder, printBands } from "./photo";
-import { eventAt, eventText, lengthsText } from "./story";
+import { captionAt, eventAt, lengthsText, shotAt } from "./story";
 import { drawPhotoPrint } from "./textures";
 
 const FONT = "var(--display)";
@@ -28,6 +28,9 @@ const MONO = `var(--f-mono, ui-monospace, Menlo, monospace)`;
 
 /** the stage's full-screen key (arena.module.css .screenKey) has the top right corner: 8 px in, 44 px wide */
 const KEY_ROOM = 60;
+
+/** px from the stage's lower edge; full screen on a phone on its side lays the call over that edge (arena.module.css) */
+const lift = (px: number) => `calc(${px}px + var(--hud-lift, 0px))`;
 
 type Els = {
   root: HTMLDivElement;
@@ -91,7 +94,7 @@ function build(host: HTMLElement): Els {
   const lapNum = span(lap, { fontFamily: MONO, fontWeight: "700", letterSpacing: "0.04em", color: "#ffd36e", fontVariantNumeric: "tabular-nums" });
   const lapSub = span(lap, { fontSize: "10px", letterSpacing: "0.12em", textTransform: "uppercase", opacity: "0.8", marginTop: "3px" });
 
-  const board = div(root, { position: "absolute", right: "10px", top: "10px", ...glass, padding: "4px", transition: "opacity 300ms" });
+  const board = div(root, { position: "absolute", right: "10px", top: "10px", ...glass, padding: "4px", transition: "opacity 300ms, height 380ms cubic-bezier(.2,.8,.2,1)" });
   const rows: Els["rows"] = [];
   for (let i = 0; i < MAX_FIELD; i++) {
     const el = div(board, { position: "absolute", left: "4px", right: "4px", top: "4px", display: "flex", alignItems: "center", gap: "6px", transition: "transform 380ms cubic-bezier(.2,.8,.2,1), opacity 250ms", whiteSpace: "nowrap", boxSizing: "border-box" });
@@ -154,6 +157,8 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
         : { rowH: 24, chip: 20, font: 13, place: 16, name: 76, gap: 44, lap: 20, ticker: 14 },
     [compact],
   );
+  // a phone held upright: the board would cover the leader (the Director's `slim`)
+  const slim = size.width < size.height * 1.5;
   // how many board rows fit: about half the stage (a phone keeps six), never fewer than four
   const maxRows = Math.max(4, Math.min(compact ? 6 : MAX_FIELD, Math.floor((size.height * (compact ? 0.42 : 0.5) - 8) / dims.rowH)));
 
@@ -183,13 +188,13 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
         css(r.star, { fontSize: `${d.font}px`, marginLeft: compact ? "-2px" : "-3px", marginRight: compact ? "-2px" : "-2px" });
       }
       // clear of the ticker below and the stage's mute button at bottom left (10–54 px in)
-      css(e.print, compact ? { left: "calc(50% + 26px)", width: "calc(100% - 68px)", maxWidth: "", height: "66px", bottom: "46px" } : { left: "50%", width: "min(58%, 480px)", maxWidth: "", height: "104px", bottom: "60px" });
+      css(e.print, compact ? { left: "calc(50% + 26px)", width: "calc(100% - 68px)", maxWidth: "", height: "66px", bottom: lift(46) } : { left: "50%", width: "min(58%, 480px)", maxWidth: "", height: "104px", bottom: lift(60) });
       L.print = "";
       css(e.tickerText, { fontSize: `${d.ticker}px` });
       // a long ticker line never runs under the stage's mute button (bottom left, 10–54 px in): on a
       // phone it's centred in the room right of the button (like the print), on a wider stage it
       // keeps the middle with the same margin both sides
-      css(e.ticker, compact ? { bottom: "8px", padding: "4px 10px", left: "calc(50% + 28px)", maxWidth: "calc(100% - 76px)" } : { bottom: "12px", padding: "6px 14px", left: "50%", maxWidth: "calc(100% - 132px)" });
+      css(e.ticker, compact ? { bottom: lift(8), padding: "4px 10px", left: "calc(50% + 28px)", maxWidth: "calc(100% - 76px)" } : { bottom: lift(12), padding: "6px 14px", left: "50%", maxWidth: "calc(100% - 132px)" });
       css(e.lap, { left: compact ? "8px" : "10px", top: compact ? "8px" : "10px" });
       css(e.board, { right: `${KEY_ROOM}px`, top: compact ? "8px" : "10px" });
       // on a phone the card sits above the ticker, clear of the lap and the board; on a wider stage
@@ -203,7 +208,7 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
       css(
         e.card,
         compact
-          ? { fontSize: "11.5px", top: "auto", bottom: "40px", left: "50%", padding: "6px 14px 8px", maxWidth: "calc(100% - 24px)", boxSizing: "border-box" }
+          ? { fontSize: "11.5px", top: "auto", bottom: lift(40), left: "50%", padding: "6px 14px 8px", maxWidth: "calc(100% - 24px)", boxSizing: "border-box" }
           : { fontSize: "15px", top: "10px", bottom: "auto", left: mid, padding: "10px 18px 12px", maxWidth: `max(190px, calc(100% - ${2 * (KEY_ROOM + boardW + 12)}px))`, boxSizing: "border-box" },
       );
     }
@@ -228,8 +233,11 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
         css(r.chip, { background: colors[lane].accent, color: inkFor(colors[lane].accent), border: `2px solid ${colors[lane].body}` });
       }
     }
-    // the board shows the top few on a short stage (and always your lead pick, in the last row)
-    const rowsShown = Math.min(n, maxRows);
+    // the board shows the top few on a short stage (and always your lead pick, in the last row), and
+    // folds to three while the big LED board goes by behind it; an upright phone has the first three
+    // and your pick until the finish
+    const ledBoard = f.round && f.story !== null && f.px[f.order[0]] < 0 && shotAt(f.story, f.ms).kind === "back";
+    const rowsShown = Math.min(n, ledBoard ? 3 : slim && f.celebrate < 0 ? 3 + Math.min(1, f.picks.length) : maxRows);
     if (rowsShown !== L.rows) {
       L.rows = rowsShown;
       L.order = "";
@@ -323,7 +331,7 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
 
     // ticker
     const ev = f.story && f.round ? eventAt(f.story, f.ms) : null;
-    const tTxt = !f.round ? (f.n === 2 ? "Match race · 3 laps · pick your Molandak" : `${f.n} runners · 3 laps · pick your Molandak`) : ev ? eventText(ev, (l) => names[l]) : "They're loading into the gate…";
+    const tTxt = !f.round ? (f.n === 2 ? "Match race · 3 laps · pick your Molandak" : `${f.n} runners · 3 laps · pick your Molandak`) : (ev && f.story && captionAt(f.story, f.ms, (l) => names[l])) || "They're loading into the gate…";
     if (tTxt !== L.ticker) {
       L.ticker = tTxt;
       e.tickerText.textContent = tTxt;
@@ -385,6 +393,8 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
     const cardTxt = !compact && c >= callAt && w >= 0 && f.story ? `${w}|${names[w]}|${f.story.margin.toFixed(2)}|${f.won ? 1 : 0}` : "";
     if (cardTxt !== L.card) {
       L.card = cardTxt;
+      // the card and the caption say the same thing: one at a time
+      css(e.ticker, { opacity: cardTxt ? "0" : "1" });
       if (cardTxt && f.story) {
         const m = f.story.margin;
         const won = f.won;

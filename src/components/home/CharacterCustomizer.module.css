@@ -44,7 +44,7 @@
 }
 .trigger:focus-visible,
 .option:focus-visible {
-  outline: 2px solid var(--cyan, #4fe3ff);
+  outline: 2px solid var(--gold-hi, #f6dc95);
   outline-offset: 2px;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -116,9 +116,21 @@
     top: 52svh;
     width: auto;
     max-height: 38svh;
+    padding-bottom: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
     background: rgb(18 5 47 / 0.96);
+  }
+  /* there is more below: the last line fades out, until the end is reached and this lies under it */
+  .panel::after {
+    content: "";
+    position: sticky;
+    bottom: 0;
+    display: block;
+    height: 44px;
+    margin: 0 -14px;
+    background: linear-gradient(180deg, rgb(18 5 47 / 0), rgb(18 5 47) 85%);
+    pointer-events: none;
   }
 }
 /* a phone on its side: he sits mid-screen, so the card takes the left, over the headline */

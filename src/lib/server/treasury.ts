@@ -1,6 +1,7 @@
 import "server-only";
 import { isAddressEqual, recoverMessageAddress, type Address, type Hex, type PublicClient } from "viem";
 import { DAO_ADDRESS, DAO_DEPLOYED } from "@/lib/config";
+import { cached } from "@/lib/points/memo";
 import { findLaunch, readLaunch, readTreasury, type Launch, type TreasuryState } from "@/lib/treasury/discover";
 import { safeTxHash, safeTxSigner, type SafeTx } from "@/lib/treasury/safe";
 import { provesKey, removeMessage, toWire, type PendingTx, type WireTx } from "@/lib/treasury/wire";
@@ -46,12 +47,18 @@ export const daoForPage = (): Promise<Address | null | undefined> =>
 
 /** launches this instance has proved; what a launcher created never changes */
 const proved = new Map<string, Launch>();
+export const isProved = (launcher: Address) => proved.has(launcher.toLowerCase());
 
-export async function provedLaunch(launcher: Address): Promise<Launch | null> {
+/**
+ * Null when the address is no launcher of ours. That answer is kept for half a minute only: a new
+ * treasury may simply not have arrived at our node yet. `fresh` doesn't take a kept one at all.
+ */
+export async function provedLaunch(launcher: Address, { fresh = false } = {}): Promise<Launch | null> {
   const key = launcher.toLowerCase();
   const hit = proved.get(key);
   if (hit) return hit;
-  const launch = await readLaunch(client, launcher);
+  const look = () => readLaunch(client, launcher);
+  const launch = await (fresh ? look() : cached(`launch:${key}`, NONE_MS, look));
   if (launch) {
     if (proved.size > 50) proved.clear();
     proved.set(key, launch);
@@ -86,6 +93,14 @@ export async function waiting(treasury: Address): Promise<PendingTx[]> {
   return list.sort((a, b) => Number(BigInt(a.tx.nonce) - BigInt(b.tx.nonce)) || a.at - b.at);
 }
 
+const SHOWN_MS = 5_000;
+const shownKey = (treasury: Address) => `waiting:${treasury.toLowerCase()}`;
+
+/** the list for the pages that show it: one shared answer for five seconds. Signing and removing read their own. */
+export const waitingShown = (treasury: Address) => cached(shownKey(treasury), SHOWN_MS, () => waiting(treasury));
+/** the list has changed: whoever looks next gets the new one */
+const changed = (treasury: Address) => void globalThis.__simpMemo?.delete(shownKey(treasury));
+
 export type Refusal = { status: number; error: string };
 
 /**
@@ -115,6 +130,7 @@ export async function addSignature(treasury: Address, state: TreasuryState, tx: 
   }
   await kv().hset(key, `${hash}:${signer.toLowerCase()}`, signature);
   await kv().expire(key, KEEP_SEC);
+  changed(treasury);
   return { hash };
 }
 
@@ -134,6 +150,7 @@ export async function removeWaiting(treasury: Address, state: TreasuryState, has
   if (!state.owners.some((o) => isAddressEqual(o, signer))) return { status: 403, error: "only the treasury's signers can remove it" };
   const p = (await waiting(treasury)).find((x) => x.hash === hash);
   if (p) await forget(treasury, p);
+  changed(treasury);
   return { removed: true };
 }
 

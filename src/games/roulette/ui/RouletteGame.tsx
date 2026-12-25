@@ -25,7 +25,7 @@ import { BigWin } from "../../shared/BigWin";
 import { liveBus } from "./sound";
 import { GUEST_TRIAL, guestTryNumber } from "../../shared/guest";
 import { GuestBadge, GuestOffer, GuestUsed, guestBetNote } from "../../shared/GuestTrial";
-import { NoPointsNote, cantCoverMin } from "../../shared/NoPoints";
+import { NoPointsNote, NoPointsSeat, cantCoverMin } from "../../shared/NoPoints";
 import { PayWithLabel } from "../../shared/PayWith";
 
 /**
@@ -171,7 +171,7 @@ export function RouletteGame() {
           {game.banner && (
             <div className={styles.banner} key={game.banner.key} data-testid="rl-banner">
               <span className={styles.bannerTitle}>Big win</span>
-              <span className={styles.bannerAmount}>+{fmt(game.banner.amount)}</span>
+              <span className={styles.bannerAmount}>{fmt(game.banner.amount)}</span>
             </div>
           )}
         </div>
@@ -241,7 +241,9 @@ export function RouletteGame() {
         </div>
 
         {/* its own row between the wheel and the felt: nothing at the foot of the screen can cover it */}
-        <div className={styles.actsSlot}>{isBroke(game) ? null : <Actions game={game} />}</div>
+        <div className={styles.actsSlot}>
+          <Actions game={game} />
+        </div>
 
         <div className={styles.boardWrap}>
           <Board layout={game.layout} result={game.result} chip={game.chip} onPlace={onPlace} onRemove={onRemove} />
@@ -256,7 +258,7 @@ export function RouletteGame() {
       <Sheet inRoom={native} open={isOpen("payouts")} title="Payouts" onClose={closeDrawer}>
         <Rules />
       </Sheet>
-      <Sheet inRoom={native} open={isOpen("fairness")} title="Check every spin" onClose={closeDrawer}>
+      <Sheet inRoom={native} open={isOpen("fairness")} title="Fairness" onClose={closeDrawer}>
         <Fairness
           hash={game.hash}
           nonce={game.nonce}
@@ -416,7 +418,7 @@ function Hud({ game }: { game: RouletteGameApi }) {
     status === "loading" ? (
       "Opening the table…"
     ) : broke ? (
-      <NoPointsNote balance={game.purse.balance} minStake={MIN_TOTAL} pay={game.pay} />
+      <NoPointsNote balance={game.purse.balance} minStake={MIN_TOTAL} pay={game.pay} inSeat />
     ) : ready && total > game.serverBalance ? (
       guest.mode ? (
         `Your bet is more than your ${fmt(game.serverBalance)} pretend points. Take some chips back.`
@@ -429,7 +431,9 @@ function Hud({ game }: { game: RouletteGameApi }) {
 
   return (
     <div className={styles.hud} data-spinning={spinning || undefined}>
-      <div className={styles.bar} data-broke={broke || undefined}>
+      {/* while the table opens the bar holds its place, unseen: a visitor gets the card there, and keys that
+          vanish a second after they were drawn read as a fault */}
+      <div className={styles.bar} data-opening={status === "loading" || undefined}>
         <div className={styles.plaque}>
           <div className={styles.plaqueCell}>
             {guest.mode && guest.session ? (
@@ -459,7 +463,11 @@ function Hud({ game }: { game: RouletteGameApi }) {
           </div>
         </div>
 
-        {broke ? null : (
+        {broke ? (
+          <div className={styles.console}>
+            <NoPointsSeat balance={game.purse.balance} minStake={MIN_TOTAL} pay={game.pay} boxClass={styles.seat} keyClass={styles.spin} />
+          </div>
+        ) : (
           <div className={styles.console}>
             <div className={styles.rack} role="radiogroup" aria-label="Chip value">
               {CHIPS.map((c) => (
@@ -508,7 +516,7 @@ function Hud({ game }: { game: RouletteGameApi }) {
           (guest.mode && guest.session ? (
             // a guest at the table: the badge, and what pretend points mean, where they bet
             <span data-guest-note>
-              <GuestBadge session={guest.session} /> {guestBetNote(guest.session)}
+              <GuestBadge session={guest.session} /> {guestBetNote(guest.session, { running: spinning })}
             </span>
           ) : (
             <span data-howto>Spin when ready. Space works too.</span>
@@ -522,11 +530,9 @@ function Hud({ game }: { game: RouletteGameApi }) {
 function Actions({ game }: { game: RouletteGameApi }) {
   const spinning = game.phase === "spinning";
   const total = game.total;
-  if (game.status !== "ready" && game.status !== "loading") return null;
-  // a guest between tries, or out of them: nothing to arrange on the felt. Between tries the row
-  // keeps its place, unseen, so the phone's board doesn't jump under a finger
-  const away = game.guest.mode && game.guest.phase !== "ready";
-  if (away && (game.guest.phase === "none" || game.guest.phase === "locked")) return null;
+  // nothing to arrange on the felt (the table is opening or closed, no points for a spin, a guest between
+  // tries or out of them): the row keeps its place, unseen, so the board never moves under a finger
+  const away = game.status !== "ready" || isBroke(game) || (game.guest.mode && game.guest.phase !== "ready");
   return (
     <div className={styles.acts} role="group" aria-label="Your chips" data-away={away || undefined}>
       <button type="button" className={styles.act} onClick={game.undo} disabled={spinning || game.spent || game.history.length === 0} aria-keyshortcuts="Control+Z">

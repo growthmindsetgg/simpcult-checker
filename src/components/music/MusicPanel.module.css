@@ -1,5 +1,6 @@
-/* the music player: a panel over the radio button, or, while a Spotify or YouTube player runs with
-   the panel shut, a small dock. One element for both: its iframe must not move in the page. */
+/* the music player: a panel at the radio button (over it, or under the phone's header), or, while a
+   Spotify or YouTube player runs with the panel shut, a small dock along the bottom. One element for
+   both: its iframe must not move in the page. */
 .box {
   --pad: 14px;
   position: fixed;
@@ -451,7 +452,7 @@
 
 .box :is(button, a, input):focus-visible,
 .pickFile:focus-within:has(:focus-visible) {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--gold-hi);
   outline-offset: 2px;
 }
 .tab:focus-visible,
@@ -459,14 +460,25 @@
   outline-offset: -2px;
 }
 
-/* ── phones: the panel is a sheet along the bottom ── */
+/* ── the radio's heart is in the header there (SimpMusic.module.css): the panel opens under it ── */
+@media (max-width: 819.98px) {
+  .box[data-view="panel"] {
+    --under: calc(64px + env(safe-area-inset-top, 0px));
+    top: var(--under);
+    right: max(var(--gutter), env(safe-area-inset-right));
+    bottom: auto;
+    left: auto;
+    height: min(620px, calc(100dvh - var(--under) - max(8px, env(safe-area-inset-bottom))));
+  }
+  .box[data-view="dock"] {
+    bottom: max(16px, env(safe-area-inset-bottom));
+  }
+}
 @media (max-width: 520px) {
   .box[data-view="panel"] {
     left: 8px;
     right: 8px;
-    bottom: max(8px, env(safe-area-inset-bottom));
     width: auto;
-    height: min(620px, calc(100dvh - 16px));
   }
 }
 /* ── a phone on its side: what's on and the lists stand next to each other ── */
@@ -474,9 +486,7 @@
   .box[data-view="panel"] {
     display: grid;
     grid-template: auto minmax(0, 1fr) / 292px minmax(0, 1fr);
-    bottom: 8px;
     width: min(680px, calc(100vw - 32px));
-    height: min(400px, calc(100dvh - 16px));
   }
   .box[data-view="panel"] .now {
     overflow-y: auto;
@@ -491,6 +501,13 @@
   .box[data-view="panel"] .frame {
     margin-inline: -8px;
     width: calc(100% + 16px);
+  }
+}
+
+@media (max-height: 480px) and (min-width: 820px) {
+  .box[data-view="panel"] {
+    bottom: 8px;
+    height: min(400px, calc(100dvh - 16px));
   }
 }
 

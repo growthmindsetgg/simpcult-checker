@@ -4,8 +4,8 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { toast } from "@/components/Toast";
 import { short } from "@/lib/config";
-import type { PrizeWallet, PrizeWeek, PrizeWeeks } from "@/lib/server/prizeWeeks";
-import { api, fmt, post, retryPolicy, signed } from "../lib";
+import type { PrizeCheck, PrizeWallet, PrizeWeek, PrizeWeeks } from "@/lib/server/prizeWeeks";
+import { adminError, api, fmt, post, retryPolicy, signed } from "../lib";
 import s from "../portal.module.css";
 import u from "./usage.module.css";
 import p from "./prizes.module.css";
@@ -23,6 +23,11 @@ function days(w: PrizeWeek): string {
   const [from, to] = [w.endsAt - 7 * DAY, w.endsAt - DAY];
   return `${d(from, new Date(from).getUTCMonth() !== new Date(to).getUTCMonth())} to ${d(to, true)}`;
 }
+/** "Monday at 06:00 UTC" */
+const clock = (t: number) =>
+  `${new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long" }).format(t)} at ${new Date(t).toISOString().slice(11, 16)} UTC`;
+/** "2026-11-25" → "25 November" */
+const dayOf = (d: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "long" }).format(new Date(d));
 const label = (x: { address: string; name?: string }) => (x.name ? `${x.name} (${short(x.address)})` : short(x.address));
 const times = (n: number, one: string, many = `${one}s`) => `${fmt(n)} ${n === 1 ? one : many}`;
 
@@ -44,7 +49,7 @@ export function PrizesTab({ q }: { q: UseQueryResult<PrizeWeeks, unknown> }) {
         </button>
       </section>
     );
-  const { weeks, current, notReady } = q.data;
+  const { weeks, current, notReady, notYet } = q.data;
   return (
     <>
       <section className={s.velvet}>
@@ -56,6 +61,11 @@ export function PrizesTab({ q }: { q: UseQueryResult<PrizeWeeks, unknown> }) {
           <b>Often opposite</b> marks two wallets that bet on different fighters in at least 10 fights, and in at least 3 of every 4 fights they
           shared. It’s a hint, not proof: you decide.
         </p>
+        {notYet && (
+          <p className={s.standNote} role="status">
+            Last week’s list is made on {clock(notYet.readyAt)}, when its last rounds are paid.
+          </p>
+        )}
         {notReady && (
           <p className={s.standNote} role="status">
             Last week’s list isn’t ready yet.{" "}
@@ -66,7 +76,7 @@ export function PrizesTab({ q }: { q: UseQueryResult<PrizeWeeks, unknown> }) {
         )}
       </section>
       {weeks.map((w) => (
-        <Week key={w.week} w={w} title={w.week === weeks[0].week && !notReady ? "Last week" : "Earlier week"} refreshing={q.isFetching} onRefresh={() => q.refetch()} />
+        <Week key={w.week} w={w} title={w.endsAt === current.endsAt - 7 * DAY ? "Last week" : "Earlier week"} refreshing={q.isFetching} onRefresh={() => q.refetch()} />
       ))}
       <Week w={current} title="This week so far" refreshing={q.isFetching} onRefresh={() => q.refetch()} />
     </>
@@ -97,7 +107,7 @@ function Week({ w, title, refreshing, onRefresh }: { w: PrizeWeek; title: string
       else if (r.done) toast.ok("Prizes paid", times(r.paid ?? 0, "wallet"));
       else toast.bad("Some prizes didn’t go out", `${r.paid ?? 0} paid, ${r.unpaid ?? 0} not yet. Press “Pay the rest” to try again.`);
     },
-    onError: (e) => toast.bad("Nothing was changed", (e as Error).message),
+    onError: (e) => toast.bad("Nothing was changed", adminError(e)),
     onSettled: () => {
       setAsking(false);
       return qc.invalidateQueries({ queryKey: ["admin", "prizes"] });
@@ -118,21 +128,27 @@ function Week({ w, title, refreshing, onRefresh }: { w: PrizeWeek; title: string
       {!w.wallets.length && <p className={s.boardEmpty}>{w.status === "running" ? "No games played this week yet." : "Nobody qualified for a prize."}</p>}
       <ol className={p.list}>
         {w.wallets.map((x) => (
-          <li key={x.address} className={p.wallet} data-skipped={x.skipped}>
+          <li key={x.address} className={p.wallet} data-skipped={x.skipped || x.forfeited}>
             <span className={p.place}>{x.prize > 0 ? ++place : "–"}</span>
             <div className={p.main}>
               <p className={p.who}>
                 <b title={x.address}>{label(x)}</b>
                 <span className={p.prize}>
-                  {x.skipped ? "Skipped" : x.prize > 0 ? `+${fmt(x.prize)}${w.status === "running" ? "" : x.paid ? " paid" : x.error ? " not paid" : ""}` : w.status === "running" ? "No prize yet" : "Next in line"}
+                  {x.forfeited ? "No prize" : x.skipped ? "Skipped" : x.prize > 0 ? `+${fmt(x.prize)}${w.status === "running" ? "" : x.paid ? " paid" : x.error ? " not paid" : ""}` : w.status === "running" ? "No prize yet" : "Next in line"}
                 </span>
               </p>
               <p className={p.facts}>
                 Made {signed(x.net)} in {times(x.rounds, "round")}
-                {x.error ? ` · couldn’t pay: ${x.error}` : ""}
+                {x.error ? (x.error === "forfeited" ? " · not paid: its Points were taken away" : ` · couldn’t pay: ${x.error}`) : ""}
               </p>
+              {x.forfeited && <p className={p.facts}>Its Points were taken away. It gets no prize, the next one moves up.</p>}
+              {x.check ? (
+                <Check c={x.check} />
+              ) : (
+                (w.status === "running" || waiting || w.status === "paying") && <p className={p.facts}>Its purchases and bets couldn’t be read. Open the page again.</p>
+              )}
               <Met x={x} />
-              {waiting && (x.prize > 0 || x.skipped) && (
+              {waiting && !x.forfeited && (x.prize > 0 || x.skipped) && (
                 <button
                   type="button"
                   className={s.textBtn}
@@ -182,6 +198,26 @@ function Week({ w, title, refreshing, onRefresh }: { w: PrizeWeek; title: string
       )}
       {!w.approval && <p className={s.standNote}>This week was paid automatically, before approvals existed.</p>}
     </section>
+  );
+}
+
+/** what to look at before paying this wallet: what it bought, how new it is, what it bet */
+function Check({ c }: { c: PrizeCheck }) {
+  const least = c.complete ? "" : "at least ";
+  return (
+    <>
+      <p className={p.facts}>
+        {c.bought ? `Bought in the shop: ${fmt(c.bought)} sPoints` : "Never bought"} · First day: {c.firstDay ? dayOf(c.firstDay) : "not on record"}
+      </p>
+      <p className={p.facts}>
+        Bet this week: {least}
+        {fmt(c.staked)} · Biggest single payout: {least}
+        {fmt(c.biggestWin)}
+        {c.complete ? "" : ". Its records don’t reach back to Monday."}
+      </p>
+      {c.carriedIn !== 0 && <p className={p.facts}>{signed(c.carriedIn)} Points of this come from bets placed before the week began.</p>}
+      {!c.carriedComplete && <p className={p.facts}>For some bets it can’t be told when they were placed.</p>}
+    </>
   );
 }
 

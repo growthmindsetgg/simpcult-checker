@@ -32,7 +32,14 @@ const TRAUMA: Record<TableFx["kind"], number> = { blackjack: 0.5, win: 0.2, bust
 
 type Frame = { pos: THREE.Vector3; target: THREE.Vector3; fov: number; shiftY: number };
 
-type Band = { top: number; bottom: number; /** the dealer's head may rise to here (fraction of the height from the top); default HEAD_TOP */ headTop?: number };
+type Band = {
+  top: number;
+  bottom: number;
+  /** the dealer's head may rise to here (fraction of the height from the top); default HEAD_TOP */
+  headTop?: number;
+  /** a small canvas beside its panel (a phone held sideways): the phone's closer frame, whatever its shape */
+  close?: boolean;
+};
 
 /**
  * Where the HUD starts and the header ends, as fractions of the canvas height. The dealer's head
@@ -43,14 +50,18 @@ type Band = { top: number; bottom: number; /** the dealer's head may rise to her
 function bands(canvas: HTMLElement): Band {
   const r = canvas.getBoundingClientRect();
   const hud = document.querySelector<HTMLElement>("[data-bj-hud]");
-  const hudTop = hud ? hud.getBoundingClientRect().top : r.bottom - r.height * 0.25;
-  const bottom = Math.min(0.6, Math.max(0.12, (r.bottom - hudTop) / r.height));
+  const panel = hud?.getBoundingClientRect();
+  // a phone held sideways: the panel stands beside the table and covers none of it
+  const beside = !!panel && panel.left >= r.right - 1;
+  const hudTop = panel ? panel.top : r.bottom - r.height * 0.25;
+  const bottom = beside ? 0.04 : Math.min(0.6, Math.max(0.12, (r.bottom - hudTop) / r.height));
   // in portrait the plate with the page's name ends 142 px down; the table starts a little under its top
-  const phone = r.width < 640;
-  const top = phone ? 118 / Math.max(1, r.height) : 0.1;
-  const band: Band = { top, bottom };
+  const phone = r.width < 640 && !beside;
+  const top = phone ? 118 / Math.max(1, r.height) : beside ? 0.2 : 0.1;
+  const band: Band = { top, bottom, close: beside };
   if (phone) band.headTop = 26 / Math.max(1, r.height);
-  const header = document.querySelector<HTMLElement>("header nav[aria-label='main']");
+  if (beside) band.headTop = 0.05;
+  const header = document.querySelector<HTMLElement>("header nav[aria-label='main' i]");
   if (header && r.height > 0) {
     const h = header.getBoundingClientRect();
     const mid = r.left + r.width / 2;
@@ -90,7 +101,8 @@ export function solveFrame(aspect: number, band: Band): Frame {
   const bandMidNdc = 1 - 2 * band.top - freeH; // NDC of the free band's centre
   // where the box's middle goes: a wide table sits low in the band, over the HUD, which leaves the
   // dealer's head more room above it and lets the whole table come closer
-  const seat = (half: number) => bandMidNdc - (aspect < PORTRAIT ? 0 : LOW * Math.max(0, freeH - half));
+  const close = band.close || aspect < PORTRAIT;
+  const seat = (half: number) => bandMidNdc - (close ? 0 : LOW * Math.max(0, freeH - half));
   const cam = new THREE.PerspectiveCamera(fov, aspect, 0.05, 40);
   let lo = 0.6;
   let hi = 8;
@@ -104,7 +116,7 @@ export function solveFrame(aspect: number, band: Band): Frame {
     let x1 = -Infinity;
     let y0 = Infinity;
     let y1 = -Infinity;
-    for (const c of aspect < PORTRAIT ? cornersPhone : corners) {
+    for (const c of close ? cornersPhone : corners) {
       const p = c.clone().project(cam);
       x0 = Math.min(x0, p.x);
       x1 = Math.max(x1, p.x);

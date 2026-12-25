@@ -1,13 +1,15 @@
 import { NextResponse } from "next/server";
-import { handle, requireAdmin } from "@/lib/points/http";
+import { requireAdmin } from "@/lib/points/admin";
+import { handle } from "@/lib/points/http";
 import { fullCopy } from "@/lib/points/mirror";
 
 export const dynamic = "force-dynamic";
 
 /** Every wallet's balance, streak and season points right now, as a file to keep. Admins only. */
 export const GET = handle(async () => {
-  await requireAdmin();
+  const s = await requireAdmin();
   const copy = await fullCopy();
+  console.log("[points] full copy downloaded by", s.address.toLowerCase());
   return new NextResponse(JSON.stringify(copy, null, 1), {
     headers: {
       "content-type": "application/json",

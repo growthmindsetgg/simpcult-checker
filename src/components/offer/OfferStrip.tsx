@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Icon } from "@/components/Icon";
+import { LinkPending } from "@/components/motion/LinkPending";
 import { OFFER } from "@/lib/shop/prices";
 import { longTime, OFFER_ENDS, shortTime, timePlace, useTimeLeft } from "@/lib/shop/useOffer";
 import s from "./strip.module.css";
@@ -41,6 +42,7 @@ export function OfferStrip({ onClose }: { onClose: () => void }) {
             </span>
           </span>
           <span className={s.call}>Get sPoints</span>
+          <LinkPending />
         </Link>
         <button type="button" className={s.close} onClick={onClose} aria-label="Hide the offer bar">
           <Icon name="close" />
@@ -67,6 +69,7 @@ export function OfferChip() {
         <span className={s.left} aria-hidden>
           <Left />
         </span>
+        <LinkPending />
       </Link>
     </div>
   );

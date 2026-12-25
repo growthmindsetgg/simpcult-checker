@@ -12,7 +12,7 @@ src/app/            pages + API routes (app router)
   /api/join/*       self-tx challenge + confirm
   /api/auth/*       SIWE + nonce + session
   /api/telegram/*   bot webhook + /link
-  /api/cron/recheck hourly holder re-check
+  /api/cron/recheck daily holder re-check
 src/components/     nav, footer, wallet modal, dao cards, Toast, GlobalRipple
 src/lib/            config, wagmi, dao hooks, session hooks
 src/lib/server/     chain client, kv store, sessions, telegram bot (server only)
@@ -50,9 +50,11 @@ Existing re-check / kick / one-wallet-one-account logic is preserved
 
 ```bash
 npm install
-cp .env.example .env.local     # fill at least SESSION_SECRET
 npm run dev                    # http://localhost:3000
 ```
+
+Settings go into a file `.env.local` you create yourself (git ignores it), at least
+`SESSION_SECRET`. Section 2 lists them.
 
 Without Upstash env vars the app falls back to an in-memory store — fine for
 local dev, NOT for Vercel: challenge amounts and telegram codes would not
@@ -76,8 +78,16 @@ Server-only (secrets):
 - `POINTS_DB_URL` + `POINTS_DB_TOKEN`: our own database on Cloudflare (`cloudflare/points-db`), used first when set;
 - `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` — **required in prod** without it;
   storage for the self-tx challenges and telegram link codes
+- each database is an address and a token. With only one of the two set, the site has no database and says so
+  in the log; no older one quietly takes its place. To go back to the older one, remove both
 - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_GROUP_ID`, `TELEGRAM_WEBHOOK_SECRET`
 - `CRON_SECRET` — matches `vercel.json`'s daily cron auth
+- `LIVE_ARENA_SECRET` — `openssl rand -hex 32` (≥32 chars; without it `SESSION_SECRET` is used): draws the
+  live rounds. Replacing the one in use refunds open bets, draws the rounds not shown yet anew, and rounds
+  already played no longer check out. Do it at a quiet time, and only when no older deployment can be opened
+- `POINTS_SNAPSHOT_SECRET` (without it `CRON_SECRET`, then `SESSION_SECRET` is used): before replacing one
+  of those, set it to the value in use now
+- `POINTS_PAUSED`, `SHOP_PAUSED`, `SWAP_PAUSED`: `1` (or `true`, `yes`, `on`) pauses that part of the site
 - `POINTS_ADMINS`: admin wallets, comma separated. `ADMIN_PASSWORD` (optional): opens `/portal/admin` without a
   wallet for 12 hours; use a long one. Changing it signs everyone out, deleting it turns it off
 
@@ -95,8 +105,10 @@ A testnet deploy needs:
   is no default on testnet)
 - `MONAD_RPC` either unset or set to a testnet RPC
 
-Vercel previews refuse every game round (arena, slot, roulette, blackjack),
-because previews share production's points database.
+Vercel previews only show things: they answer everything that would change something (sign-in, game
+rounds, check-ins, orders) with "this is a preview", because they may share production's points database.
+Give a preview a database of its own and set `PREVIEW_WRITES=1` for it to try those too. Game rounds
+never run there, live ones only as a demo.
 
 Still mainnet-only for now: staking addresses (`src/lib/staking/config.ts`),
 the Monad card and "50+ Monad txs" eligibility checks (`src/lib/points/`),
@@ -133,7 +145,7 @@ treasury is live: the site recognises the treasury by that exact code.
    dashboard: *Project → Storage → Create → Upstash Redis → Connect*. Vercel
    injects `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`
    automatically.
-3. Add the rest of `.env.example` as environment variables. `NEXT_PUBLIC_*`
+3. Add the other settings of section 2 as environment variables. `NEXT_PUBLIC_*`
    are baked at **build** time — redeploy after changes.
 4. Domain: add `simpcult.com` and point DNS.
 5. `vercel.json` schedules `/api/cron/recheck` daily on the Hobby plan.
@@ -145,9 +157,10 @@ treasury is live: the site recognises the treasury by that exact code.
 2. Make the group private, add the bot as **admin** with *invite users via
    link* and *ban users* rights. Get the chat id → `TELEGRAM_GROUP_ID`
    (`-100…`).
-3. `TELEGRAM_WEBHOOK_SECRET`: random string. Register the webhook once:
+3. `TELEGRAM_WEBHOOK_SECRET`: random string. Register the webhook once. The command reads the token and
+   the secret from `.env.local`, so neither ends up in a browser's or a terminal's history:
    ```
-   https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://simpcult.com/api/telegram/webhook&secret_token=<SECRET>&allowed_updates=%5B%22message%22%2C%22chat_member%22%5D
+   node --env-file=.env.local -e 'fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/setWebhook`, { method: `POST`, headers: { [`content-type`]: `application/json` }, body: JSON.stringify({ url: `https://simpcult.com/api/telegram/webhook`, secret_token: process.env.TELEGRAM_WEBHOOK_SECRET, allowed_updates: [`message`, `chat_member`] }) }).then((r) => r.json()).then((r) => console.log(r.ok, r.description))'
    ```
 4. Flow: holder completes steps 1–2 on `/join`, types their `@username` in
    step 3, bot checks `ctx.from.username` matches the stored handle, re-reads

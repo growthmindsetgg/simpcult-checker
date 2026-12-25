@@ -256,7 +256,7 @@ export function Lore() {
 
 /* ── the collection: full-bleed wall on a lavender field ──────────── */
 const PORTRAITS = [137, 1, 81, 300, 390, 421];
-/** after the artwork update; #1 stays behind its curtain, so one of the founder-style five stands in */
+/** after the artwork update; #1 belongs to a founder, so one of the founder-style five stands in */
 const NEW_PORTRAITS = [137, 88, 81, 300, 390, 421];
 
 /** `fresh`: the NFT contract shows the new artwork */
@@ -294,7 +294,7 @@ export function Portraits({ fresh }: { fresh: boolean }) {
             <div className={s.brass}>
               <div className={s.mat}>
                 <Image
-                  src={fresh ? paths(n, false).still : `/media/nft/simp-${n}.webp`}
+                  src={fresh ? paths(n, false).small : `/media/nft/simp-${n}.webp`}
                   alt={`Simp Cult #${n}`}
                   width={480}
                   height={480}

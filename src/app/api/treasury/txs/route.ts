@@ -1,21 +1,28 @@
 import { isAddress, type Address } from "viem";
 import { crossSite, fail, guard, json, tooMany } from "@/lib/server/http";
-import { clientIp, rateLimit } from "@/lib/server/ratelimit";
-import { addSignature, provedLaunch, removeWaiting, treasuryState, waiting } from "@/lib/server/treasury";
+import { clientIp, localLimit, rateLimit } from "@/lib/server/ratelimit";
+import { addSignature, isProved, provedLaunch, removeWaiting, treasuryState, waitingShown } from "@/lib/server/treasury";
 import { fromWire, isSignature } from "@/lib/treasury/wire";
 
 export const dynamic = "force-dynamic";
 
 const NOT_OURS = "that is not a simp cult treasury";
 
-/** treasury transactions waiting for signatures. ?launcher= */
+/**
+ * Treasury transactions waiting for signatures. ?launcher=
+ * Every open treasury page asks ten times a minute, so this is answered and limited from memory, with
+ * room for a full venue behind one address; only a launcher nobody has looked up here yet costs a
+ * read from the chain, and has a limit of its own.
+ */
 export const GET = guard(async (req: Request) => {
   const launcher = new URL(req.url).searchParams.get("launcher") ?? "";
   if (!isAddress(launcher, { strict: false })) return fail(400, "bad address");
-  if (!(await rateLimit("treasury-txs", clientIp(req), 90, 60))) return tooMany();
+  const ip = clientIp(req);
+  if (!localLimit("treasury-txs", ip, 1_800, 60)) return tooMany();
+  if (!isProved(launcher) && !localLimit("treasury-look", ip, 90, 60)) return tooMany();
   const launch = await provedLaunch(launcher);
   if (!launch) return fail(404, NOT_OURS);
-  return json({ waiting: await waiting(launch.treasury) });
+  return json({ waiting: await waitingShown(launch.treasury) });
 });
 
 /**
@@ -31,7 +38,7 @@ export const POST = guard(async (req: Request) => {
   const tx = removing ? null : fromWire(b.tx);
   if (removing ? typeof b.remove !== "string" || !/^0x[0-9a-f]{64}$/.test(b.remove) : !tx) return fail(400, "bad transaction");
 
-  const launch = await provedLaunch(b.launcher as Address);
+  const launch = await provedLaunch(b.launcher as Address, { fresh: true });
   if (!launch) return fail(404, NOT_OURS);
   const state = await treasuryState(launch);
   const r = tx

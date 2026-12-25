@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { formatUnits } from "viem";
 import { explorerAddress } from "@/lib/config";
@@ -8,6 +9,7 @@ import { api } from "@/lib/useSession";
 import type { TreasuryHoldings } from "@/lib/server/treasuryHoldings";
 import { DebankLink } from "./Debank";
 import { NftValue } from "./NftValue";
+import { Blank } from "./Waiting";
 
 export type Holds = Extract<TreasuryHoldings, { total: string }>;
 
@@ -27,8 +29,8 @@ function dollars(wei: string, h: Holds) {
   const cents = n < 1000 ? 2 : 0;
   return n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: cents, maximumFractionDigits: cents });
 }
-const time = (at: number) => new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-const day = (at: number) => new Date(at).toLocaleDateString("en-US", { day: "numeric", month: "short" });
+const time = (at: number) => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+const day = (at: number) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 const many = (n: number, one: string) => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
 
 /** what the official treasury holds and what it is worth, read by the site's server */
@@ -41,13 +43,16 @@ export const useWorth = () =>
 
 /** what the Simp Cult treasury holds, and what each part is worth in dollars and MON */
 export function Balances() {
-  const { data, error } = useWorth();
+  const { data, errorUpdateCount } = useWorth();
   return (
     <section className="mt-20" aria-labelledby="dao-treasury">
-      <h2 id="dao-treasury" className="t-h2">What the treasury holds</h2>
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <h2 id="dao-treasury" className="t-h2">What the treasury holds</h2>
+        {data?.treasury !== null && <Link href="/treasury" className="btn btn-ghost btn-sm pointer-coarse:h-11">Open the treasury</Link>}
+      </div>
       <p className="t-body mt-3 max-w-[60ch]">The MON, coins and NFTs in the Simp Cult treasury, and what they are worth in dollars and MON.</p>
       {!data ? (
-        <p className="mt-8 text-[16px] text-dim" role="status">{error ? "Couldn’t read the treasury from Monad. Trying again by itself." : "Reading the treasury from Monad…"}</p>
+        <WorthWaiting failed={errorUpdateCount > 0} />
       ) : data.treasury === null ? (
         <NotYet />
       ) : (
@@ -80,6 +85,38 @@ function NotYet() {
     </div>
   );
 }
+
+/** the same cards while the server reads them, so nothing below moves when the numbers arrive */
+export function WorthWaiting({ failed }: { failed: boolean }) {
+  return (
+    <div className="mt-8 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_1fr]">
+      <div className="glass min-h-[304px] min-w-0 rounded-[var(--r-lg)] px-5 py-5 sm:min-h-[202px] sm:px-6 lg:min-h-[252px]">
+        <p className={`text-[14px] ${failed ? "text-bad" : "text-dim"}`} role="status">
+          {failed ? "Couldn’t read the treasury from Monad. Trying again by itself." : "Reading the treasury from Monad…"}
+        </p>
+        <Blank className="mt-3 h-8 w-56 max-w-full" />
+        <div className="mt-8 space-y-6 border-t border-line pt-6">
+          <Blank className="h-3.5 w-full" />
+          <Blank className="h-3.5 w-full" />
+        </div>
+      </div>
+      <div className="min-w-0 lg:row-span-2 lg:h-full"><NftValue /></div>
+      <div className="grid min-w-0 items-start gap-4">
+        <Card title="MON and coins">{[0, 1, 2, 3, 4].map((i) => <BlankRow key={i} />)}<BlankRow more /></Card>
+        <Card title="NFTs"><BlankRow more /></Card>
+        <div className="h-[137px] sm:h-[91px]" />
+      </div>
+    </div>
+  );
+}
+
+/** `more`: with a line under it that opens a list */
+const BlankRow = ({ more }: { more?: boolean }) => (
+  <li className={`border-t border-line py-4 ${more ? "h-[101px]" : "h-[73px]"}`} aria-hidden>
+    <div className="flex justify-between gap-4"><Blank className="h-4 w-32" /><Blank className="h-4 w-20" /></div>
+    <div className="mt-3 flex justify-between gap-4"><Blank className="h-3 w-44" /><Blank className="h-3 w-14" /></div>
+  </li>
+);
 
 /** the whole value, its two parts, and every coin and NFT in it */
 export function Worth({ h }: { h: Holds }) {
@@ -156,7 +193,7 @@ export function Worth({ h }: { h: Holds }) {
               h={h}
               name={n.name}
               url={n.url}
-              note={`${many(n.count, "NFT")}${n.price ? (n.basis === "floor" ? ` at the floor of ${num(n.price)} MON` : ` at about ${num(n.price)} MON each`) : ""}${n.soldAt ? `, last sold ${day(n.soldAt)}` : ""}`}
+              note={`${many(n.count, "NFT")}${n.price ? (n.basis === "floor" ? ` at the cheapest listing, ${num(n.price)} MON` : ` at about ${num(n.price)} MON each`) : ""}${n.soldAt ? `, last sold ${day(n.soldAt)}` : ""}`}
               value={n.value}
             >
               <Names name={n.name} ids={n.ids} count={n.count} />

@@ -25,7 +25,7 @@
  */
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
-import { Vector2, type Vector3 } from "three";
+import { Vector2, type PerspectiveCamera, type Vector3 } from "three";
 import { arenaShow } from "../../showStore";
 import type { BoostGame } from "../../../live/boost";
 import { BoostWorld } from "./world";
@@ -79,6 +79,7 @@ export function BoostFx({ game, fighterPos, quality = "high", constrained = fals
       radius,
       floorY,
       reducedMotion,
+      camera: state.camera as PerspectiveCamera,
       // gl_PointSize for a point uSize metres across: half the buffer's height × the focal term, over the distance
       pointScale: state.gl.getDrawingBufferSize(buf).y * 0.5 * state.camera.projectionMatrix.elements[5],
     });

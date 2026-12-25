@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { erc20Abi, formatUnits, isAddressEqual, parseUnits } from "viem";
 import { useAccount, useReadContracts } from "wagmi";
@@ -37,8 +37,14 @@ export function MonDesk({ swap, onHaveMon }: { swap: Swap; onHaveMon: () => void
   const { address } = useAccount();
   const [coin, setCoin] = useState<Coin>(swap.offer?.coin ?? "USDC");
   const [text, setText] = useState(() => (swap.offer ? formatUnits(BigInt(swap.offer.raw), COINS[swap.offer.coin].decimals) : "10"));
-  const typed = useDeferredValue(text.trim());
+  const typed = text.trim();
   const raw = rawAmount(typed, coin);
+  // Dirol is asked once the typing has paused
+  const [asked, setAsked] = useState(typed);
+  useEffect(() => {
+    const t = setTimeout(() => setAsked(typed), 300);
+    return () => clearTimeout(t);
+  }, [typed]);
   const { step, offer } = swap;
   const printed = offer !== null;
   const busy = step in SWAP_STEP;
@@ -62,13 +68,18 @@ export function MonDesk({ swap, onHaveMon }: { swap: Swap; onHaveMon: () => void
   const open = busy ? [] : NAMES.filter((c, i) => (read(NAMES.length + i) ?? 0n) > 0n);
 
   const price = useQuery({
-    queryKey: ["atm", coin, typed],
-    queryFn: () => api<Price>(`/api/atm/quote?${new URLSearchParams({ coin, amount: typed })}`),
-    enabled: raw !== null && !printed,
+    queryKey: ["atm", coin, asked],
+    queryFn: async () => ({ ...(await api<Price>(`/api/atm/quote?${new URLSearchParams({ coin, amount: asked })}`)), amount: asked }),
+    enabled: rawAmount(asked, coin) !== null && !printed,
+    // the old price stays on screen, dimmed, until the new one is in; never one of the other coin
+    placeholderData: (before, query) => (query?.queryKey[1] === coin ? before : undefined),
     staleTime: 15_000,
     refetchInterval: 30_000,
     retry: 1,
   });
+  /** the price on screen is not yet the one for the amount in the field */
+  const behind = raw !== null && (asked !== typed || price.isPlaceholderData);
+  const bad = text !== "" && raw === null;
 
   const pays = printed ? `${grouped(formatUnits(BigInt(offer.raw), COINS[offer.coin].decimals))} ${offer.coin}` : "";
   const otherWallet = printed && step !== "done" && (!address || !isAddressEqual(address, offer.to));
@@ -159,7 +170,7 @@ export function MonDesk({ swap, onHaveMon }: { swap: Swap; onHaveMon: () => void
               <div>
                 <dt>Dirol’s contract</dt>
                 <dd>
-                  <a href={explorerAddress(EXCHANGE)} target="_blank" rel="noopener noreferrer">
+                  <a className="tap" href={explorerAddress(EXCHANGE)} target="_blank" rel="noopener noreferrer">
                     {short(EXCHANGE)}
                   </a>
                 </dd>
@@ -218,6 +229,11 @@ export function MonDesk({ swap, onHaveMon }: { swap: Swap; onHaveMon: () => void
                   An amount this big pushes the price {percent(offer.impact)}% against you. Smaller swaps get a better price.
                 </p>
               )}
+              {!!offer.worse && (
+                <p className={s.small} data-tone="bad">
+                  The exchange pays {percent(offer.worse)}% less MON than the market price right now. You can wait, or swap anyway.
+                </p>
+              )}
               <ol className={s.steps}>
                 {!swap.allowed && (
                   <li>
@@ -233,21 +249,23 @@ export function MonDesk({ swap, onHaveMon }: { swap: Swap; onHaveMon: () => void
       ) : (
         <div className={s.out}>
           <p className="t-label">You get about</p>
-          <p className={s.big} data-dim={price.isFetching || undefined}>
+          <p className={s.big} data-dim={price.isFetching || behind || undefined}>
             {raw === null || price.isError ? "–" : price.data ? monText(price.data.mon) : "…"} <small>MON</small>
           </p>
-          <p className={s.small}>{raw === null ? HOW_MUCH : price.isError ? humanError(price.error) : price.data ? `Dirol’s price now: 1 MON costs ${oneMon(typed, price.data.mon, coin)}. It moves until you swap.` : "Asking Dirol for its price…"}</p>
-          {price.data && price.data.impact >= WARN_BPS && raw !== null && (
+          <p className={`${s.small} ${s.note}`} data-tone={bad ? "bad" : undefined}>
+            {raw === null ? HOW_MUCH : price.isError ? humanError(price.error) : price.data ? `Dirol’s price now: 1 MON costs ${oneMon(price.data.amount, price.data.mon, coin)}. It moves until you swap.` : "Asking Dirol for its price…"}
+          </p>
+          {!mounted || !address ? (
+            <WalletButton className="btn-lg" intent="connect" label="Connect a wallet to swap" />
+          ) : (
+            <button type="button" className="btn btn-primary btn-lg" disabled={raw === null || behind || tooFew || busy || price.data?.open === false} onClick={() => void swap.prepare(coin, typed)}>
+              {SWAP_STEP[step] ?? (raw === null ? "Swap" : `Swap ${grouped(typed)} ${coin}`)}
+            </button>
+          )}
+          {price.data && price.data.impact >= WARN_BPS && raw !== null && !behind && (
             <p className={s.small} data-tone="bad">
               An amount this big pushes the price {percent(price.data.impact)}% against you.
             </p>
-          )}
-          {!mounted || !address ? (
-            <WalletButton className="btn-lg" label="Connect a wallet to swap" />
-          ) : (
-            <button type="button" className="btn btn-primary btn-lg" disabled={raw === null || tooFew || busy || price.data?.open === false} onClick={() => void swap.prepare(coin, typed)}>
-              {SWAP_STEP[step] ?? (raw === null ? "Swap" : `Swap ${grouped(typed)} ${coin}`)}
-            </button>
           )}
           <p className={s.small} role="status" data-tone={step === "error" ? "bad" : undefined}>
             {step === "error" && swap.error}

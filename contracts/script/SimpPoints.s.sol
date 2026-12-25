@@ -14,7 +14,8 @@ interface Vm {
 /// Deploys the soulbound season XP token. NOT deployed yet — run only with the owner's OK.
 ///
 ///   OWNER=0xMultisig MINTER=0xSettlementSigner URI="https://simpcult.com/xp/{id}.json" \
-///   forge script script/SimpPoints.s.sol:DeploySimpPoints --rpc-url https://rpc.monad.xyz --broadcast --private-key $PK
+///   forge script script/SimpPoints.s.sol:DeploySimpPoints --rpc-url https://rpc.monad.xyz --broadcast --account <name>
+///   (`cast wallet import <name> --interactive` puts the key there once, encrypted)
 ///
 /// After deploy, per season: freeze the season in /portal/admin, copy root + total, then
 /// FROM THE OWNER (setSeasonRoot / setSeasonCap are owner-only; the minter can only settleBatch):

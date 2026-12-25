@@ -6,6 +6,7 @@ import { useAccount, useSignMessage, useSendTransaction, usePublicClient } from 
 import { createSiweMessage } from "viem/siwe";
 import { stringToHex, type Hex } from "viem";
 import { CHAIN_ID, SITE } from "@/lib/config";
+import { signInText } from "@/app/api/auth/signInText";
 
 export type SessionInfo = {
   address: `0x${string}`;
@@ -39,6 +40,8 @@ export class ApiError extends Error {
     readonly status: number,
     /** the server's own name for what is wrong, when it gives one */
     readonly code?: string,
+    /** the name is on another wallet that never proved it, so its owner can still get it */
+    readonly takeOver?: boolean,
   ) {
     super(message);
   }
@@ -53,8 +56,8 @@ export async function api<T>(input: string, init?: RequestInit): Promise<T> {
   }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
-    const { error, code } = data as { error?: string; code?: string };
-    throw new ApiError(error ?? `Request failed (${r.status})`, r.status, code);
+    const { error, code, takeOver } = data as { error?: string; code?: string; takeOver?: boolean };
+    throw new ApiError(error ?? `Request failed (${r.status})`, r.status, code, takeOver === true);
   }
   return data as T;
 }
@@ -132,7 +135,7 @@ export function humanError(e: unknown): string {
     }
     if (x.name === "ConnectorAccountNotFoundError") return "Your wallet is on another account now. Switch back to the one shown here and try again.";
     if (x.name === "ProviderNotFoundError" || /provider not found/i.test(x.message ?? "")) {
-      return "No browser wallet found. Open this site in your wallet app, or send a transaction instead.";
+      return "No browser wallet found. Open this site in your wallet app, or send the 0 MON check instead.";
     }
   }
   const err = chain[0];
@@ -261,7 +264,7 @@ export function useVerifyByTransaction() {
       dropPendingSelfTx();
       const c = await api<SelfTxChallenge>("/api/auth/nonce", { method: "POST", body: JSON.stringify({ address }) });
       // written here, not taken from the answer: 0 MON to the wallet's own address, and only the code as data
-      const tx = { account: address, to: address, value: 0n, data: stringToHex(`simpcult:${c.nonce}`) };
+      const tx = { account: address, to: address, value: 0n, data: stringToHex(signInText(c.nonce)) };
       step("wallet");
       const hash = await walletPrompt(() =>
         sendTransactionAsync({ ...tx, chainId: CHAIN_ID }),

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { encodeFunctionData, getAddress, isAddressEqual, type Address, type ContractFunctionArgs, type Hex, type PublicClient, type TransactionReceipt } from "viem";
 import { useAccount } from "wagmi";
 import { simpDaoAbi } from "@/lib/abi/simpDao";
+import { oneLine } from "@/components/dao/words";
 import { NFT_ADDRESS, short } from "@/lib/config";
 import { nftAbi, safeAbi } from "@/lib/treasury/abi";
 import { cleanText } from "@/lib/text";
@@ -55,7 +56,7 @@ const fromChain = (id: number, p: Raw, state: number): Proposal => ({
   againstVotes: p.againstVotes,
   executedAt: Number(p.executedAt),
   action: p.action,
-  title: cleanText(p.title).replace(/\s+/g, " ").trim() || "Untitled",
+  title: oneLine(p.title) || "Untitled",
   description: cleanText(p.description),
   state,
 });
@@ -137,11 +138,16 @@ export function useVoteLines(tx: SafeTx, c: Context): { lines: Line[]; checking:
   return { lines: data || error ? compareVotes(tx, c, data ?? []) : [], checking: !data && !error };
 }
 
-export function useProposal(dao: Address | null, id: number) {
+/** what the chain told the page's server, and when: the browser starts from it instead of from nothing */
+export type First<T> = { raw: T; at: number };
+
+export function useProposal(dao: Address | null, id: number, first?: First<readonly [Raw, number]>) {
   const client = useMonad();
   return useQuery({
     queryKey: ["dao", dao, "one", id],
     enabled: !!dao,
+    initialData: first && (() => fromChain(id, ...first.raw)),
+    initialDataUpdatedAt: first?.at,
     refetchInterval: 15_000,
     queryFn: async () => {
       const [p, state] = await client.readContract({ address: dao!, abi: simpDaoAbi, functionName: "getProposal", args: [BigInt(id)] });
@@ -167,6 +173,7 @@ export function useVoters(dao: Address, id: number, total: number) {
   return useQuery({
     queryKey: ["dao", dao, "voters", id, total],
     enabled: total > 0,
+    refetchInterval: (q) => (q.state.status === "error" ? 10_000 : false),
     placeholderData: (before) => before,
     queryFn: async () => {
       const size = 200;
@@ -316,8 +323,14 @@ export const whyDefeated = (p: Proposal) =>
     ? `Only ${p.forVotes + p.againstVotes} of the ${RULES.quorum} votes it needed came in.`
     : "It needed more votes For than Against.";
 
-export const fmtDate = (t: number) =>
-  new Date(t * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const DAY = { day: "numeric", month: "short", year: "numeric" } as const;
+const TIME = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const;
+
+/** 28 Dec 2026, 14:05 in the reader's own time; `zone` adds which one that is, `timeZone` asks for another */
+export const fmtDate = (t: number, zone = false, timeZone?: string) =>
+  new Date(t * 1000).toLocaleString("en-GB", { ...DAY, ...TIME, timeZone, ...(zone && { timeZoneName: "short" as const }) });
+/** 28 Dec 2026 */
+export const fmtDay = (t: number) => new Date(t * 1000).toLocaleDateString("en-GB", DAY);
 
 export function timeLeft(end: number, now = Date.now() / 1000) {
   const s = Math.max(0, end - now);

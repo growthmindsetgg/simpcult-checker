@@ -1,4 +1,5 @@
 import "server-only";
+import { readCapped } from "./capped";
 import { kept } from "./kept";
 
 /** what one MON costs in dollars, and who said so */
@@ -19,7 +20,7 @@ export async function readMonPrice(): Promise<MonPrice> {
   for (const { source, url, path } of SOURCES) {
     try {
       const r = await fetch(url, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(3000), headers: { accept: "application/json" } });
-      const usd = r.ok ? at(await r.json(), ...path) : null;
+      const usd = r.ok ? at(JSON.parse(await readCapped(r, 100_000)), ...path) : null;
       if (sane(usd)) return { usd, source };
     } catch {
       // the next one

@@ -3,8 +3,9 @@
  * which contestant the stage and the call treat as yours, how long a stake can still be cancelled,
  * what a win would pay, when the page stops taking bets, and which show "follow the action" puts on.
  */
+import { fmtPoints } from "@/games/shared/guest";
 import { settle, type Lineup } from "../engine";
-import { LIVE, LIVE_BETS, onStage, showMaxOf, slotAt, slotInfo, upcomingLocks, type LiveGame, type SlotInfo } from "../live/schedule";
+import { LIVE, LIVE_BETS, onStage, phaseAt, roundsAt, showMaxOf, slotAt, slotInfo, upcomingLocks, type LiveGame, type SlotInfo } from "../live/schedule";
 import { ENTRANCE } from "./three/chog/entrance";
 
 /**
@@ -16,6 +17,22 @@ import { ENTRANCE } from "./three/chog/entrance";
 export function shownPickOf(choosing: number, betting: boolean, backed: readonly number[]): number {
   if (betting && choosing >= 0 && (backed.length === 0 || backed.includes(choosing))) return choosing;
   return backed[0] ?? -1;
+}
+
+/** points up or down, with its sign: "+345", "−200", "0" */
+export const signedPoints = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${fmtPoints(Math.abs(n))}`;
+
+/**
+ * Your whole round in one line, for the stage: what you're up or down once every stake is settled.
+ * An sPoints stake is won back in points, two units that can't be taken from each other: then what
+ * the win paid. A guest's points are pretend, so the line says "you'd have"
+ */
+export function resultLine(r: { stake: number; win: number; refunded: boolean }, unit: string, guest = false): string {
+  if (r.refunded) return "Your points came back";
+  const you = guest ? "You'd have" : "You";
+  if (unit !== "points") return r.win > 0 ? `${you} won ${fmtPoints(r.win)} points` : `${you} lost ${fmtPoints(r.stake)} ${unit}`;
+  const net = r.win - r.stake;
+  return net === 0 ? guest ? "You'd have broken even" : "You broke even" : `${you} ${net > 0 ? "won" : "lost"} ${signedPoints(net)}`;
 }
 
 /** the page stops taking bets here (a few seconds before the off, for the network): what "bets close in" counts to */
@@ -48,12 +65,27 @@ export function winFor(lineup: Lineup, pick: number, stakes: readonly number[], 
 /** how many contestants you can back in a field of `field` */
 export const maxPicksFor = (field: number) => Math.max(1, Math.min(LIVE_BETS.maxPicks, field || LIVE_BETS.maxPicks));
 
-/** "follow the action": how a finished show hands over to a pre-show */
+/** another game still taking bets, with time left to pick (the soonest to close): where the page sends you to bet */
+export function openElsewhere(game: LiveGame, now: number): SlotInfo | undefined {
+  return roundsAt(now)
+    .filter((r) => r.game !== game && now < betsCloseAt(r) - 10_000)
+    .sort((a, b) => a.lockAt - b.lockAt)[0];
+}
+
+/** another game whose show is on right now (`over`: the rounds this page has already seen end) */
+export function liveElsewhere(game: LiveGame, now: number, over: Partial<Record<LiveGame, number>> = {}): SlotInfo | undefined {
+  return roundsAt(now).find((r) => r.game !== game && phaseAt(r, now) === "showing" && over[r.game] !== r.slot);
+}
+
+/** "follow the action": how a finished show hands over to the next one */
 export const FOLLOW = {
-  /** a finished show's result stays on stage at least this long before a pre-show takes over */
+  /** a finished show's result stays on stage at least this long before the next game takes over */
   resultHoldMs: 3_500,
-  /** the pre-show each game stages before its bell (Chog Fight's ring walks), ms before the lock */
-  preShowMs: { "chog-fight": ENTRANCE.windowMs, "molandak-race": 0, "moncock-fight": 0 } satisfies Record<LiveGame, number>,
+  /**
+   * how long before its start each game takes the stage: Chog Fight for its ring walks, the other
+   * two for the time their 3D set needs to load, so a follower sees the start
+   */
+  preShowMs: { "chog-fight": ENTRANCE.windowMs, "molandak-race": 6_000, "moncock-fight": 6_000 } satisfies Record<LiveGame, number>,
 } as const;
 
 /** the round on stage for `game` at `now`: its latest show to have started */
@@ -64,9 +96,9 @@ function latestShow(game: LiveGame, now: number): SlotInfo {
 
 /**
  * The game on stage for someone following the action: the latest show to start (schedule.onStage),
- * except that once that show has finished and its result has had FOLLOW.resultHoldMs, a game whose
- * pre-show is under way (Chog Fight's ring walks, the last 25 s before its bell) takes the stage, so
- * a follower catches the walk-outs instead of Moncock's result. Never cuts a show before its result.
+ * except that once that show has finished and its result has had FOLLOW.resultHoldMs, the next game
+ * takes the stage FOLLOW.preShowMs before its start: Chog Fight for its ring walks (the last 25 s
+ * before its bell), the Derby and Moncock Fight a few seconds early. Never cuts a show before its result.
  */
 export function followGame(now: number): LiveGame {
   const on = onStage(now);

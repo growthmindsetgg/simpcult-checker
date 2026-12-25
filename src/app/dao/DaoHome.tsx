@@ -13,9 +13,10 @@ import { useMounted } from "@/lib/useMounted";
 import { PollCard } from "@/components/dao/PollCard";
 import { ProposalCard } from "@/components/dao/ProposalCard";
 import { WalletButton } from "@/components/wallet/WalletButton";
-import { Reveal, Stagger, Item, Spotlight } from "@/components/motion";
+import { Reveal, Stagger, Item } from "@/components/motion";
 import { PageHeader } from "@/components/PageHeader";
 import { Balances } from "@/components/dao/Balances";
+import { CardWaiting } from "@/components/dao/Waiting";
 import { NewProposal } from "./NewProposal";
 import type { ArchivedProposal } from "./page";
 
@@ -24,7 +25,7 @@ const TABS = { live: "Live", past: "Closed", archive: "Voting history" } as cons
 /** `polls`: the contract for votes with their own answers, which may not be on Monad yet */
 export function DaoHome({ dao, polls, archive }: { dao: Address | null | undefined; polls: Address | null; archive: ArchivedProposal[] }) {
   const [limit, setLimit] = useState(30);
-  const { data, error } = useProposals(dao ?? null, limit);
+  const { data, errorUpdateCount } = useProposals(dao ?? null, limit);
   const own = usePolls(polls, limit);
   const { session } = useSession();
   // proposing is a transaction, so it needs a connected wallet that holds an NFT; being signed in is not enough
@@ -36,15 +37,20 @@ export function DaoHome({ dao, polls, archive }: { dao: Address | null | undefin
 
   // both kinds in one list, the newest first ("active" is 0 in both contracts)
   const all = [
-    ...(data?.list ?? []).map((p) => ({ start: p.start, live: p.state === STATE.active, card: <ProposalCard key={p.id} p={p} /> })),
-    ...(own.data?.list ?? []).map((p) => ({ start: p.start, live: p.state === POLL_STATE.active, card: <PollCard key={`poll${p.id}`} p={p} /> })),
+    ...(data?.list ?? []).map((p) => ({ start: p.start, live: p.state === STATE.active, card: (wide: boolean) => <ProposalCard key={p.id} p={p} wide={wide} /> })),
+    ...(own.data?.list ?? []).map((p) => ({ start: p.start, live: p.state === POLL_STATE.active, card: (wide: boolean) => <PollCard key={`poll${p.id}`} p={p} wide={wide} /> })),
   ].sort((a, b) => b.start - a.start);
-  const live = all.filter((v) => v.live).map((v) => v.card);
-  const past = all.filter((v) => !v.live).map((v) => v.card);
+  // a card that is alone takes the whole row
+  const cards = (isLive: boolean) => all.filter((v) => v.live === isLive).map((v, _, { length }) => v.card(length === 1));
+  const [live, past] = [cards(true), cards(false)];
+  const here = tab === "live" ? live : tab === "past" ? past : [];
   // two contracts to read: only say there is nothing once both have answered
   const known = !!data && (!polls || own.data !== undefined);
-  const failed = !!error || !!own.error;
-  const waiting = failed ? "Couldn’t read the proposals from Monad. Trying again by itself." : "Loading proposals…";
+  // a query forgets its error at every new try, so the count of them keeps the message standing
+  const failed = (!data && errorUpdateCount > 0) || (!!polls && own.data === undefined && own.errorUpdateCount > 0);
+  // no "0" that turns into a "1" a moment later
+  const shown = (n: number) => n || (known || !dao ? 0 : "–");
+  const waiting = failed ? <Empty text="Couldn’t read the proposals from Monad. Trying again by itself." /> : <Loading />;
   const older = (data?.total ?? 0) > (data?.list.length ?? 0) || (own.data?.total ?? 0) > (own.data?.list.length ?? 0);
 
   return (
@@ -82,8 +88,8 @@ export function DaoHome({ dao, polls, archive }: { dao: Address | null | undefin
           <span>Quorum <b className="text-dim">{RULES.quorum} votes</b></span>
           <span>To pass <b className="text-dim">more than half For</b></span>
           <span>Voting time <b className="text-dim">{RULES.votingDays} days</b></span>
-          <span>Contract <a className="link mono" href={explorerAddress(dao)} target="_blank" rel="noreferrer">{short(dao)}</a></span>
-          <Link className="link" href="/treasury">Treasury</Link>
+          <span>Contract <a className="link mono tap" href={explorerAddress(dao)} target="_blank" rel="noreferrer">{short(dao)}</a></span>
+          <Link className="link tap" href="/treasury">Treasury</Link>
         </div>
       )}
 
@@ -94,19 +100,19 @@ export function DaoHome({ dao, polls, archive }: { dao: Address | null | undefin
           <button key={t} type="button" onClick={() => setTab(t)} data-active={tab === t} aria-pressed={tab === t}>
             {TABS[t]}
             {/* full strength: 0.7 white on the lit purple segment fell under 4.5:1 */}
-            <span className="num opacity-100">{t === "live" ? live.length : t === "past" ? past.length : archive.length}</span>
+            <span className="num min-w-[1ch] text-center opacity-100">{t === "archive" ? archive.length : shown((t === "live" ? live : past).length)}</span>
           </button>
         ))}
       </div>
 
-      {/* it fades in once, so cards that arrive later (the list loads after the page) need a new one or they stay invisible */}
-      <Stagger key={[tab, ...(tab === "live" ? live : tab === "past" ? past : []).map((c) => c.key)].join()} className="mt-7 grid gap-5 md:grid-cols-2">
-        {tab === "live" && (live.length ? live : <Empty text={dao === null ? "No proposals yet. They will appear here once voting opens." : !dao ? "Couldn’t read the proposals from Monad." : known ? "No live proposals right now." : waiting} />)}
-        {tab === "past" && (past.length ? past : <Empty text={!dao || known ? "No proposals have closed yet." : waiting} />)}
+      {/* it fades in once, so whatever arrives later (cards, or the word that there are none) needs a new one or it stays invisible */}
+      <Stagger key={[tab, ...(here.length ? here.map((c) => c.key) : [known, failed])].join()} className="mt-7 grid gap-5 md:grid-cols-2">
+        {tab === "live" && (live.length ? live : dao && !known ? waiting : <Empty text={dao ? "No live proposals right now." : dao === null ? "No proposals yet. They will appear here once voting opens." : "Couldn’t read the proposals from Monad."} />)}
+        {tab === "past" && (past.length ? past : dao && !known ? waiting : <Empty text="No proposals have closed yet." />)}
         {tab === "archive" && (archive.length ? archive.map((a) => <ArchiveCard key={a.id} a={a} />) : <Empty text="Votes held before the on-chain DAO will be listed here." />)}
       </Stagger>
 
-      {tab !== "archive" && !known && failed && (tab === "live" ? live : past).length > 0 && (
+      {!known && failed && here.length > 0 && (
         <p className="mt-5 text-[14px] text-mute">Some proposals couldn’t be read from Monad. Trying again by itself.</p>
       )}
 
@@ -130,6 +136,17 @@ export function DaoHome({ dao, polls, archive }: { dao: Address | null | undefin
   );
 }
 
+/** the cards' own places while the list is being read */
+function Loading() {
+  return (
+    <>
+      <p className="sr-only" role="status">Loading proposals…</p>
+      <CardWaiting />
+      <CardWaiting className="max-md:hidden" />
+    </>
+  );
+}
+
 function Empty({ text }: { text: string }) {
   return <Item className="col-span-full"><div className="rounded-[var(--r-lg)] border border-dashed border-line-strong px-6 py-12 text-center text-[16px] text-dim">{text}</div></Item>;
 }
@@ -145,10 +162,12 @@ function ArchiveCard({ a }: { a: ArchivedProposal }) {
     a.anonymous ? "anonymous poll" : null,
   ].filter(Boolean);
   return (
-    <Item><Spotlight className="h-full"><article className="glass glass-hover h-full p-6" data-vote={a.id}>
-      <p className="mono text-mute">{a.no ? `DAO vote ${a.no}` : "DAO vote"} · {archiveDate(a)}</p>
+    <Item><article className="glass flex h-full flex-col p-6" data-vote={a.id}>
+      <div className="flex min-h-[26px] flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+        <span className="mono text-dim">{a.no ? `DAO vote ${a.no}` : "DAO vote"} · {archiveDate(a)}</span>
+        <span className="pill">{a.open ? "Leading" : "Result"}: {a.result}</span>
+      </div>
       <h3 className="t-h3 mt-2 text-[17px]">{a.title}</h3>
-      <p className="mt-3"><span className="pill">{a.open ? "Leading" : "Result"}: {a.result}</span></p>
       <ul className="mt-5 space-y-3 text-[13px]">
         {a.options.map((o) => {
           const pct = total ? Math.round((o.votes / total) * 100) : 0;
@@ -164,10 +183,10 @@ function ArchiveCard({ a }: { a: ArchivedProposal }) {
           );
         })}
       </ul>
-      <p className="mt-5 text-[13px] leading-relaxed text-mute">{facts.join(" · ")}</p>
+      <p className="mt-auto pt-5 text-[13px] leading-relaxed text-mute">{facts.join(" · ")}</p>
       {a.note && <p className="mt-2 text-[13px] leading-relaxed text-dim">{a.note}</p>}
-      {a.link && <a className="link mt-4 inline-block text-xs" href={a.link} target="_blank" rel="noreferrer">Source</a>}
-    </article></Spotlight></Item>
+      {a.link && <a className="link tap mt-4 self-start text-xs" href={a.link} target="_blank" rel="noreferrer">Source</a>}
+    </article></Item>
   );
 }
 

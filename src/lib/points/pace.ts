@@ -12,6 +12,7 @@ import {
 import { emitInSeason, normAddr, PointsError } from "./ledger";
 import { store, type PointsStore } from "./store";
 import { K } from "./keys";
+import { forfeitedOrThrow } from "./forfeit";
 
 /**
  * Auto-pace: the daily split (owner rule, 2026-11-27: "on days with fewer
@@ -35,7 +36,7 @@ import { K } from "./keys";
  * At UTC day close (the daily cron, or lazily after the first request of
  * the next day; locked, resumable, idempotent per day and sub-pool) the rest
  * of the allowance is shared pro-rata by weight units among that day's
- * participants, as "dayshare" ledger credits (refId
+ * participants (forfeited wallets left out), as "dayshare" ledger credits (refId
  * `dayshare:<day>:<bucket>:<addr>`). They are instant emissions of that
  * day's season: atomic instant cap, season board, and the 90% basis.
  *
@@ -272,6 +273,8 @@ export async function todayPool(bucket: BucketId, address?: string, now = Date.n
 /**
  * Close one day for one bucket: freeze the split (NX), then credit it,
  * resumably. Returns true when the day is fully closed (or had nothing).
+ * A forfeited wallet has no part in it. When that list can't be read, the
+ * day closes later.
  */
 export async function closeDay(season: number, bucket: BucketId, day: string, deadline = Date.now() + 25_000): Promise<boolean> {
   const rec = await store().get<PaceDay>(K.paceDay(season, bucket, day));
@@ -283,6 +286,13 @@ export async function closeDay(season: number, bucket: BucketId, day: string, de
   try {
     plan = await store().get<DayClose>(planKey);
     if (plan?.done) return true;
+    let out: Set<string>;
+    try {
+      out = await forfeitedOrThrow();
+    } catch (e) {
+      console.warn(`[points] ${day} ${bucket} closes later: couldn't read the forfeited wallets:`, (e as Error).message);
+      return false;
+    }
     if (!plan) {
       const [instantPaid, rows, poolPaid, instRows] = await Promise.all([
         store().num(K.paceSpent(season, bucket, day)),
@@ -292,7 +302,7 @@ export async function closeDay(season: number, bucket: BucketId, day: string, de
       ]);
       const instOf = new Map(instRows.map((r) => [r.member, r.score]));
       const cap = walletCap(rec.allowance);
-      const live = rows.filter((r) => r.score > 0);
+      const live = rows.filter((r) => r.score > 0 && !out.has(r.member));
       const totalUnits = live.reduce((a, r) => a + r.score, 0);
       // welcome bonuses and admin grants draw on the same instant budget: never
       // plan more than what's really left under the cap, so no share gets dropped
@@ -331,7 +341,8 @@ export async function closeDay(season: number, bucket: BucketId, day: string, de
       if (Date.now() > deadline) return false;
       const [a, v] = plan.shares[i];
       try {
-        await emitInSeason(bucket, a, v, season, "dayshare", `dayshare:${day}:${bucket}:${a}`, { day, bucket });
+        // forfeited after the split was made: its share isn't paid
+        if (!out.has(a)) await emitInSeason(bucket, a, v, season, "dayshare", `dayshare:${day}:${bucket}:${a}`, { day, bucket });
       } catch (e) {
         // the instant cap is the hard stop; a share that can't fit is dropped, never retried into overspend
         if (!(e instanceof PointsError && e.code === "pool_exhausted")) throw e;

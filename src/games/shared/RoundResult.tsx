@@ -25,8 +25,14 @@ export type RoundResultProps = {
   /** a different id each round, so the slip re-enters for every result */
   roundKey?: string | number | null;
   againLabel: string;
-  onAgain: () => void;
+  /** without it there's no "play again" key (the way on stands somewhere else on the page) */
+  onAgain?: () => void;
   againDisabled?: boolean;
+  /**
+   * a new round is out: the last result stays, dimmed, and the again key keeps its place (and the
+   * keyboard's focus) until the new result lands
+   */
+  running?: boolean;
   /** the arena games have no other play key on screen at the result: this one is lit */
   primary?: boolean;
   /** move keyboard focus to "play again" when a result lands (long shows only) */
@@ -40,15 +46,15 @@ export type RoundResultProps = {
   /** phones: leave it out (the game's pinned HUD already shows the result and the play key) */
   offOnPhone?: boolean;
   /**
-   * in place of "play again": a link (a signed-in wallet that can't cover the smallest stake gets
-   * the way to the portal instead of a dead key; games/shared/NoPoints.tsx)
+   * in place of "play again", also before the first round: a link (a signed-in wallet that can't
+   * cover the smallest stake gets the way to the portal instead of a dead key; games/shared/NoPoints.tsx)
    */
   againLink?: { href: string; label: string } | null;
   /** the round was staked with sPoints: a win is in Points, a loss is in sPoints (`net` only sets the tone) */
   sp?: SpRound | null;
 };
 
-export function RoundResult({ net, balance, unit, roundKey, againLabel, onAgain, againDisabled, primary, focusOnResult, note, demo, idle, offOnPhone, againLink, sp }: RoundResultProps) {
+export function RoundResult({ net, balance, unit, roundKey, againLabel, onAgain, againDisabled, running, primary, focusOnResult, note, demo, idle, offOnPhone, againLink, sp }: RoundResultProps) {
   const againRef = useRef<HTMLButtonElement>(null);
   const slipRef = useRef<HTMLElement>(null);
   const done = net !== null;
@@ -72,7 +78,7 @@ export function RoundResult({ net, balance, unit, roundKey, againLabel, onAgain,
   }, [done, focusOnResult, roundKey]);
 
   return (
-    <section ref={slipRef} className={s.slip} data-tone={tone} data-phone-off={offOnPhone || undefined} data-bare={(!done && idle === "") || undefined} aria-label={`Last ${unit}`}>
+    <section ref={slipRef} className={s.slip} data-tone={tone} data-phone-off={offOnPhone || undefined} data-running={(done && running) || undefined} data-bare={(!done && idle === "") || undefined} aria-label={`Last ${unit}`}>
       <div className={s.readout} key={roundKey ?? "idle"} role="status" aria-live="polite" aria-atomic>
         {done ? (
           <>
@@ -91,12 +97,19 @@ export function RoundResult({ net, balance, unit, roundKey, againLabel, onAgain,
         )}
       </div>
       <div className={s.keys}>
-        {done && againLink ? (
+        {againLink ? (
           <Link href={againLink.href} className={`btn ${primary ? "btn-primary" : "btn-ghost"} ${s.key}`}>
             {againLink.label}
           </Link>
-        ) : done ? (
-          <button ref={againRef} type="button" className={`btn ${primary ? "btn-primary" : "btn-ghost"} ${s.key}`} onClick={onAgain} disabled={againDisabled}>
+        ) : done && onAgain ? (
+          <button
+            ref={againRef}
+            type="button"
+            className={`btn ${primary ? "btn-primary" : "btn-ghost"} ${s.key}`}
+            onClick={() => againDisabled || onAgain()}
+            disabled={againDisabled && !running}
+            aria-disabled={againDisabled || undefined}
+          >
             {againLabel}
           </button>
         ) : null}

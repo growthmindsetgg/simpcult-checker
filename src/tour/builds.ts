@@ -11,6 +11,7 @@ export type Art = "wheel" | "derby" | "swap" | "podium";
 export type Shipped = { version: string; day: string; line: string; art?: Art };
 
 export const SHIPPED: readonly [Shipped, ...Shipped[]] = [
+  { version: "0.9.14", day: "2026-12-25", line: "All 421 NFTs wear their new artwork, and every page is tidier, on phones too.", art: "podium" },
   { version: "0.9.13", day: "2026-12-25", line: "Until 1 January 2027, every sPoint you buy brings one real Point with it.", art: "swap" },
   { version: "0.9.12", day: "2026-12-25", line: "The DAO page shows the treasury's live value and the intrinsic value of each NFT.", art: "podium" },
   { version: "0.9.11", day: "2026-12-24", line: "A paid advert says when its spot opens, and follow points count once per X account." },
@@ -24,6 +25,6 @@ export const SHIPPED: readonly [Shipped, ...Shipped[]] = [
 ];
 
 export const NEXT: { line: string; note: string; art?: Art } = {
-  line: "New artwork for every Simp Cult NFT.",
+  line: "One Monad world to walk around in, with every game inside.",
   note: "On the plan",
 };

@@ -1,0 +1,117 @@
+/*
+  The health bars over a 3D fight (FightBars.tsx): under the corner tags (.cornerHud in
+  arena.module.css), the right one clear of the full-screen key. Pointer-transparent.
+*/
+.bars {
+  position: absolute;
+  inset: 46px 56px auto 10px;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+  transition: opacity 260ms var(--ease);
+}
+.bars[data-aside] {
+  opacity: 0;
+}
+
+.bar {
+  --hp: 1;
+  --stamina: 1;
+  --c: #ff3347;
+  --edge: left;
+  width: min(34%, 420px);
+}
+.bar[data-corner="1"] {
+  --c: #2f74ff;
+  --edge: right;
+}
+
+.health,
+.stamina {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  background: rgb(14 6 28 / 0.78);
+}
+.health {
+  height: 14px;
+  border-radius: 5px;
+  box-shadow:
+    0 0 0 1.5px #c99a4a,
+    0 3px 12px -2px rgb(0 0 0 / 0.7);
+}
+.stamina {
+  width: 72%;
+  height: 4px;
+  margin-top: 4px;
+  border-radius: 3px;
+}
+.bar[data-corner="1"] .stamina {
+  margin-left: auto;
+}
+
+.fill,
+.trail,
+.stamina i {
+  position: absolute;
+  inset: 0;
+  transform: scaleX(var(--hp));
+  transform-origin: var(--edge);
+}
+.fill {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--c) 72%, #fff), var(--c) 46%, color-mix(in oklab, var(--c) 78%, #000));
+  transition: transform 120ms linear;
+}
+/* what the last blow took: it waits a moment, then follows */
+.trail {
+  background: #ffeef2;
+  transition: transform 420ms var(--ease) 380ms;
+}
+.stamina i {
+  background: #e8b04e;
+  transform: scaleX(var(--stamina));
+  transition: transform 160ms linear;
+}
+
+.name {
+  display: none;
+}
+
+@media (max-width: 480px) {
+  /* a phone: the tag above only says RED or BLUE, so the name is here */
+  .bars {
+    inset: 41px 56px auto 10px;
+  }
+  .bar {
+    width: 44%;
+  }
+  .health {
+    height: 17px;
+  }
+  .name {
+    position: relative;
+    display: block;
+    padding: 0 6px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 17px;
+    color: #fff;
+    text-align: var(--edge);
+    text-shadow:
+      0 0 3px rgb(14 6 28 / 0.95),
+      0 1px 2px rgb(14 6 28 / 0.95);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bars,
+  .fill,
+  .trail,
+  .stamina i {
+    transition: none;
+  }
+}

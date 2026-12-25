@@ -37,8 +37,10 @@ export function SimpMusic() {
     setOpen(false);
   }, []);
 
-  // the live games' stage keeps its own sound button bottom left, right where this one sits
-  const side = /^\/games\/(live|chog-fight|moncock-fight|molandak-race)(\/|$)/.test(path ?? "") ? "right" : undefined;
+  // the live games' stage keeps its own sound button bottom left, right where this one sits; the
+  // other games have their keys there when the window is very low (SimpMusic.module.css)
+  const game = /^\/games\/([^/]+)/.exec(path ?? "")?.[1];
+  const side = !game ? undefined : game === "slot" || game === "blackjack" ? "top" : game === "roulette" ? "edge" : "right";
   // Spotify's and YouTube's players don't tell us when they play, so the button only speaks for our own
   const on = p.status !== "off" && !embed;
   const what = p.source === "file" ? p.file : listing(p.track).title;
@@ -52,7 +54,7 @@ export function SimpMusic() {
           <i /><i /><i />
         </span>
       </button>
-      {(open || (embed && !inGame)) && <MusicPanel open={open} side={side} inGame={inGame} onOpen={() => setOpen(true)} onClose={close} />}
+      {(open || (embed && !inGame)) && <MusicPanel open={open} side={side === "right" ? side : undefined} inGame={inGame} onOpen={() => setOpen(true)} onClose={close} />}
     </div>
   );
 }

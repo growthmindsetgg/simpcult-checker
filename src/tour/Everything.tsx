@@ -7,8 +7,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { MonadMark } from "@/components/brand/MonadMark";
 import { Icon } from "@/components/Icon";
-import { useReducedMotion } from "@/casino/quality";
-import { ThreeDToggle } from "@/casino/ThreeDToggle";
+import { canRun3D, set3D, useReducedMotion, useTier } from "@/casino/quality";
 import { ECOSYSTEM, FOLLOW_US, FOUNDERS, GALLERY, MUSEUM_CARDS, OFFICES, type OutLink, PLACES, SHOW_CARD_PICTURES, type Thing } from "./data";
 import type { Feed } from "./feed";
 import { officeLine } from "./hours";
@@ -74,6 +73,21 @@ function Line({ t, mark }: { t: Thing; mark?: ReactNode }) {
   );
 }
 
+/** why there is only the list, and the way back to the rooms where the device can show them */
+function RoomsOff() {
+  const tier = useTier();
+  if (!tier) return null;
+  if (!canRun3D() || tier.reason === "forced") return <p>This device can’t show the 3D rooms.</p>;
+  return (
+    <>
+      <p>{tier.reason === "pref-off" ? "3D is switched off here." : "This device draws 3D slowly, so the rooms are off."}</p>
+      <button type="button" className={`btn btn-ghost btn-sm ${s.toggle}`} onClick={() => set3D(true)}>
+        Turn the 3D rooms on
+      </button>
+    </>
+  );
+}
+
 export function Everything({ feed, hours, flat, lost }: { feed: Feed; hours: Hours | null; flat: boolean; lost: boolean }) {
   const H = flat ? "h1" : "h2";
   return (
@@ -83,7 +97,7 @@ export function Everything({ feed, hours, flat, lost }: { feed: Feed; hours: Hou
           <H id="everything-title">{flat ? "The casino, on one page" : "Everything in here"}</H>
           <p>{flat ? "Every link and button of the 3D casino, as a plain list." : "The same links and buttons as in the rooms above, as a plain list."}</p>
           {lost && <p>The 3D rooms stopped on this device. Reload the page to try them again.</p>}
-          {flat && !lost && <ThreeDToggle className={`btn btn-ghost btn-sm ${s.toggle}`} />}
+          {flat && !lost && <RoomsOff />}
         </header>
 
         <Room title="The front window" text="The offices across the road." stop="window" flat={flat}>

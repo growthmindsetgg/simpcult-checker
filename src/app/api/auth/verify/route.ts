@@ -1,7 +1,7 @@
 import { parseSiweMessage, verifySiweMessage } from "viem/siwe";
-import { getAddress, isAddress, isHex } from "viem";
-import { consumeNonce } from "@/lib/server/nonce";
-import { clientIp, rateLimit } from "@/lib/server/ratelimit";
+import { getAddress, isAddress, isAddressEqual, isHex, zeroAddress } from "viem";
+import { consumeNonce, peekNonce } from "@/lib/server/nonce";
+import { clientIp, localLimit } from "@/lib/server/ratelimit";
 import { publicClient, nftBalance } from "@/lib/server/chain";
 import { setSessionCookie } from "@/lib/server/session";
 import { crossSite, fail, guard, json, tooMany } from "@/lib/server/http";
@@ -17,10 +17,13 @@ const MAX_SIGNATURE = 20_000; // ERC-6492 wrapped signatures can be long
  * Checks: signature (EOA, ERC-1271 smart wallets, ERC-6492), domain binding,
  * chain id 143, nonce is ours + unused + unexpired + issued to this browser,
  * message not expired / not yet valid.
+ *
+ * The nonce is looked at first and spent last, once the signature is good:
+ * of any number of requests with the same message, one gets a session.
  */
 export const POST = guard(async (req: Request) => {
   if (crossSite(req)) return fail(403, "cross-site request refused");
-  if (!(await rateLimit("verify", clientIp(req), 10, 60))) return tooMany();
+  if (!localLimit("verify", clientIp(req), 30, 60)) return tooMany();
   const body = (await req.json().catch(() => null)) as { message?: unknown; signature?: unknown } | null;
   const message = body?.message;
   const signature = body?.signature;
@@ -43,13 +46,12 @@ export const POST = guard(async (req: Request) => {
   if (!parsed.address || !isAddress(parsed.address, { strict: false }) || !parsed.nonce) {
     return fail(400, "that sign-in message is malformed");
   }
+  if (isAddressEqual(parsed.address, zeroAddress)) return fail(400, "that sign-in message is malformed"); // nobody's wallet
   if (parsed.chainId !== CHAIN_ID) return fail(400, `wrong network. sign in on monad (chain ${CHAIN_ID}).`);
   if (parsed.domain !== SITE.domain) return fail(400, `this message was made for ${parsed.domain}, not ${SITE.domain}`);
 
-  // consume nonce (single use, bound to this browser's nonce cookie)
-  if (!(await consumeNonce(parsed.nonce))) {
-    return fail(401, "that sign-in code expired or was already used. try again.");
-  }
+  // ours, unexpired and bound to this browser's nonce cookie
+  if (!(await peekNonce(parsed.nonce))) return fail(401, "that sign-in code expired or was already used. try again.");
 
   let ok = false;
   try {
@@ -64,6 +66,7 @@ export const POST = guard(async (req: Request) => {
     return fail(502, "couldn’t check the signature on monad right now. try again.");
   }
   if (!ok) return fail(401, "that signature doesn’t match this wallet");
+  if (!(await consumeNonce(parsed.nonce))) return fail(401, "that sign-in code expired or was already used. try again.");
 
   const address = getAddress(parsed.address);
   const balance = await nftBalance(address).catch(() => 0);

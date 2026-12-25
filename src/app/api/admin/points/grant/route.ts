@@ -1,7 +1,8 @@
 import { emit, revokeEmission } from "@/lib/points/ledger";
 import { seasonAt, type BucketId } from "@/lib/points/config";
 import { getSettlement } from "@/lib/points/settlement";
-import { assertSameOrigin, handle, HttpError, ok, readJson, requireAdmin } from "@/lib/points/http";
+import { requireAdmin } from "@/lib/points/admin";
+import { assertSameOrigin, handle, HttpError, ok, readJson } from "@/lib/points/http";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,7 @@ const ALIAS: Record<string, BucketId> = { monad: "card", community: "card" };
  */
 export const POST = handle(async (req: Request) => {
   assertSameOrigin(req);
-  const s = await requireAdmin();
+  const s = await requireAdmin({ wallet: true });
   const b = await readJson<{
     address?: string;
     amount?: number;

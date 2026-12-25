@@ -8,7 +8,8 @@ export const maxDuration = 60;
 
 /** what the Simp Cult treasury holds and what that is worth in MON (at most half a minute old) */
 export const GET = handle(async (req: Request) => {
-  if (!localLimit("dao-balances", clientIp(req), 30, 60)) throw new HttpError(429, "Slow down a little.");
+  // an open page asks twice a minute, and a whole office can sit behind one address
+  if (!localLimit("dao-balances", clientIp(req), 300, 60)) throw new HttpError(429, "Slow down a little.");
   try {
     return okShared(await treasuryHoldings(), 30);
   } catch {

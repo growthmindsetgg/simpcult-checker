@@ -45,6 +45,14 @@ export const isRulesGame = (g: unknown): g is RulesGame => typeof g === "string"
 export type RuleStep = { title: string; lines: readonly string[] };
 export type GameRules = { game: RulesGame; name: string; steps: readonly RuleStep[] };
 
+const KEY_TEXT = /(,? or press Space| \(Ctrl\+Z\)|^Keys: .*$)/;
+/** a line cut at the words that only help on a keyboard: a touch screen leaves those out (RulesGate.module.css) */
+export const keyParts = (line: string): { text: string; keys: boolean }[] =>
+  line
+    .split(KEY_TEXT)
+    .map((text, i) => ({ text, keys: i % 2 === 1 }))
+    .filter((p) => p.text);
+
 /** the localStorage key that remembers a game's popup was dismissed (its value: the RULES_VERSION read) */
 export const rulesStorageKey = (game: RulesGame) => `simp:rules:${game}`;
 
@@ -145,7 +153,7 @@ function rouletteRules(): GameRules {
         title: "How it plays",
         lines: [
           `A single-zero wheel: ${POCKETS} numbers, 0 to ${POCKETS - 1}.`,
-          "Tap the felt to put chips down: a number, the line between two, a corner where four meet, or the outside bets.",
+          "Tap the felt to put chips down: a number, the line between two, a corner where four meet, or the outside bets. On a phone, hold a number for the line bets.",
           "Zero loses every outside bet (red/black, odd/even, dozens, columns, 1–18/19–36).",
           "Spin when ready, or press Space. Undo (Ctrl+Z), Clear, Rebet and Double sit by the felt.",
         ],

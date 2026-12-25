@@ -8,7 +8,7 @@
  * hold their place, invisible, from the server's HTML on; without WebGL there is nothing to pick.
  */
 import { useId, useRef } from "react";
-import { canRun3D, set3D, useTier } from "@/casino/quality";
+import { canRun3D, set3D, useReducedMotion, useTier } from "@/casino/quality";
 import { useMounted } from "@/lib/useMounted";
 import s from "./visit.module.css";
 import { loadRoom, room, tooWeak, useRoom } from "./visit";
@@ -26,6 +26,7 @@ const FIRST = -1;
 export function HeroModes() {
   const mounted = useMounted();
   const tier = useTier();
+  const reduced = useReducedMotion();
   const open = useRoom((r) => r.phase === "coming" || r.phase === "making" || r.phase === "live");
   const lost = useRoom((r) => r.lost);
   const legend = useId();
@@ -36,6 +37,8 @@ export function HeroModes() {
   const modes = known && (lost || tooWeak(tier)) ? MODES.slice(0, 2) : MODES;
 
   const pick = (to: Mode, radio: HTMLInputElement) => {
+    // what was picked shows at the top of the page: go and see it
+    if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: reduced ? "instant" : "smooth" });
     if (to === "simp") {
       loadRoom().catch(() => {});
       room.enter(FIRST);

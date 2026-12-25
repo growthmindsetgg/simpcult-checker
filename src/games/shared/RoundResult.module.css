@@ -31,10 +31,19 @@
   flex-wrap: wrap;
   gap: 2px 12px;
   min-width: 0;
+  transition: opacity 200ms var(--ease-out);
+}
+/* the next round is out: this result is the one before */
+.slip[data-running] {
+  border-color: rgb(var(--gold-rgb) / 0.28);
+  box-shadow: none;
+}
+.slip[data-running] .readout {
+  opacity: 0.45;
 }
 /* a new result slides up into place (interruptible: it's a plain enter, keyed per round) */
 .slip:not([data-tone="idle"]) .readout {
-  animation: land 320ms var(--ease-out) both;
+  animation: land 320ms var(--ease-out) backwards;
 }
 @keyframes land {
   from {

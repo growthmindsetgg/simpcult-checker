@@ -386,7 +386,7 @@ export const Board = memo(function Board({ layout, result, chip, onPlace, onRemo
               )}
               {won > 0 && (
                 <span className={styles.payTag} aria-hidden>
-                  +{chipText(won)}
+                  {chipText(won)}
                 </span>
               )}
             </button>

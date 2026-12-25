@@ -1,4 +1,5 @@
 import "server-only";
+import { readCapped } from "@/lib/server/capped";
 import { POINTS_CONFIG } from "./config";
 import { hasSimp, hasKeyword, oembedText } from "./xtext";
 
@@ -31,7 +32,9 @@ export function normHandle(h: string): string {
 export function parseStatusUrl(url: string): { handle: string; id: string; canonical: string } | null {
   const m = STATUS_RE.exec(url.trim());
   if (!m) return null;
-  const [, handle, id] = m;
+  const handle = m[1];
+  // one post, one number: zeros in front would make it look like another post
+  const id = BigInt(m[2]).toString();
   if (handle.toLowerCase() === "i") return null; // x.com/i/status/… has no author
   return { handle, id, canonical: `https://x.com/${handle}/status/${id}` };
 }
@@ -58,7 +61,7 @@ export async function readPost(url: string, timeoutMs: number = POINTS_CONFIG.x.
     const r = await fetch(q, { signal: AbortSignal.timeout(timeoutMs), cache: "no-store" });
     if (r.status === 403 || r.status === 404) return { ok: false, reason: "gone" };
     if (!r.ok) return { ok: false, reason: "unreachable" };
-    const d = (await r.json()) as { author_url?: string; author_name?: string; html?: string };
+    const d = JSON.parse(await readCapped(r, 1_000_000)) as { author_url?: string; author_name?: string; html?: string };
     const authorHandle = d.author_url?.split(/[/?#]/).filter(Boolean).pop() ?? "";
     if (!HANDLE_RE.test(authorHandle)) return { ok: false, reason: "unreachable" };
     return { ok: true, authorHandle, authorName: d.author_name ?? "", text: oembedText(d.html ?? "") };

@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { CHOG_ENDINGS, FIGHT_CORNERS, RULES_GAMES, cornerName, cornerOf, isRulesGame, rulesFor, rulesStorageKey } from "../index";
+import { CHOG_ENDINGS, FIGHT_CORNERS, RULES_GAMES, cornerName, cornerOf, isRulesGame, keyParts, rulesFor, rulesStorageKey } from "../index";
 
 const { BET_STEPS: SLOT_STEPS, TARGET_RTP: SLOT_RTP } = await import("@/games/slot/config");
 const { MAX_TOTAL: RL_MAX, TARGET_RTP: RL_RTP, CHIPS } = await import("@/games/roulette/config");
@@ -41,6 +41,23 @@ describe("rules: every game has a full set", () => {
       assert.match(rulesStorageKey(g), new RegExp(`^simp:rules:${g}$`));
     }
     assert.equal(isRulesGame("poker"), false);
+  });
+});
+
+describe("rules: words about keys are marked, so a touch screen can leave them out", () => {
+  const KEYS = /Space|Ctrl|\bKeys\b|\bpress\b/;
+  it("cuts them out and leaves a whole sentence", () => {
+    const touch = (l: string) => keyParts(l).filter((p) => !p.keys).map((p) => p.text).join("");
+    for (const g of RULES_GAMES)
+      for (const l of rulesFor(g).steps.flatMap((s) => s.lines)) {
+        assert.equal(keyParts(l).map((p) => p.text).join(""), l);
+        assert.doesNotMatch(touch(l), KEYS, `${g}: "${l}"`);
+        if (!KEYS.test(l)) assert.equal(touch(l), l);
+      }
+    const slot = rulesFor("slot").steps[0].lines;
+    assert.equal(touch(slot[slot.length - 1]), "Tap Spin (or pull the lever).");
+    const roulette = rulesFor("roulette").steps[0].lines;
+    assert.equal(touch(roulette[roulette.length - 1]), "Spin when ready. Undo, Clear, Rebet and Double sit by the felt.");
   });
 });
 

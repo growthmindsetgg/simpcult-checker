@@ -49,7 +49,7 @@ export function AtmPanel({ onClose, start = "spoints", at }: { onClose?: () => v
   return (
     <div className={s.wrap}>
       <section className={s.atm} aria-label="Dirol ATM">
-        <header className={s.sign}>
+        <header className={s.sign} data-card={onClose ? true : undefined}>
           <span className={s.name}>Dirol ATM</span>
           {/* one message at a time: while the double runs, the sale is only a note that its extra is in the prices */}
           {saleOn(now) && (
@@ -58,8 +58,10 @@ export function AtmPanel({ onClose, start = "spoints", at }: { onClose?: () => v
             </span>
           )}
           {onClose && (
-            <button type="button" className={`btn btn-ghost btn-sm ${s.close}`} onClick={onClose}>
-              Close
+            <button type="button" className={`btn btn-ghost btn-sm btn-icon ${s.close}`} onClick={onClose} aria-label="Close">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
             </button>
           )}
         </header>

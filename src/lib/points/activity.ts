@@ -1,7 +1,7 @@
 import "server-only";
 import { type BucketId } from "./config";
 import { emit, PointsError, type Receipt } from "./ledger";
-import { isForfeited } from "./forfeit";
+import { isForfeitedOrThrow } from "./forfeit";
 import { syncPublicName, telegramStanding } from "./telegram";
 import { isShareBucket, quote, recordActivity } from "./pace";
 import { simpDayFactor } from "./simpday";
@@ -36,7 +36,8 @@ export async function payActivity(
   meta: Record<string, unknown> = {},
   bonus?: { x: number; why: "holder" | "admin" },
 ): Promise<Receipt & { multiplier: number; units: number; simpDay: number; bonus: number }> {
-  if (await isForfeited(address)) {
+  // when it can't be read, nothing is paid: the visitor can try again
+  if (await isForfeitedOrThrow(address)) {
     throw new PointsError("forfeited", "this wallet's points were forfeited. ask an admin if you think that's wrong.");
   }
   const [st, simpDay] = await Promise.all([telegramStanding(address), simpDayFactor(address)]);

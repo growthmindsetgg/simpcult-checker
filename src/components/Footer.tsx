@@ -4,13 +4,15 @@ import { Logo } from "./Logo";
 import { FooterCall } from "./FooterCall";
 import s from "./chrome.module.css";
 
+/** the menu's own words (NAV_ITEMS in Nav.tsx), and the two places it has no room for */
 const HOUSE = [
   { href: "/games", label: "Games" },
-  { href: "/portal", label: "Earn points" },
-  { href: "/tour", label: "3D casino tour" },
-  { href: "/atm", label: "Dirol ATM" },
-  { href: "/dao", label: "Simp DAO" },
-  { href: "/join", label: "Holders’ chat" },
+  { href: "/portal", label: "Earn" },
+  { href: "/tour", label: "Tour" },
+  { href: "/atm", label: "ATM" },
+  { href: "/dao", label: "DAO" },
+  { href: "/treasury", label: "Treasury" },
+  { href: "/join", label: "Join" },
   { href: "/billboard", label: "Advertise" },
 ];
 
