@@ -32,7 +32,7 @@ const write = (list: Unclaimed[]) => {
 export const remember = (tx: Hex, wallet: string, at = Date.now(), ref?: string) => write([...unclaimed().filter((u) => u.tx !== tx), { tx, wallet: wallet.toLowerCase(), at, ...(ref ? { ref } : {}) }]);
 export const forget = (tx: Hex) => write(unclaimed().filter((u) => u.tx !== tx));
 
-export type Item = { product: "spoints" | "billboard"; mon: number; sPoints?: number; /** whether the advert has its payment, or why the MON goes back (ads.ts, PaidFor) */ advert?: "paid" | "twice" | "lost" | "short" | "small"; /** paid, but the board has no room for it yet */ wait?: Wait };
+export type Item = { product: "spoints" | "billboard"; mon: number; sPoints?: number; /** ordinary Points that came with them */ points?: number; /** whether the advert has its payment, or why the MON goes back (ads.ts, PaidFor) */ advert?: "paid" | "twice" | "lost" | "short" | "small"; /** paid, but the board has no room for it yet */ wait?: Wait };
 /** an advert that is paid for and has to wait until the board has room */
 export const waitingAdvert = (got: { items: Item[] }) => got.items.find((i) => i.advert === "paid" && i.wait);
 /** a payment that arrived and bought no advert */

@@ -238,7 +238,7 @@ function MyAds({ shop, mine, error, editing, onEdit, onGone, onChanged, onRetry 
     if (!shop.paysTo) return;
     reset();
     setPaying(ad.id);
-    const got = await buy({ product: "billboard", mon: PRICE_MON, ref: ad.id, shown: { price: toWei(PRICE_MON), total: 0 }, shop: shop.paysTo.address });
+    const got = await buy({ product: "billboard", mon: PRICE_MON, ref: ad.id, shown: { price: toWei(PRICE_MON), total: 0, points: 0 }, shop: shop.paysTo.address });
     if (got) {
       arrived(got, "Paid");
       if (!strayAdvert(got)) onGone(ad.id);
@@ -304,7 +304,7 @@ function MyAds({ shop, mine, error, editing, onEdit, onGone, onChanged, onRetry 
             <p className={s.hint}>
               Paid for one, but it still says draft? Give the{" "}
               <Link className="link" href="/atm">
-                Simp ATM
+                Dirol ATM
               </Link>{" "}
               the transaction, under “Paid, but nothing arrived?”.
             </p>

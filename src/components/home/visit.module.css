@@ -178,7 +178,7 @@
 .top {
   position: absolute;
   z-index: 3;
-  inset: calc(64px + env(safe-area-inset-top) + 68px) 0 auto;
+  inset: calc(64px + env(safe-area-inset-top) + 68px + var(--offer-strip, 0px)) 0 auto;
   display: flex;
   pointer-events: none;
   animation: appear 0.4s ease both;
@@ -212,7 +212,7 @@
 .plateAt {
   position: absolute;
   z-index: 3;
-  top: calc(64px + env(safe-area-inset-top) + 68px);
+  top: calc(64px + env(safe-area-inset-top) + 68px + var(--offer-strip, 0px));
   left: calc(max(var(--gutter), env(safe-area-inset-left)) + 84px);
   max-width: calc(100% - var(--gutter) * 2 - 84px);
   animation: appear 0.4s ease both;
@@ -335,7 +335,7 @@
 @media (min-width: 900px) {
   /* level with the brand rail, over the headline */
   .top {
-    inset: calc(64px + env(safe-area-inset-top) + 12px) 0 auto;
+    inset: calc(64px + env(safe-area-inset-top) + 12px + var(--offer-strip, 0px)) 0 auto;
   }
   .places {
     right: max(32px, 3vw);
@@ -366,7 +366,7 @@
    under the logo, and the way back and the plate under them */
 @media (orientation: landscape) and (max-height: 480px) and (max-width: 899px) {
   .places {
-    inset: calc(76px + env(safe-area-inset-top)) auto auto max(16px, env(safe-area-inset-left));
+    inset: calc(76px + env(safe-area-inset-top) + var(--offer-strip, 0px)) auto auto max(16px, env(safe-area-inset-left));
     width: calc(100% - 420px);
     border-radius: 999px;
     background: rgb(18 5 47 / 0.66);
@@ -378,6 +378,6 @@
   }
   .top,
   .plateAt {
-    top: calc(132px + env(safe-area-inset-top));
+    top: calc(132px + env(safe-area-inset-top) + var(--offer-strip, 0px));
   }
 }

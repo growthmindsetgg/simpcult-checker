@@ -309,7 +309,7 @@ a {
   }
 }
 [id] {
-  scroll-margin-top: 88px;
+  scroll-margin-top: calc(88px + var(--offer-strip, 0px));
 }
 .num {
   font-variant-numeric: tabular-nums;

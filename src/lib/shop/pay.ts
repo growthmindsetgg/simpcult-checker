@@ -25,3 +25,8 @@ export function payIsFor(tx: { to: Address; data: Hex }, want: { shop: Address; 
     return false;
   }
 }
+
+/** a price in wei, with the sPoints and the Points it buys */
+export type Deal = { price: bigint; total: number; points: number };
+/** The same look at the amounts: no dearer than the page showed, and no less of either. A better price doesn't make up for fewer Points. */
+export const asGoodAs = (quote: Deal, shown: Deal): boolean => quote.price <= shown.price && quote.total >= shown.total && quote.points >= shown.points;

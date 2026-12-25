@@ -59,6 +59,22 @@
   background-color: var(--velvet-lo);
   opacity: 1;
 }
+/* the offer's strip under the bar (offer/OfferStrip.tsx). Its height goes to the whole page as
+   --offer-strip, for everything that keeps clear of the header; without a strip nobody sets it.
+   A page starts below the strip ("push"); on the front page it lies over the room's top edge ("over") */
+.nav[data-strip],
+.nav[data-strip] ~ * {
+  --offer-strip: 36px;
+}
+@media (max-width: 819.98px), (pointer: coarse) {
+  .nav[data-strip],
+  .nav[data-strip] ~ * {
+    --offer-strip: 40px;
+  }
+}
+.nav[data-strip="push"] ~ main {
+  padding-top: var(--offer-strip);
+}
 
 .bar {
   position: relative;
@@ -357,6 +373,10 @@
   letter-spacing: 0;
   color: var(--text-3);
 }
+/* the offer on the ATM's line */
+.menuNote[data-on] {
+  color: var(--gold-hi);
+}
 .menuWallet {
   margin-top: auto;
   padding-top: 32px;
@@ -556,7 +576,7 @@
 @media (pointer: coarse), (max-width: 640px) {
   :global(.toast-host).toastHost {
     /* 84px: under the 64px bar, and below a full-height sheet's Close (its bottom sits at 76px) */
-    top: calc(env(safe-area-inset-top, 0px) + 84px);
+    top: calc(env(safe-area-inset-top, 0px) + 84px + var(--offer-strip, 0px));
     bottom: auto;
     flex-direction: column;
   }

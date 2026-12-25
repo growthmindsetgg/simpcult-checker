@@ -909,7 +909,7 @@ textarea.field {
   border-radius: var(--key-radius, 8px);
   box-shadow: var(--d-panel-shadow);
   /* clear the fixed menu (same as the global [id] rule) when the page jumps to a fold */
-  scroll-margin-top: 88px;
+  scroll-margin-top: calc(88px + var(--offer-strip, 0px));
 }
 .foldSum {
   display: flex;

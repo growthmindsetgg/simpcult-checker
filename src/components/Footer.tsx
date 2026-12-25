@@ -8,7 +8,7 @@ const HOUSE = [
   { href: "/games", label: "Games" },
   { href: "/portal", label: "Earn points" },
   { href: "/tour", label: "3D casino tour" },
-  { href: "/atm", label: "Simp ATM" },
+  { href: "/atm", label: "Dirol ATM" },
   { href: "/dao", label: "Simp DAO" },
   { href: "/join", label: "Holders’ chat" },
   { href: "/billboard", label: "Advertise" },

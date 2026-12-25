@@ -11,6 +11,7 @@ export type Art = "wheel" | "derby" | "swap" | "podium";
 export type Shipped = { version: string; day: string; line: string; art?: Art };
 
 export const SHIPPED: readonly [Shipped, ...Shipped[]] = [
+  { version: "0.9.13", day: "2026-12-25", line: "Until 1 January 2027, every sPoint you buy brings one real Point with it.", art: "swap" },
   { version: "0.9.12", day: "2026-12-25", line: "The DAO page shows the treasury's live value and the intrinsic value of each NFT.", art: "podium" },
   { version: "0.9.11", day: "2026-12-24", line: "A paid advert says when its spot opens, and follow points count once per X account." },
   { version: "0.9.10", day: "2026-12-24", line: "Play under your Telegram or X name, and see what the whole treasury is worth.", art: "podium" },

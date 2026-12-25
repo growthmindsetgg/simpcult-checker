@@ -298,6 +298,7 @@ export function reasonLabel(e: LedgerEntry): string {
   if (r === "admin:grant") return `Bonus${e.meta?.note ? ` · ${String(e.meta.note)}` : ""}`;
   if (r === "admin:revoke") return `Correction${e.meta?.note ? ` · ${String(e.meta.note)}` : ""}`;
   if (r === "shop:spoints") return `sPoints bought${e.meta?.mon ? ` · ${e.meta.mon} MON` : ""}`;
+  if (r === "shop:bonus") return "Points with your sPoints";
   if (r === "follow") return `Follow on X · @${String(e.meta?.handle ?? "")}`;
   if (r.startsWith("game:")) {
     // v0.6 fight power boost: `game:arena-live:<game>:boost` → "Chog Fight · power boost"

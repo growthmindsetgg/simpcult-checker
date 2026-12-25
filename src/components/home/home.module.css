@@ -3,7 +3,8 @@
   position: relative;
   isolation: isolate;
   height: 100svh;
-  min-height: 600px;
+  /* the strip moves the pills at the top down, and the words stand at the bottom */
+  min-height: calc(600px + var(--offer-strip, 0px));
   overflow: hidden;
   background: var(--ink);
 }
@@ -127,7 +128,7 @@
    live room alike; 44 px targets */
 .brandRail {
   position: absolute;
-  inset: calc(64px + env(safe-area-inset-top) + 12px) 0 auto;
+  inset: calc(64px + env(safe-area-inset-top) + 12px + var(--offer-strip, 0px)) 0 auto;
   z-index: 3;
   display: flex;
   justify-content: flex-end;

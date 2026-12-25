@@ -52,6 +52,8 @@ type Stats = {
     season: number;
     pools: { pool: PoolId; budget: number; emitted: number }[];
     house: { out: number; in: number };
+    /** sPoints sold, and the Points given with them (an older server doesn't say) */
+    shop?: { sPoints: number; points: number };
     simps: number;
   };
   seasonBudget: number;
@@ -307,6 +309,8 @@ function StatsPanel({ fx }: { fx: string | null }) {
             `${d.snapshots.length} / 5${d.snapshots.length ? ` · last ${new Date(d.snapshots[d.snapshots.length - 1].takenAt).toISOString().slice(5, 16).replace("T", " ")}` : ""}`,
           )}
           {stat("Games in / out", `${fmt(d.overview.house.in)} / ${fmt(d.overview.house.out)}`)}
+          {d.overview.shop && stat("sPoints sold", fmt(d.overview.shop.sPoints))}
+          {d.overview.shop && stat("Points given with sPoints", fmt(d.overview.shop.points))}
           {stat(
             "Last holding run",
             d.lastHoldingRun ? `${d.lastHoldingRun.tokensCounted} NFT holding days` : "Not today",

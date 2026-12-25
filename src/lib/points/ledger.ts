@@ -25,6 +25,9 @@ import { markLater } from "./users";
  *     Settlement never reads them: game payouts are uncapped house credits,
  *     so they must not reach the season XP / merkle total (2026-12-15: game
  *     wins are shown on the board; settlement stays on earned points).
+ *     Points that come with bought sPoints (reason `shop:bonus`, 2026-12-25)
+ *     are one too: no pool pays them, no board counts them, and they have
+ *     their own tally (`shop_bonus`), so the games' in and out stay the games'.
  *
  * sPoints (2026-12-24) are bought points: a second balance (`sbal`) that only games spend. A stake
  * comes wholly from one balance. An sPoints stake that wins is paid in Points; one that is handed
@@ -207,7 +210,7 @@ async function apply(o: ApplyOpts): Promise<Receipt> {
           }
         : {}),
     statsKey: K.stats(season),
-    statsField: isEmission ? `${o.end ? "end" : "emit"}_${b}` : o.sp ? spStat(o) : o.delta > 0 ? "house_out" : "house_in",
+    statsField: isEmission ? `${o.end ? "end" : "emit"}_${b}` : o.sp ? spStat(o) : o.reason === "shop:bonus" ? "shop_bonus" : o.delta > 0 ? "house_out" : "house_in",
     ...boards,
     keep: POINTS_CONFIG.ledgerKeep,
   });
