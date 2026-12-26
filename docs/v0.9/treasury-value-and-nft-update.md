@@ -4,24 +4,44 @@
 
 ## 1. What the treasury and one NFT are worth
 
-Shown on `/dao` and `/treasury`, next to what the treasury holds. The numbers roll to their new value; with reduced motion they just change.
+Shown on `/dao` and `/treasury`, next to what the treasury holds. The numbers roll to their new value; with reduced motion they just change. **Since v0.9.16 the card also projects the shop's income**, and says so.
 
 ```
-intrinsic value per NFT = (treasury + (Monad TVL + MON market cap) / 10,000,000) / 421
+base                          = treasury without its own Simp Cult NFTs + (Monad TVL + MON market cap) / 10,000,000
+value without future income   = base / NFTs outside the treasury
+projected value per NFT       = (base + yearly shop income x 3) / NFTs outside the treasury
+
+yearly shop income            = MON sold for in the last 30 days / days counted x 30 x 12, at today's price of MON
+days counted                  = days since the shop opened, at least 1 and at most 30
 ```
 
 | Part | Where it comes from |
 |---|---|
-| Treasury | MON, wrapped MON, approved coins and NFTs in the treasury, in dollars. The treasury's own Simp Cult NFTs count, at the recent sales price |
+| Treasury | MON, wrapped MON, approved coins and NFTs in the treasury, in dollars. Its own Simp Cult NFTs come out of both sides: out of the sum, and out of the number it is divided by |
 | Monad TVL | DefiLlama |
 | MON market cap | CoinGecko, then CoinPaprika |
 | 10,000,000 | the quality chain factor, `QUALITY_FACTOR` |
-| 421 | every NFT there is, `SUPPLY` |
+| NFTs outside the treasury | 421 (`SUPPLY`) less what the treasury holds now |
+| Shop income | every payment to the shop's contract, read from Monad |
 
-- The page shows every part, so anybody can redo the sum. Nobody holds the chain part: it is a score, not money, and the page says so.
-- On 25 December 2026: treasury about $447, chain score about $87, about $1.27 per NFT.
+**What counts as income**
+
+- Payments for sPoints, and for adverts that were let on the billboard. An advert that waits, was refused or had its MON returned doesn't count.
+- Not payments by the team's own wallets: the treasury itself, the wallets that sign for it now, the three it was made with, and any in the setting `TEAM_WALLETS` (addresses with commas between them).
+- Not donations or other MON sent to the treasury, because they don't go through the shop.
+
+**What the card says**
+
+- The big figure is called "Projected value per NFT", with "Without future income" right beside it. The line under it says how much was sold, in how many days, by how many wallets, that it assumes the pace holds for three years, and that it falls if sales slow. A young shop's figure moves a lot: one day without a sale lowers it at once.
+- The goal bar ($15, `GOAL`) counts real sales only: MON sold for in the last 30 days, of the MON a full 30 days would need.
+- If the payments can't be read, the card shows the value without future income under that name and says why. It never projects from 0 or from figures older than about three hours.
+- It is the cult's own estimate. Nobody holds the chain part, and an NFT gives no right to payouts. The page says both.
+
+**Worked example**, 26 December 2026, 05:18 UTC, MON at $0.0087949: treasury $444.38 less $214.42 of its own NFTs, chain score $86.46, 292 NFTs outside, so $1.08 without future income. The shop had sold for 1,215 MON in 1.82 days, which is about 20,000 MON in 30 days, so $22.80 projected. The goal needs about 12,800 MON in 30 days.
+
 - TVL and market cap are read again every 5 minutes. If a source is down, the last figure stays for up to a day with its time. A missing part is never shown as 0.
-- **Code:** `src/lib/nftValue.ts` (formula), `src/lib/server/monadSize.ts`, `src/app/api/dao/chain/route.ts`, `src/components/dao/NftValue.tsx`, `Rolling.tsx`, `Balances.tsx`.
+- Shop payments are read at most every 15 minutes and kept in the store under `shop:income:<shop>`, so a known payment is never asked for twice. **A new shop contract needs its opening time in `OPENED` (`shopIncome.ts`)**; without it nothing is projected.
+- **Code:** `src/lib/nftValue.ts` (formula), `src/lib/server/shopIncome.ts` (income), `src/lib/server/monadSize.ts`, `src/app/api/dao/chain/route.ts`, `src/components/dao/NftValue.tsx`, `Rolling.tsx`, `Balances.tsx`.
 
 ## 2. The NFT update page, `/treasury/nfts`
 

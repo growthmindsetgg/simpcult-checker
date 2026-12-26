@@ -82,7 +82,8 @@ export function middlePrice(sales: readonly Sale[], now: number): SalePrice | nu
 }
 
 type Call = { method: string; params: unknown[] };
-async function ask<T>(calls: Call[], signal: AbortSignal): Promise<T[]> {
+/** several questions at once, in order; it is asked again until every one has an answer */
+export async function askMonad<T>(calls: Call[], signal: AbortSignal): Promise<T[]> {
   for (let i = 0; ; i++) {
     const r = await fetch(SERVER, {
       method: "POST",
@@ -96,7 +97,7 @@ async function ask<T>(calls: Call[], signal: AbortSignal): Promise<T[]> {
     if (Array.isArray(answers) && answers.length === calls.length && answers.every((a) => a?.result !== undefined)) {
       return answers.sort((a, b) => a.id - b.id).map((a) => a.result as T);
     }
-    if (i + 1 >= TRIES) throw new Error(`Monad's sales list: ${r.status} ${JSON.stringify(answers)?.slice(0, 120)}`);
+    if (i + 1 >= TRIES) throw new Error(`Monad list: ${r.status} ${JSON.stringify(answers)?.slice(0, 120)}`);
     await new Promise((next) => setTimeout(next, 200 * (i + 1)));
   }
 }
@@ -106,7 +107,7 @@ type Transfer = { hash: Hex; from: string; metadata: { blockTimestamp: string } 
 /** reads the newest transfers, then what each of those transactions was, until enough sales are found */
 export async function readSalePrice(collection: Address, now = Date.now()): Promise<SalePrice | null> {
   const signal = AbortSignal.timeout(12_000);
-  const [list] = await ask<{ transfers: Transfer[] }>(
+  const [list] = await askMonad<{ transfers: Transfer[] }>(
     [{ method: "alchemy_getAssetTransfers", params: [{ fromBlock: "0x0", contractAddresses: [collection], category: ["erc721"], withMetadata: true, order: "desc", maxCount: "0x3e8" }] }],
     signal,
   );
@@ -118,7 +119,7 @@ export async function readSalePrice(collection: Address, now = Date.now()): Prom
   const txs = [...when.keys()].slice(0, MAX_TXS);
   const sales: Sale[] = [];
   for (let i = 0; i < txs.length && sales.length < COUNT; i += BATCH) {
-    const receipts = await ask<Receipt>(txs.slice(i, i + BATCH).map((h) => ({ method: "eth_getTransactionReceipt", params: [h] })), signal);
+    const receipts = await askMonad<Receipt>(txs.slice(i, i + BATCH).map((h) => ({ method: "eth_getTransactionReceipt", params: [h] })), signal);
     for (const r of receipts) {
       if (r) for (const s of salesIn(r.logs, collection)) sales.push({ id: `${r.transactionHash}:${s.id}`, wei: s.wei, at: when.get(r.transactionHash)! });
     }

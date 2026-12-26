@@ -157,6 +157,12 @@ export async function waitFor(adId: string, now = Date.now()): Promise<Wait | nu
   return Object.hasOwn(all, adId) ? waitOf(all[adId], Object.values(all), now) : null;
 }
 
+/** the payments that are income, as "transaction:place": an advert that was let on the board, and no MON that goes back */
+export async function paidAdverts(): Promise<Set<string>> {
+  const all = Object.values((await kv().hgetall<Ad>(K.ads)) ?? {});
+  return new Set(all.filter((a) => a.state === "live" && a.paid && !a.orphan && !a.returnedAt).map((a) => `${a.paid!.tx.toLowerCase()}:${a.paid!.log}`));
+}
+
 /* ─────────────────────────────── the admin ─────────────────────────────── */
 
 export type Review = { waiting: Ad[]; live: Ad[]; /** every refused advert whose MON is still here, then the newest of the rest */ done: Ad[]; spots: Spots };

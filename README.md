@@ -87,6 +87,7 @@ Server-only (secrets):
   already played no longer check out. Do it at a quiet time, and only when no older deployment can be opened
 - `POINTS_SNAPSHOT_SECRET` (without it `CRON_SECRET`, then `SESSION_SECRET` is used): before replacing one
   of those, set it to the value in use now
+- `TEAM_WALLETS`: more wallets of the team, with commas between them. What they pay in the shop doesn't count as income in the value of an NFT
 - `POINTS_PAUSED`, `SHOP_PAUSED`, `SWAP_PAUSED`: `1` (or `true`, `yes`, `on`) pauses that part of the site
 - `POINTS_ADMINS`: admin wallets, comma separated. `ADMIN_PASSWORD` (optional): opens `/portal/admin` without a
   wallet for 12 hours; use a long one. Changing it signs everyone out, deleting it turns it off

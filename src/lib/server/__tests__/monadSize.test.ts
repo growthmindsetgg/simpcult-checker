@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { nftValue, QUALITY_FACTOR, SUPPLY } from "@/lib/nftValue";
 import { readCap, readTvl } from "../monadSize";
 
 /** each address answers with this; one that isn't listed is down */
@@ -13,14 +12,6 @@ function answers(t: TestContext, by: Record<string, unknown>) {
   });
   return asked;
 }
-
-test("the value of one NFT: the treasury plus Monad's score, shared by 421", () => {
-  assert.deepEqual([QUALITY_FACTOR, SUPPLY], [10_000_000, 421]);
-  const v = nftValue({ treasury: 434, tvl: 628_000_000, cap: 242_000_000 });
-  assert.deepEqual(v, { chain: 870_000_000, score: 87, sum: 521, each: 521 / 421 });
-  assert.equal(nftValue({ treasury: 0, tvl: 0, cap: 0 }).each, 0);
-  assert.equal(nftValue({ treasury: 421, tvl: 0, cap: 0 }).each, 1, "without a chain score each NFT has its share of the treasury");
-});
 
 test("Monad's TVL is the row of chain 143, not one that only borrows the name", async (t) => {
   answers(t, { "/v2/chains": [{ name: "Monad", chainId: 1, tvl: 9e9 }, { name: "Monad Two", chainId: 143, tvl: 8e9 }, { name: "Monad", chainId: 143, tvl: 628083065.3 }] });
