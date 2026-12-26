@@ -40,10 +40,22 @@ const nextConfig: NextConfig = {
   // (e.g. NEXT_DIST_DIR=.next-site). Defaults to .next.
   distDir: process.env.NEXT_DIST_DIR || ".next",
   reactStrictMode: true,
+  // PostHog's API paths end in slashes; don't redirect them (see rewrites)
+  skipTrailingSlashRedirect: true,
   poweredByHeader: false,
   serverExternalPackages: ["grammy"],
   // every picture is stored at the size it is shown in, so none is resized on request
   images: { unoptimized: true },
+  // PostHog analytics go through our own origin, so the CSP can stay 'self'.
+  // Set NEXT_PUBLIC_POSTHOG_HOST=https://eu.i.posthog.com for an EU project.
+  async rewrites() {
+    const host = process.env.NEXT_PUBLIC_POSTHOG_HOST ?? "https://us.i.posthog.com";
+    const assets = host.replace(/\/\/(us|eu)\.i\./, "//$1-assets.i.");
+    return [
+      { source: "/ingest/static/:path*", destination: `${assets}/static/:path*` },
+      { source: "/ingest/:path*", destination: `${host}/:path*` },
+    ];
+  },
   async redirects() {
     return [
       // one host: sign-in (SIWE domain) and the session cookie live on the apex
