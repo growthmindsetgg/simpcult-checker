@@ -37,7 +37,9 @@ test("a number that can't be a transaction is refused before anything is asked",
   assert.equal((await claim(TX)).status, 401, "a real one needs a sign-in");
 });
 
-test("asked too often, a payment is told to wait, and the page keeps it", async () => {
+test("asked too often, a payment is told to wait, and the page keeps it", async (t) => {
+  // the count starts again on every fifth minute of the clock, so the clock stands still here
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   signIn(0xb1);
   for (let i = 0; i < 60; i++) assert.equal((await claim(TX)).status, 503);
   const before = asked;

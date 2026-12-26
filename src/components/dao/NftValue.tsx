@@ -28,9 +28,9 @@ const plural = (n: number, one: string) => `${count(n)} ${one}${n === 1 ? "" : "
 type Size = MonadSize & { income: ShopIncome | null };
 
 /**
- * What one NFT is worth by the cult's own formula, with every step of the sum and where its figures come from.
- * The big figure counts shop sales that haven't happened yet, so it is called a projection, says what it rests
- * on, and has the value without them right beside it. Without `h` (the treasury is still being read) and until
+ * What one NFT is worth by the cult's own formula, in dollars and MON, with every step of the sum and where its
+ * figures come from. The big figure counts shop sales that haven't happened yet, so it is called a projection and
+ * says what it rests on. Without `h` (the treasury is still being read) and until
  * Monad's figures are there, the same card with "…" in it.
  */
 export function NftValue({ h }: { h?: Holds }) {
@@ -55,6 +55,7 @@ export function NftValue({ h }: { h?: Holds }) {
     h && treasury === null ? "the dollar price of MON" : ownUnread ? "the treasury’s own NFTs" : errorUpdateCount > 0 && !size ? "Monad’s figures" : size && !tvl ? "Monad’s TVL" : size && !cap ? "MON’s market cap" : null;
   const reading = !v && !missing;
   const each = p?.each ?? v?.each;
+  const eachMon = each !== undefined && mon ? count(Math.round(each / mon)) : null;
   const share = p ? (p.needed > 0 ? Math.min(1, income!.mon / p.needed) : 1) : 0;
   const span = p ? (p.days >= WINDOW_DAYS ? `the last ${WINDOW_DAYS} days` : p.days <= 1 ? "its first day" : `${p.days.toFixed(1)} days`) : "";
 
@@ -70,9 +71,10 @@ export function NftValue({ h }: { h?: Holds }) {
           {each !== undefined ? <Rolling text={usd(each)} /> : <span className="text-[17px] font-semibold text-dim" role="status">{missing ? `Waiting for ${missing}…` : "Working it out…"}</span>}
         </p>
         {(v || reading) && (
-          <p className="num mt-1.5 text-[14.5px] text-dim">
-            About {each !== undefined && mon ? count(Math.round(each / mon)) : "…"} MON for each of the {v?.outside ?? "…"} NFTs outside the treasury
-          </p>
+          <>
+            <p className="num mt-1 min-h-[28px] font-[family-name:var(--display)] text-[28px] font-bold">{eachMon ? <><Rolling text={eachMon} /> MON</> : <span className="text-dim">… MON</span>}</p>
+            <p className="num mt-2 text-[14.5px] text-dim">for each of the {v?.outside ?? "…"} NFTs outside the treasury</p>
+          </>
         )}
         {p && income && (
           <p className="mt-3 text-[14.5px] leading-relaxed">
@@ -83,9 +85,16 @@ export function NftValue({ h }: { h?: Holds }) {
         )}
         {v && !p && <p className="mt-3 text-[14.5px] leading-relaxed text-warn">The shop’s income can’t be read right now, so nothing is projected from it.</p>}
 
-        <dl className="mt-5 grid grid-cols-2 gap-x-4 border-t border-line pt-4">
-          {(p || reading) && <Figure name="Without future income" value={v ? usd(v.each) : null} />}
-          <Figure name="Treasury value" value={treasury === null ? null : usd(treasury)} none={h ? "No dollar price right now" : undefined} />
+        <dl className="mt-5 flex items-baseline justify-between gap-4 border-t border-line pt-4">
+          <dt className="text-[14.5px] text-dim">Treasury value</dt>
+          <dd className="num text-right">
+            {treasury === null ? (
+              <span className="text-[14.5px] font-semibold text-dim">{h ? "No dollar price right now" : "Reading it…"}</span>
+            ) : (
+              <span className="block font-[family-name:var(--display)] text-[26px] font-bold"><Rolling text={usd(treasury)} /></span>
+            )}
+            {h && <span className="mt-1.5 block text-[14.5px] font-semibold text-dim">{count(Math.round(Number(formatUnits(BigInt(h.total), 18))))} MON</span>}
+          </dd>
         </dl>
         {partial && <p className="mt-3 text-[14px] text-warn">Part of the treasury has no price right now, so these numbers are lower than usual.</p>}
       </div>
@@ -150,7 +159,7 @@ export function NftValue({ h }: { h?: Holds }) {
             )}
             <Line name="Together" value={v ? usd(p?.sum ?? v.base) : "…"} />
             <Line name="NFTs outside the treasury" value={`÷ ${v?.outside ?? "…"}`} />
-            <Line name={v && !p ? "Per NFT" : "Projected per NFT"} value={each !== undefined ? usd(each) : "…"} strong />
+            <Line name={v && !p ? "Per NFT" : "Projected per NFT"} value={each !== undefined ? `${usd(each)} · ${eachMon} MON` : "…"} strong />
           </dl>
           <p className="mt-4 text-[13.5px] leading-relaxed text-mute">
             This is the cult’s own estimate, not a price anyone pays and not a promise. Holding an NFT gives no right to payouts. The Monad score measures the chain and isn’t money in the treasury. Payments by the team’s own wallets don’t count as sales. TVL from{" "}
@@ -160,17 +169,6 @@ export function NftValue({ h }: { h?: Holds }) {
         </div>
       )}
     </aside>
-  );
-}
-
-function Figure({ name, value, none = "Reading it…" }: { name: string; value: string | null; none?: string }) {
-  return (
-    <div className="flex flex-col justify-between">
-      <dt className="text-[14px] leading-snug text-dim">{name}</dt>
-      <dd className="num mt-1.5 min-h-[26px] font-[family-name:var(--display)] text-[26px] font-bold">
-        {value === null ? <span className="text-[14.5px] font-semibold text-dim">{none}</span> : <Rolling text={value} />}
-      </dd>
-    </div>
   );
 }
 

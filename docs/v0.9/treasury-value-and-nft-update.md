@@ -32,7 +32,7 @@ days counted                  = days since the shop opened, at least 1 and at mo
 
 **What the card says**
 
-- The big figure is called "Projected value per NFT", with "Without future income" right beside it. The line under it says how much was sold, in how many days, by how many wallets, that it assumes the pace holds for three years, and that it falls if sales slow. A young shop's figure moves a lot: one day without a sale lowers it at once.
+- The big figure is called "Projected value per NFT" and is shown in dollars and MON (since v0.9.17; the value without future income is no longer shown beside it, by the owner's decision). The text under it says how much was sold, in how many days, by how many wallets, that it assumes the pace holds for three years, and that it falls if sales slow. A young shop's figure moves a lot: one day without a sale lowers it at once.
 - The goal bar ($15, `GOAL`) counts real sales only: MON sold for in the last 30 days, of the MON a full 30 days would need.
 - If the payments can't be read, the card shows the value without future income under that name and says why. It never projects from 0 or from figures older than about three hours.
 - It is the cult's own estimate. Nobody holds the chain part, and an NFT gives no right to payouts. The page says both.
