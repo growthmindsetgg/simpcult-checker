@@ -1,6 +1,8 @@
 "use client";
 /**
  * The race's live graphics, laid over the canvas as plain DOM (no React re-render per frame):
+ *   cards    along the top, broadcast.ts: a card as each lap begins, and the winner's banner once
+ *            the result is official (the lap box and the board make way for them on a phone)
  *   lap      "LAP 2/3", the bell on the last lap, "FINISH" after the post
  *   board    the running order, 1st..last (2–10 runners): lane chip in the racer's colours, name,
  *            the gap in lengths (frozen at the line once a racer has finished); rows glide when
@@ -17,6 +19,7 @@
  */
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
+import { WINNER_MS, buildBroadcast, lapCardAt, paintLapCard, paintWinner, placeBroadcast, type Broadcast } from "./broadcast";
 import type { ShowFrame } from "./frame";
 import { LAP, LAPS, LENGTH_M, MAX_FIELD, lapOf } from "./layout";
 import { boardOrder, printBands } from "./photo";
@@ -49,6 +52,7 @@ type Els = {
   sign: HTMLDivElement;
   print: HTMLDivElement;
   printCanvas: HTMLCanvasElement;
+  cast: Broadcast;
 };
 
 const css = (el: HTMLElement, s: Partial<CSSStyleDeclaration>) => Object.assign(el.style, s);
@@ -123,7 +127,8 @@ function build(host: HTMLElement): Els {
   const printCanvas = document.createElement("canvas");
   css(printCanvas, { display: "block", width: "100%", height: "100%" });
   print.appendChild(printCanvas);
-  return { root, lap, lapNum, lapSub, board, rows, ticker, tickerText, flash, photo, photoLabel, card, sign, print, printCanvas };
+  const cast = buildBroadcast(root);
+  return { cast, root, lap, lapNum, lapSub, board, rows, ticker, tickerText, flash, photo, photoLabel, card, sign, print, printCanvas };
 }
 
 export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: boolean }) {
@@ -195,6 +200,8 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
       // phone it's centred in the room right of the button (like the print), on a wider stage it
       // keeps the middle with the same margin both sides
       css(e.ticker, compact ? { bottom: lift(8), padding: "4px 10px", left: "calc(50% + 28px)", maxWidth: "calc(100% - 76px)" } : { bottom: lift(12), padding: "6px 14px", left: "50%", maxWidth: "calc(100% - 132px)" });
+      placeBroadcast(e.cast, compact === 1, KEY_ROOM);
+      L.card = "";
       css(e.lap, { left: compact ? "8px" : "10px", top: compact ? "8px" : "10px" });
       css(e.board, { right: `${KEY_ROOM}px`, top: compact ? "8px" : "10px" });
       // on a phone the card sits above the ticker, clear of the lap and the board; on a wider stage
@@ -389,8 +396,28 @@ export function Hud({ frame, reduced }: { frame: RefObject<ShowFrame>; reduced: 
       }
     }
     const w = f.winner;
+    // the top of the picture: the lap card, then (only once the result is official) the winner
+    const official = c >= callAt && f.called && w >= 0 && !!f.story;
+    const winnerAge = official ? (c - callAt) * 1000 : -1;
+    const winnerUp = paintWinner(
+      e.cast,
+      official ? { lane: w, name: names[w], accent: colors[w].accent, body: colors[w].body, ink: inkFor(colors[w].accent), margin: lengthsText(f.story!.margin), mine: f.won } : null,
+      winnerAge,
+      reduced,
+    );
+    const lapUp = paintLapCard(e.cast, f.round && f.script && c < 0 ? lapCardAt(f.script, f.ms) : null, reduced);
+    // a phone has no room for both: the lap box and the board make way. A wider stage only hands
+    // the board's room over if the card would reach it
+    const under = Math.max(winnerUp, lapUp);
+    const way = compact ? under : size.width < 900 ? under : 0;
+    const dim = way > 0.001 ? `opacity(${(1 - way).toFixed(3)})` : "";
+    if (e.lap.style.filter !== dim) {
+      e.lap.style.filter = dim;
+      e.board.style.filter = dim;
+    }
     // on a phone the ticker already says it, and the card would sit on the winner's face
-    const cardTxt = !compact && c >= callAt && w >= 0 && f.story ? `${w}|${names[w]}|${f.story.margin.toFixed(2)}|${f.won ? 1 : 0}` : "";
+    // (the desktop's card follows the banner, which says the same thing bigger)
+    const cardTxt = !compact && official && winnerAge >= WINNER_MS - 200 && f.story ? `${w}|${names[w]}|${f.story.margin.toFixed(2)}|${f.won ? 1 : 0}` : "";
     if (cardTxt !== L.card) {
       L.card = cardTxt;
       // the card and the caption say the same thing: one at a time

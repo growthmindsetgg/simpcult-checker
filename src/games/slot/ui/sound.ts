@@ -23,6 +23,7 @@
  */
 import { duck, hold } from "../../../components/music/duck";
 import { BELL, bezier, buffer, cutBus, heardAt, hiss, makeBus, motionStart, once, play, rng, struck, tone, type Bus } from "../../shared/fireworks";
+import { quiet } from "../../blackjack/ui/quiet";
 
 const LEVEL = 0.8;
 const MUTE_KEY = "simp-slot-muted";
@@ -845,3 +846,4 @@ export const sfx = {
     holdRadio(false);
   },
 };
+quiet(sfx);

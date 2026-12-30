@@ -70,7 +70,7 @@ describe("guest roulette", () => {
     if (!again.ok) assert.match(again.err.error, /guest tries here are used/);
   });
 
-  it("more than 1,000 on the felt is refused (the table's own 5,000 limit is higher)", async () => {
+  it("more than 1,000 on the felt is refused (the table's own 10,000 limit is higher)", async () => {
     const { store, api } = table();
     const s = await api.state();
     assert.ok(s.ok);

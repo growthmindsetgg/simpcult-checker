@@ -4,7 +4,10 @@
  *
  * Why (docs/slot-spin-audit.md): two wallets started up to 3,829 rounds in a day and used most of the
  * database's plan.
- *  - The slot: `spins` an hour and a day (the owner's rule, 22 December 2026).
+ *  - The slot: `spins` an hour and a day (the owner's rule, 22 December 2026). On top of that (30
+ *    December 2026) a wallet with a staked r3tard, skrumpey or 10k Squad NFT gets `spins.extra` more a
+ *    day and no hourly limit, and bought spins (spinbank.ts) are used once the free ones run out, up to
+ *    `spins.extra` a day. Nobody goes past `spins.most` a day.
  *  - The other solo tables: `daily` rounds a day and a slower pace late in a session.
  *  - Live arena rounds: no limit per wallet; their own clock sets the pace.
  *
@@ -13,7 +16,7 @@
  */
 export const PLAY = {
   /** slot spins a wallet may start in a clock hour, and in a UTC day */
-  spins: { hour: 10, day: 50 },
+  spins: { hour: 10, day: 50, extra: 40, most: 90 },
   /** rounds a wallet may start in a UTC day at the other solo tables together (the admin page can change it) */
   daily: 500,
   /** a pause this long starts a new session */
@@ -50,8 +53,9 @@ export function playMessage(why: "daily" | "busy", daily: number): string {
     : "It’s a busy day, so the last rounds go to people who haven’t played much yet. Yours start again at 00:00 UTC. Your points are safe.";
 }
 /** the same for the slot; `waitMs` until spins come back */
-export function spinMessage(why: "hour" | "day", waitMs: number): string {
+export function spinMessage(why: "hour" | "day" | "most", waitMs: number): string {
   const live = "Live fights and races have no limit.";
+  if (why === "most") return `You’ve used all ${PLAY.spins.most} spins a wallet can have in a day. New ones start at 00:00 UTC. ${live}`;
   if (why === "day") return `You’ve used today’s ${PLAY.spins.day} spins. New ones start at 00:00 UTC. ${live}`;
   const min = Math.max(1, Math.ceil(waitMs / 60_000));
   return `You’ve used this hour’s ${PLAY.spins.hour} spins. The next ones come in ${min} minute${min === 1 ? "" : "s"}. ${live}`;

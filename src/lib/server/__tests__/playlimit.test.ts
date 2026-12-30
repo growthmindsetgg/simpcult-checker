@@ -178,3 +178,29 @@ test("proxy: the slot and the tables have their limits; live rounds, open hands 
   assert.equal(await go("/api/games/slot/spin"), 200, "signed out: the route answers 401");
   assert.equal(await go("/api/games/slot/spin", cookie.slice(0, -2) + "xx"), 200, "a forged session: the route answers 401");
 });
+
+const { addSpins, spinsLeft } = await import("../spinbank");
+
+test("bought spins: used after the free ones, past the hour's limit, 40 a day at most", async () => {
+  await addSpins(A, 40, "p1");
+  await addSpins(A, 40, "p1"); // the same payment
+  await addSpins(A, 40, "p2");
+  for (let i = 0; i < 10; i++) assert.ok((await startSpin(A, T0 + i)).ok);
+  assert.equal(await spinsLeft(A), 80, "the free ones go first");
+  const first = await startSpin(A, T0 + 20);
+  assert.deepEqual(first, { ok: true, left: { hour: 0, day: 0, extra: 79 } });
+  let ok = 1;
+  for (let i = 0; i < 60; i++) if ((await startSpin(A, T0 + 30_000 * (i + 1))).ok) ok++;
+  assert.equal(ok, 40);
+  assert.equal(await spinsLeft(A), 40, "the rest wait for another day");
+  const none = await startSpin(B, T0);
+  assert.deepEqual(none.ok && none.left, { hour: 9, day: 49 }, "another wallet is untouched");
+});
+
+test("bought spins: side by side, the last one goes to one request", async () => {
+  await addSpins(A, 1, "p1");
+  for (let i = 0; i < 10; i++) await startSpin(A, T0);
+  const all = await Promise.all(Array.from({ length: 6 }, () => startSpin(A, T0 + 5)));
+  assert.equal(all.filter((r) => r.ok).length, 1);
+  assert.equal(await spinsLeft(A), 0);
+});

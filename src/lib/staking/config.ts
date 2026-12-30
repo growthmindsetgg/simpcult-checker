@@ -18,7 +18,9 @@ import { ARENA_GAME_IDS, type ArenaGameId } from "@/games/arena/config";
 
 const ZERO = "0x0000000000000000000000000000000000000000" as Address;
 
-export type StakeAssetId = "chog" | "moncock" | "molandak" | "skrumpeys" | "r3tards";
+export type StakeAssetId = "chog" | "chogToken" | "moncock" | "molandak" | "skrumpeys" | "r3tards" | "squad";
+/** the stakes held as tokens, each in a contract of its own */
+export type TokenAssetId = "chogToken" | "moncock" | "molandak";
 
 export type StakeAsset = {
   id: StakeAssetId;
@@ -30,11 +32,11 @@ export type StakeAsset = {
   decimals?: number;
   /**
    * What staking this asset does:
-   *  - fighter: enters a fighter/racer in `game` (Chog NFT, 1M MONCOCK, 1M MOLANDAK)
-   *  - pool: the holder picks one of the three games and earns from the
-   *    community pool's stake bucket by entry-seconds
+   *  - fighter: puts an animal in `game` that plays by itself (a Chog NFT, or
+   *    1M CHOG, MONCOCK or MOLANDAK)
+   *  - spins: `EXTRA_SPINS` more slot spins a day for the wallet, and no hourly limit
    */
-  role: "fighter" | "pool";
+  role: "fighter" | "spins";
   /** fighter assets: the game their fighter enters */
   game?: ArenaGameId;
   /**
@@ -42,6 +44,12 @@ export type StakeAsset = {
    * behaviour (hooks, fees) through to the implementation before go-live.
    */
   proxy: boolean;
+  /**
+   * The collection only lets contracts its own team has listed move its NFTs (an ERC721-C transfer
+   * validator), so a stake is refused until they list ours. Remove this once they have:
+   * `test_fork_squadNeedsItsTeamsApproval` fails on the day it's true.
+   */
+  needsListing?: boolean;
 };
 
 export const STAKE_ASSETS: Record<StakeAssetId, StakeAsset> = {
@@ -53,6 +61,16 @@ export const STAKE_ASSETS: Record<StakeAssetId, StakeAsset> = {
     role: "fighter",
     game: "chog-fight",
     proxy: false,
+  },
+  chogToken: {
+    id: "chogToken",
+    name: "CHOG",
+    kind: "erc20",
+    address: "0x350035555e10d9afaf1566aaebfced5ba6c27777",
+    decimals: 18,
+    role: "fighter",
+    game: "chog-fight",
+    proxy: true,
   },
   moncock: {
     id: "moncock",
@@ -79,7 +97,7 @@ export const STAKE_ASSETS: Record<StakeAssetId, StakeAsset> = {
     name: "skrumpeys",
     kind: "erc721",
     address: "0xb0dad798c80e40dd6b8e8545074c6a5b7b97d2c0",
-    role: "pool",
+    role: "spins",
     proxy: true,
   },
   r3tards: {
@@ -87,8 +105,17 @@ export const STAKE_ASSETS: Record<StakeAssetId, StakeAsset> = {
     name: "r3tards",
     kind: "erc721",
     address: "0x200723A706de0013316E5cd8EBa2b3f53DD90c29",
-    role: "pool",
+    role: "spins",
     proxy: true,
+  },
+  squad: {
+    id: "squad",
+    name: "The 10k Squad",
+    kind: "erc721",
+    address: "0x818030837e8350ba63e64d7dc01a547fa73c8279",
+    role: "spins",
+    proxy: true,
+    needsListing: true,
   },
 };
 
@@ -101,8 +128,14 @@ export const NOT_THESE: Record<string, string> = {
 /** 1,000,000 whole tokens (18 decimals) enters one fighter or racer. */
 export const FIGHTER_TOKEN_STAKE = 1_000_000n * 10n ** 18n;
 
-function envAddress(name: string): Address {
-  const v = process.env[name];
+/** more slot spins a day: for a staked r3tard, skrumpey or 10k Squad NFT, and for each payment of `SPINS` */
+export const EXTRA_SPINS = 40;
+
+/** what the page says about staking until the audits are done (the owner's words) */
+export const STAKING_STATUS = "under audit and control check – coming soon";
+
+/** the variables are written out in full below: only then do they reach the browser's copy */
+function envAddress(v: string | undefined): Address {
   return v && /^0x[0-9a-fA-F]{40}$/.test(v) ? (v as Address) : ZERO;
 }
 
@@ -115,13 +148,13 @@ export const STAKING_CONFIG = {
    * by entry-seconds from the staking contracts.
    */
   communityBps: { card: 450, amu: 100, stake: 450 },
-  /** games a pool staker (skrumpeys, r3tards) may back */
   games: ARENA_GAME_IDS,
   /** the site's own staking contracts, zero until deployed */
   contracts: {
-    nft: envAddress("NEXT_PUBLIC_STAKING_NFT_CONTRACT"),
-    moncock: envAddress("NEXT_PUBLIC_STAKING_TOKEN_CONTRACT_MONCOCK"),
-    molandak: envAddress("NEXT_PUBLIC_STAKING_TOKEN_CONTRACT_MOLANDAK"),
+    nft: envAddress(process.env.NEXT_PUBLIC_STAKING_NFT_CONTRACT),
+    chogToken: envAddress(process.env.NEXT_PUBLIC_STAKING_TOKEN_CONTRACT_CHOG),
+    moncock: envAddress(process.env.NEXT_PUBLIC_STAKING_TOKEN_CONTRACT_MONCOCK),
+    molandak: envAddress(process.env.NEXT_PUBLIC_STAKING_TOKEN_CONTRACT_MOLANDAK),
   },
 } as const;
 
@@ -132,6 +165,9 @@ export const STAKING_CONFIG = {
 export function stakingLive(ts: number = Date.now()): boolean {
   if (process.env.NEXT_PUBLIC_STAKING_ENABLED !== "1") return false;
   if (seasonAt(ts) < STAKING_CONFIG.startSeason) return false;
-  const c = STAKING_CONFIG.contracts;
-  return c.nft !== ZERO && c.moncock !== ZERO && c.molandak !== ZERO;
+  return Object.values(STAKING_CONFIG.contracts).every((a) => a !== ZERO);
 }
+
+export const isTokenAsset = (id: StakeAssetId): id is TokenAssetId => STAKE_ASSETS[id].kind === "erc20";
+/** the site's contract that holds this asset */
+export const stakingContractOf = (id: StakeAssetId): Address => STAKING_CONFIG.contracts[isTokenAsset(id) ? id : "nft"];

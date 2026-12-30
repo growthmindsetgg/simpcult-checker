@@ -470,7 +470,7 @@ class TablePlay {
       }
       const dt = (now - f.at) / 1000;
       const a = dt < 0 ? 0 : dt < 0.25 ? dt / 0.25 : dt < 2.3 ? 1 : Math.max(0, 1 - (dt - 2.3) / 0.7);
-      const pulse = quick ? 1 : 0.85 + 0.15 * Math.sin(dt * 6);
+      const pulse = quick ? 1 : 0.82 + 0.06 * Math.sin(dt * 3);
       mat.opacity = a * pulse * (f.kind === "push" ? 0.5 : 1);
       // the glow's core passes the bloom threshold (an emitter); a push only warms the felt
       mat.color.set(f.kind === "push" ? "#ddd7fe" : f.kind === "blackjack" ? "#f6dc95" : "#ff3fae").multiplyScalar(f.kind === "push" ? 0.6 : f.kind === "blackjack" ? 2.2 : 1.8);

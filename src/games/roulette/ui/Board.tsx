@@ -127,6 +127,7 @@ const CELL_LABEL: Record<string, string> = {
 
 /** the chip colour for a stack: the largest denomination it could be made of */
 export function chipTone(amount: number): string {
+  if (amount >= 5000) return "5000";
   if (amount >= 1000) return "1000";
   if (amount >= 500) return "500";
   if (amount >= 100) return "100";

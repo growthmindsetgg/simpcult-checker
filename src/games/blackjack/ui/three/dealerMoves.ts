@@ -106,7 +106,7 @@ export function dealerAt(scene: TableScene, now: number, quick: boolean, out: De
   out.browUp = 0;
   // the default look: across the felt to you, drifting a little (none with reduced motion); her face
   // stays toward the camera instead of down at the cloth
-  const drift = quick ? 0 : Math.sin(now * 0.00031) * 0.18;
+  const drift = quick ? 0 : Math.sin(now * 0.0002) * 0.07;
   out.look.x = drift;
   out.look.y = 0.3;
   out.look.z = 0.8;
@@ -246,7 +246,7 @@ export function dealerAt(scene: TableScene, now: number, quick: boolean, out: De
 
   // ── idle: an occasional look up at you between hands ──
   if (!quick && out.l.w < 0.01 && out.r.w < 0.01 && out.glance < 0.01) {
-    const cyc = (now / 1000 + 3) % 11;
+    const cyc = (now / 1000 + 3) % 26;
     if (cyc < 1.7) out.glance = envelope(cyc, 0, 0.45, 1.2, 1.7) * 0.85;
   }
   return out;

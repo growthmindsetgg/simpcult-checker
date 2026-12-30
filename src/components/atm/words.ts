@@ -43,8 +43,10 @@ export function gotLine(got: Done): string {
   const advert = got.items.some((i) => i.advert === "paid");
   const wait = waitingAdvert(got)?.wait;
   const stray = strayAdvert(got);
+  const spins = got.items.reduce((n, i) => n + (i.spins ?? 0), 0);
   return [
     sPoints && `${whole(sPoints)} sPoints${points ? ` and ${whole(points)} Points` : ""} added.`,
+    spins && `${whole(spins)} slot spins added. They start when your free ones run out.`,
     advert && "Your billboard advert is paid for.",
     wait && waitLine(wait),
     stray?.advert === "small" && `We got ${monText(stray.mon)} MON. An advert costs ${whole(PRICE_MON)} MON, so this bought nothing. Message us on X about it.`,

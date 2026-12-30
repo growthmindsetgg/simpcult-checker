@@ -83,6 +83,8 @@ export type CrowdOpts = {
   teams?: [string, string];
   flags?: number;
   phones?: number;
+  /** what the crowd wears (tees.ts); default the house set. Ignored with `fans` */
+  wardrobe?: TeeSet;
   /** the share of the crowd in a printed tee (tees.ts); default TEE_SHARE */
   tees?: number;
   /**
@@ -529,7 +531,7 @@ export class Crowd {
 
   constructor(o: CrowdOpts) {
     installCrowdLab();
-    this.set = o.fans ? DERBY_TEES : HOUSE_TEES;
+    this.set = o.fans ? DERBY_TEES : (o.wardrobe ?? HOUSE_TEES);
     this.geo = o.fans ? fanGeometry(o.fans) : figureGeometry();
     const n = o.seats.length;
     const rnd = prng(o.seed);

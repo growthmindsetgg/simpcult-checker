@@ -28,6 +28,7 @@ import { GUEST_GAMES, GUEST_TRIAL } from "@/games/shared/guest";
 import { eligibleShort } from "@/lib/eligible";
 import { MONAD_CARD_ENABLED, POINTS_CONFIG } from "@/lib/points/config";
 import { PLAY } from "@/lib/server/playrules";
+import { SPINS } from "@/lib/shop/prices";
 import { FIGHT_CORNERS } from "./corners";
 
 export { FIGHT_CORNERS, cornerName, cornerOf, type FightCorner } from "./corners";
@@ -74,7 +75,7 @@ function pointsStep(live: boolean, slot = false): RuleStep {
     live
       ? "No limit on live rounds: bet on as many as you like."
       : slot
-        ? `Each wallet gets ${PLAY.spins.hour} spins an hour and ${PLAY.spins.day} a day (UTC). Live fights and races have no limit.`
+        ? `Each wallet gets ${PLAY.spins.hour} spins an hour and ${PLAY.spins.day} a day (UTC). After those, ${SPINS.mon} MON buys ${SPINS.spins} more, up to ${PLAY.spins.extra} of them a day. Live fights and races have no limit.`
         : `Each wallet can normally start ${fmt(PLAY.daily)} rounds a day at roulette and blackjack together. New ones come at 00:00 UTC.`,
   ];
   if (GUEST_TRIAL.enabled) {

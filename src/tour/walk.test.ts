@@ -39,9 +39,9 @@ describe("free", () => {
     // the wall between hall and office, away from the way through
     assert.equal(free(HALL.x0, 0), false);
   });
-  it("the doorways are open", () => {
-    assert.ok(free(HALL.x0 - 0.15, -3.9));
+  it("the museum's doorway is open, the office's gate is shut", () => {
     assert.ok(free(HALL.x1 + 0.15, -3.7));
+    for (const x of [HALL.x0, HALL.x0 - 0.15, HALL.x0 - 0.3]) assert.equal(free(x, -3.9), false);
   });
 });
 
@@ -110,8 +110,18 @@ describe("route", () => {
     assert.ok(p.z > HALL.z1 - 1);
   });
   it("works for smaller bodies too", () => {
-    const pts = route({ x: 0, z: 5 }, { x: DANCE.x, z: DANCE.z }, 0.25)!;
+    const pts = route({ x: 0, z: 5 }, { x: MUSEUM.x0 + 1.2, z: -3.7 }, 0.25)!;
     assert.ok(pts.length >= 1);
+  });
+});
+
+describe("the closed office", () => {
+  it("has no way in for the visitor", () => {
+    assert.equal(route({ x: -8.2, z: -3.9 }, { x: -12.6, z: -3.9 }), null);
+    for (const s of STOPS) assert.notEqual(roomAt(s.x), "office", s.id);
+    let p: P = { x: -9, z: -3.9 };
+    for (let i = 0; i < 100; i++) p = step(p, -0.3, 0);
+    assert.ok(p.x >= HALL.x0, "a push at the gate stays in the hall");
   });
 });
 

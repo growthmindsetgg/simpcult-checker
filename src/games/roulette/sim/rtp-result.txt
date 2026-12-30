@@ -2,7 +2,7 @@ SIMP MACHINE · ROULETTE · RTP report
 generated 2026-11-30T03:54:20.001Z
 
 wheel      single zero (European), 37 pockets
-limits     10 points a spot minimum, 10–5,000 points a spin
+limits     10 points a spot minimum, 10–10,000 points a spin
 spots      157 legal bets
 
 ── exact (every spot against all 37 pockets) ──

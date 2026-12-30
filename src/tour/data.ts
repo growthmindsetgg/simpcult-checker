@@ -15,7 +15,8 @@
  *
  * None of these pictures is in the repo. They belong to their owners, so they are only fetched while
  * somebody looks (src/app/api/tour/img), each has a drawn stand-in, and each links back to its owner.
- * App logos aren't used at all: the board sets every name in type.
+ * An app's logo is the picture of its own X account, by the handle listed here, fetched the same way;
+ * where none comes, its tile and its line keep the name alone.
  */
 import { LINKS, TEAM } from "@/lib/config";
 import { ELIGIBLE_NFTS } from "@/lib/eligible";
@@ -104,9 +105,13 @@ export const ECOSYSTEM: readonly App[] = APPS.map(([name, what, x, url, short]) 
   what,
   short,
   links: [onX(x), site(url)],
+  img: `app-${slug(name)}`,
 }));
+/** the board is two slides of five by three */
 export const BOARD_COLS = 5;
-export const BOARD_ROWS = ECOSYSTEM.length / BOARD_COLS;
+export const BOARD_ROWS = 3;
+export const BOARD_PAGE = BOARD_COLS * BOARD_ROWS;
+export const BOARD_SLIDES = Math.ceil(ECOSYSTEM.length / BOARD_PAGE);
 
 /* ── the NFT wall ────────────────────────────────────────────────────────────────────── */
 
@@ -141,8 +146,10 @@ export const GALLERY: readonly Thing[] = WALL.flatMap(([name]) => {
 
 /* ── the museum ──────────────────────────────────────────────────────────────────────── */
 
+/** the Monad Cards contract, on Monad */
+export const CARD_CONTRACT = "0x0000CA12D5c07085022eBC74867157449919Fd67";
 /** the pictures behind tokenURI(1) to tokenURI(8) of the Monad Cards contract */
-const CARD_CIDS = [
+export const CARD_CIDS = [
   "Qmf1UBudoHL6GjUvG2SPpJ15M474CT5wmXxhsYsz8TtTZo",
   "QmTBSfi8RkfxFauEEr973qsCPgUrJe1652Yawn27LZV3iT",
   "QmRa37y8AtzDdZBroNJYs6uzgeaStGk4WGWpL8i3nkyfNi",
@@ -212,6 +219,12 @@ export const PICTURES: Readonly<Record<string, Picture>> = Object.fromEntries([
     { urls: path ? [SEADN + path] : ipfs("QmfDxcd31o5fNtev9uBcx7wRtasAvKcmu3Ar24RRTos5Kw/7.png"), max: 4 * MB, width: 400 },
   ]),
   ...CARD_CIDS.map((cid, i): [string, Picture] => [`card-${i + 1}`, { urls: ipfs(cid), max: 9 * MB, width: 720 }]),
+  // the apps' logos: each one's own X picture, small, since it is only ever a mark on a tile
+  // an app's own site icon; its X picture only when the site has none (that source answers 25 requests a day)
+  ...APPS.map(([name, , x, url]): [string, Picture] => [
+    `app-${slug(name)}`,
+    { urls: [`https://www.google.com/s2/favicons?domain=${new URL(url).hostname}&sz=128`, `https://unavatar.io/x/${x}?fallback=false`], max: 2 * MB, width: 128 },
+  ]),
   // the same public source the account page already uses for X pictures (src/app/api/points/me)
   ...TEAM.map((t): [string, Picture] => [
     `x-${t.handle.toLowerCase()}`,

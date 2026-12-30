@@ -13,7 +13,7 @@
  * instancing (posts, poles, crowd, flowers, trees, doors).
  *
  * News and adverts run on the course's LED boards (board.ts): the big one on the back of the tote,
- * a strip across the gate's crown, and four panels in the enclosure's fence.
+ * and four panels in the enclosure's fence. The starting gate carries none.
  *
  * The venue is laid out from layout.ts's oval (the v5 track, 1.5 × the v4 lap). The gate has one
  * stall per runner in the lineup on stage (2–10, against the inside rail), rebuilt only when the
@@ -190,6 +190,9 @@ function infield(d: number, y: number, n = 320): BufferGeometry {
   return g;
 }
 
+/** how far the gate sinks to be gone under the track, its sign and all (m) */
+const GATE_DROP = 2.9;
+
 /** stall numbers for an n-stall gate's header: gold on plum, lane 1 on the right as you face the gate */
 function stallNumbers(n: number) {
   const C = 128;
@@ -244,22 +247,10 @@ function gateParts(n: number) {
   const gp: BufferGeometry[] = [];
   for (let k = 0; k <= n; k++) gp.push(bake(new BoxGeometry(gLen - 0.1, 0.3, 0.05), v3(gMid, 0.3, gz(stallEdge(k)))));
   gp.push(bake(new BoxGeometry(0.14, 0.42, across), v3(GATE_FRONT + 0.02, 1.62, acrossMid)));
-  // the crown: an LED strip (8 : 1) in a brass rim, as wide as the gate up to a point (beyond it the
-  // strip would grow up out of the picture)
-  const crownW = Math.min(4.8, Math.max(2, across * 0.88));
-  const crownH = crownW / 8;
-  const crownY = 1.85;
-  const crownX = GATE_FRONT + 0.12;
-  gp.push(bake(new BoxGeometry(0.1, crownH + 0.08, crownW + 0.1), v3(crownX - 0.052, crownY + crownH / 2, acrossMid)));
-  const crownGeo = ledGeometry([{ face: "strip", at: [crownX, crownY, acrossMid + crownW / 2], along: [0, -1], w: crownW, h: crownH }]);
-  const crownTrimGeo = merge([
-    ...[crownY - 0.012, crownY + crownH + 0.012].map((y) => bake(new BoxGeometry(0.03, 0.024, crownW + 0.05), v3(crownX, y, acrossMid), undefined, BRASS)),
-    ...[-1, 1].map((k) => bake(new BoxGeometry(0.03, crownH + 0.048, 0.024), v3(crownX, crownY + crownH / 2, acrossMid + k * (crownW / 2 + 0.012)), undefined, BRASS)),
-  ]);
   const padGeo = merge(gp);
   const nums = stallNumbers(n);
   const numsMat = new MeshStandardMaterial({ map: nums, roughness: 0.4, emissive: new Color("#ffffff"), emissiveMap: nums, emissiveIntensity: 0.35 });
-  // the crown's neon plaque: as wide as the gate allows (a match race's two stalls carry a smaller one)
+  // the gate's neon plaque: as wide as the gate allows (a match race's two stalls carry a smaller one)
   const plaqueW = Math.min(2.6, Math.max(1.5, across * 0.96));
   return {
     frameGeo,
@@ -269,10 +260,7 @@ function gateParts(n: number) {
     across,
     acrossMid,
     plaqueW,
-    crownGeo,
-    crownTrimGeo,
-    crownH,
-    dispose: () => [frameGeo, padGeo, nums, numsMat, crownGeo, crownTrimGeo].forEach((d) => d.dispose()),
+    dispose: () => [frameGeo, padGeo, nums, numsMat].forEach((d) => d.dispose()),
   };
 }
 
@@ -381,7 +369,7 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     const doorGeo = keep(new BoxGeometry(0.035, 0.24, 0.33).translate(0, 0.25, 0.165));
     const doorMat = keep(new MeshPhysicalMaterial({ color: "#7a3fb0", roughness: 0.4, clearcoat: 0.8, clearcoatRoughness: 0.1 }));
 
-    /* neon lettering (the gate's crown, the stand's fascia) */
+    /* neon lettering (the gate's sign, the stand's fascia) */
     const plaque = neonText("Molandak Derby", "#ff5fb8");
     keep(plaque.core);
     keep(plaque.halo);
@@ -523,7 +511,7 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
       ]),
     );
 
-    /* the LED boards: one canvas, one material; the gate carries its own strip (gateParts) */
+    /* the LED boards: one canvas, one material (the back of the tote and the fence) */
     const led = keep(new LedBoard(constrained));
     const ledGeo = keep(ledGeometry([{ face: "board", at: [BOARD.x + BOARD.w / 2, BOARD.y, BOARD.z], along: [-1, 0], w: BOARD.w, h: BOARD.h }, ...FENCE_LED.map((f) => ({ face: "strip" as const, along: [1, 0] as const, ...f }))]));
     const trim: BufferGeometry[] = [];
@@ -748,7 +736,7 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
     // the gate: doors spring open, then it sinks away into the track
     const g = gate.current;
     if (g) {
-      g.position.y = -(2.4 + gate3.crownH) * f.gateSink;
+      g.position.y = -GATE_DROP * f.gateSink;
       g.visible = f.gateSink < 0.999;
     }
     const dm = doors.current;
@@ -825,8 +813,7 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
   });
 
   const plaqueW = gate3.plaqueW;
-  // clear of the LED strip in front of it
-  const plaqueY = 2.32 + gate3.crownH;
+  const plaqueY = 2.3;
   const signW = 14;
   const gMid = (GATE_FRONT + GATE_BACK) / 2;
   return (
@@ -857,8 +844,6 @@ export function Track({ frame, tier, reduced }: { frame: RefObject<ShowFrame>; t
           <planeGeometry args={[gate3.across - 0.2, 0.36]} />
         </mesh>
         <instancedMesh ref={doors} args={[res.doorGeo, res.doorMat, MAX_FIELD * 2]} frustumCulled={false} castShadow={high} />
-        <mesh geometry={gate3.crownGeo} material={res.led.mat} />
-        <mesh geometry={gate3.crownTrimGeo} material={res.neonMat} />
         <mesh position={[gMid, plaqueY, gate3.acrossMid]} rotation={[0, Math.PI / 2, 0]} material={res.plaqueHalo} renderOrder={4}>
           <planeGeometry args={[plaqueW * 1.08, (plaqueW * 1.08) / res.plaque.aspect]} />
         </mesh>

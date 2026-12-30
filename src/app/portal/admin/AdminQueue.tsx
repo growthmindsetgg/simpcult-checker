@@ -1,5 +1,6 @@
 "use client";
 
+import { BUG_REWARD } from "@/lib/points/bugRules";
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -345,14 +346,14 @@ function Pending({ q }: { q: Queue }) {
         <span className="t-label">{q.pending.length} waiting</span>
       </div>
       <p className={s.standNote} style={{ marginBottom: 14 }}>
-        X posts are checked and paid automatically, so only alpha waits here. To give a wallet 2× for a post, use Wallets and bonuses.
+        X posts are checked and paid automatically, so only alpha and bug reports wait here. A bug report pays a flat {fmt(BUG_REWARD)}. To give a wallet 2× for a post, use Wallets and bonuses.
       </p>
       {q.pending.length === 0 ? (
         <p className={s.boardEmpty}>Nothing to review right now.</p>
       ) : (
         <ul className={s.queue}>
           {q.pending.map((x) => (
-            <PendingSlip key={x.id} sub={x} bounds={q.rewards[x.kind]} now={now} />
+            <PendingSlip key={x.id} sub={x} bounds={x.kind === "bug" ? BUG_BOUNDS : q.rewards[x.kind]} now={now} />
           ))}
         </ul>
       )}
@@ -377,6 +378,8 @@ function Pending({ q }: { q: Queue }) {
   );
 }
 
+const BUG_BOUNDS = { default: BUG_REWARD, min: BUG_REWARD, max: BUG_REWARD };
+
 function PendingSlip({
   sub,
   bounds,
@@ -390,7 +393,8 @@ function PendingSlip({
   const [amount, setAmount] = useState(String(bounds.default));
   const [note, setNote] = useState("");
   const [double, setDouble] = useState(false);
-  const canDouble = sub.kind !== "season_post";
+  const isBug = sub.kind === "bug"; // a flat reward, and its link stays text: a stranger typed it
+  const canDouble = sub.kind !== "season_post" && !isBug;
   const review = useMutation({
     mutationFn: (action: "approve" | "reject") =>
       post("/api/admin/points/review", {
@@ -440,9 +444,15 @@ function PendingSlip({
             {sub.note && <p style={{ margin: "6px 0 0", whiteSpace: "pre-wrap" }}>{sub.note}</p>}
             {(sub.proof ?? []).map((p) => (
               <div key={p}>
-                <a href={p} target="_blank" rel="noreferrer nofollow" className={s.proofLink}>
-                  {p}
-                </a>
+                {isBug ? (
+                  <span className={s.mono} style={{ userSelect: "all" }}>
+                    {p}
+                  </span>
+                ) : (
+                  <a href={p} target="_blank" rel="noreferrer nofollow" className={s.proofLink}>
+                    {p}
+                  </a>
+                )}
               </div>
             ))}
           </>
@@ -462,6 +472,7 @@ function PendingSlip({
           max={bounds.max}
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
+          readOnly={isBug}
         />
         <label className={s.srOnly} htmlFor={`note-${sub.id}`}>
           Note to the member
@@ -485,7 +496,7 @@ function PendingSlip({
           Decline
         </button>
       </div>
-      <span className={s.slipHint}>
+      <span className={s.slipHint} hidden={isBug}>
         Range {fmt(bounds.min)}–{fmt(bounds.max)} ({shares(bounds.min)}–{shares(bounds.max)} shares)
         {Number(amount) > 0 ? `. This pays ${shares(Number(amount) * (double ? 2 : 1))} share${Number(amount) * (double ? 2 : 1) === 1000 ? "" : "s"}${double ? " (2×, never on top of a simp day’s 2×)" : ""}` : ""}
         {sub.kind === "alpha"

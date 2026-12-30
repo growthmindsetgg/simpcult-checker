@@ -41,7 +41,7 @@ export function BoardPreview({ line }: { line: Line }) {
       <div className={`${s.cabinet} ${s.strip}`}>
         <LedFace face="strip" line={line} />
       </div>
-      <figcaption className={s.caption}>Top: the big board on the back straight. Below: the starting gate and the fence.</figcaption>
+      <figcaption className={s.caption}>Top: the big board on the back straight. Below: the panels along the fence.</figcaption>
     </figure>
   );
 }

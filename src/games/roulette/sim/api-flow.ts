@@ -76,7 +76,7 @@ const badLayouts: [unknown, string][] = [
   [[{ spot: "line:2-3-4-5-6-7", amount: 10 }], "misaligned six line"],
   [[{ spot: "red", amount: 5 }], "under 10 points"],
   [[{ spot: "red", amount: 12.5 }], "fractional"],
-  [[{ spot: "red", amount: 4000 }, { spot: "black", amount: 1500 }], "total over 5,000"],
+  [[{ spot: "red", amount: 9000 }, { spot: "black", amount: 1500 }], "total over 10,000"],
   [[], "empty"],
   [{ spot: "red", amount: 10 }, "not an array"],
 ];

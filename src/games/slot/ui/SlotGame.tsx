@@ -3,6 +3,7 @@
 import { sentence } from "@/lib/sentence";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { PLAY } from "@/lib/server/playrules";
+import { SPINS } from "@/lib/shop/prices";
 import Link from "next/link";
 import { createPortal } from "react-dom";
 import { BET_STEPS } from "../config";
@@ -22,7 +23,9 @@ import { DomMachine } from "./DomMachine";
 import { Paytable } from "./Paytable";
 import { Fairness } from "./Fairness";
 import { StageStill } from "./StageStill";
+import { StageFallback } from "./StageFallback";
 import { useCabinetClock } from "./three/live";
+import type { SpinsLeft } from "./spinsLeft";
 import { fmt, useCasino, useSlotGame, type ReelsDriver, type SlotGameApi } from "./useSlotGame";
 import styles from "./slot.module.css";
 
@@ -138,7 +141,9 @@ export function SlotGame() {
       <div className={styles.stage} ref={stageEl}>
         {stageExpected ? (
           <>
-            <CasinoLazy mode="play" fallback={null} className={styles.canvas} />
+            <StageFallback>
+              <CasinoLazy mode="play" fallback={null} className={styles.canvas} />
+            </StageFallback>
             <StageStill />
           </>
         ) : (
@@ -512,17 +517,22 @@ function SpeakerIcon({ muted }: { muted: boolean }) {
 }
 
 /** the slot's limits: the rule before the first spin, then what's left, then where to play on */
-function SpinsLeftNote({ left }: { left: { hour: number; day: number } | null }) {
+function SpinsLeftNote({ left }: { left: SpinsLeft | null }) {
   if (!left) return <span>{`${PLAY.spins.hour} spins an hour, ${PLAY.spins.day} a day.`}</span>;
   if (Math.min(left.hour, left.day) > 0)
     return <span>{left.day <= left.hour ? `${left.day} spin${left.day === 1 ? "" : "s"} left today.` : `${left.hour} spin${left.hour === 1 ? "" : "s"} left this hour, ${left.day} today.`}</span>;
+  if (left.extra) return <span>{`${left.extra} bought spin${left.extra === 1 ? "" : "s"} left.`}</span>;
   return (
     <span>
       No spins left {left.hour > 0 ? "today" : left.day > 0 ? "this hour" : "for now"}.{" "}
       <Link href="/games/live" className="tap">
         Play the live arena
       </Link>
-      , it has no limit.
+      , it has no limit, or{" "}
+      <Link href="/stake" className="tap">
+        get {SPINS.spins} more spins
+      </Link>
+      .
     </span>
   );
 }

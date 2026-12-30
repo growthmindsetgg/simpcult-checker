@@ -3,7 +3,7 @@ import { useState } from "react";
 import { pictureSrc } from "./data";
 import s from "./tour.module.css";
 
-/** the letters on a stand-in: "@jani_shanu" → "JS", "The 10k Squad" → "T1" */
+/** the letters on a stand-in: "@0xlive2own" → "0X", "The 10k Squad" → "T1" */
 export const initials = (name: string) =>
   name
     .replace(/^@/, "")

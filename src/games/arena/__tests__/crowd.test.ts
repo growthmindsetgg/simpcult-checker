@@ -9,7 +9,7 @@ import { DOWN_COUNT, FIGHT, fightPlan, showDuration } from "../ui/timeline";
 import { PerspectiveCamera, Matrix4, Vector3 } from "three";
 import { bettingMood, fightMood, raceMood, type CrowdMood } from "../ui/three/crowd/mood";
 import { TAPS, TAP_GAP, TAP_LIFE, TAP_SOUND_GAP, Taps, fanAt } from "../ui/three/crowd/taps";
-import { DERBY_CELLS, DERBY_PROPS, DERBY_TEES, TEE_CELLS, paintTeeAtlas, type TeeCell } from "../ui/three/crowd/tees";
+import { CHOG_CELLS, DERBY_CELLS, DERBY_PROPS, DERBY_TEES, TEE_CELLS, paintTeeAtlas, type TeeCell } from "../ui/three/crowd/tees";
 import { paintBanners } from "../ui/three/molandak/banners";
 import { newCheer, showBursts, updateCheer } from "../ui/three/molandak/cheer";
 import type { ShowFrame } from "../ui/three/molandak/frame";
@@ -199,12 +199,22 @@ describe("the fan tees", () => {
     for (const [set, cells] of [
       ["house", TEE_CELLS],
       ["derby", DERBY_CELLS],
+      ["chog", CHOG_CELLS],
     ] as const) {
       assert.ok(cells.length >= 8, `${set}: ${cells.length} designs`);
       assert.equal(new Set(cells.map((c) => c.design)).size, cells.length, `${set}: names`);
       assert.equal(new Set(cells.map((c) => printOf(c).ops)).size, cells.length, `${set}: artwork`);
       assert.equal(new Set(cells.map((c) => [c.tee, c.sleeve, c.trim].join())).size, cells.length, `${set}: shirt, sleeves and trim`);
     }
+  });
+
+  it("in the Chog Fight crowd are mostly Simp Cult's crash chart, in several cuts", () => {
+    const share = (keep: (c: TeeCell) => boolean) => CHOG_CELLS.filter(keep).reduce((s, c) => s + c.weight, 0) / CHOG_CELLS.reduce((s, c) => s + c.weight, 0);
+    assert.ok(share((c) => c.brand === "simp") > 0.7);
+    assert.ok(CHOG_CELLS.filter((c) => c.brand === "simp").length >= 5);
+    for (const c of CHOG_CELLS.filter((c) => c.brand === "simp")) assert.deepEqual(printOf(c).words.sort(), ["CULT", "SIMP"], c.design);
+    // the Moncock pit's crowd is the house set, unchanged
+    assert.equal(TEE_CELLS.filter((c) => c.brand === "simp").length, 2);
   });
 
   it("at the Derby are Molandak only, and so are the flags, signs and banners", () => {

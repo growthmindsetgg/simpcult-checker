@@ -18,7 +18,9 @@ export const maxDuration = 30;
  * avif (never SVG, whatever the header says), and what leaves is a small webp we encoded ourselves.
  */
 
-const HOSTS = new Set(["i2c.seadn.io", "gateway.pinata.cloud", "ipfs.filebase.io", "ipfs.io", "unavatar.io", "pbs.twimg.com"]);
+const HOSTS = new Set(["i2c.seadn.io", "gateway.pinata.cloud", "ipfs.filebase.io", "ipfs.io", "unavatar.io", "pbs.twimg.com",
+  // the apps' site icons: Google's icon service, which hands over to one of these
+  "www.google.com", "t0.gstatic.com", "t1.gstatic.com", "t2.gstatic.com", "t3.gstatic.com"]);
 const TIMEOUT_MS = 9000;
 const HOPS = 3;
 /** without the resizer, a file is only passed on as it is when it's this small */
@@ -27,6 +29,12 @@ const RAW_MAX = 2 * 1024 * 1024;
 type Img = { body: Uint8Array<ArrayBuffer>; type: string };
 const cache = new Map<string, Img & { at: number }>();
 const CACHE_MS = 6 * 60 * 60 * 1000;
+/**
+ * The apps' logos are kept far longer: there are thirty of them, the source behind the site icons
+ * answers only 25 requests a day, and a logo hardly ever changes.
+ */
+const LOGO_MS = 30 * 24 * 60 * 60 * 1000;
+const isLogo = (id: string) => id.startsWith("app-");
 /** ids that just failed (gone, gateway down): answered from memory for a while */
 const misses = new Map<string, number>();
 const MISS_MS = 10 * 60 * 1000;
@@ -127,7 +135,7 @@ export async function GET(req: Request) {
   if (!id || !p) return fail(400, "bad id");
 
   let img: Img | null | undefined = cache.get(id);
-  if (img && Date.now() - (img as Img & { at: number }).at > CACHE_MS) img = undefined;
+  if (img && Date.now() - (img as Img & { at: number }).at > (isLogo(id) ? LOGO_MS : CACHE_MS)) img = undefined;
   if (!img) {
     if (Date.now() - (misses.get(id) ?? 0) < MISS_MS) return nothing();
     if (!localLimit("tour-img", clientIp(req), 120, 60)) return fail(429, "slow down");
@@ -149,7 +157,7 @@ export async function GET(req: Request) {
     headers: {
       "content-type": img.type,
       "content-length": String(img.body.byteLength),
-      "cache-control": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
+      "cache-control": isLogo(id) ? "public, max-age=86400, s-maxage=2592000, stale-while-revalidate=2592000" : "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
       "x-content-type-options": "nosniff",
       "content-security-policy": "default-src 'none'; sandbox",
     },

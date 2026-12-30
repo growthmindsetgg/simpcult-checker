@@ -1068,6 +1068,13 @@
   --c2: #d9a845;
   --ink-c: #f6dc95;
 }
+.chipStack[data-tone="5000"],
+.ghost[data-tone="5000"],
+.rackChip[data-tone="5000"] {
+  --c1: #0f6b4f;
+  --c2: #f6dc95;
+  --ink-c: #fff;
+}
 /* a clay chip: edge spots round the rim, a groove, and light from above */
 .chipStack,
 .ghost,
@@ -1253,7 +1260,8 @@
   padding: 8px 14px 8px;
   min-width: 0;
 }
-.plaqueCell + .plaqueCell {
+.plaqueCell + .plaqueCell,
+.betPop + .plaqueCell {
   border-left: 1px solid rgb(122 84 24 / 0.7);
 }
 .engraved {
@@ -1930,7 +1938,7 @@
   .room {
     --left: min(46vw, 100vw - 560px);
     --edge: max(var(--gutter, 16px), 2.2vw);
-    --rest: 440px;
+    --rest: 488px;
     --tall: calc(var(--h) - var(--rest));
     --col: calc(100vw - var(--left) - var(--edge) - 12px);
     --bw: min(var(--col) - 36px, var(--tall) * 3.1, 1000px);
@@ -2060,16 +2068,22 @@
   .hud[data-card] > * {
     width: 100%;
   }
-  /* the end-of-round slip hangs over the wheel's top left corner, clear of the felt */
+  /* the bet slip: its own row under the felt, a fixed height so nothing moves as chips go down */
   .side {
-    position: absolute;
-    left: calc(16px - var(--left));
-    top: 16px;
-    width: clamp(190px, 17vw, 260px);
-    transition: opacity 0.4s var(--ease);
+    grid-column: 1 / -1;
+    grid-row: 4;
+    width: calc(var(--bw) + 36px);
+    margin-top: 10px;
   }
-  .room[data-phase="spinning"] .side {
-    opacity: 0;
+  .side .betSlip {
+    display: flex;
+  }
+  .hud {
+    min-height: 170px;
+    margin-top: 12px;
+  }
+  .hud[data-card] {
+    height: 170px;
   }
 }
 /* a narrower window: the chip keys go by their words, and leave the last numbers some room */
@@ -2081,7 +2095,7 @@
 /* a short window: one line for the title, and less air between the rows */
 @media (min-width: 900px) and (min-height: 501px) and (max-height: 740px) {
   .room {
-    --rest: 382px;
+    --rest: 430px;
   }
   .table {
     padding-block: 8px;
@@ -2102,11 +2116,11 @@
   }
   .hud {
     gap: 10px;
-    min-height: 182px;
-    margin-top: 18px;
+    min-height: 164px;
+    margin-top: 10px;
   }
   .hud[data-card] {
-    height: 182px;
+    height: 164px;
   }
 }
 /* a tablet: the last numbers alone, under the keys; the banner carries the result */
@@ -3043,4 +3057,101 @@
       transform: translateX(-50%);
     }
   }
+}
+
+/* ── the bet slip and its popup (ui/BetSlip.tsx) ─────────────────────────────────────────────── */
+.betSlip {
+  display: none; /* the desktop block above shows it */
+  align-items: center;
+  gap: 12px;
+  height: 58px;
+  padding: 0 12px;
+  border: 1px solid rgb(246 220 149 / 0.28);
+  border-radius: 12px;
+  background: rgb(20 4 48 / 0.6);
+}
+.betSlip[data-tone="up"] {
+  border-color: rgb(255 63 174 / 0.7);
+}
+.betSlipHead {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  margin: 0;
+  min-width: 74px;
+  font-size: 12px;
+}
+.betSlipHead b {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  color: #f6dc95;
+}
+.betSlip[data-tone="up"] .betSlipHead b {
+  color: #ff8fd0;
+}
+.betSlipEmpty {
+  margin: 0;
+  font-size: 14px;
+  opacity: 0.7;
+}
+.slipLines {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-content: safe center;
+  gap: 4px 6px;
+  max-height: 52px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.slipLines li {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.08);
+  white-space: nowrap;
+}
+.slipLines b {
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.betPeek {
+  border-block: 0;
+  border-right: 0;
+  border-bottom: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.betPeek:disabled {
+  cursor: default;
+}
+.betPop {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(300px, calc(100vw - 32px));
+  height: fit-content;
+  max-height: min(280px, 40svh);
+  padding: 14px;
+  border: 1px solid rgb(246 220 149 / 0.4);
+  border-radius: 14px;
+  background: #25104f;
+  color: #fff;
+}
+.betPop[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.betPop .slipLines {
+  max-height: none;
+  min-height: 0;
+}
+.betPop::backdrop {
+  background: rgb(8 0 24 / 0.35);
 }

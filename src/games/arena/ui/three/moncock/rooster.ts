@@ -76,7 +76,7 @@ export const SHOULDER: [number, number, number] = [0.35, 0.6, 0.1];
 export const ARM_REST = 0.3;
 /** the whole bird's scale (the rig is modelled ~2 m tall; the pit wants ~1.6) */
 export const SCALE = 0.8;
-const GLOVE = 1.3;
+export const GLOVE = 1.3;
 /** the face (head ball, comb, beak, eyes, wattle) is drawn at this size about the head pivot: a grown bird's small head */
 export const FACE_SCALE = 0.84;
 

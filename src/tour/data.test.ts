@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BOARD_COLS, BOARD_ROWS, ECOSYSTEM, FOUNDERS, GALLERY, GALLERY_COLS, MUSEUM_CARDS, OFFICES, PICTURES, PLACES, THINGS, picture } from "./data";
+import { BOARD_PAGE, BOARD_SLIDES, ECOSYSTEM, FOUNDERS, GALLERY, GALLERY_COLS, MUSEUM_CARDS, OFFICES, PICTURES, PLACES, THINGS, picture } from "./data";
 import { PLINTHS } from "./plan";
 import { TEAM } from "@/lib/config";
 
@@ -16,7 +16,7 @@ test("the image route's list lets nothing else through", () => {
 });
 
 test("pictures come over https from the hosts we chose, with no credentials", () => {
-  const hosts = new Set(["i2c.seadn.io", "gateway.pinata.cloud", "ipfs.filebase.io", "ipfs.io", "unavatar.io"]);
+  const hosts = new Set(["i2c.seadn.io", "gateway.pinata.cloud", "ipfs.filebase.io", "ipfs.io", "unavatar.io", "www.google.com"]);
   for (const [id, p] of Object.entries(PICTURES)) {
     assert.ok(p.urls.length > 0, id);
     assert.ok(p.max > 0 && p.max <= 9 * 1024 * 1024, id);
@@ -53,7 +53,8 @@ test("Category Labs is @category_xyz, not the other account with its name", () =
 });
 
 test("the walls are full: the board's grid, the frames and the plinths all have something on them", () => {
-  assert.ok(Number.isInteger(BOARD_ROWS), `${ECOSYSTEM.length} apps in ${BOARD_COLS} columns`);
+  assert.equal(BOARD_SLIDES, 2);
+    assert.equal(ECOSYSTEM.length, BOARD_PAGE * BOARD_SLIDES, `${ECOSYSTEM.length} apps on slides of ${BOARD_PAGE}`);
   assert.equal(GALLERY.length, GALLERY_COLS * 2);
   assert.equal(new Set(GALLERY.map((g) => g.links[0].url)).size, GALLERY.length);
   for (const g of GALLERY) assert.match(g.links[0].url, /^https:\/\/opensea\.io\/collection\//);

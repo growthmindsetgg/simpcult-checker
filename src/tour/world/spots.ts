@@ -5,7 +5,7 @@
  */
 import { Vector3, type Ray } from "three";
 import { AT, DESKS, HALL, MUSEUM_WAY, OFFICE_WAY, PLINTHS, STREET, STREET_DOOR, WINDOW, plinth, type StopId } from "../plan";
-import { BOARD_COLS, BOARD_ROWS, ECOSYSTEM, FOUNDERS, GALLERY, MUSEUM_CARDS, OFFICES, PLACES } from "../data";
+import { BOARD_COLS, BOARD_PAGE, BOARD_ROWS, ECOSYSTEM, FOUNDERS, GALLERY, MUSEUM_CARDS, OFFICES, PLACES } from "../data";
 import type { Open } from "../store";
 import { FRAME, frameAt } from "./build";
 import { BOARD_HEAD, BOARD_PAD, GALLERY_ASPECT, boardCell } from "./textures";
@@ -17,7 +17,7 @@ export type Spot = {
   label: string;
   /** what a click does, in two or three words */
   hint: string;
-  act: { open: Open } | { go: StopId } | { poke: number; who: "crew" | "mon" } | { leave: true };
+  act: { open: Open } | { go: StopId } | { turn: true } | { poke: number; who: "crew" | "mon" } | { leave: true };
   /** x0 y0 z0 x1 y1 z1 */
   box: number[];
   mark: Mark;
@@ -40,8 +40,8 @@ export function stillSpots(): Spot[] {
       label: o.name,
       hint: "Website and X",
       act: thing(o.id),
-      box: [b.x - b.w / 2, 0, STREET.z - 1.2, b.x + b.w / 2, b.h, STREET.z + 1],
-      mark: { kind: "rect", x: b.x, y: 2.75, z: STREET.z - 0.62, ry: Math.PI, w: b.w - 0.1, h: 5.3 },
+      box: [b.x - b.w / 2, -2, STREET.z - 1.2, b.x + b.w / 2, b.h, STREET.z + 1],
+      mark: { kind: "rect", x: b.x, y: 2.25, z: STREET.z - 0.62, ry: Math.PI, w: b.w - 0.1, h: 3.4 },
     });
   });
 
@@ -77,14 +77,14 @@ export function stillSpots(): Spot[] {
   const c = AT.screen;
   add({ id: "screen", label: "The big screen", hint: "Read what's on it", act: { open: { kind: "screen" } }, box: around(c.x, c.y, c.z, c.w, c.h, 0.3), mark: { kind: "rect", x: c.x, y: c.y, z: c.z + 0.2, ry: 0, w: c.w + 0.34, h: c.h + 0.34 } });
 
-  const way = (id: StopId, label: string, x: number, w: { z0: number; z1: number; h: number }, ry: number) =>
-    add({ id: `way-${id}`, label, hint: "Go in", act: { go: id }, box: around(x, w.h + 0.45, (w.z0 + w.z1) / 2, 0.4, 0.8, w.z1 - w.z0), mark: { kind: "rect", x: x + Math.sin(ry) * 0.12, y: w.h + 0.42, z: (w.z0 + w.z1) / 2, ry, w: w.z1 - w.z0 + 0.2, h: 0.86 } });
-  way("office", "The office", HALL.x0, OFFICE_WAY, HP);
-  way("museum", "Monad Museum", HALL.x1, MUSEUM_WAY, -HP);
+  const way = (id: StopId, label: string, hint: string, x: number, w: { z0: number; z1: number; h: number }, ry: number) =>
+    add({ id: `way-${id}`, label, hint, act: { go: id }, box: around(x, w.h + 0.45, (w.z0 + w.z1) / 2, 0.4, 0.8, w.z1 - w.z0), mark: { kind: "rect", x: x + Math.sin(ry) * 0.12, y: w.h + 0.42, z: (w.z0 + w.z1) / 2, ry, w: w.z1 - w.z0 + 0.2, h: 0.86 } });
+  way("office", "The office", "Look in", HALL.x0, OFFICE_WAY, HP);
+  way("museum", "Monad Museum", "Go in", HALL.x1, MUSEUM_WAY, -HP);
 
   const dx = (STREET_DOOR.x0 + STREET_DOOR.x1) / 2;
   const dw = STREET_DOOR.x1 - STREET_DOOR.x0;
-  add({ id: "door", label: "The street door", hint: "Leave the casino", act: { leave: true }, box: around(dx, STREET_DOOR.h / 2, HALL.z1, dw, STREET_DOOR.h, 0.4), mark: { kind: "rect", x: dx, y: STREET_DOOR.h / 2 + 0.04, z: HALL.z1 - 0.16, ry: Math.PI, w: dw + 0.16, h: STREET_DOOR.h + 0.08 } });
+  add({ id: "door", label: "The lift", hint: "Leave the casino", act: { leave: true }, box: around(dx, STREET_DOOR.h / 2, HALL.z1, dw, STREET_DOOR.h, 0.4), mark: { kind: "rect", x: dx, y: STREET_DOOR.h / 2 + 0.04, z: HALL.z1 - 0.16, ry: Math.PI, w: dw + 0.16, h: STREET_DOOR.h + 0.08 } });
   return list;
 }
 
@@ -112,13 +112,19 @@ const cellSpots: Spot[] = ECOSYSTEM.map((a, i) => {
   const cw = (1 - BOARD_PAD * 2) / BOARD_COLS;
   const ch = (1 - BOARD_HEAD - BOARD_PAD * 2) / BOARD_ROWS;
   const u = BOARD_PAD + cw * ((i % BOARD_COLS) + 0.5);
-  const v = BOARD_HEAD + ch * (Math.floor(i / BOARD_COLS) + 0.5);
+  const v = BOARD_HEAD + ch * (Math.floor((i % BOARD_PAGE) / BOARD_COLS) + 0.5);
   // the board hangs on the wall at -x: its left edge is toward +z
   const z = boardAt.z + boardAt.w / 2 - u * boardAt.w;
   const y = boardAt.y + boardAt.h / 2 - v * boardAt.h;
   return { id: a.id, label: a.name, hint: a.what, act: thing(a.id), box: around(boardAt.x, y, z, 0.2, ch * boardAt.h, cw * boardAt.w), mark: { kind: "rect", x: boardAt.x + 0.06, y, z, ry: HP, w: cw * boardAt.w, h: ch * boardAt.h } };
 });
 export const boardIndex = (id: string) => ECOSYSTEM.findIndex((a) => a.id === id);
+/** the board's header turns it to the other slide */
+const turnSpot: Spot = (() => {
+  const h = BOARD_HEAD * boardAt.h;
+  const y = boardAt.y + boardAt.h / 2 - h / 2;
+  return { id: "board-turn", label: "Next slide", hint: "The other fifteen apps", act: { turn: true }, box: around(boardAt.x, y, boardAt.z, 0.2, h, boardAt.w), mark: { kind: "rect", x: boardAt.x + 0.06, y, z: boardAt.z, ry: HP, w: boardAt.w, h } };
+})();
 
 function boardHit(o: Vector3, d: Vector3): { t: number; spot: Spot } | null {
   if (d.x >= 0) return null;
@@ -127,6 +133,7 @@ function boardHit(o: Vector3, d: Vector3): { t: number; spot: Spot } | null {
   const u = (boardAt.z + boardAt.w / 2 - (o.z + d.z * t)) / boardAt.w;
   const v = (boardAt.y + boardAt.h / 2 - (o.y + d.y * t)) / boardAt.h;
   if (u < 0 || u > 1 || v < 0 || v > 1) return null;
+  if (v < BOARD_HEAD) return { t, spot: turnSpot };
   const i = boardCell(u, v);
   return i < 0 || !cellSpots[i] ? null : { t, spot: cellSpots[i] };
 }
@@ -191,4 +198,4 @@ export function pick(ray: Ray, spots: readonly Spot[]): Hit {
   return null;
 }
 /** a spot by id, for a button on the page that points at it */
-export const findSpot = (id: string, spots: readonly Spot[]): Spot | null => spots.find((s) => s.id === id) ?? cellSpots.find((s) => s.id === id) ?? null;
+export const findSpot = (id: string, spots: readonly Spot[]): Spot | null => spots.find((s) => s.id === id) ?? cellSpots.find((s) => s.id === id) ?? (id === turnSpot.id ? turnSpot : null);

@@ -43,6 +43,7 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { Crowd, arcSeats } from "../crowd/crowd";
+import { CHOG_TEES } from "../crowd/tees";
 import { brassMaterial, capSpec, envLevel, hdr, velvetMaterial } from "./materials";
 import { ROOM } from "./palette";
 import { matTexture, neonSignTexture, rampTexture } from "./textures";
@@ -288,6 +289,7 @@ export class RingSet {
         (st) => Math.PI - Math.abs(Math.atan2(st.x, st.z)) > AISLE.halfAngle + 0.05 && path(st.x, st.z) > 0.55,
       );
       this.crowd = new Crowd({
+        wardrobe: CHOG_TEES,
         seats,
         seed: 977,
         mix: [0.62, 0.18, 0.2],

@@ -10,10 +10,12 @@ import { partnerHoldings } from "@/lib/points/eligibility";
 import { HttpError } from "@/lib/points/http";
 import { store } from "@/lib/points/store";
 import { publicClient } from "@/lib/server/chain";
+import { addSpins } from "@/lib/server/spinbank";
+import { hasSpinPerk } from "@/lib/server/spinperk";
 import { switchedOn } from "@/lib/server/redis";
 import { currentLaunch } from "@/lib/server/treasury";
 import { PRODUCT_ID, productOf, shopAbi, shopAddress, type ShopProduct } from "./contract";
-import { discountFor, isPackSize, MAX_MON, MIN_MON, NO_PERKS, offerOn, priceOf, QUOTE_MS, toMon, toWei, worth, type Perks, type Worth } from "./prices";
+import { discountFor, isPackSize, MAX_MON, MIN_MON, NO_PERKS, offerOn, priceOf, QUOTE_MS, SPINS, spinsFor, toMon, toWei, worth, type Perks, type Worth } from "./prices";
 
 /* ─────────────────────────────── is it open? ─────────────────────────────── */
 
@@ -97,6 +99,7 @@ const orderKey = (ref: string) => `shop:o:${ref}`;
 const DONE_SEC = 30 * 86_400;
 const doneKey = (wallet: string, tx: string) => `shop:done:${tx.toLowerCase()}:${wallet.toLowerCase()}`;
 const AD_PRICE = toWei(PRICE_MON);
+const SPINS_PRICE = toWei(SPINS.mon);
 
 export type Quote = {
   ref: Hex;
@@ -111,7 +114,7 @@ export type Quote = {
 
 export async function quote(wallet: string, ask: { product?: unknown; mon?: unknown; ref?: unknown }, now = Date.now()): Promise<Quote> {
   const product = ask.product;
-  if (product !== "spoints" && product !== "billboard") throw new HttpError(400, "Choose what to buy.", "bad_order");
+  if (product !== "spoints" && product !== "billboard" && product !== "spins") throw new HttpError(400, "Choose what to buy.", "bad_order");
   const shop = await currentShop().catch(() => {
     throw unread();
   });
@@ -126,6 +129,9 @@ export async function quote(wallet: string, ask: { product?: unknown; mon?: unkn
     order.perks = await perksOf(wallet);
     value = priceOf(ask.mon, order.perks);
     gives = worth(value, order.perks, now);
+  } else if (product === "spins") {
+    if (await hasSpinPerk(wallet, now)) throw new HttpError(409, "This wallet already has the most spins there are, 90 a day, from its staked NFT.", "not_for_sale");
+    value = SPINS_PRICE;
   } else {
     const ad = typeof ask.ref === "string" ? ask.ref : "";
     const no = await whyNotForSale(ad, now);
@@ -171,7 +177,7 @@ const monad: Chain = {
   },
 };
 
-export type Delivered = { product: ShopProduct; mon: number; sPoints?: number; /** ordinary Points that came with them (prices.ts, OFFER) */ points?: number; /** an advert has its payment, or why the MON goes back */ advert?: PaidFor; /** the board filled up before the payment came */ wait?: Wait };
+export type Delivered = { product: ShopProduct; mon: number; sPoints?: number; /** ordinary Points that came with them (prices.ts, OFFER) */ points?: number; /** slot spins (spinbank.ts) */ spins?: number; /** an advert has its payment, or why the MON goes back */ advert?: PaidFor; /** the board filled up before the payment came */ wait?: Wait };
 export type Claim = { status: "pending" } | { status: "done"; items: Delivered[]; purse: { balance: number; sPoints: number } };
 
 /** a line of a receipt; its place in there never changes, unlike its number in the block */
@@ -204,7 +210,7 @@ async function ours(lines: Line[], shop: Shop | null): Promise<Bought[]> {
  * counts for nothing: the receipt must be final, come from our shop, and name the signed-in wallet as
  * the buyer. "Our shop" is the one open now, or the one a saved order sent the buyer to. Safe to call
  * again and again: sPoints, and the Points with them, are added once per receipt line for good, and an
- * advert takes one payment. What the receipt alone can refuse is refused before the database is asked.
+ * advert takes one payment; spins too are added once per receipt line. What the receipt alone can refuse is refused before the database is asked.
  */
 export async function claim(wallet: string, tx: Hex, from: { shop?: Shop | null; chain?: Chain } = {}): Promise<Claim> {
   const chain = from.chain ?? monad;
@@ -257,6 +263,11 @@ export async function claim(wallet: string, tx: Hex, from: { shop?: Shop | null;
       // receipt of their own: if it fails the answer is an error, the page asks again, and only what is missing is added
       const extra = gives.points > 0 || offerOn(paidAt) ? await credit(wallet, given.entry.amount, "shop:bonus", `${ref}:points`, { keepRef: true, meta: { mon: toMon(amount) } }) : null;
       items.push({ product, mon: toMon(amount), sPoints: given.entry.amount, ...(extra ? { points: extra.entry.amount } : {}) });
+    } else if (product === "spins") {
+      const spins = spinsFor(amount);
+      if (spins < 1) continue;
+      await addSpins(wallet, spins, `shop:${tx.toLowerCase()}:${at}`);
+      items.push({ product, mon: toMon(amount), spins });
     } else if (product === "billboard") {
       const advert = await markPaid(order?.ad ?? "", { wallet, tx, log: at, wei: amount, price: order?.price ? BigInt(order.price) : AD_PRICE, paidAt });
       // the payment is written down by now: not knowing the line is no reason to fail

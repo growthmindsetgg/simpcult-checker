@@ -139,7 +139,7 @@ async function guardPlayer(req: NextRequest): Promise<NextResponse | null> {
   if (!who || path.startsWith(LIVE)) return null;
   if (path === "/api/games/slot/spin") {
     const r = await startSpin(who.address);
-    if (r.ok) return NextResponse.next({ headers: { "x-spins-left": `${r.left.hour},${r.left.day}` } });
+    if (r.ok) return NextResponse.next({ headers: { "x-spins-left": `${r.left.hour},${r.left.day}${r.left.extra === undefined ? "" : `,${r.left.extra}`}` } });
     return NextResponse.json(r.body, { status: r.status, headers: { "cache-control": "no-store" } });
   }
   const r = await startRound(who.address);

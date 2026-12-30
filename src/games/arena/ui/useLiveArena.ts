@@ -358,9 +358,15 @@ export function useLiveArena(game: LiveGame) {
         const early = await nap(Math.max(200, wait));
         if (stop) return;
         const was = p;
-        p = (await loadPublic(early ? `seen-${slot.slot}-${Math.floor(serverNow() / SEEN_BUCKET_MS)}` : key)) ?? p;
-        // the round just settled, or a new one opened: your balance and bets moved
-        if (p.slot.slot !== was.slot.slot || (p.results && !was.results)) void loadMine();
+        try {
+          p = (await loadPublic(early ? `seen-${slot.slot}-${Math.floor(serverNow() / SEEN_BUCKET_MS)}` : key)) ?? p;
+          // the round just settled, or a new one opened: your balance and bets moved
+          if (p.slot.slot !== was.slot.slot || (p.results && !was.results)) void loadMine();
+        } catch (e) {
+          // an answer this page can't read must not end the schedule: the show would stop for good
+          console.error("[live] round not read", e);
+          p = null;
+        }
       }
     })();
     return () => {

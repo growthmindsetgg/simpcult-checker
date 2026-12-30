@@ -73,6 +73,8 @@ export type Outfit = {
   /** a cell of the faces' atlas: worn as a mask, or as the face itself */
   mask?: { at: readonly [number, number]; strap: string };
   face?: readonly [number, number];
+  /** a head of his own, modelled from his picture; the cell holds the word on his hat's badge */
+  own?: readonly [number, number];
   cell: readonly [number, number];
   mug?: boolean;
 };
@@ -377,6 +379,7 @@ function head(f: Form, o: Outfit) {
   const own = lin(o.skin);
   const flat: Look = { color: o.skin, bone: HEAD, rough: 0.46, soft: 0.22 };
   f.loft([0.42, 0.45, 0.485, 0.52, 0.56, 0.59].map((y, i): Ring => ({ y: H + y, rx: [0.07, 0.064, 0.061, 0.06, 0.062, 0.072][i], rz: [0.066, 0.061, 0.059, 0.059, 0.062, 0.072][i] })), 14, { ...flat, color: (_x, y) => shade(own, 0.55 + 0.4 * ease(H + 0.56, H + 0.46, y)), bone: (_x, y) => [CHEST, HEAD, ease(H + 0.45, H + 0.54, y)] });
+  if (o.own) return ownHead(f, o, o.own, flat);
   const face = o.face;
   f.ball(
     SKULL[0], SKULL[1], SKULL[2], 26,
@@ -400,6 +403,73 @@ function head(f: Form, o: Outfit) {
   if (face) f.ball(0.022, 0.018, 0.018, 10, { ...flat, at: [0, FACE[1] - 0.014, SKULL[2] + 0.002] });
   if (o.mask) mask(f, o, o.mask);
   topOff(f, o);
+}
+
+/**
+ * The founder's own head, as his picture draws it: a purple reptile's, with heavy half-shut eyes and
+ * long lashes, a wide tan beak of a mouth, and a purple bucket hat with its GROWTH badge.
+ */
+function ownHead(f: Form, o: Outfit, own: readonly [number, number], flat: Look) {
+  const skin = lin(o.skin);
+  const hide: Paint = (_x, y, z) => shade(skin, 0.9 + 0.5 * clamp(z) + 0.35 * clamp(y));
+  const vinyl = { bone: HEAD, rough: 0.42, soft: 0.3 } as const;
+  // the skull, wide at the cheeks, and the muzzle pushed out of it
+  f.ball(SKULL[0] * 0.98, SKULL[1], SKULL[2] * 0.96, 26, { ...flat, color: hide, at: FACE }, (p) => {
+    const cheek = 1 + 0.07 * Math.exp(-(((p[1] + 0.06) / 0.07) ** 2));
+    p[0] *= cheek;
+  });
+  f.ball(0.118, 0.07, 0.08, 20, { ...vinyl, color: hide, at: [0, FACE[1] - 0.062, 0.105] });
+  for (const s of [1, -1]) {
+    const x = s * 0.07;
+    const y = FACE[1] + 0.022;
+    // the eye: a bulge of hide, the white, a big dark pupil with its glint
+    f.ball(0.064, 0.058, 0.046, 16, { ...vinyl, color: hide, at: [x, y + 0.004, 0.128] });
+    f.ball(0.051, 0.043, 0.032, 18, { ...vinyl, color: "#fbf7ff", at: [x, y, 0.164], rough: 0.2 });
+    f.ball(0.03, 0.027, 0.012, 14, { ...vinyl, color: "#0d0620", at: [x - s * 0.004, y - 0.008, 0.191], rough: 0.12 });
+    f.ball(0.008, 0.008, 0.005, 8, { ...vinyl, color: "#ffffff", at: [x - s * 0.014, y - 0.004, 0.203], rough: 0.1 });
+    // the heavy lid over the top half, its dark edge, and the long lashes off its outer end
+    f.ball(0.057, 0.05, 0.043, 18, { ...vinyl, color: shade(skin, 0.82), at: [x, y, 0.165] }, (p) => {
+      if (p[1] < 0.003) p[1] = 0.003;
+    });
+    const edge = (t: number, up = 0): V3 => {
+      const a = (t - 0.5) * 2.5;
+      return [x + s * Math.sin(a) * 0.058, y + 0.003 + up - 0.006 * t, 0.165 + Math.cos(a) * 0.045];
+    };
+    f.tube(steps(f.n(10, 5)).map((t) => edge(t)), 0.0055, 6, { color: "#12061f", bone: HEAD, rough: 0.5 });
+    for (const [t, out, up] of [[0.66, 0.02, 0.022], [0.8, 0.032, 0.016], [0.93, 0.04, 0.006]] as const) {
+      const from = edge(t);
+      f.tube([from, [from[0] + s * out * 0.6, from[1] + up * 0.45, from[2] + 0.008], [from[0] + s * out, from[1] + up, from[2] + 0.004]], (k) => 0.005 * (1 - 0.8 * k), 5, { color: "#12061f", bone: HEAD, rough: 0.5 });
+    }
+    // nostrils
+    f.ball(0.007, 0.006, 0.004, 6, { ...vinyl, color: shade(skin, 0.4), at: [s * 0.022, FACE[1] - 0.033, 0.183] });
+  }
+  // the beak of a mouth: a wide upper lip, the dark line, and the lip under it
+  const lip = (y: number, z: number, rx: number, ry: number, rz: number, c: string) =>
+    f.ball(rx, ry, rz, 24, { ...vinyl, color: c, at: [0, FACE[1] + y, z], rough: 0.36 }, (p) => {
+      const t = (p[0] / rx) ** 2;
+      p[1] = p[1] * (1 - 0.45 * t) - 0.016 * t;
+      p[2] *= 1 - 0.3 * t;
+    });
+  lip(-0.066, 0.15, 0.122, 0.028, 0.072, "#c79a6e");
+  lip(-0.108, 0.14, 0.096, 0.021, 0.058, "#a97c58");
+  f.tube(steps(f.n(14, 7)).map((t): V3 => {
+    const u = t * 2 - 1;
+    return [u * 0.108, FACE[1] - 0.088 - 0.016 * u * u, 0.14 + 0.066 * (1 - 0.6 * u * u)];
+  }), 0.005, 6, { color: "#3a1c2a", bone: HEAD, rough: 0.6 });
+  topOff(f, { ...o, head: "bucket", own });
+}
+/** the white badge on the front of his hat, with the word from the faces' sheet */
+function growthBadge(f: Form, o: Outfit, own: readonly [number, number], at: V3, tilt: number) {
+  const w = 0.078;
+  const h = 0.034;
+  const point = (x: number, y: number, off: number): V3 => [x, 0.172 + y, Math.sqrt(Math.max(0, 1 - (x / 0.18) ** 2)) * 0.188 + off - y * 0.16];
+  const ring = (k: number, off: number) =>
+    steps(f.n(30, 16)).slice(0, -1).map((t): V3 => {
+      const a = t * Math.PI * 2;
+      const [s, c] = [Math.sin(a), Math.cos(a)];
+      return point(Math.sign(s) * Math.abs(s) ** 0.55 * w * k, -Math.sign(c) * Math.abs(c) ** 0.55 * h * k, off);
+    });
+  f.sheet([ring(1, 0.006), ring(0.7, 0.008), ring(0.35, 0.009)], { color: "#ffffff", bone: HEAD, at, rot: [tilt, 0, 0], rough: 0.7, uv: (x, y) => [...inCell(own, o.cell, 0.5 + x / (w * 2), 0.5 + (y - 0.172) / (h * 2)), 1] as const }, { loop: true, hi: point(0, 0, 0.0095) });
 }
 
 /** how far the mask stands out in front at x, y from its middle */
@@ -485,6 +555,7 @@ function topOff(f: Form, o: Outfit) {
     f.loft([b(0.104, 0.18, 0), b(0.088, 0.21, 0.4), b(0.068, 0.245, 0.85), b(0.058, 0.262, 1), b(0.061, 0.268, 1), b(0.067, 0.264, 1), b(0.078, 0.246, 0.85), b(0.1, 0.211, 0.4), b(0.118, 0.184, 0)], 34, { color: (_x, y, _z, _nx, ny) => shade(hat, ny < 0 ? 0.55 : 0.92 + y * 0.6), bone: HEAD, at, rot: [tilt, 0, 0], rough: 0.8, soft: 0.5 });
     f.loft([b(0.0725, 0.2505, 0.88), b(0.0755, 0.2505, 0.88), b(0.0775, 0.246, 0.85)], 34, { color: o.pop, bone: HEAD, at, rot: [tilt, 0, 0], rough: 0.6 });
     // a stitched badge on the front
+    if (o.own) return growthBadge(f, o, o.own, at, tilt);
     const badge = steps(f.n(26, 12)).slice(0, -1).map((t): V3 => {
       const a = t * Math.PI * 2;
       const [x, y] = [Math.sin(a) * 0.062, -Math.cos(a) * 0.026];

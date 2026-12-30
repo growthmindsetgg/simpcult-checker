@@ -1,7 +1,10 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { kv } from "./store";
 import { usage } from "./usage";
 import { dayOf } from "./budget";
+import { hasSpinPerk } from "./spinperk";
+import { addSpins, takeSpin } from "./spinbank";
 import { dayRefusal, gapFor, playMessage, PLAY, SLOW_MESSAGE, spinMessage } from "./playrules";
 
 /**
@@ -20,12 +23,18 @@ const BUSY_MS = 5 * 60_000;
 const MAX_TRACKED = 5_000;
 
 export const playKey = (day: string) => `play:tables:${day}`;
-/** fields: `<wallet>` (the day) and `<wallet>:<HH>` (the UTC hour) */
+/** fields: `<wallet>` (the day), `<wallet>:<HH>` (the UTC hour) and `<wallet>:+` (bought spins used that day) */
 export const spinKey = (day: string) => `play:spins:${day}`;
 
 type Seen = { day: string; n: number; last: number; run: number; no: { why: "daily" | "busy"; daily: number; until: number } | null };
-/** `no`: spins are refused until then, from memory */
-type SeenSpins = { slot: string; day: string; hourN: number; dayN: number; no: { why: "hour" | "day"; until: number } | null };
+type NoSpins = "hour" | "day" | "most";
+/**
+ * `no`: spins are refused until then, from memory. The player may buy or stake for more meanwhile, on
+ * another server, so at `look` the extra ones are asked for again, at longer and longer pauses.
+ */
+type SeenSpins = { slot: string; day: string; hourN: number; dayN: number; no: { why: NoSpins; until: number; look: number; pause: number } | null };
+const LOOK_MS = 8_000;
+const LOOK_MAX_MS = 4 * 60_000;
 declare global {
   var __simpPlay: Map<string, Seen> | undefined;
   var __simpSpins: Map<string, SeenSpins> | undefined;
@@ -87,7 +96,8 @@ export async function startRound(address: string, opts: { now?: number } = {}): 
   return { ok: true, left: daily - n };
 }
 
-export type SpinAnswer = { ok: true; left: { hour: number; day: number } } | Extract<PlayAnswer, { status: 409 }>;
+/** `extra`: bought spins still waiting, on an answer that used one; no hour: no hourly limit */
+export type SpinAnswer = { ok: true; left: { hour: number; day: number; extra?: number } } | Extract<PlayAnswer, { status: 409 }>;
 
 /** a slot spin */
 export async function startSpin(address: string, now = Date.now()): Promise<SpinAnswer> {
@@ -103,14 +113,12 @@ export async function startSpin(address: string, now = Date.now()): Promise<Spin
   m.set(who, s);
   if (m.size > MAX_TRACKED) m.delete(m.keys().next().value!);
 
-  const refuse = (why: "hour" | "day"): SpinAnswer => {
-    const until = why === "day" ? Date.parse(`${day}T00:00:00Z`) + 86_400_000 : Date.parse(`${slot}:00:00Z`) + 3_600_000;
-    s.no = { why, until };
+  const midnight = Date.parse(`${day}T00:00:00Z`) + 86_400_000;
+  const refuse = (why: NoSpins): SpinAnswer => {
+    const until = why === "hour" ? Date.parse(`${slot}:00:00Z`) + 3_600_000 : midnight;
+    if (s.no?.why !== why || s.no.until !== until) s.no = { why, until, look: now + LOOK_MS, pause: LOOK_MS };
     return { ok: false, status: 409, body: { code: "resting", error: spinMessage(why, until - now), retryAfterMs: until - now } };
   };
-  if (s.no && now < s.no.until) return refuse(s.no.why);
-  s.no = null;
-
   /** one more in the database, or in this instance's own count while it doesn't answer */
   const add = async (field: string, own: number) => {
     try {
@@ -119,11 +127,42 @@ export async function startSpin(address: string, now = Date.now()): Promise<Spin
       return own;
     }
   };
+
+  /** the free ones are used up: a staked NFT's spins, then a bought one */
+  const more = async (why: "hour" | "day", dayN?: number): Promise<SpinAnswer> => {
+    if (await hasSpinPerk(who, now)) {
+      const n = dayN ?? (await add(who, ++s.dayN));
+      if (n > PLAY.spins.most) return refuse("most");
+      return { ok: true, left: { hour: PLAY.spins.most - n, day: PLAY.spins.most - n } };
+    }
+    try {
+      const left = await takeSpin(who);
+      if (left === null) return refuse(why);
+      // counted after the spin is taken, so a wallet without any leaves the day's count alone
+      const n = await kv().hincr(spinKey(day), `${who}:+`, TTL_SEC);
+      if (n <= PLAY.spins.extra) return { ok: true, left: { hour: 0, day: 0, extra: left } };
+      await addSpins(who, 1, `back:${randomUUID()}`);
+      return refuse(why === "hour" ? "hour" : "most");
+    } catch {
+      return refuse(why); // the bank can't be read: nothing is used up, and it is asked again soon
+    }
+  };
+
+  if (s.no && now < s.no.until) {
+    if (s.no.why === "most" || now < s.no.look) return refuse(s.no.why);
+    s.no.pause = Math.min(LOOK_MAX_MS, s.no.pause * 2);
+    s.no.look = now + s.no.pause;
+    const r = await more(s.no.why);
+    if (r.ok) s.no.look = 0; // the next one looks at once
+    return r;
+  }
+  s.no = null;
+
   // the hour first: a spin it refuses doesn't use one of the day's
   const hourN = await add(`${who}:${hh}`, ++s.hourN);
-  if (hourN > PLAY.spins.hour) return refuse("hour");
+  if (hourN > PLAY.spins.hour) return more("hour");
   const dayN = await add(who, ++s.dayN);
-  if (dayN > PLAY.spins.day) return refuse("day");
+  if (dayN > PLAY.spins.day) return more("day", dayN);
   return { ok: true, left: { hour: PLAY.spins.hour - hourN, day: PLAY.spins.day - dayN } };
 }
 
@@ -134,6 +173,6 @@ export async function busiest(size = 8, now = Date.now()): Promise<{ address: st
   const by = new Map<string, { address: string; rounds: number; spins: number }>();
   const row = (address: string) => by.get(address) ?? by.set(address, { address, rounds: 0, spins: 0 }).get(address)!;
   for (const [a, n] of Object.entries(tables ?? {})) row(a).rounds = Number(n) || 0;
-  for (const [a, n] of Object.entries(slot ?? {})) if (!a.includes(":")) row(a).spins = Math.min(PLAY.spins.day, Number(n) || 0);
+  for (const [a, n] of Object.entries(slot ?? {})) if (!a.includes(":")) row(a).spins = Math.min(PLAY.spins.most, Number(n) || 0);
   return [...by.values()].sort((a, b) => b.rounds + b.spins - (a.rounds + a.spins)).slice(0, size);
 }

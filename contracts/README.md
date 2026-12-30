@@ -70,7 +70,7 @@ $ cast --help
 
 Two custody-only staking contracts let holders lock real assets so the website can credit game points **off-chain**. The chain only holds the assets and records who staked what and when. Points are computed off-chain from the events (`Staked`, `Unstaked`, `GameSet`, all with a `timestamp` field) and the views.
 
-**`src/SimpNftStaking.sol`** stakes ERC-721 tokens from a fixed list of collections (set in the constructor).
+**`src/SimpNftStaking.sol`** stakes ERC-721 tokens from a fixed list of collections (set in the constructor): Chog Genesis, skrumpeys, r3tards and The 10k Squad.
 - Immutable: no owner, admin, pause, proxy or upgrade. Only the recorded staker can take a token out, at any time, with no lock and no fee.
 - `stake(collection, ids, game)` (game 0, 1 or 2) records `(staker, since, game)` and pulls each token from the caller with `safeTransferFrom`. Before pulling, it checks `ownerOf(id) == msg.sender` itself (`NotTokenOwner`), so only the owner can stake a token even if a collection is lax about `from`. An approved operator cannot stake for the owner.
 - `unstake`, `unstakeTo(recipient)` and `setGame` are staker-only. Batches are all-or-nothing.
@@ -79,7 +79,7 @@ Two custody-only staking contracts let holders lock real assets so the website c
 - **Unsolicited transfers:** `onERC721Received` only accepts a token while the contract's own `stake` is pulling it from an allowed collection, so any other `safeTransferFrom` to it reverts and the sender keeps the token. No contract can refuse a plain `transferFrom`, so a token sent that way is never credited to anyone (the owner check blocks it from being claimed later) and is **stuck forever**, because nothing can rescue it.
 - **Contract stakers** that cannot receive ERC-721s can use `unstakeTo(collection, ids, recipient)`.
 
-**`src/SimpTokenStaking.sol`** stakes one ERC-20 per deployment (one for MONCOCK, one for MOLANDAK): `constructor(token, entryAmount)`, where `entryAmount = 1,000,000 × 10^decimals` is passed in. The deploy script should check it against `decimals()`, because a wrong value is permanent.
+**`src/SimpTokenStaking.sol`** stakes one ERC-20 per deployment (one each for CHOG, MONCOCK and MOLANDAK): `constructor(token, entryAmount)`, where `entryAmount = 1,000,000 × 10^decimals` is passed in. The deploy script should check it against `decimals()`, because a wrong value is permanent.
 - Immutable: no owner, admin or rescue function.
 - `unstake(amount)` and `unstakeTo(amount, recipient)` work any time, for any amount up to your own stake. `unstakeTo` is the escape route if the token ever blocks transfers to the staker's address; a recipient of zero reverts.
 - `stake` credits the balance the contract actually received, under a reentrancy guard, so fee-on-transfer tokens cannot inflate a stake. Calls are SafeERC20-style, so tokens that return no bool work.
@@ -107,7 +107,8 @@ Two custody-only staking contracts let holders lock real assets so the website c
   - rebasing or reflection;
   - memecoin max-wallet, max-tx, cooldown or anti-bot rules. A max-wallet rule applied to the staking contract would cap total staking; ask for it to be exempted if the token allows.
 - If a token pauses or blacklists the staking contract itself, nobody can withdraw until that is lifted. The records survive.
-- Test each real collection's `safeTransferFrom` / receiver flow on a local fork.
+- Test each real collection's `safeTransferFrom` / receiver flow on a local fork. Done on 2026-12-30 with `test/fork/StakingFork.t.sol`: Chog Genesis, skrumpeys, r3tards, CHOG, MONCOCK and MOLANDAK all go in and come out.
+- **The 10k Squad needs its team's approval first.** The collection asks an ERC721-C transfer validator (`0x721C008fdff27BF06E7E123956E2Fe03B63342e3`), which refuses contracts the team has not listed (`CreatorTokenTransferValidator__CallerOrFromMustBeWhitelisted`). Staking is refused until the staking contract is listed. It must also stay listed: `unstake` asks the same validator, so a stake would be stuck while the listing is withdrawn.
 
 **Tests:**
 - `test/SimpNftStaking.t.sol` and `test/SimpTokenStaking.t.sol` use their own mocks: fee-on-transfer, no-return, return-false, ERC-777-style hooks, and reentrant receivers. They include seeded stateful-fuzz accounting checks, including `entrySeconds` checked against an independently integrated model.
@@ -118,6 +119,8 @@ Two custody-only staking contracts let holders lock real assets so the website c
 ```shell
 forge test --no-match-path "test/fork/*"
 forge test --match-path "test/fork/TreasuryFork*" --fork-url https://rpc.monad.xyz -vv
+# each holder: any wallet with at least 1M of that token
+CHOG_HOLDER=0x.. MONCOCK_HOLDER=0x.. MOLANDAK_HOLDER=0x.. forge test --match-path "test/fork/StakingFork*" --fork-url https://rpc.monad.xyz
 ```
 
 **Status: nothing has been deployed and nothing has been audited.** Get an independent external audit before these contracts hold real assets.

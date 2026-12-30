@@ -19,7 +19,7 @@ import { collect, forget, remember, unclaimed, type ClaimAnswer, type Done, type
 export type BuyStep = "idle" | "quoting" | "wallet" | "confirming" | "delivering" | "done" | "error";
 export type BuyOrder = {
   product: ShopProduct;
-  /** spoints: the pack, before any discount */
+  /** spoints: the pack, before any discount; spins: 99 */
   mon: number;
   /** billboard: the saved advert's id */
   ref?: string;
@@ -63,7 +63,7 @@ export function useShop(): ShopState {
 /** read everything a purchase changes again */
 function useRefresh() {
   const qc = useQueryClient();
-  return () => Promise.all(["points", "shop", "billboard"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
+  return () => Promise.all(["points", "shop", "billboard", "spins"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
 }
 
 export type Buy = {
@@ -132,7 +132,7 @@ export function useBuy(): Buy {
         }
         if (!asGoodAs({ price: value, total, points }, order.shown)) {
           void refresh();
-          throw new Error(`For this wallet it’s ${total.toLocaleString("en-US")} sPoints${order.shown.points > 0 ? ` and ${points.toLocaleString("en-US")} Points` : ""} for ${toMon(value).toLocaleString("en-US")} MON now. Load the page again, then buy.`);
+          throw new Error(order.product === "spins" ? `Spins cost ${toMon(value).toLocaleString("en-US")} MON now. Load the page again, then buy.` : `For this wallet it’s ${total.toLocaleString("en-US")} sPoints${order.shown.points > 0 ? ` and ${points.toLocaleString("en-US")} Points` : ""} for ${toMon(value).toLocaleString("en-US")} MON now. Load the page again, then buy.`);
         }
         // Monad charges for the gas limit, not for what is used: the limit is the estimate and a little more
         const balance = await signer.client.getBalance({ address: wallet });

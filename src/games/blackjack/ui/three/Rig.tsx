@@ -28,7 +28,7 @@ const PORTRAIT = 1;
 /** how far down its free band a wide table sits (0 the middle, 1 the bottom) */
 const LOW = 0.6;
 const HEAD_TOP = { wide: 0.02, phone: 0.06 };
-const TRAUMA: Record<TableFx["kind"], number> = { blackjack: 0.5, win: 0.2, bust: 0.28, push: 0, lose: 0 };
+const TRAUMA: Record<TableFx["kind"], number> = { blackjack: 0.3, win: 0, bust: 0.15, push: 0, lose: 0 };
 
 type Frame = { pos: THREE.Vector3; target: THREE.Vector3; fov: number; shiftY: number };
 
@@ -153,13 +153,9 @@ function applyLens(camera: THREE.PerspectiveCamera, f: Frame, w: number, h: numb
   camera.updateProjectionMatrix();
 }
 
-/** the seat, plus a slow breath and the shake */
-function place(camera: THREE.Camera, f: Frame, t: number, sway: number, shake: number) {
-  camera.position.set(
-    f.pos.x + Math.sin(t * 0.21) * 0.006 * sway + shake * 0.014 * Math.sin(t * 51),
-    f.pos.y + Math.sin(t * 0.17) * 0.004 * sway + shake * 0.01 * Math.sin(t * 69),
-    f.pos.z,
-  );
+/** the seat, held still, plus the shake */
+function place(camera: THREE.Camera, f: Frame, t: number, shake: number) {
+  camera.position.set(f.pos.x + shake * 0.014 * Math.sin(t * 51), f.pos.y + shake * 0.01 * Math.sin(t * 69), f.pos.z);
   camera.lookAt(f.target);
   if (shake > 0) camera.rotateZ(shake * 0.006 * Math.sin(t * 33));
 }
@@ -219,8 +215,7 @@ export function Rig({ reducedMotion }: { reducedMotion: boolean }) {
     }
     trauma.current = Math.max(0, trauma.current - 1.4 * dt);
     const shake = trauma.current * trauma.current;
-    // a slow breath so the room never looks frozen (none with reduced motion)
-    place(camera, f, t, reducedMotion ? 0 : 1, shake);
+    place(camera, f, t, shake);
   });
   return null;
 }

@@ -17,7 +17,7 @@ import { endGuestTryAfter, useGuestLock, useGuestSession, useSignedInAs } from "
 import { usePayWith } from "../../shared/PayWith";
 import { NO_PURSE, amountIn, answered, purseOf, spent, type Purse } from "../../shared/purse";
 import { guestSlot } from "./guestSlot";
-import { spinsWait, type SpinsLeft } from "./spinsLeft";
+import { spinsNow, spinsWait, type SpinsLeft } from "./spinsLeft";
 
 /**
  * All of the slot's game logic, with no opinion about how reels are drawn.
@@ -117,8 +117,8 @@ async function api<T>(url: string, init?: RequestInit): Promise<ApiResult<T>> {
     // an answer cut off half way is a lost answer (the catch below), never an empty "ok"
     const data = r.ok ? await r.json() : await r.json().catch(() => ({}));
     if (r.ok) {
-      const m = /^(\d+),(\d+)$/.exec(r.headers.get("x-spins-left") ?? "");
-      return { ok: true, data: data as T, ...(m ? { left: { hour: Number(m[1]), day: Number(m[2]) } } : {}) };
+      const m = /^(\d+),(\d+)(?:,(\d+))?$/.exec(r.headers.get("x-spins-left") ?? "");
+      return { ok: true, data: data as T, ...(m ? { left: { hour: Number(m[1]), day: Number(m[2]), ...(m[3] ? { extra: Number(m[3]) } : {}) } } : {}) };
     }
     return { ok: false, status: r.status, err: { code: "server", error: "Something went wrong. Try again in a moment.", ...(data as object) } as SlotError };
   } catch {
@@ -133,7 +133,7 @@ async function api<T>(url: string, init?: RequestInit): Promise<ApiResult<T>> {
  * if the first attempt did land, the retry returns that same spin.
  * Only a rotated commitment ("stale-commit") starts over, with a brand-new seed.
  */
-async function postSpin(bet: number, seed: string, hash: string, sp: boolean): Promise<ApiResult<SpinResponse>> {
+async function postSpin(bet: number, seed: string, hash: string, sp: boolean): Promise<{ r: ApiResult<SpinResponse>; seed: string }> {
   const send = (clientSeed: string, serverSeedHash: string) =>
     api<SpinResponse>("/api/games/slot/spin", { method: "POST", body: JSON.stringify({ bet, clientSeed, serverSeedHash, ...(sp ? { sp: true } : {}) }) });
 
@@ -147,8 +147,12 @@ async function postSpin(bet: number, seed: string, hash: string, sp: boolean): P
     await sleep(RETRY_DELAY_MS);
     r = await send(seed, hash);
   }
-  if (!r.ok && r.err.code === "stale-commit" && r.err.serverSeedHash) r = await send(newSeed(), r.err.serverSeedHash);
-  return r;
+  let sent = seed;
+  if (!r.ok && r.err.code === "stale-commit" && r.err.serverSeedHash) {
+    sent = newSeed();
+    r = await send(sent, r.err.serverSeedHash);
+  }
+  return { r, seed: sent };
 }
 
 function readPref<T>(key: string, ok: (v: unknown) => v is T, fallback: T): T {
@@ -207,6 +211,9 @@ export function useSlotGame({
   const lineTurn = useRef(0);
 
   const [status, setStatus] = useState<Status>("loading");
+  const statusRef = useRef<Status>("loading");
+  /** state asked again and again without a commitment: a little later each time */
+  const [tries, setTries] = useState(0);
   const [purse, setPurse] = useState<Purse>(NO_PURSE); // what the readout shows (lags during win count-up)
   const [serverPurse, setServerPurse] = useState<Purse>(NO_PURSE); // the balances the server last confirmed
   const [hash, setHash] = useState<string | null>(null);
@@ -275,7 +282,7 @@ export function useSlotGame({
 
   const loadState = useCallback(async () => {
     const r = guestRef.current ? await guestApi.state() : await api<SlotState>("/api/games/slot/state");
-    if (!alive.current) return;
+    if (!alive.current) return null;
     if (r.ok) {
       setPurse(purseOf(r.data));
       setServerPurse(purseOf(r.data));
@@ -283,12 +290,23 @@ export function useSlotGame({
       setRecent(r.data.recent);
       setStatus("ready");
       setFaceOwner(guestRef.current ? null : r.data.address);
-    } else if (r.status === 401) {
+      setTries(0);
+      return r.data;
+    }
+    if (r.status === 401) {
       setStatus("signedOut");
       setSpinsLeft(null); // that wallet's count
       setFaceOwner(null);
+    } else if (statusRef.current === "ready") {
+      // a machine already open stays open: no commitment until the server answers, so this keeps asking
+      setHash(null);
+      setSay("Lost the connection. Checking the machine again…");
     } else setStatus("error");
+    return null;
   }, [guestApi]);
+  useEffect(() => {
+    statusRef.current = status;
+  }, [status]);
 
   useEffect(() => {
     void loadState(); // fetch on mount
@@ -325,12 +343,15 @@ export function useSlotGame({
   }, [status, loadState]);
 
   // no commitment yet means a spin is still settling on the server: ask again shortly
-  const [poll, setPoll] = useState(0);
   useEffect(() => {
     if (status !== "ready" || hash !== null || spinning) return;
-    const t = setTimeout(() => void loadState().then(() => alive.current && setPoll((p) => p + 1)), 1500);
+    const t = setTimeout(() => {
+      const next = () => alive.current && setTries((n) => n + 1);
+      if (document.hidden) next();
+      else void loadState().then((d) => d?.serverSeedHash || next());
+    }, Math.min(10_000, Math.round(1500 * 1.5 ** Math.min(tries, 6))));
     return () => clearTimeout(t);
-  }, [status, hash, spinning, poll, loadState]);
+  }, [status, hash, spinning, tries, loadState]);
 
   // a cabinet that registers (or re-registers after a quality change) shows what's true now
   const gridRef = useRef(grid);
@@ -406,11 +427,11 @@ export function useSlotGame({
   /** a guest with a try to play (the last one's result has been seen) */
   const guestReady = !guestMode || guestPhase(guest) === "ready";
   /** the hour's or the day's spins are used up (a guest's tries have their own count) */
-  const spinsOut = !guestMode && !!spinsLeft && Math.min(spinsLeft.hour, spinsLeft.day) <= 0;
+  const spinsOut = !guestMode && !!spinsLeft && spinsNow(spinsLeft) <= 0;
   const canSpin = status === "ready" && !!hash && canAfford && seedValid && artReady && stageReady && guestReady && !spinsOut;
 
   // ── the spin ──────────────────────────────────────────────────────────────
-  const spin = async () => {
+  const runSpin = async () => {
     if (busy.current || !canSpin || !hash) return;
     // a guest: storage as it is now
     if (guestRef.current && guestPhase(guestStoreOf("slot").get()) !== "ready") return;
@@ -477,7 +498,7 @@ export function useSlotGame({
     // let the server pick its next committed seed after already knowing yours.
     const seedNow = clientSeed;
     setClientSeed(newSeed());
-    const r = guestRef.current ? await guestApi.spin(bet, seedNow, hash) : await postSpin(bet, seedNow, hash, sp);
+    const { r, seed: sentSeed } = guestRef.current ? { r: await guestApi.spin(bet, seedNow, hash), seed: seedNow } : await postSpin(bet, seedNow, hash, sp);
     await pulled;
 
     const elapsed = performance.now() - t0;
@@ -492,8 +513,14 @@ export function useSlotGame({
       sfx.error();
       setGrid(startGrid.map((c) => [...c]));
       setPurse(before);
+      // no answer: the spin may have landed. Ask, and say so if it did
+      const lost = r.status === 0 || r.status >= 500;
       if (r.status === 401) setStatus("signedOut");
-      else void loadState();
+      else
+        void loadState().then((d) => {
+          const found = lost && alive.current && d?.recent.find((x) => x.clientSeed === sentSeed);
+          if (found) setSay(`That spin did go through: it paid ${fmt(found.totalWin)} on ${fmt(found.bet)}.`);
+        });
       if (r.err.code === "insufficient") {
         setSay(sp ? "Not enough sPoints for this spin. Lower the bet or switch to Points." : "Not enough points for this spin. Lower the bet or earn more in the portal.");
       } else {
@@ -504,6 +531,7 @@ export function useSlotGame({
           if (wait) setSpinsLeft({ hour: 0, day: 0, waitMs: wait });
           toast.warn(wait ? "No spins left for now" : "The games are resting", r.err.error);
         }
+        else if (lost) toast.warn("No answer from the machine", "Checking whether that spin landed.");
         else toast.bad("That spin didn’t go through", r.err.error);
       }
       busy.current = false;
@@ -610,6 +638,23 @@ export function useSlotGame({
     } else countUp(res.totalWin, ms, settleBalance);
     if (showBanner) setTimeout(() => alive.current && setBanner((b) => (b && b.amount === res.totalWin ? null : b)), ms + 1400);
     guestAfter(lead + ms + (showBanner ? 1400 : 0));
+  };
+
+  /** whatever throws on the way (the cabinet, the browser), the machine comes back: no spin runs for ever */
+  const spin = async () => {
+    try {
+      await runSpin();
+    } catch (e) {
+      console.error("[slot] spin failed", e);
+      if (!busy.current || !alive.current) return;
+      busy.current = false;
+      setSpinning(false);
+      setGuestShowing(false);
+      setPurse(serverPurse);
+      setSay(LINES.idle);
+      toast.bad("The machine tripped", "Checking your points. Spin again when you’re ready.");
+      void loadState();
+    }
   };
 
   // the 3D lever (and anything else outside React) asks for a spin with a window event

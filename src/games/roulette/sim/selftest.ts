@@ -68,7 +68,7 @@ const bad: [unknown, string][] = [
   [[{ spot: "red", amount: "10" }], "amount as a string"],
   [[{ spot: "red", amount: -10 }], "negative amount"],
   [[{ spot: "red", amount: MAX_TOTAL + 10 }], "over the table maximum"],
-  [[{ spot: "red", amount: 3000 }, { spot: "black", amount: 2010 }], "total over the maximum"],
+  [[{ spot: "red", amount: 6000 }, { spot: "black", amount: 4010 }], "total over the maximum"],
   [[], "empty layout"],
   ["red", "not a list"],
   [[null], "null bet"],

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 import { CHIPS, DEFAULT_CHIP, MAX_SPOTS, MAX_TOTAL, MIN_BET, POCKETS, RED_NUMBERS, TARGET_RTP, WHEEL_ORDER, colorOf, wheelIndexOf } from "../config";
+import { slipLines } from "../ui/slip";
 import { PAYOUT, SPOTS, SPOT_COUNT, canonicalLayout, isLayoutError, layoutSignature, straightKey, type Bet } from "../bets";
 import { LIMIT, pocketFromDigest, settle } from "../engine";
 import { pocketFor, sha256Hex, verifySpin } from "../fair";
@@ -124,5 +125,23 @@ describe("roulette: provably fair", () => {
     const seen = new Set<number>();
     for (let n = 0; n < 40; n++) seen.add(await pocketFor(s, "nonce-check-0", n));
     assert.ok(seen.size > 15, `only ${seen.size} distinct pockets in 40 nonces`);
+  });
+});
+
+describe("roulette: the table limit and the bet slip", () => {
+  it("takes 10,000 a spin, not a point more; the most one spin can pay is 360,000", () => {
+    assert.equal(MAX_TOTAL, 10_000);
+    const top = canonicalLayout([{ spot: "straight:17", amount: MAX_TOTAL }]);
+    assert.ok(!isLayoutError(top));
+    if (!isLayoutError(top)) assert.equal(settle(top.bets, 17).totalWin, 360_000);
+    assert.ok(isLayoutError(canonicalLayout([{ spot: "red", amount: 10_010 }])));
+  });
+  it("lists one line per spot, biggest first", () => {
+    assert.deepEqual(slipLines([{ spot: "red", amount: 25 }, { spot: "straight:17", amount: 10 }, { spot: "red", amount: 50 }]), [
+      { spot: "red", label: "Red", amount: 75 },
+      { spot: "straight:17", label: "Number 17", amount: 10 },
+    ]);
+    assert.deepEqual(slipLines({ odd: 100 }), [{ spot: "odd", label: "Odd", amount: 100 }]);
+    assert.deepEqual(slipLines({}), []);
   });
 });

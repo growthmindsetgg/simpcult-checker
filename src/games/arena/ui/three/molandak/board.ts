@@ -1,8 +1,8 @@
 /**
  * The Derby's LED boards: news and adverts, one line at a time (lib/billboard/rotation.ts). The big
- * one hangs on the back of the tote, for the back straight and the shot over the course; the
- * starting gate carries a strip across its crown while people bet and load; and three panels in the
- * enclosure's fence run behind the field up the home straight.
+ * one hangs on the back of the tote, for the back straight and the shot over the course, and four
+ * panels in the enclosure's fence run behind the field up the home straight. (The starting gate
+ * carries none: it stays clear over the runners.)
  *
  * One canvas for all of them, with the line showing and the next one side by side, painted only when
  * a line changes: the change itself is a wipe in the shader. Adverts and news say nothing about the

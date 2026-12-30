@@ -133,8 +133,8 @@ export function Director({ frame, tier, reduced }: { frame: RefObject<ShowFrame>
       pos.y += 0.15 * Math.sin(f.t * 0.13 + 1) * drift;
       pos.sub(look).multiplyScalar(back(0.85)).add(look);
       fov = 32;
-      // both ends of the gate, its crown included
-      for (const z of [z0 - 0.3, z1 + 0.3]) for (const x of [FINISH_X + 0.1, FINISH_X - 1.3]) fov = fovToFit(pos, look, x, 2.1, z, aspect, fov, 0.9);
+      // both ends of the gate, the top of it included
+      for (const z of [z0 - 0.3, z1 + 0.3]) for (const x of [FINISH_X + 0.1, FINISH_X - 1.3]) fov = fovToFit(pos, look, x, 2.6, z, aspect, fov, 0.9);
     };
 
     if (!f.round || !f.script || !f.story) {

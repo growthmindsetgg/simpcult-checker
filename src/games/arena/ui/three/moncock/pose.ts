@@ -155,6 +155,18 @@ export function attack(p: Pose, kind: Blow["kind"], u: number, lead: number, aim
   const strike = easeOut(seg(u, 0.3, HIT_T)) * (1 - easeInOut(seg(u, 0.56, 1)));
   const sl = lead === 0 ? 1 : -1;
   const sr = -sl;
+  // the feet and the weight: a step in behind a punch, sitting on the back leg to load it, then
+  // driving off it onto the front one
+  if (kind === "jab" || kind === "hook") {
+    const step = Math.sin(Math.PI * seg(u, 0.2, HIT_T)) * travel;
+    const big = kind === "hook" ? 1 : 0.6;
+    p.leg[lead] += 0.22 * wind - 0.55 * step - 0.34 * strike;
+    p.leg[rear] += -0.18 * wind + 0.42 * strike;
+    p.crouch -= (0.05 * wind + 0.045 * strike) * big;
+    p.y += 0.035 * step;
+    p.lean += -0.1 * wind * big + 0.1 * strike;
+    p.roll += (kind === "hook" ? sr : sl) * (-0.09 * wind + 0.07 * strike) * big;
+  }
   if (kind === "jab") {
     p.lean += -0.08 * wind + 0.24 * strike;
     p.twist += -0.16 * wind + 0.22 * strike;
@@ -500,6 +512,30 @@ export function block(p: Pose, u: number, power: number) {
   }
 }
 
+/**
+ * The moment a punch gets through: the guard is knocked open (so the glove is seen on the face,
+ * not behind two other gloves) and the head goes with the blow. `open` 0..1 as it arrives, `snap`
+ * 1 from the contact, gone by the time react() has taken over.
+ */
+export function struck(p: Pose, kind: BlowKind, open: number, snap: number, attackerSide: number) {
+  if (kind === "kick") return; // a kick goes under the gloves (react() drops them after it)
+  for (let a = 0; a < 2; a++) {
+    const s = a === 0 ? 1 : -1;
+    p.arm[a].yaw = lerp(p.arm[a].yaw, s * 0.55, 0.85 * open);
+    p.arm[a].pitch = lerp(p.arm[a].pitch, 0.35, 0.85 * open);
+    p.arm[a].len = lerp(p.arm[a].len, 0.26, open);
+  }
+  p.headPitch += (kind === "slam" ? 0.35 : -0.34) * snap;
+  p.headFwd -= 0.07 * snap;
+  p.lean -= 0.14 * snap;
+  p.squint += 0.8 * snap;
+  p.beak += 0.3 * snap;
+  if (kind === "hook") {
+    p.headYaw += 0.5 * snap * attackerSide;
+    p.headRoll += 0.25 * snap * attackerSide;
+  } else if (kind === "slam") p.squash *= 1 - 0.1 * snap;
+}
+
 /** a slip: duck a hook or a slam, sway off a jab or a kick */
 export function dodge(p: Pose, kind: BlowKind, u: number, attackerSide: number) {
   const k = smooth(seg(u, HIT_T - 0.22, HIT_T - 0.02)) * (1 - smooth(seg(u, HIT_T + 0.14, 0.92)));
@@ -557,6 +593,12 @@ export function circle(p: Pose, ms: number, side: number, lead: number, feint: n
   // circling: the pair turns round the middle of the pit (the scene keeps them facing)
   p.back += (side ? -1 : 1) * 0.13 * Math.sin(ph * 1.1);
   p.twist += 0.06 * Math.sin(ph * 2.3 + side);
+  // on the toes: the weight goes from foot to foot with the shuffle, the free one lifting
+  const step = Math.sin(ph * 4.2 + side * 2.1);
+  p.leg[0] -= 0.34 * Math.max(0, step);
+  p.leg[1] -= 0.34 * Math.max(0, -step);
+  p.roll += 0.05 * step;
+  p.y += 0.035 * Math.abs(Math.cos(ph * 4.2 + side * 2.1));
   p.headYaw += 0.1 * Math.sin(ph * 3.1 + side * 1.3);
   if (feint > 0) {
     // a feint: a sharp half-jab with the shoulder and the eyes, pulled back

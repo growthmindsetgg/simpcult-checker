@@ -100,7 +100,7 @@ export function Everything({ feed, hours, flat, lost }: { feed: Feed; hours: Hou
           {flat && !lost && <RoomsOff />}
         </header>
 
-        <Room title="The front window" text="The offices across the road." stop="window" flat={flat}>
+        <Room title="The front window" text="From high in our tower: the offices across the way." stop="window" flat={flat}>
           <ul className={s.lines}>
             {OFFICES.map((t) => (
               <Line key={t.id} t={t} mark={t.id === "monad" ? <MonadMark className={s.monadMark} /> : <span className={s.noMark} aria-hidden />} />
@@ -143,7 +143,7 @@ export function Everything({ feed, hours, flat, lost }: { feed: Feed; hours: Hou
 
         <Room title="The office" text={hours ? officeLine(hours.mode, hours.at) : "They keep your hours."} stop="office" flat={flat}>
           <p className={s.plain}>
-            Six desks where the site gets built. <Out l={FOLLOW_US} name="Simp Cult">Simp Cult on X</Out> has the news from there.
+            Six desks behind glass, where the site gets built. The gate says “Only simps officers are allowed”. <Out l={FOLLOW_US} name="Simp Cult">Simp Cult on X</Out> has the news from there.
           </p>
         </Room>
 
@@ -151,6 +151,7 @@ export function Everything({ feed, hours, flat, lost }: { feed: Feed; hours: Hou
           <ul className={s.apps}>
             {ECOSYSTEM.map((t) => (
               <li key={t.id}>
+                <Pic img={t.img} name={t.name} className={s.appLogo} />
                 <span className={s.lineText}>
                   <b>{t.name}</b>
                   <small>{t.what}</small>

@@ -5,7 +5,7 @@
 import { calloutFont, uiFont } from "@/games/arena/ui/three/crowd/faces";
 import type { NewsItem } from "@/lib/news/types";
 
-/** the two shapes, in canvas pixels: the big board (4 : 1), and the strip on the gate and the fence (8 : 1) */
+/** the two shapes, in canvas pixels: the big board (4 : 1), and the strip on the fence (8 : 1) */
 export const FACES = { board: { w: 1024, h: 256 }, strip: { w: 1024, h: 128 } } as const;
 export type Face = keyof typeof FACES;
 

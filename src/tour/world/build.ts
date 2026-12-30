@@ -5,11 +5,12 @@
  * where the plan says. Metres throughout; places come from plan.ts so the walk and the picture agree.
  */
 import { BufferAttribute, BufferGeometry, ExtrudeGeometry, OctahedronGeometry, Shape, ShapeGeometry, type Vector3 } from "three";
-import { AT, DANCE, DESKS, HALL, MUSEUM, MUSEUM_WAY, OFFICE, OFFICE_WAY, PLINTHS, STREET_DOOR, WINDOW, plinth } from "../plan";
+import { ARC, AT, DANCE, DESKS, HALL, MUSEUM, MUSEUM_WAY, OFFICE, OFFICE_WAY, PLINTHS, STREET_DOOR, WINDOW, plinth, ropePosts } from "../plan";
 import { GALLERY, GALLERY_COLS } from "../data";
 import type { OfficeMode } from "../hours";
 import { Builder, type Box6, type Lamp, type Light, type V3, roundedRect } from "./kit";
 import { buildAtm } from "./atm";
+import { artUv } from "./art";
 import { BRASS, G, P, ROSE_BRASS, dim, frame, sign } from "./paint";
 import { GALLERY_ASPECT, galleryUv, monitorUv, signUv } from "./textures";
 
@@ -94,6 +95,42 @@ function architrave(b: Builder, s0: number, s1: number, h: number, w = 0.2) {
   for (const s of [s0 - 0.02, s1 + 0.02]) b.box(0.03, h, 0.15, BRASS, { bucket: "brass", at: [s, h / 2, 0.075] });
   b.box(s1 - s0 + 0.07, 0.03, 0.15, BRASS, { bucket: "brass", at: [(s0 + s1) / 2, h + 0.01, 0.075] });
   b.box(s1 - s0 + w * 2 + 0.2, 0.035, 0.2, BRASS, { bucket: "brass", at: [(s0 + s1) / 2, h + 0.29, 0.1] });
+}
+/**
+ * The office's front: panes of glass either side of a closed gate, with the house's words on it. The
+ * glass is the shine that lies on it, so the desks and their crew are seen through it.
+ */
+function officeGate(b: Builder, s0: number, s1: number, h: number) {
+  const mid = (s0 + s1) / 2;
+  const half = 1.3;
+  const z = -0.07;
+  const bar = (w: number, hh: number, x: number, y: number, d = 0.05, at = z) => b.box(w, hh, d, BRASS, { bucket: "brass", at: [x, y, at] });
+  // the fixed panes: a kick plate, a head rail and a mullion in each
+  for (const [a, c] of [[s0, mid - half], [mid + half, s1]] as const) {
+    bar(c - a, 0.14, (a + c) / 2, 0.07, 0.07);
+    bar(c - a, 0.05, (a + c) / 2, h - 0.04);
+    bar(c - a, 0.03, (a + c) / 2, 0.95, 0.03);
+    bar(0.035, h, (a + c) / 2, h / 2, 0.035);
+  }
+  // the gate: two leaves in heavier brass, meeting in the middle, with rails to say it is shut
+  for (const k of [-1, 1]) {
+    const x = mid + (k * half) / 2;
+    bar(0.09, h, mid + k * half, h / 2, 0.11);
+    bar(0.06, h, mid + k * 0.035, h / 2, 0.08);
+    bar(half, 0.2, x, 0.1, 0.07);
+    bar(half, 0.07, x, h - 0.05, 0.07);
+    bar(half, 0.04, x, 1.06, 0.04);
+    for (let i = 1; i < 5; i++) bar(0.022, 0.86, mid + (k * i * half) / 5, 0.63, 0.022);
+    b.cyl(0.02, 0.02, 0.5, BRASS, { bucket: "brass", at: [mid + k * 0.13, 1.42, 0.02] }, 8);
+  }
+  bar(s1 - s0, 0.05, mid, 2.62, 0.06);
+  // the lock
+  b.cyl(0.075, 0.075, 0.05, BRASS, { bucket: "brass", at: [mid, 1.13, -0.02], rot: [Math.PI / 2, 0, 0] }, 18);
+  // the words, on a plate across the gate, over the eye line to the desks
+  b.box(half * 2 + 0.06, 0.37, 0.05, "#1a0733", { at: [mid, 2.22, -0.035], flat: true });
+  b.quad("art", artUv("gate"), half * 2, (half * 2) / 8, { at: [mid, 2.22, 0.005], bright: 1.25 });
+  // the shine on the glass
+  for (const [a, c] of [[s0, mid - half], [mid - half, mid], [mid, mid + half], [mid + half, s1]] as const) sign(b, "sheen", c - a, [(a + c) / 2, h / 2, z - 0.01], { atlas: "halo", h, tint: "#c4b2ff", bright: 0.55 });
 }
 /** the thickness of a wall one walks through */
 function reveal(b: Builder, x0: number, x1: number, z0: number, z1: number, h: number, color: string) {
@@ -221,6 +258,10 @@ export function buildHall(): Builder {
     drape(-5.35, -3.45, 8);
     drape(3.45, 5.35, 8);
     for (const x of [-10.7, -6.4, -5.65, 5.65, 10.7]) pilaster(b, s(x), h);
+    // the graffiti wall, over the slot machines, under two lamps of its own
+    const [gx, gy, gw, gh] = [8.17, 3.56, 4.44, 2.08];
+    b.quad("art", artUv("graffiti"), gw, gh, { at: [s(gx), gy, 0.035], bright: 1.02 });
+    for (const k of [-1, 1]) pictureLamp(b, s(gx + k * 1.1), gy + gh / 2 - 0.03);
   });
   // left wall: the board, and the way to the office
   against(b, HALL, "left", (len, s) => {
@@ -228,6 +269,7 @@ export function buildHall(): Builder {
     architrave(b, s(OFFICE_WAY.z1), s(OFFICE_WAY.z0), OFFICE_WAY.h);
     for (const z of [7.6, 0.1, -7.2]) pilaster(b, s(z), h);
     sign(b, "office", 2.5, [s((OFFICE_WAY.z0 + OFFICE_WAY.z1) / 2), 3.92, 0.12], { bright: 2.1 });
+    officeGate(b, s(OFFICE_WAY.z1), s(OFFICE_WAY.z0), OFFICE_WAY.h);
     // the board's brass frame
     const { y, w, h: bh, z } = AT.board;
     for (const k of [-1, 1]) {
@@ -288,7 +330,7 @@ export function buildHall(): Builder {
 }
 
 /** the NFT frames' width, and where each hangs on the right-hand wall */
-export const FRAME = 1.12;
+export const FRAME = 0.98;
 export function frameAt(i: number): { y: number; z: number } {
   const c = i % GALLERY_COLS;
   const r = Math.floor(i / GALLERY_COLS);
@@ -313,9 +355,10 @@ function windowFrame(b: Builder, w: Hole) {
   // one wide pane between two narrow ones: nothing stands in front of the street's middle
   for (const k of [0.25, 0.75]) b.box(0.05, H, 0.1, BRASS, { bucket: "brass", at: [w.s0 + W * k, cy, 0] });
   b.box(W, 0.045, 0.09, BRASS, { bucket: "brass", at: [cx, w.t1 - 0.82, 0] });
-  // a deep sill, with a cushion to sit on
-  b.box(W + 0.2, 0.07, 0.42, P.lacquerHi, { at: [cx, w.t0 - 0.06, 0.2] }, [24, 1, 1]);
-  b.slab(W - 0.3, 0.09, 0.34, 0.06, P.leather, { bucket: "gloss", at: [cx, w.t0 + 0.02, 0.24] });
+  // the glass comes nearly to the floor: a brass handrail keeps one back from the drop
+  b.box(W + 0.2, 0.09, 0.3, P.lacquerHi, { at: [cx, w.t0 - 0.06, 0.14] }, [24, 1, 1]);
+  b.cyl(0.026, 0.026, W, BRASS, { bucket: "brass", at: [cx, 0.98, 0.28], rot: [0, 0, Math.PI / 2] }, 8);
+  for (const k of [0, 0.25, 0.5, 0.75, 1]) b.cyl(0.016, 0.016, 0.98, BRASS, { bucket: "brass", at: [w.s0 + W * k, 0.49, 0.28] }, 6);
 }
 function streetDoor(b: Builder, d: Hole) {
   const w = d.s1 - d.s0;
@@ -819,8 +862,33 @@ export function buildMuseum(): Builder {
       b.cyl(0.066, 0.066, 0.01, G.lav, { bucket: "glow", at: [0, h - 0.105, 0] }, 14);
     });
   });
-  // a round bench in the middle
-  b.lathe([[0.5, 0.06], [0.5, 0.34], [0, 0.34]], "#351a62", { at: [14.4, 0, -6.6] }, 32);
-  b.lathe([[0.52, 0.34], [0.56, 0.37], [0.56, 0.43], [0.5, 0.46], [0, 0.46]], P.velvet, { bucket: "gloss", at: [14.4, 0, -6.6] }, 32);
+  // a brass label on each plinth, turned to whoever stands at the middle of the arc
+  spots.forEach((p, i) => {
+    b.within({ at: [p.x, 0, p.z], rot: [0, Math.atan2(ARC.x - p.x, ARC.z - p.z), 0] }, () => {
+      b.box(0.44, 0.15, 0.05, BRASS, { bucket: "brass", at: [0, 0.7, 0.31] });
+      b.quad("art", artUv(`label${i}`), 0.42, 0.118, { at: [0, 0.7, 0.34], bright: 1.05 });
+    });
+    sign(b, "halo", 1.5, [p.x, 0.015, p.z], { atlas: "halo", h: 1.5, rot: [-Math.PI / 2, 0, 0], tint: "#b9a4ff", bright: 0.34 });
+  });
+  // the velvet rope in front of them
+  const posts = ropePosts();
+  posts.forEach((p, i) => {
+    b.within({ at: [p.x, 0, p.z] }, () => {
+      b.lathe([[0.15, 0], [0.15, 0.025], [0.04, 0.06], [0.022, 0.1], [0.022, 0.9], [0.035, 0.93], [0.02, 0.96], [0, 0.96]], BRASS, { bucket: "brass" }, 14);
+      b.ball(0.042, BRASS, { bucket: "brass", at: [0, 0.99, 0] }, 10);
+    });
+    const q = posts[i + 1];
+    if (q) b.tube([[p.x, 0.9, p.z], [(p.x * 3 + q.x) / 4, 0.79, (p.z * 3 + q.z) / 4], [(p.x + q.x) / 2, 0.75, (p.z + q.z) / 2], [(p.x + q.x * 3) / 4, 0.79, (p.z + q.z * 3) / 4], [q.x, 0.9, q.z]], 0.028, "#c4167f", { bucket: "gloss" }, 14, false, 7);
+  });
+  // two wall texts behind the arc
+  against(b, MUSEUM, "right", (len, s) => {
+    for (const [id, z] of [["museumCards", -6.35], ["museumRules", -1.05]] as const) {
+      b.box(1.64, 0.9, 0.05, BRASS, { bucket: "brass", at: [s(z), 2.86, 0.09] });
+      b.quad("art", artUv(id), 1.56, (1.56 * 272) / 512, { at: [s(z), 2.86, 0.125], bright: 0.96 });
+    }
+  });
+  // a round bench by the way in
+  b.lathe([[0.5, 0.06], [0.5, 0.34], [0, 0.34]], "#351a62", { at: [12.3, 0, -6.9] }, 32);
+  b.lathe([[0.52, 0.34], [0.56, 0.37], [0.56, 0.43], [0.5, 0.46], [0, 0.46]], P.velvet, { bucket: "gloss", at: [12.3, 0, -6.9] }, 32);
   return b;
 }

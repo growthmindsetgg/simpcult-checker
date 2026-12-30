@@ -19,9 +19,11 @@ export type TourState = {
   /** the thing under the pointer, or under a button that has the focus: the room lights it up */
   hover: string | null;
   ready: boolean;
+  /** which slide the ecosystem board shows */
+  slide: number;
 };
 
-const initial: TourState = { stop: "floor", last: "floor", open: null, hover: null, ready: false };
+const initial: TourState = { stop: "floor", last: "floor", open: null, hover: null, ready: false, slide: 0 };
 let state: TourState = initial;
 const subs = new Set<() => void>();
 
@@ -50,6 +52,9 @@ export function useTour<T>(pick: (s: TourState) => T): T {
     () => pick(initial),
   );
 }
+
+/** the board's other slide */
+export const turnBoard = () => tour.set({ slide: (state.slide + 1) % 2 });
 
 /* one-off messages to the room (nothing to keep) */
 type Msg = { kind: "go"; stop: StopId } | { kind: "react"; emoji: Reaction } | { kind: "poke"; who: "crew" | "mon"; i: number };

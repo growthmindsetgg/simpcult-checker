@@ -11,9 +11,11 @@ import { drawMon, monArtReady } from "@/casino/character/monArt";
 import { loadSignFont } from "@/casino/scene/textures";
 import { calloutFont, uiFont, onFaces } from "@/games/arena/ui/three/crowd/faces";
 import { BRAND, drawMonadGlyph, drawSimpEyes } from "@/lib/brand/marks";
-import { BOARD_COLS, BOARD_ROWS, ECOSYSTEM, FOUNDERS, GALLERY, GALLERY_COLS, MUSEUM_CARDS, pictureSrc } from "../data";
+import { turnBoard, tour } from "../store";
+import { BOARD_COLS, BOARD_PAGE, BOARD_ROWS, BOARD_SLIDES, ECOSYSTEM, FOUNDERS, GALLERY, GALLERY_COLS, MUSEUM_CARDS, pictureSrc } from "../data";
 import { EMOJI, type Emoji } from "../hours";
 import type { Slide } from "../slides";
+import { ART_SIZE, drawArt } from "./art";
 import { type G, fitFont, heart, rr } from "./ink";
 import type { UvRect } from "./kit";
 import { drawSlide, screenSize } from "./projector";
@@ -769,17 +771,20 @@ function drawStreetArt(g: G, at: At) {
 
 const BOARD_W = 1536;
 const BOARD_H = 768;
+/** how long a slide stays before the other one comes, in seconds */
+const SLIDE_S = 9;
 /** the header's share of the board's height, and its margins (of the width): the hit test uses them too */
 export const BOARD_HEAD = 0.17;
 export const BOARD_PAD = 0.018;
-/** point on the board (0-1 from the left, 0-1 from the top) → which app, or -1 */
+/** point on the board (0-1 from the left, 0-1 from the top) → which app of the slide that's up, or -1 */
 export function boardCell(u: number, v: number): number {
   const c = Math.floor(((u - BOARD_PAD) / (1 - BOARD_PAD * 2)) * BOARD_COLS);
   const r = Math.floor(((v - BOARD_HEAD) / (1 - BOARD_HEAD - BOARD_PAD * 2)) * BOARD_ROWS);
   if (c < 0 || c >= BOARD_COLS || r < 0 || r >= BOARD_ROWS || u < BOARD_PAD || v < BOARD_HEAD) return -1;
-  return r * BOARD_COLS + c;
+  const i = tour.get().slide * BOARD_PAGE + r * BOARD_COLS + c;
+  return i < ECOSYSTEM.length ? i : -1;
 }
-function drawBoard(g: G, hover: number) {
+function drawBoard(g: G, hover: number, pic: (id: string) => HTMLImageElement | undefined) {
   const W = BOARD_W;
   const H = BOARD_H;
   const bg = g.createLinearGradient(0, 0, 0, H);
@@ -796,21 +801,57 @@ function drawBoard(g: G, hover: number) {
   g.fillText("Built on Monad", px + 12, top * 0.53);
   const mark = 66;
   drawMonadGlyph(g, W - px - mark - 14, (top - mark) / 2 + 2, mark, mark);
+  // which of the two slides, and that a tap up here turns it
+  const slide = tour.get().slide;
+  g.textAlign = "right";
+  g.font = calloutFont(40);
+  g.fillStyle = "#f6dc95";
+  g.fillText(`${slide + 1} of ${BOARD_SLIDES}  ›`, W - px - mark - 52, top * 0.55);
   const cw = (W - px * 2) / BOARD_COLS;
   const ch = (H - top - px * 2 * (H / W)) / BOARD_ROWS;
-  ECOSYSTEM.forEach((a, i) => {
-    const x = px + (i % BOARD_COLS) * cw;
-    const y = top + Math.floor(i / BOARD_COLS) * ch;
+  ECOSYSTEM.slice(slide * BOARD_PAGE, (slide + 1) * BOARD_PAGE).forEach((a, k) => {
+    const i = slide * BOARD_PAGE + k;
+    const x = px + (k % BOARD_COLS) * cw;
+    const y = top + Math.floor(k / BOARD_COLS) * ch;
     const on = i === hover;
-    rr(g, x + 6, y + 6, cw - 12, ch - 12, 14);
+    const ink = i % 3 === 0 ? "#4a2fd0" : i % 3 === 1 ? "#2b1320" : "#a3176d";
+    rr(g, x + 7, y + 7, cw - 14, ch - 14, 18);
     g.fillStyle = on ? "#f6dc95" : "#efe8ff";
     g.fill();
-    g.fillStyle = on ? "#2b1320" : i % 3 === 0 ? "#4a2fd0" : i % 3 === 1 ? "#2b1320" : "#a3176d";
+    // the logo over the name; until one has come, or if none does, the name stands alone
+    const logo = a.img ? pic(a.img) : undefined;
+    if (logo) {
+      const d = 72;
+      g.save();
+      rr(g, x + cw / 2 - d / 2, y + 17, d, d, 18);
+      g.fillStyle = "#fff";
+      g.fill();
+      g.clip();
+      const k = Math.min(d / logo.naturalWidth, d / logo.naturalHeight);
+      g.drawImage(logo, x + cw / 2 - (logo.naturalWidth * k) / 2, y + 17 + d / 2 - (logo.naturalHeight * k) / 2, logo.naturalWidth * k, logo.naturalHeight * k);
+      g.restore();
+    } else {
+      g.fillStyle = on ? "#2b1320" : ink;
+      g.fillRect(x + cw / 2 - 26, y + 24, 52, 6);
+    }
+    g.fillStyle = on ? "#2b1320" : ink;
     g.textAlign = "center";
     const name = a.short ?? a.name;
-    fitFont(g, name, cw - 48, 47, (s) => calloutFont(s));
-    g.fillText(name, x + cw / 2, y + ch / 2 + 3);
+    fitFont(g, name, cw - 32, logo ? 48 : 56, (s) => calloutFont(s));
+    g.fillText(name, x + cw / 2, y + (logo ? 118 : ch * 0.45));
+    g.fillStyle = "#4a3a66";
+    g.font = uiFont(logo ? 19 : 21, 600);
+    wrap(g, a.what.replace(/\.$/, ""), cw - 32).slice(0, 2).forEach((t, n) => g.fillText(t, x + cw / 2, y + (logo ? 150 + n * 23 : ch * 0.67 + n * 27)));
   });
+}
+function wrap(g: G, text: string, w: number): string[] {
+  const lines = [""];
+  for (const word of text.split(" ")) {
+    const next = lines[lines.length - 1] ? `${lines[lines.length - 1]} ${word}` : word;
+    if (g.measureText(next).width <= w || !lines[lines.length - 1]) lines[lines.length - 1] = next;
+    else lines.push(word);
+  }
+  return lines;
 }
 
 /* ── the NFT wall ────────────────────────────────────────────────────────────────────── */
@@ -983,6 +1024,27 @@ function drawFounderFace(g: G, i: number, img: HTMLImageElement | null) {
   g.textBaseline = "middle";
   g.font = calloutFont(78);
   g.fillText(initials(FOUNDERS[i]?.name ?? "S"), 0, -4);
+  g.restore();
+}
+/** the founder whose head is modelled instead of worn as a mask (figure.ts) */
+export const modelled = (handle = "") => handle.toLowerCase() === "cryptodurgesh";
+/** the word on the badge of his hat, stretched up the cell so the wide badge squeezes it back */
+function drawBadge(g: G, i: number) {
+  const x = (i % FACE_COLS) * FACE;
+  const y = Math.floor(i / FACE_COLS) * FACE;
+  g.save();
+  g.beginPath();
+  g.rect(x, y, FACE, FACE);
+  g.clip();
+  g.fillStyle = "#fffaf0";
+  g.fillRect(x, y, FACE, FACE);
+  g.translate(x + FACE / 2, y + FACE / 2);
+  g.scale(1, 2.3);
+  g.fillStyle = "#2a1068";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  fitFont(g, "GROWTH", FACE * 0.82, 96, calloutFont);
+  g.fillText("GROWTH", 0, 4);
   g.restore();
 }
 const SKIN = ["#f3c9a5", "#b97a56", "#e8b48c", "#8a5a3e", "#f7d9c0", "#cf966b"] as const;
@@ -1195,6 +1257,7 @@ export function makeTextures(aniso: number) {
   const [scrC, scrG] = canvas(...screenSize());
   const [tileC, tileG] = canvas(512, 512);
   const [emoC, emoG] = canvas(128 * 4, 128 * 4);
+  const [artC, artG] = canvas(ART_SIZE, ART_SIZE);
 
   const tex = {
     signs: texture(signC, aniso),
@@ -1206,6 +1269,7 @@ export function makeTextures(aniso: number) {
     screen: texture(scrC, aniso),
     tiles: texture(tileC, aniso),
     emoji: texture(emoC, 1),
+    art: texture(artC, aniso),
   };
   tex.tiles.wrapS = tex.tiles.wrapT = RepeatWrapping;
 
@@ -1214,7 +1278,7 @@ export function makeTextures(aniso: number) {
   let slide: [Slide, number, number] = [{ kicker: "Simp Cult", title: "The big screen is warming up" }, 0, 1];
 
   const signs = () => (drawSigns(signG), (tex.signs.needsUpdate = true));
-  const board = () => (drawBoard(boardG, boardHover), (tex.board.needsUpdate = true));
+  const board = () => (drawBoard(boardG, boardHover, (id) => pics.get(id)), (tex.board.needsUpdate = true));
   const frames = () => {
     GALLERY.forEach((t, i) => drawFrame(galG, i, pics.get(t.img ?? "") ?? null));
     tex.gallery.needsUpdate = true;
@@ -1224,13 +1288,25 @@ export function makeTextures(aniso: number) {
     tex.cards.needsUpdate = true;
   };
   const faces = () => {
-    for (let i = 0; i < 4; i++) drawFounderFace(faceG, i, pics.get(FOUNDERS[i]?.img ?? "") ?? null);
+    for (let i = 0; i < 4; i++)
+      if (modelled(FOUNDERS[i]?.handle)) drawBadge(faceG, i);
+      else drawFounderFace(faceG, i, pics.get(FOUNDERS[i]?.img ?? "") ?? null);
     for (let i = 0; i < 6; i++) drawCrewFace(faceG, FACE_CELL.crew + i, i, false);
     for (let i = 0; i < 2; i++) drawCrewFace(faceG, FACE_CELL.asleep + i, i, true);
     tex.faces.needsUpdate = true;
   };
   const monitors = () => (drawMonitors(monG), (tex.monitors.needsUpdate = true));
+  const art = () => (drawArt(artG, (id) => pics.get(id) ?? null, (px) => bodoni(px, 600, true)), (tex.art.needsUpdate = true));
   const screen = () => (drawSlide(scrG, ...slide), (tex.screen.needsUpdate = true));
+  let shown = tour.get().slide;
+  let held = 0;
+  const unsub = tour.subscribe(() => {
+    if (tour.get().slide === shown) return;
+    shown = tour.get().slide;
+    held = 0;
+    board();
+    if (logosWanted) logos();
+  });
   const all = () => {
     if (dead) return;
     signs();
@@ -1240,6 +1316,7 @@ export function makeTextures(aniso: number) {
     faces();
     monitors();
     screen();
+    art();
   };
   drawTiles(tileG, 512);
   emoG.textAlign = "center";
@@ -1257,10 +1334,11 @@ export function makeTextures(aniso: number) {
     board();
     frames();
     cards();
+    art();
   });
 
-  const load = (id: string | undefined, done: () => void) => {
-    if (!id || pics.has(id)) return;
+  const load = (id: string | undefined, done: () => void, after?: () => void) => {
+    if (!id || pics.has(id)) return after?.();
     const img = new Image();
     img.decoding = "async";
     img.src = pictureSrc(id);
@@ -1271,16 +1349,54 @@ export function makeTextures(aniso: number) {
         done();
       },
       () => {}, // the drawn one stays
-    );
+    ).finally(after);
   };
+
+  // the apps' logos: only the slide that's up, a few at a time, and the board lettered again in batches
+  let logosWanted = false;
+  let flying = 0;
+  let repaint = 0;
+  const queue: string[] = [];
+  const asked = new Set<string>();
+  const soon = () => {
+    repaint ||= window.setTimeout(() => {
+      repaint = 0;
+      if (!dead) board();
+    }, 200);
+  };
+  const pump = () => {
+    while (!dead && flying < 3 && queue.length) {
+      flying++;
+      load(queue.shift(), soon, () => {
+        flying--;
+        pump();
+      });
+    }
+  };
+  function logos() {
+    logosWanted = true;
+    const from = tour.get().slide * BOARD_PAGE;
+    for (const { img } of ECOSYSTEM.slice(from, from + BOARD_PAGE))
+      if (img && !asked.has(img)) {
+        asked.add(img);
+        queue.push(img);
+      }
+    pump();
+  }
 
   return {
     ...tex,
     /** fetch a room's pictures; each is painted in when it arrives */
     want: {
-      founders: () => FOUNDERS.forEach((f) => load(f.img, faces)),
-      gallery: () => GALLERY.forEach((t) => load(t.img, frames)),
+      founders: () => FOUNDERS.forEach((f) => modelled(f.handle) || load(f.img, faces)),
+      gallery: () => GALLERY.forEach((t) => load(t.img, () => (frames(), art()))),
       cards: () => MUSEUM_CARDS.forEach((t) => load(t.img, cards)),
+      board: logos,
+    },
+    /** the board turns itself over now and then, never under a pointer */
+    tick(dt: number) {
+      held = boardHover < 0 ? held + dt : 0;
+      if (held > SLIDE_S) turnBoard();
     },
     hoverBoard(i: number) {
       if (i === boardHover) return;
@@ -1294,8 +1410,9 @@ export function makeTextures(aniso: number) {
     dispose() {
       dead = true;
       off();
+      unsub();
       for (const t of Object.values(tex)) t.dispose();
-      for (const c of [signC, boardC, galC, cardC, faceC, monC, scrC, tileC, emoC]) c.width = c.height = 0;
+      for (const c of [signC, boardC, galC, cardC, faceC, monC, scrC, tileC, emoC, artC]) c.width = c.height = 0;
     },
   };
 }

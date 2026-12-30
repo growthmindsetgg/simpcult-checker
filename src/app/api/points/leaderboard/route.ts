@@ -5,8 +5,13 @@ import { fallback } from "@/lib/points/mirror";
 import { isStorageLimit } from "@/lib/points/store";
 import { background, handle, okShared } from "@/lib/points/http";
 import { cached, throttled } from "@/lib/points/memo";
+import { K } from "@/lib/points/keys";
+import { gameWeekId } from "@/lib/points/ledger";
+import { NextResponse } from "next/server";
+import { liveBoard } from "./live";
 
 export const dynamic = "force-dynamic";
+const CDN_SECONDS = 3;
 
 /**
  * ?board=games (default, "Combined"): season points + net game result (display only).
@@ -18,6 +23,7 @@ export const dynamic = "force-dynamic";
  * unless its player shows the wallet address instead. `nameVerified` marks a proven one, and an
  * admin can remove a handle. A name its player hides never appears here. Forfeited wallets are left off every board.
  * When the database refuses requests (its monthly limit), the last daily copy answers, with `copyAt`.
+ * A board is at most CHECK_MS (./live.ts) plus CDN_SECONDS old while someone is looking at it.
  */
 export const GET = handle(async (req: Request) => {
   const params = new URL(req.url).searchParams;
@@ -28,8 +34,10 @@ export const GET = handle(async (req: Request) => {
   const kind: BoardKind = b === "week" || b === "season" ? b : "games";
   if (kind === "week") background(() => throttled("closeDueGameWeeks", 60_000, () => closeDueGameWeeks()));
   try {
-    // every board is the same for everyone: one build per instance for 2 minutes (and the CDN keeps the answer)
-    return okShared(await cached(`board:${season}:${kind}`, 120_000, () => boardView(season, kind)));
+    // every board is the same for everyone: one build per instance (./live.ts), and the CDN keeps the answer a moment
+    const rankKey = kind === "week" ? K.gameWeek(gameWeekId()) : kind === "games" ? K.lbTotal(season) : K.lb(season);
+    const view = await liveBoard(`board:${season}:${kind}`, rankKey, () => boardView(season, kind));
+    return NextResponse.json(view, { headers: { "cache-control": "public, max-age=0, must-revalidate", "vercel-cdn-cache-control": `max-age=${CDN_SECONDS}` } });
   } catch (e) {
     const copy = isStorageLimit(e) ? await cached("mirror", 300_000, fallback) : null;
     if (!copy || season !== Math.max(1, seasonAt(copy.at))) throw e;

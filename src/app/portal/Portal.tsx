@@ -36,6 +36,8 @@ import {
   WarmingUp,
   YourStatus,
 } from "./parts";
+import { BugReport } from "./BugReport";
+import { BUG_REWARD } from "@/lib/points/bugRules";
 import s from "./portal.module.css";
 
 /**
@@ -178,9 +180,14 @@ export function Portal() {
     </Fold>
   );
   const howItWorks = (
-    <Fold id="how-points-work" title="How points work" peek="Shares, pots and seasons">
-      <Paytable />
-    </Fold>
+    <>
+      <Fold id="report-bug" title="Report a bug" peek={`Earn ${fmt(BUG_REWARD)} SIMP Points`}>
+        <BugReport signedIn={view === "desk"} onSignIn={signIn} />
+      </Fold>
+      <Fold id="how-points-work" title="How points work" peek="Shares, pots and seasons">
+        <Paytable />
+      </Fold>
+    </>
   );
 
   return (

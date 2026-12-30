@@ -100,4 +100,9 @@ export const toWei = (mon: number): bigint => BigInt(mon) * MON;
 /** wei as MON for display and records, to four decimals */
 export const toMon = (wei: bigint): number => Number(wei / 10n ** 14n) / 10_000;
 
+/** slot spins on top of the free ones, at once and with no end date; no sale, bonus or discount touches them */
+export const SPINS = { mon: 99, spins: 40 } as const;
+/** what a payment for spins brings: 40 for each 99 MON, and its share of that for any other amount */
+export const spinsFor = (wei: bigint): number => Number((wei * BigInt(SPINS.spins)) / (BigInt(SPINS.mon) * MON));
+
 export const isPackSize = (mon: unknown): mon is number => typeof mon === "number" && Number.isInteger(mon) && mon >= MIN_MON && mon <= MAX_MON;

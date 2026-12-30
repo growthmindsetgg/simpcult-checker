@@ -281,6 +281,7 @@ export const KIND_LABEL: Record<SubmissionKind, string> = {
   simp_post: "Post “simp” on X",
   alpha: "Alpha",
   season_post: "Claim post",
+  bug: "Bug report",
 };
 
 export function reasonLabel(e: LedgerEntry): string {
@@ -303,6 +304,7 @@ export function reasonLabel(e: LedgerEntry): string {
   if (r === "x_post") return `Post about Simp Cult${x3}`;
   if (r === "simp_post") return `Posted “simp” on X${x3}`;
   if (r === "alpha") return `Alpha approved${x3}`;
+  if (r === "bug_report") return "Bug report approved";
   if (r === "admin:grant") return `Bonus${e.meta?.note ? ` · ${String(e.meta.note)}` : ""}`;
   if (r === "admin:revoke") return `Correction${e.meta?.note ? ` · ${String(e.meta.note)}` : ""}`;
   if (r === "shop:spoints") return `sPoints bought${e.meta?.mon ? ` · ${e.meta.mon} MON` : ""}`;

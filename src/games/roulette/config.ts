@@ -27,12 +27,12 @@ export const wheelIndexOf = (n: number): number => WHEEL_ORDER.indexOf(n as (typ
 /** smallest chip a single spot takes, and the table limits on one spin's total stake */
 export const MIN_BET = 10;
 export const MIN_TOTAL = 10;
-export const MAX_TOTAL = 5000;
+export const MAX_TOTAL = 10_000;
 /** a layout can't hold more spots than the table has (157); this caps request size */
 export const MAX_SPOTS = 160;
 
 /** chip denominations on the rack */
-export const CHIPS = [10, 25, 100, 500, 1000] as const;
+export const CHIPS = [10, 25, 100, 500, 1000, 5000] as const;
 export const DEFAULT_CHIP = 25;
 
 /** 36/37: every bet's exact return */

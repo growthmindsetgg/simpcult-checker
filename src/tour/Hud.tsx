@@ -7,7 +7,7 @@ import { useCoarsePointer } from "@/components/motion";
 import { ECOSYSTEM, FOUNDERS, GALLERY, MUSEUM_CARDS, OFFICES, PLACES } from "./data";
 import { EMOJI, REACTIONS, REACTION_LABEL, type Reaction, officeLine } from "./hours";
 import { HALL, MAP, MUSEUM, MUSEUM_WAY, OFFICE, OFFICE_WAY, PIN, STOPS, type StopId, WINDOW, stopIndex } from "./plan";
-import { goTo, say, tour, useTour } from "./store";
+import { goTo, say, tour, turnBoard, useTour } from "./store";
 import s from "./tour.module.css";
 import type { Hours } from "./useHours";
 
@@ -28,7 +28,7 @@ const CHIPS: Readonly<Record<StopId, readonly Chip[]>> = {
   screen: [{ label: "Read the screen", spot: "screen", act: () => tour.set({ open: { kind: "screen" } }) }],
   atm: [{ label: "Open the ATM", spot: "atm", act: () => tour.set({ open: { kind: "atm" } }) }],
   office: [],
-  board: [{ label: `See all ${ECOSYSTEM.length} apps`, href: "#apps" }],
+  board: [{ label: "Next slide", spot: "board-turn", act: turnBoard }, { label: `See all ${ECOSYSTEM.length} apps`, href: "#apps" }],
   gallery: [{ label: `See all ${GALLERY.length} collections`, href: "#nfts" }],
   museum: [{ label: `See all ${MUSEUM_CARDS.length} cards`, href: "#museum" }],
 };
@@ -194,9 +194,9 @@ function TourMap({ you, stop }: { you: RefObject<HTMLSpanElement | null>; stop: 
           {room(MUSEUM)}
         </g>
         <g className={s.gaps}>
-          <path d={`M${X(HALL.x0) - 0.8} ${Z(OFFICE_WAY.z0)}V${Z(OFFICE_WAY.z1)}M${X(HALL.x1) + 0.8} ${Z(MUSEUM_WAY.z0)}V${Z(MUSEUM_WAY.z1)}`} />
+          <path d={`M${X(HALL.x1) + 0.8} ${Z(MUSEUM_WAY.z0)}V${Z(MUSEUM_WAY.z1)}`} />
         </g>
-        <path className={s.glass} d={`M${X(WINDOW.x0)} ${Z(HALL.z1)}H${X(WINDOW.x1)}`} />
+        <path className={s.glass} d={`M${X(WINDOW.x0)} ${Z(HALL.z1)}H${X(WINDOW.x1)}M${X(HALL.x0)} ${Z(OFFICE_WAY.z0)}V${Z(OFFICE_WAY.z1)}`} />
       </svg>
       <span className={s.you} ref={you} aria-hidden />
       {STOPS.map((t) => (

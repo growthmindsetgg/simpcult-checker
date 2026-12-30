@@ -5,7 +5,8 @@
  * pointer, which ends the drag here).
  */
 import { Raycaster, Vector2, Vector3, type PerspectiveCamera } from "three";
-import { goTo, hear, tour } from "../store";
+import { HALL } from "../plan";
+import { goTo, hear, tour, turnBoard } from "../store";
 import { nearestFree } from "../walk";
 import type { makeMarks } from "./marks";
 import type { Player } from "./Player";
@@ -28,7 +29,8 @@ type Deps = {
   awake(): boolean;
 };
 
-const DRAG = 6;
+/** how far a press may wander and still be a tap: a finger rolls a lot further than a mouse does */
+const DRAG = { mouse: 6, touch: 14 } as const;
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 export function takeControls(d: Deps) {
@@ -60,6 +62,7 @@ export function takeControls(d: Deps) {
     const a = s.act;
     if ("open" in a) tour.set({ open: a.open });
     else if ("go" in a) goTo(a.go);
+    else if ("turn" in a) turnBoard();
     else if ("poke" in a) d.poke(a.who, a.poke);
     else d.leave();
   };
@@ -88,7 +91,7 @@ export function takeControls(d: Deps) {
     const dx = e.clientX - drag.x;
     const dy = e.clientY - drag.y;
     if (!drag.far) {
-      if (Math.hypot(dx, dy) < DRAG) return;
+      if (Math.hypot(dx, dy) < (drag.touch ? DRAG.touch : DRAG.mouse)) return;
       drag.far = true;
       light(null);
       canvas.style.cursor = "grabbing";
@@ -119,7 +122,7 @@ export function takeControls(d: Deps) {
     if (was.touch) light(null);
     if (!h) return;
     if ("spot" in h) return act(h.spot);
-    const p = nearestFree(h.floor);
+    const p = h.floor.x < HALL.x0 ? h.floor : nearestFree(h.floor);
     const to = p && player.walkTo(p);
     if (!to) return;
     marks.tap(to.x, to.z);

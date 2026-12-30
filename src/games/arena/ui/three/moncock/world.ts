@@ -39,8 +39,8 @@ import { shiftHsl } from "./materials";
 import { buildPitEnv } from "./env";
 import { buildFx } from "./fx";
 import { PIT_R, buildPit, hpRingMaterial } from "./pit";
-import { HIT_T, HOLD_END, LIE_BACK, LIE_X, applyPose, attack, block, circle, clinch, corner, crow, dodge, flinch, floored, guard, hitStop, idle, koLose, koWin, newPose, react, read, telegraph, whiff, type Pose } from "./pose";
-import { buildRooster, type Rooster } from "./rooster";
+import { HIT_T, HOLD_END, LIE_BACK, LIE_X, applyPose, attack, block, circle, clinch, corner, crow, dodge, flinch, floored, guard, hitStop, idle, koLose, koWin, newPose, react, read, struck, telegraph, whiff, type Pose } from "./pose";
+import { ARM_REST, GLOVE, buildRooster, type Rooster } from "./rooster";
 import { bodyDetail, carpetTexture, eyeTexture, featherNormal, headbandTexture, lockupTexture, padTexture, sandTextures, stripeTexture, tuftNormal } from "./textures";
 import { Bag, clamp01, easeIn, easeInOut, lerp, seg, smooth } from "./util";
 import { measure, minGap, newVolumes, pushNeeded } from "./body";
@@ -225,6 +225,34 @@ export function createMoncockWorld(opts: WorldOpts) {
   let koFired = 0;
   let lastDust = "";
   let lastKoDust = 0;
+  /** each bird's head height standing in its guard: where a punch that misses is still aimed */
+  const headY = birds.map((b, i) => {
+    guard(poses[i], LEAD[i]);
+    applyPose(b, poses[i], BASE_X[i], DIR[i], YAW[i]);
+    b.root.updateMatrixWorld(true);
+    return b.head.getWorldPosition(new Vector3()).y + 0.05;
+  });
+  const aimAt = new Vector3();
+  const aimLocal = new Vector3();
+  /**
+   * Point one arm's glove at a world point, `k` of the way from where the pose has it: the shoulder
+   * turns (order YXZ: yaw then pitch) and the arm stretches until the knuckles are on the point.
+   * Call after the roots are final; it moves nothing but that arm, from this frame's clock alone.
+   */
+  const aimArm = (bird: number, a: number, at: Vector3, k: number) => {
+    const A = birds[bird].arms[a];
+    birds[bird].torso.worldToLocal(aimLocal.copy(at)).sub(A.shoulder.position);
+    const d = aimLocal.length();
+    if (d < 1e-3 || k <= 0) return;
+    A.shoulder.rotation.y = lerp(A.shoulder.rotation.y, Math.atan2(aimLocal.x, aimLocal.z), k);
+    A.shoulder.rotation.x = lerp(A.shoulder.rotation.x, Math.asin(clamp01(Math.abs(aimLocal.y) / d) * -Math.sign(aimLocal.y)), k);
+    const len = lerp(A.mesh.scale.z * ARM_REST, Math.min(0.86, Math.max(0.3, d - 0.22)), k);
+    A.mesh.scale.z = len / ARM_REST;
+    A.glove.position.z = len;
+    A.shoulder.updateMatrixWorld(true);
+  };
+  /** how far into its line the striking arm is at `hu` through the beat: there at the contact */
+  const thrown = (hu: number) => smooth(seg(hu, 0.27, HIT_T)) * (1 - easeInOut(seg(hu, 0.56, 0.9)));
   const stam: [number, number] = [1, 1];
   const fat = [0, 0];
   const vols = [newVolumes(), newVolumes()];
@@ -390,9 +418,11 @@ export function createMoncockWorld(opts: WorldOpts) {
             whiff(poses[atk], u);
             dodge(poses[vic], "jab", u, side);
           } else {
-            attack(poses[atk], e.kind, e.out === "hit" ? hitStop(u) : u, LEAD[atk], AIM[atk], travel);
+            const hu = e.out === "hit" ? hitStop(u) : u;
+            attack(poses[atk], e.kind, hu, LEAD[atk], AIM[atk], travel);
             if (e.out === "block") block(poses[vic], u, power / 10);
             else if (e.out === "dodge") dodge(poses[vic], e.kind, u, side);
+            else struck(poses[vic], e.kind, smooth(seg(hu, 0.3, HIT_T)) * (1 - smooth(seg(u, 0.62, 0.9))) * (1 - stg.down[vic]), u >= HIT_T ? 1 - smooth(seg(u, HOLD_END, 0.75)) : 0, side);
           }
           // one-shot effects on the contact (keyed per event; the replay fires its own), placed
           // after the rigs are written so they burst where the birds actually are
@@ -465,7 +495,10 @@ export function createMoncockWorld(opts: WorldOpts) {
     }
 
     // write the rigs
-    for (let i = 0; i < 2; i++) applyPose(birds[i], poses[i], BASE_X[i], DIR[i], YAW[i]);
+    for (let i = 0; i < 2; i++) {
+      applyPose(birds[i], poses[i], BASE_X[i], DIR[i], YAW[i]);
+      for (const A of birds[i].arms) A.glove.scale.set(A.side * GLOVE, GLOVE, GLOVE);
+    }
     // keep them squared up to each other as they circle round the middle
     const square = f && stg && f.phase === "fight" ? (1 - stg.corner) * (1 - Math.max(stg.down[0], stg.down[1])) : 0;
     if (square > 0) {
@@ -529,6 +562,38 @@ export function createMoncockWorld(opts: WorldOpts) {
       }
     }
 
+    // the punch itself: the striking glove is steered onto what the script says it meets (the face,
+    // the guard, or the air where the head was), arriving at the contact, a size bigger on the way
+    if (stg?.ev?.k === "strike" && stg.ev.kind !== "kick" && f?.phase === "fight") {
+      const e = stg.ev;
+      const atk = e.by;
+      const vic = 1 - atk;
+      const hu = e.out === "hit" ? hitStop(stg.u) : e.out === "miss" && stg.u > HIT_T ? HIT_T + (1 - HIT_T) * easeIn((stg.u - HIT_T) / (1 - HIT_T)) : stg.u;
+      const k = thrown(hu);
+      if (k > 0) {
+        const arms = e.kind === "jab" ? [LEAD[atk]] : e.kind === "hook" ? [1 - LEAD[atk]] : [0, 1];
+        for (const a of arms) {
+          if (e.out === "block") {
+            birds[vic].arms[LEAD[vic]].glove.getWorldPosition(aimAt);
+            birds[vic].arms[1 - LEAD[vic]].glove.getWorldPosition(tmpV);
+            aimAt.lerp(tmpV, 0.5);
+            aimAt.x += DIR[vic] * 0.12;
+          } else if (e.out === "hit") {
+            aimAt.copy(vols[vic].at[2]);
+            aimAt.x += DIR[vic] * vols[vic].r[2] * 0.7;
+            aimAt.z += 0.12;
+          } else aimAt.set(birds[vic].root.position.x + DIR[vic] * 0.2, headY[vic], birds[vic].root.position.z + 0.14);
+          if (e.kind === "slam") {
+            aimAt.y += 0.12;
+            aimAt.z += a === LEAD[atk] ? 0.12 : -0.14;
+          }
+          aimArm(atk, a, aimAt, k);
+          const G = GLOVE * (1 + (reduced ? 0 : 0.32 * k));
+          birds[atk].arms[a].glove.scale.set(birds[atk].arms[a].side * G, G, G);
+        }
+      }
+    }
+
     // the contact's bursts, at the victim's real head (or belly, for a kick), on the attacker's side
     if (hitNow && plan) {
       const { e, vic, power } = hitNow;
@@ -537,6 +602,8 @@ export function createMoncockWorld(opts: WorldOpts) {
       v.copy(vols[vic].at[vi]);
       v.x += toward * vols[vic].r[vi] * 0.9;
       v.z += 0.08;
+      // a punch bursts where its glove is
+      if (e.kind === "jab" || e.kind === "hook") limbAt(1 - vic, e.kind, v).z += 0.1;
       if (e.out === "hit") {
         const p01 = Math.min(1, power / 18);
         fx.spawnStar(e.hit, v, p01, e.kind === "slam" || e.down || e.ko ? GOLD : PINK);
@@ -657,11 +724,12 @@ export function createMoncockWorld(opts: WorldOpts) {
           if (real.round === real.rounds && real.roundLeftMs < 5000) dist *= 0.93;
           break;
         case "punch":
+          // close, nearly side-on and a little above the rail: both birds, the glove and the feet
           dist = fit(0.85, 1.35) * (1 - 0.04 * Math.min(1.5, drift));
-          tx = fx0 * 0.6 + mid * 0.4;
-          ty = 1.0;
-          elev = 0.06;
-          yaw = shot.focus === 1 ? -0.3 : 0.3;
+          tx = fx0 * 0.4 + mid * 0.6;
+          ty = 0.95;
+          elev = 0.17;
+          yaw = shot.focus === 1 ? -0.1 : 0.1;
           break;
         case "two":
           dist = fit(0.75, 1.05);
@@ -722,6 +790,10 @@ export function createMoncockWorld(opts: WorldOpts) {
       }
     }
     if (reduced) yaw *= 0.5;
+    else if (stg?.ev?.k === "strike" && stg.ev.out !== "miss" && f?.phase === "fight" && (dbg.shot === "wide" || dbg.shot === "open")) {
+      // the broadcast angle leans in on each punch that arrives; the fit below keeps both birds in
+      dist *= 1 - 0.09 * smooth(seg(stg.u, 0.15, HIT_T)) * (1 - smooth(seg(stg.u, 0.62, 1)));
+    }
     if (!labOff?.fit) {
       // frame from where the birds ACTUALLY are (their measured bodies, after the poses and the
       // push-apart), never from their stance spots: on the count and the KO the shot leans over
@@ -729,7 +801,7 @@ export function createMoncockWorld(opts: WorldOpts) {
       // seen (both, or the one a single is on: the close-up, the corner, the hero) has head, comb,
       // body and feet inside a safe margin
       if ((dbg.shot === "down" || dbg.shot === "ko") && dbg.focus >= 0) tx = lerp(tx, 0.5 * (vols[0].at[0].x + vols[1].at[0].x), 0.5);
-      const req = dbg.focus >= 0 && (dbg.shot === "punch" || dbg.shot === "corner" || dbg.shot === "hero") ? [dbg.focus] : [0, 1];
+      const req = dbg.focus >= 0 && (dbg.shot === "corner" || dbg.shot === "hero") ? [dbg.focus] : [0, 1];
       const ce = Math.cos(elev);
       fwd.set(-Math.sin(yaw) * ce, -Math.sin(elev), -Math.cos(yaw) * ce);
       right.crossVectors(fwd, UP).normalize();

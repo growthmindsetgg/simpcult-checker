@@ -14,18 +14,11 @@ export const LAMP_Y = 1.32;
 /** the "21" sign's x: off to the dealer's right, beside the discard holder (Rig frames its top) */
 export const SIGN_X = -0.66;
 
-/** a tired tube: every nine seconds or so it dips for a few frames */
-function flicker(state: { t: number; base: THREE.Color }, m: THREE.MeshBasicMaterial, dt: number) {
-  state.t += dt;
-  const k = state.t % 9 > 8.82 && state.t % 9 < 8.9 ? 0.5 : 1;
-  m.color.copy(state.base).multiplyScalar(k);
-}
-
 function showLamp(g: THREE.Group, on: boolean) {
   g.visible = on;
 }
 
-export function Table({ kit, shadows, idleFlicker }: { kit: Kit; shadows: boolean; idleFlicker: boolean }) {
+export function Table({ kit, shadows }: { kit: Kit; shadows: boolean }) {
   const { mat, geo } = kit;
   const portrait = useThree((s) => s.size.width < s.size.height);
   const railEnds = useMemo(() => {
@@ -47,12 +40,9 @@ export function Table({ kit, shadows, idleFlicker }: { kit: Kit; shadows: boolea
     return g;
   }, []);
 
-  const neon = useRef({ t: 0, base: mat.neon.color.clone() });
   const lamp = useRef<THREE.Group>(null);
   useFrame(({ camera }, dt) => {
     if (lamp.current) showLamp(lamp.current, camera.position.y < LAMP_Y - 0.08);
-    if (!idleFlicker) return;
-    flicker(neon.current, mat.neon, dt);
   });
 
   return (

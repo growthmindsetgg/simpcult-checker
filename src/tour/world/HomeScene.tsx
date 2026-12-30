@@ -158,8 +158,10 @@ function Rooms({ high, mobile, still, mode, cover, drive, onReady, onLost, onMad
       r.more = true;
       l.tex.want.gallery();
       l.tex.want.cards();
+      l.tex.want.board();
     }
     l.mood.update(d, g.out, still);
+    if (!still) l.tex.tick(d);
     l.world.update(d, camera);
     l.people.update(d, camera.position, g.goal, l.world.rooms.office.visible);
     l.mons.update(d, camera.position);

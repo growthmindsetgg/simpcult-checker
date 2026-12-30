@@ -31,6 +31,7 @@ import { Play } from "./Play";
 import { Dealer, prepareDealer } from "./Dealer";
 import { Rig } from "./Rig";
 import { Post } from "./Post";
+import { DrawWatch } from "./DrawWatch";
 import styles from "../blackjack.module.css";
 
 export type TableStageProps = {
@@ -272,18 +273,24 @@ function FpsWatch({ quality, liveAt }: { quality: "high" | "mid"; liveAt: RefObj
  * dev only: lets the screenshot script hold the frame still while a slow machine captures it.
  * `__bjAutoFreeze = ms` freezes that long after the next hand's result, measured in the page.
  */
-function LabHooks() {
+function LabHooks({ onHold }: { onHold(held: boolean): void }) {
   const setFrameloop = useThree((s) => s.setFrameloop);
   useEffect(() => {
     const w = window as unknown as { __bjFreeze?: (on: boolean) => void; __bjAutoFreeze?: number };
-    w.__bjFreeze = (on) => setFrameloop(on ? "never" : "always");
+    w.__bjFreeze = (on) => {
+      onHold(on);
+      setFrameloop(on ? "never" : "always");
+    };
     let timer = 0;
     const onFx = (e: Event) => {
       const d = (e as CustomEvent<TableFx>).detail;
       if (d.hand !== -1 || typeof w.__bjAutoFreeze !== "number") return;
       const ms = w.__bjAutoFreeze;
       w.__bjAutoFreeze = undefined;
-      timer = window.setTimeout(() => setFrameloop("never"), ms);
+      timer = window.setTimeout(() => {
+        onHold(true);
+        setFrameloop("never");
+      }, ms);
     };
     window.addEventListener(FX_EVENT, onFx);
     return () => {
@@ -291,7 +298,7 @@ function LabHooks() {
       window.removeEventListener(FX_EVENT, onFx);
       clearTimeout(timer);
     };
-  }, [setFrameloop]);
+  }, [setFrameloop, onHold]);
   return null;
 }
 
@@ -353,6 +360,8 @@ export default function TableStage({ quality, constrained, reducedMotion, classN
   const [compiled, setCompiled] = useState(false);
   const [ready, setReady] = useState(false);
   const [visible, setVisible] = useState(true);
+  /** dev: a screenshot script has stopped the frame loop on purpose */
+  const [held, setHeld] = useState(false);
   const composerRef = useRef<Composer>(null);
   const liveAt = useRef(Infinity);
   const [forced] = useState(isQualityForced);
@@ -380,6 +389,7 @@ export default function TableStage({ quality, constrained, reducedMotion, classN
     performance.mark?.("bj:3d-ready");
   }, []);
   useEffect(() => () => setStage({ ready: false }), []);
+  const onStall = useCallback(() => setStage({ failed: true }), []);
 
   useEffect(() => {
     const update = () => setVisible(document.visibilityState === "visible");
@@ -411,11 +421,12 @@ export default function TableStage({ quality, constrained, reducedMotion, classN
         <fogExp2 attach="fog" args={[C.fog, FOG_DENSITY * 2.2]} />
         {capped && <FrameCap fps={CONSTRAINED_FPS} />}
         {compiled && !forced && <FpsWatch quality={quality} liveAt={liveAt} />}
+        {ready && visible && !held && <DrawWatch onStall={onStall} />}
         <Suspense fallback={null}>
           {phase >= PHASE.kit && !kit && <KitBuilder quality={sceneQuality} constrained={constrained} onKit={onKit} />}
           <PhaseStep phase={phase} advance={advance} />
           {kit && phase >= PHASE.room && <Lights shadows={shadows} />}
-          {kit && phase >= PHASE.room && <Table kit={kit} shadows={shadows} idleFlicker={!reducedMotion} />}
+          {kit && phase >= PHASE.room && <Table kit={kit} shadows={shadows} />}
           {kit && phase >= PHASE.play && <Play kit={kit} shadows={shadows} reducedMotion={reducedMotion} />}
           {/* the dealer: with the cards, before the precompile (her lights are in every program from the start) */}
           {kit && phase >= PHASE.play && <Dealer kit={kit} quality={sceneQuality} shadows={shadows} reducedMotion={reducedMotion} />}
@@ -423,7 +434,7 @@ export default function TableStage({ quality, constrained, reducedMotion, classN
           {compiled ? <Ready onReady={onReady} /> : phase >= PHASE.compile && <Precompile onDone={onCompiled} composerRef={composerRef} />}
         </Suspense>
         <Exposure value={EXPOSURE[quality]} />
-        {process.env.NODE_ENV !== "production" && compiled && <LabHooks />}
+        {process.env.NODE_ENV !== "production" && compiled && <LabHooks onHold={setHeld} />}
         {phase >= PHASE.post && <Post quality={quality} constrained={constrained} composerRef={composerRef} />}
       </Canvas>
       {!high && <div className={styles.vignette} aria-hidden />}

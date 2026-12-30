@@ -90,9 +90,9 @@ function Rooms({ high, mobile, still, mode, running, top, bottom, slides, stage,
   const size = useThree((s) => s.size);
   const live = useRef<Live | null>(null);
   // read by handlers and the frame loop, which outlive a render
-  const now = useRef({ running, slides, onLeave, onLost, slower });
+  const now = useRef({ running, slides, still, onLeave, onLost, slower });
   useEffect(() => {
-    now.current = { running, slides, onLeave, onLost, slower };
+    now.current = { running, slides, still, onLeave, onLost, slower };
   });
 
   useEffect(() => {
@@ -118,6 +118,7 @@ function Rooms({ high, mobile, still, mode, running, top, bottom, slides, stage,
     l.tex.want.founders();
     l.tex.want.gallery();
     l.tex.want.cards();
+    l.tex.want.board();
     const off = hear((m) => {
       if (m.kind === "poke") (m.who === "crew" ? l.people : l.mons).poke(m.i);
       if (m.kind !== "react") return;
@@ -162,6 +163,7 @@ function Rooms({ high, mobile, still, mode, running, top, bottom, slides, stage,
     mark(you.current, camera.position, l.player.yaw);
 
     turnReel(reel.current, l.tex, now.current.slides, camera.position.x, d);
+    if (!now.current.still) l.tex.tick(d);
     if (tooSlow(pace.current, dt)) now.current.slower();
   });
   return null;

@@ -20,7 +20,8 @@ import { fmt, useRouletteGame, type RouletteGameApi } from "./useRouletteGame";
 import type { WheelDriver } from "./wheelBridge";
 import { devCount } from "./devCount";
 import styles from "./roulette.module.css";
-import { RoundResult } from "../../shared/RoundResult";
+import { BetPeek, BetSlip } from "./BetSlip";
+import { StageGuard } from "../../arena/ui/StageGuard";
 import { BigWin } from "../../shared/BigWin";
 import { liveBus } from "./sound";
 import { GUEST_TRIAL, guestTryNumber } from "../../shared/guest";
@@ -163,7 +164,8 @@ export function RouletteGame() {
         <i className={styles.band} data-band="bet" aria-hidden />
         <i className={styles.band} data-band="spin" aria-hidden />
         <FlatWheel driverRef={flatDriver} tilted={tier !== null} live={tier === null} />
-        {gate && tier && <Stage3D tier={tier} reducedMotion={game.reduceMotion} />}
+        {/* a 3D wheel that can't be fetched or breaks goes away alone: the flat one under it spins on */}
+        <StageGuard game="roulette">{gate && tier && <Stage3D tier={tier} reducedMotion={game.reduceMotion} />}</StageGuard>
         <div className={styles.stageFoot}>
           <p className={styles.voice} role="status" aria-live="polite" data-quiet={!!game.banner || undefined}>
             {sentence(game.say)}
@@ -235,10 +237,8 @@ export function RouletteGame() {
 
         <Tote game={game} />
 
-        {/* a guest's spin: its result is the wheel and the counter (pretend), then the next try or the locked card */}
-        <div className={styles.side}>
-          <Outcome game={game} />
-        </div>
+        {/* what's on the felt, then what it did: on the right, under the felt (desktop) */}
+        <div className={styles.side}>{game.status !== "signedOut" && game.status !== "error" && <BetSlip game={game} />}</div>
 
         {/* its own row between the wheel and the felt: nothing at the foot of the screen can cover it */}
         <div className={styles.actsSlot}>
@@ -328,29 +328,6 @@ function Tote({ game }: { game: RouletteGameApi }) {
         </div>
       )}
     </section>
-  );
-}
-
-/** the end-of-round slip, beside the wheel where there's room for it */
-function Outcome({ game }: { game: RouletteGameApi }) {
-  const broke = isBroke(game);
-  const { guest } = game;
-  if (game.status === "signedOut" || game.status === "error") return null;
-  // a guest has no slip: the room says how the try went, and the way back is at the top of the page
-  if (guest.mode) return null;
-  return (
-    <RoundResult
-      unit="spin"
-      net={game.phase === "result" && game.result ? game.result.totalWin - game.result.total : null}
-      balance={game.status === "ready" ? game.purse.balance : null}
-      sp={game.lastSpin?.sp ? { stake: game.lastSpin.total, win: game.lastSpin.totalWin, left: game.lastSpin.sPoints ?? game.purse.sPoints } : null}
-      roundKey={game.result?.spinId}
-      againLabel={`Same bets · ${fmt(game.lastTotal)}`}
-      onAgain={() => void game.spinAgain()}
-      againDisabled={!game.canSpinAgain}
-      againLink={broke ? { href: "/portal", label: "Earn points on the portal" } : null}
-      offOnPhone
-    />
   );
 }
 
@@ -447,12 +424,12 @@ function Hud({ game }: { game: RouletteGameApi }) {
               {ready ? fmt(game.balance) : "—"}
             </span>
           </div>
-          <div className={styles.plaqueCell}>
+          <BetPeek game={game} className={styles.plaqueCell}>
             <span className={`t-caps ${styles.engraved}`}>Bet</span>
             <span className={styles.stake} data-testid="rl-total">
               {fmt(total)}
             </span>
-          </div>
+          </BetPeek>
           <div className={styles.plaqueCell} data-zero={!game.result?.totalWin || undefined}>
             <span className={`t-caps ${styles.engraved}`}>Won</span>
             <span className={styles.stake}>

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Icon } from "@/components/Icon";
 import { ModalShell } from "@/components/motion";
+import { CardViewer } from "./CardViewer";
 import { FOUNDERS, PLACES, THINGS, type Thing } from "./data";
 import type { Feed } from "./feed";
 import { Pic } from "./Pic";
@@ -31,7 +32,7 @@ export function Cards({ feed }: { feed: Feed }) {
   return (
     <>
       <ModalShell open={!!open && !atm} onClose={close} sheet className="max-w-md" label={thing?.name ?? place?.name ?? (shown?.kind === "leave" ? "Leave the casino?" : "The big screen")}>
-        {thing && <ThingCard key={thing.id} t={thing} />}
+        {thing && (thing.id.startsWith("card-") ? <CardViewer key={thing.id} t={thing} /> : <ThingCard key={thing.id} t={thing} />)}
         {place && (
           <div className={s.card}>
             <h2 className={s.cardName}>{place.name}</h2>
@@ -72,9 +73,9 @@ export function Cards({ feed }: { feed: Feed }) {
 
 function ThingCard({ t }: { t: Thing }) {
   const founder = FOUNDERS.find((f) => f.id === t.id);
-  const shape = founder ? "round" : t.id.startsWith("card-") ? "card" : "square";
+  const shape = founder ? "round" : "square";
   // our own token 7, not a picture of the collection as a whole
-  const pictured = t.img || t.id.startsWith("card-");
+  const pictured = t.img;
   return (
     <div className={s.card} data-pic={pictured ? shape : undefined}>
       {pictured && <Pic img={t.img} name={t.name} shape={shape} className={s.cardPic} />}

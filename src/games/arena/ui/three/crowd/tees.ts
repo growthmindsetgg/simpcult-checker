@@ -4,8 +4,11 @@
  * number, an all-over print, a slogan, a split shirt ...), so the stands read as people who each
  * chose a shirt and not as one shirt with the word changed.
  *
- *   HOUSE_TEES  the Chog arena and the Moncock pit: ten designs, two each for MONAD, CHOG, SIMP
- *               CULT, CRASHMARKET and NAD.FUN (a 20% share per brand)
+ *   HOUSE_TEES  the Moncock pit: ten designs, two each for MONAD, CHOG, SIMP CULT, CRASHMARKET
+ *               and NAD.FUN (a 20% share per brand)
+ *   CHOG_TEES   the Chog arena: mostly SIMP CULT's own take on the crash chart shirt (six cuts of
+ *               a line that climbs and falls off a cliff, 13% each), with one design each of MONAD,
+ *               CHOG, CRASHMARKET and NAD.FUN from the house set between them
  *   DERBY_TEES  the Molandak Derby: ten designs, all Molandak, in the hedgehog's purples; the same
  *               atlas carries the props its fans hold (two flags, three signs)
  *
@@ -30,7 +33,7 @@ export type TeeCell = { brand: TeeBrand; design: string; tee: string; sleeve: st
 type Pen = { ctx: Ctx2D; w: number; h: number };
 
 export type TeeSet = {
-  id: "house" | "derby";
+  id: "house" | "derby" | "chog";
   cells: readonly TeeCell[];
   /** the props after the tees, in atlas order (flags leave their ground clear: it shows the runner's colour) */
   props: readonly ((p: Pen) => void)[];
@@ -246,6 +249,108 @@ export const TEE_CELLS: readonly TeeCell[] = [
   },
 ];
 
+/* ── the Chog arena's set (SIMP CULT's crash chart) ────────────────────────────────────── */
+
+/**
+ * The shape all six share, in the cell's 0..1: up in steps to a peak, then straight off the edge.
+ * x runs inside the chest the camera sees (0.12-0.88).
+ */
+const CLIFF: readonly (readonly [number, number])[] = [[0.13, 0.5], [0.27, 0.34], [0.36, 0.4], [0.49, 0.22], [0.56, 0.27], [0.69, 0.1], [0.73, 0.5]];
+
+/** the climb and the fall in one heavy stroke, an arrow head at the bottom of the drop */
+function cliff({ ctx, w, h }: Pen, color: string, width = 0.095, halo?: string) {
+  const path = () => {
+    ctx.beginPath();
+    CLIFF.forEach(([x, y], i) => (i ? ctx.lineTo(x * w, y * h) : ctx.moveTo(x * w, y * h)));
+    ctx.stroke();
+  };
+  ctx.lineJoin = "miter";
+  ctx.lineCap = "butt";
+  const head = (grow: number, fill: string) => poly(ctx, [[0.755 * w, (0.625 + grow) * h], [(0.6 - grow) * w, 0.47 * h], [(0.87 + grow) * w, 0.45 * h]], fill);
+  if (halo) {
+    ctx.strokeStyle = halo;
+    ctx.lineWidth = (width + 0.07) * w;
+    path();
+    head(0.035, halo);
+  }
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width * w;
+  path();
+  head(0, color);
+}
+
+/** faint rules behind a chart */
+function rules({ ctx, w, h }: Pen, color: string) {
+  ctx.fillStyle = color;
+  for (let i = 0; i < 4; i++) ctx.fillRect(0, (0.14 + i * 0.13) * h, w, 3);
+}
+
+/** SIMP over CULT, across the foot of the shirt */
+const simpCult = (p: Pen, color: string, stroke?: string) => {
+  const o = { maxH: 0.165, ...(stroke ? { stroke, strokeW: 10 } : {}) };
+  text(p, "SIMP", 0.73, 0.72, color, o);
+  text(p, "CULT", 0.89, 0.72, color, o);
+};
+
+const simpCrash = (design: string, tee: string, sleeve: string, trim: string, paint: (p: Pen) => void): TeeCell => ({ brand: "simp", design, tee, sleeve, trim, weight: 0.13, paint });
+/** a partner's house design, at its share in this crowd */
+const guest = (design: string): TeeCell => ({ ...TEE_CELLS.find((c) => c.design === design)!, weight: 0.055 });
+
+/** in atlas order (cells 0-9) */
+export const CHOG_CELLS: readonly TeeCell[] = [
+  // the plain one: white line on red
+  simpCrash("cliff, red", "#c8202c", "#c8202c", "#ffffff", (p) => {
+    rules(p, "rgba(0,0,0,0.2)");
+    cliff(p, "#ffffff");
+    simpCult(p, "#ffffff");
+  }),
+  // black, the line in red
+  simpCrash("cliff, black", "#17111a", "#17111a", "#ff3344", (p) => {
+    rules(p, "rgba(255,255,255,0.09)");
+    cliff(p, "#ff3344", 0.11);
+    simpCult(p, "#ffffff");
+  }),
+  // white ringer: a red line with the ground under it filled in
+  simpCrash("cliff, white ringer", "#f4ece6", "#b81b28", "#b81b28", (p) => {
+    const { ctx, w, h } = p;
+    poly(ctx, [...CLIFF.map(([x, y]) => [x * w, y * h] as const), [0.73 * w, 0.62 * h], [0.13 * w, 0.62 * h]], "rgba(215, 30, 45, 0.28)");
+    cliff(p, "#d11d2b", 0.1);
+    simpCult(p, "#8c0f1c");
+  }),
+  // candles: green steps up, one long red one straight down
+  simpCrash("candles, off the cliff", "#8f1420", "#17111a", "#17111a", (p) => {
+    const { ctx, w, h } = p;
+    const candle = (x: number, top: number, bottom: number, color: string, wide = 0.1) => {
+      ctx.fillStyle = color;
+      ctx.fillRect((x + wide / 2 - 0.012) * w, (top - 0.04) * h, 0.024 * w, (bottom - top + 0.08) * h);
+      ctx.fillRect(x * w, top * h, wide * w, (bottom - top) * h);
+    };
+    candle(0.14, 0.4, 0.52, "#ffffff");
+    candle(0.29, 0.29, 0.43, "#ffffff");
+    candle(0.44, 0.18, 0.33, "#ffffff");
+    candle(0.59, 0.09, 0.23, "#ffffff");
+    candle(0.73, 0.11, 0.57, "#ff5560", 0.14);
+    simpCult(p, "#ffffff");
+  }),
+  // a split shirt: red over black, the fall carrying on into the dark
+  simpCrash("cliff, two-tone", "#d52431", "#17111a", "#ffd9dd", (p) => {
+    bar(p, 0.62, 1, "#17111a");
+    cliff(p, "#ffffff", 0.085, "#17111a");
+    simpCult(p, "#ff4b57");
+  }),
+  // a heart at the top, the moment before
+  simpCrash("cliff, heart at the top", "#e0334b", "#ffd9dd", "#7a0f22", (p) => {
+    rules(p, "rgba(255,255,255,0.16)");
+    cliff(p, "#ffffff", 0.085, "#7a0f22");
+    heart(p.ctx, 0.42 * p.w, 0.15 * p.h, 0.3 * p.w, "#ffd9dd", -0.2);
+    simpCult(p, "#ffffff", "#7a0f22");
+  }),
+  guest("big logomark ringer"),
+  guest("striped jersey"),
+  guest("crash chart"),
+  guest("party slogan"),
+];
+
 /* ── the Derby set (all Molandak) ──────────────────────────────────────────────────────── */
 
 /** in atlas order (cells 0-9); equal shares */
@@ -400,6 +505,7 @@ function frameOf({ ctx, w, h }: Pen, c: string) {
 }
 
 export const HOUSE_TEES: TeeSet = { id: "house", cells: TEE_CELLS, props: [], atlas: { ...CELL, rows: 2 } };
+export const CHOG_TEES: TeeSet = { id: "chog", cells: CHOG_CELLS, props: [], atlas: { ...CELL, rows: 2 } };
 export const DERBY_TEES: TeeSet = { id: "derby", cells: DERBY_CELLS, props: PROP_PAINT, atlas: { ...CELL, rows: 3 } };
 
 /* ── who wears what ────────────────────────────────────────────────────────────────────── */

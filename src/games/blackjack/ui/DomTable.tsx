@@ -36,6 +36,16 @@ function stackPos(s: SceneStack, hands: number, now: number) {
   return { left: `${x}%`, top: "var(--spot-y)", opacity: 1 };
 }
 
+/** a card or a chip still lands where it belongs if the browser refuses the animation */
+function glide(node: HTMLElement, frames: Keyframe[], opts: KeyframeAnimationOptions): () => void {
+  try {
+    const a = node.animate(frames, opts);
+    return () => a.cancel();
+  } catch {
+    return () => {};
+  }
+}
+
 const useScene = () => useSyncExternalStore(subscribeScene, getScene, emptyScene);
 
 /**
@@ -159,7 +169,8 @@ function Card({ card, hands, now, discardAt, reduced }: { card: SceneCard; hands
     if (!node?.animate || reduced || discardAt !== undefined) return;
     const delay = card.at - performance.now();
     if (delay < -T.flight) return;
-    const a = node.animate(
+    return glide(
+      node,
       [
         { left: `${SHOE.x}%`, top: `${SHOE.y}%`, transform: "rotateY(180deg) rotate(-24deg) scale(0.92)", opacity: 0, offset: 0 },
         { opacity: 1, offset: 0.12 },
@@ -167,7 +178,6 @@ function Card({ card, hands, now, discardAt, reduced }: { card: SceneCard; hands
       ],
       { duration: T.flight, delay: Math.max(0, delay), easing: "cubic-bezier(0.2, 0.8, 0.25, 1.05)", fill: "backwards" },
     );
-    return () => a.cancel();
     // the deal animates once per card
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -176,12 +186,11 @@ function Card({ card, hands, now, discardAt, reduced }: { card: SceneCard; hands
   useLayoutEffect(() => {
     const node = el.current;
     if (!node?.animate || discardAt === undefined) return;
-    const a = node.animate([{}, { left: `${DISCARD.x}%`, top: `${DISCARD.y}%`, transform: "rotateY(180deg) rotate(18deg)", opacity: 0 }], {
+    return glide(node, [{}, { left: `${DISCARD.x}%`, top: `${DISCARD.y}%`, transform: "rotateY(180deg) rotate(18deg)", opacity: 0 }], {
       duration: reduced ? 1 : T.sweep,
       easing: "cubic-bezier(0.4, 0, 0.6, 1)",
       fill: "forwards",
     });
-    return () => a.cancel();
   }, [discardAt, reduced]);
 
   const style: CSSProperties = { ...pos, transform: down ? "rotateY(180deg)" : "rotateY(0deg)", zIndex: card.owner === "dealer" ? card.index + 1 : 10 + card.index };
@@ -226,13 +235,12 @@ function Stack({ stack, hands, now, reduced }: { stack: SceneStack; hands: numbe
     const delay = stack.at - performance.now();
     if (delay < -T.chipFlight) return;
     const from = stack.kind === "pay" ? { left: "50%", top: "2%" } : { left: "50%", top: "118%" };
-    const a = node.animate([{ ...from, opacity: 0 }, { opacity: 1, offset: 0.2 }, {}], {
+    return glide(node, [{ ...from, opacity: 0 }, { opacity: 1, offset: 0.2 }, {}], {
       duration: T.chipFlight,
       delay: Math.max(0, delay),
       easing: "cubic-bezier(0.2, 0.8, 0.3, 1.1)",
       fill: "backwards",
     });
-    return () => a.cancel();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (

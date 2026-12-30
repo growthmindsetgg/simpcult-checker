@@ -6,6 +6,7 @@
  */
 
 import { cutBus, makeBus, subBus, type Bus } from "../../shared/fireworks";
+import { quiet } from "./quiet";
 
 const KEY = "simp-21-muted";
 /** the voices below are written very quiet (0.04-0.14); this brings them up to the other tables */
@@ -177,3 +178,4 @@ export const sfx = {
   error: () => fall(0, [[220, 0.12], [160, 0.16]], "square", 0.03),
   press: () => clack(0, 0.04),
 };
+quiet(sfx);

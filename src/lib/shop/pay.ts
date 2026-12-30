@@ -7,8 +7,8 @@ export const shopAbi = parseAbi([
   "event Bought(address indexed buyer, bytes32 indexed product, bytes32 indexed ref, uint256 amount)",
 ]);
 
-export type ShopProduct = "spoints" | "billboard";
-export const PRODUCT_ID: Record<ShopProduct, Hex> = { spoints: keccak256(toHex("spoints")), billboard: keccak256(toHex("billboard")) };
+export type ShopProduct = "spoints" | "billboard" | "spins";
+export const PRODUCT_ID: Record<ShopProduct, Hex> = { spoints: keccak256(toHex("spoints")), billboard: keccak256(toHex("billboard")), spins: keccak256(toHex("spins")) };
 export const productOf = (id: Hex): ShopProduct | null => (Object.keys(PRODUCT_ID) as ShopProduct[]).find((p) => PRODUCT_ID[p] === id) ?? null;
 
 /**

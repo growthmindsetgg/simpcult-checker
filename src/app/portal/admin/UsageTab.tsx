@@ -285,7 +285,7 @@ export function UsageTab({ q }: { q: ReturnType<typeof useUsage> }) {
               <thead>
                 <tr>
                   <th scope="col">Wallet</th>
-                  <th scope="col">Slot spins (of {PLAY.spins.day})</th>
+                  <th scope="col">Slot spins (of {PLAY.spins.day}, stakers {PLAY.spins.most})</th>
                   <th scope="col">Table rounds (of {fmt(v.cfg.rounds)})</th>
                 </tr>
               </thead>

@@ -449,3 +449,19 @@ test("the line under a purchase names both amounts, and only the sPoints when no
   assert.match(after, /\b11,000 sPoints\b/);
   assert.doesNotMatch(after, /\bPoints\b/);
 });
+
+test("slot spins: 40 for each 99 MON, once per payment, with no sPoints or Points", async () => {
+  freshStores();
+  const { spinsLeft } = await import("@/lib/server/spinbank");
+  const spins = PRODUCT_ID.spins;
+  const c = chain([{ product: spins, amount: 99n * MON }]);
+  const got = { status: "done", items: [{ product: "spins", mon: 99, spins: 40 }], purse: { balance: 0, sPoints: 0 } };
+  assert.deepEqual(await claim(buyer, TX, { shop, chain: c }), got);
+  assert.deepEqual(await claim(buyer, TX, { shop, chain: c }), got, "asked again: the same answer");
+  assert.equal(await spinsLeft(buyer), 40, "and the same forty");
+  const next = `0x${"cd".repeat(32)}` as Hex;
+  await claim(buyer, next, { shop, chain: chain([{ product: spins, amount: 99n * MON }]) });
+  assert.equal(await spinsLeft(buyer), 80, "a second payment adds forty more");
+  await claim(other, next, { shop, chain: chain([{ product: spins, amount: 99n * MON }]) }).catch(() => {});
+  assert.equal(await spinsLeft(other), 0, "another wallet's payment gives nothing");
+});

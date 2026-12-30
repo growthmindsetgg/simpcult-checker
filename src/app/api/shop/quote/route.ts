@@ -4,7 +4,7 @@ import { quote } from "@/lib/shop/server";
 
 export const dynamic = "force-dynamic";
 
-/** { product: "spoints", mon } or { product: "billboard", ref: <advert id> }: a price for half an hour, and the transaction to sign */
+/** { product: "spoints", mon }, { product: "spins" } or { product: "billboard", ref: <advert id> }: a price for half an hour, and the transaction to sign */
 export const POST = handle(async (req: Request) => {
   assertSameOrigin(req);
   const s = await requireSession();

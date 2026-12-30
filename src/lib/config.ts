@@ -57,7 +57,7 @@ export const LINKS = {
 
 export const TEAM = [
   { role: "Founder", handle: "cryptodurgesh" },
-  { role: "Co-founder", handle: "jani_shanu" },
+  { role: "Co-founder", handle: "0xlive2own" },
   { role: "Simp artist", handle: "lambe1981" },
   { role: "HR & commander", handle: "DexDev33" },
 ];

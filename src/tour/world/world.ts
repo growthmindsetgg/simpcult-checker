@@ -52,7 +52,7 @@ export type WorldOptions = {
 export type World = ReturnType<typeof makeWorld>;
 
 /** the pictures' atlases a Builder may use, by the name of their material */
-const ATLASES = ["signs", "neon", "halo", "gallery", "monitors", "board"] as const;
+const ATLASES = ["signs", "neon", "halo", "gallery", "monitors", "board", "art"] as const;
 
 export function makeWorld(gl: WebGLRenderer, tex: Textures, o: WorldOptions) {
   const root = new Group();

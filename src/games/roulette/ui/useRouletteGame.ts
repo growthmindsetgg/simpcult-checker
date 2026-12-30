@@ -97,10 +97,11 @@ async function postSpin(
   hash: string,
   nonce: number | null,
   sp: boolean,
-): Promise<{ r: ApiResult<RouletteSpinResponse>; commit: { hash: string; nonce: number | null } }> {
+): Promise<{ r: ApiResult<RouletteSpinResponse>; commit: { hash: string; nonce: number | null }; seed: string }> {
   const send = (clientSeed: string, serverSeedHash: string) =>
     api<RouletteSpinResponse>("/api/games/roulette/spin", { method: "POST", body: JSON.stringify({ bets, clientSeed, serverSeedHash, ...(sp ? { sp: true } : {}) }) });
   let commit = { hash: hash.toLowerCase(), nonce };
+  let sent = seed;
   let r = await send(seed, hash);
   if (!r.ok && (r.status === 0 || r.status >= 500 || r.err.code === "busy")) {
     await sleep(RETRY_DELAY_MS);
@@ -109,9 +110,10 @@ async function postSpin(
   if (!r.ok && r.err.code === "stale-commit" && r.err.serverSeedHash) {
     // the server rotated the commitment: the spin goes on the one it just showed us
     commit = { hash: r.err.serverSeedHash.toLowerCase(), nonce: r.err.nonce ?? null };
-    r = await send(newSeed(), r.err.serverSeedHash);
+    sent = newSeed();
+    r = await send(sent, r.err.serverSeedHash);
   }
-  return { r, commit };
+  return { r, commit, seed: sent };
 }
 
 const NOOP: WheelDriver = { push() {}, land: async () => {}, rest() {}, highlight() {}, focus() {} };
@@ -138,6 +140,9 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
   const lineTurn = useRef(0);
 
   const [status, setStatus] = useState<Status>("loading");
+  const statusRef = useRef<Status>("loading");
+  /** state asked again and again without a commitment: a little later each time */
+  const [tries, setTries] = useState(0);
   const [purse, setPurse] = useState<Purse>(NO_PURSE); // what the readout shows (lags during the win count-up)
   const [serverPurse, setServerPurse] = useState<Purse>(NO_PURSE); // the balances the server last confirmed
   const [hash, setHash] = useState<string | null>(null);
@@ -223,7 +228,7 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     const r = asGuest ? await guestApi.state() : await api<RouletteState>("/api/games/roulette/state");
     // an answer for the table this no longer is (a guest sat down, or signed in, while it was on its way):
     // the switch asked for its own
-    if (!alive.current || asGuest !== guestRef.current) return;
+    if (!alive.current || asGuest !== guestRef.current) return null;
     if (r.ok) {
       setPurse(purseOf(r.data));
       setServerPurse(purseOf(r.data));
@@ -231,9 +236,20 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
       setNonce(r.data.nonce);
       setRecent(r.data.recent);
       setStatus("ready");
-    } else if (r.status === 401) setStatus("signedOut");
-    else setStatus("error");
+      setTries(0);
+      return r.data;
+    }
+    if (r.status === 401) setStatus("signedOut");
+    else if (statusRef.current === "ready") {
+      // a table already open stays open: no commitment until the server answers, so this keeps asking
+      setHash(null);
+      setNotice("Lost the connection. Checking the table again…");
+    } else setStatus("error");
+    return null;
   }, [guestApi]);
+  useEffect(() => {
+    statusRef.current = status;
+  }, [status]);
 
   useEffect(() => {
     void loadState(); // fetch on mount
@@ -265,12 +281,15 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     return () => clearInterval(t);
   }, [status, loadState]);
 
-  const [poll, setPoll] = useState(0);
   useEffect(() => {
     if (status !== "ready" || hash !== null || phase === "spinning") return;
-    const t = setTimeout(() => void loadState().then(() => alive.current && setPoll((p) => p + 1)), 1500);
+    const t = setTimeout(() => {
+      const next = () => alive.current && setTries((n) => n + 1);
+      if (document.hidden) next();
+      else void loadState().then((d) => d?.serverSeedHash || next());
+    }, Math.min(10_000, Math.round(1500 * 1.5 ** Math.min(tries, 6))));
     return () => clearTimeout(t);
-  }, [status, hash, phase, poll, loadState]);
+  }, [status, hash, phase, tries, loadState]);
 
   // a wheel that comes up (3D ready, or back after a quality change) shows the last result's pocket
   const lastPocket = recent[0]?.pocket ?? null;
@@ -466,7 +485,7 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
 
   // ── the spin ──────────────────────────────────────────────────────────────
   /** `again`: these bets (the last round's) instead of the ones on the felt */
-  const spin = async (again?: Layout) => {
+  const runSpin = async (again?: Layout) => {
     const spunLayout = { ...(again ?? felt) };
     const stake = layoutTotal(spunLayout);
     if (busy.current || !canSpinWith(stake) || !hash) return;
@@ -522,8 +541,8 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     const t0 = performance.now();
     setClientSeed(newSeed());
     // `commit` is what was locked in before the spin that settled: the reveal must match it
-    const { r, commit } = guestRef.current
-      ? { r: await guestApi.spin(bets, seedNow, hash), commit: { hash: hash.toLowerCase(), nonce } }
+    const { r, commit, seed: sentSeed } = guestRef.current
+      ? { r: await guestApi.spin(bets, seedNow, hash), commit: { hash: hash.toLowerCase(), nonce }, seed: seedNow }
       : await postSpin(bets, seedNow, hash, nonce, sp);
     const tResponse = performance.now();
     if (!alive.current) return;
@@ -536,12 +555,22 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
       setPhase("betting");
       busy.current = false;
       setGuestShowing(false);
+      // no answer: the spin may have landed. Ask, and say so if it did (its chips come off the felt)
+      const lost = r.status === 0 || r.status >= 500;
       if (r.status === 401) setStatus("signedOut");
-      else void loadState();
+      else
+        void loadState().then((d) => {
+          const found = lost && alive.current && d?.recent.find((x) => x.clientSeed === sentSeed);
+          if (!found) return;
+          sweep();
+          setLastLayout(spunLayout);
+          setNotice(`That spin did go through: ${found.pocket}, ${colorOf(found.pocket)}. It paid ${fmt(found.totalWin)} on ${fmt(found.total)}.`);
+        });
       if (r.err.code === "insufficient") setSay(sp ? "Not enough sPoints for this spin. Remove some chips or switch to Points." : "Not enough points for this spin. Remove some chips or earn more in the portal.");
       else {
         setSay(LINES.idle);
-        toast.bad("That spin didn’t go through", r.err.error);
+        if (lost) toast.warn("No answer from the table", "Checking whether that spin landed.");
+        else toast.bad("That spin didn’t go through", r.err.error);
       }
       return;
     }
@@ -642,6 +671,25 @@ export function useRouletteGame({ flatDriver }: { flatDriver: RefObject<WheelDri
     countUp(res.totalWin, ms, settleBalance);
     if (big) setTimeout(() => alive.current && setBanner((b) => (b && b.amount === res.totalWin ? null : b)), ms + 1600);
     guestAfter(ms + (big ? 1600 : 0));
+  };
+
+  /** whatever throws on the way (a driver, the browser), the table comes back: no spin stays "in the air" */
+  const spin = async (again?: Layout) => {
+    try {
+      await runSpin(again);
+    } catch (e) {
+      console.error("[roulette] spin failed", e);
+      if (!busy.current || !alive.current) return;
+      busy.current = false;
+      sweep();
+      setPhase("betting");
+      setResult(null);
+      setGuestShowing(false);
+      setPurse(serverPurse);
+      setSay(LINES.idle);
+      toast.bad("The table tripped", "Checking your points. Spin again when you’re ready.");
+      void loadState();
+    }
   };
 
   const spinAgain = async () => {

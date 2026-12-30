@@ -9,6 +9,7 @@ const HOUSE = [
   { href: "/games", label: "Games" },
   { href: "/portal", label: "Earn" },
   { href: "/tour", label: "Tour" },
+  { href: "/stake", label: "Stake" },
   { href: "/atm", label: "ATM" },
   { href: "/dao", label: "DAO" },
   { href: "/treasury", label: "Treasury" },

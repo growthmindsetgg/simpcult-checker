@@ -10,7 +10,8 @@ import {
   utcDay,
   type BucketId,
 } from "./config";
-import { normAddr } from "./ledger";
+import { emit, normAddr } from "./ledger";
+import { BUG_DAY_MAX, BUG_REWARD } from "./bugRules";
 import { store } from "./store";
 import { K } from "./keys";
 import { HttpError } from "./http";
@@ -20,6 +21,7 @@ import { verifiedHandle } from "./xhandle";
 import { communityBucket, notEligible, walletProfile } from "./eligibility";
 import { payActivity } from "./activity";
 import { withinLimit } from "./limit";
+import { isForfeitedOrThrow } from "./forfeit";
 import { simpDayTrigger, startSimpDay, undoSimpDay } from "./simpday";
 
 /**
@@ -29,6 +31,7 @@ import { simpDayTrigger, startSimpDay, undoSimpDay } from "./simpday";
  *                 partner wallets (a listed NFT / memecoin other than Simp
  *                 Cult) (→ community 1%): any post that says "simp"
  *   alpha       — holders (→ active) and card holders (→ community 9%)
+ *   bug         — a bug report from any signed-in wallet (bugs.ts); a flat BUG_REWARD on approval
  *   season_post — the final-48h "upcoming season" post, every category.
  *                 Pays nothing itself; it unlocks the season-end 90% share.
  *
@@ -58,7 +61,8 @@ import { simpDayTrigger, startSimpDay, undoSimpDay } from "./simpday";
  * wallet only. The season post allows `dailyCap` tries per season.
  */
 
-export type SubmissionKind = "x_post" | "simp_post" | "alpha" | "season_post";
+/** `bug` comes in through its own door (bugs.ts), so it isn't in SUBMISSION_KINDS */
+export type SubmissionKind = "x_post" | "simp_post" | "alpha" | "season_post" | "bug";
 export const SUBMISSION_KINDS: SubmissionKind[] = ["x_post", "simp_post", "alpha", "season_post"];
 export type SubmissionStatus = "pending" | "approved" | "rejected";
 
@@ -105,7 +109,11 @@ const LEGACY_BUCKET: Record<SubmissionKind, BucketId> = {
   simp_post: "card",
   alpha: "active",
   season_post: "active",
+  bug: "card",
 };
+
+/** the reports still waiting, everyone's */
+export const BUG_QUEUE = "{pts}:bug:pending";
 
 const SEASON_POST_TRIES = 3;
 /** what an admin's 2× approval counts */
@@ -114,6 +122,7 @@ const DOUBLE = 2;
 export function dailyCap(kind: SubmissionKind): number {
   const r = POINTS_CONFIG.rewards;
   if (kind === "season_post") return SEASON_POST_TRIES;
+  if (kind === "bug") return BUG_DAY_MAX;
   return kind === "x_post" ? r.xPost.dailyCap : kind === "simp_post" ? r.simpPost.dailyCap : r.alpha.dailyCap;
 }
 
@@ -121,6 +130,7 @@ export function dailyCap(kind: SubmissionKind): number {
 export function defaultReward(kind: SubmissionKind, season = seasonAt()): number {
   const r = POINTS_CONFIG.rewards;
   if (kind === "season_post") return 0;
+  if (kind === "bug") return BUG_REWARD; // the same in every season
   const base = kind === "x_post" ? r.xPost.reward : kind === "simp_post" ? r.simpPost.reward : r.alpha.default;
   return scaledReward(base, season);
 }
@@ -128,6 +138,7 @@ export function defaultReward(kind: SubmissionKind, season = seasonAt()): number
 /** admin-adjustable bounds for a base reward on approval */
 export function rewardBounds(kind: SubmissionKind, season = seasonAt()): { min: number; max: number } {
   if (kind === "season_post") return { min: 0, max: 0 };
+  if (kind === "bug") return { min: BUG_REWARD, max: BUG_REWARD };
   if (kind === "alpha") {
     const a = POINTS_CONFIG.rewards.alpha;
     return { min: scaledReward(a.min, season), max: scaledReward(a.max, season) };
@@ -166,7 +177,7 @@ async function takeTokenSlot(kind: SubmissionKind, tokens: number[], day: string
  * `tokens` is null for kinds that aren't backed by Simp Cult NFTs.
  * Returns a function that hands both back (for a payout that failed).
  */
-async function bumpCap(kind: SubmissionKind, a: string, tokens: number[] | null): Promise<() => Promise<void>> {
+export async function bumpCap(kind: SubmissionKind, a: string, tokens: number[] | null): Promise<() => Promise<void>> {
   const day = utcDay();
   const key = K.cap(kind, a, capWindow(kind));
   const n = await store().incrby(key, 1, kind === "season_post" ? SEASON_CAP_TTL_SEC : CAP_TTL_SEC);
@@ -271,7 +282,7 @@ export async function submit(addr: string, input: SubmitInput): Promise<Submissi
   const season = seasonAt();
   if (season < 1) throw new HttpError(409, "season 1 hasn't started yet", "season_closed");
   const kind = input.kind;
-  if (!SUBMISSION_KINDS.includes(kind)) throw new HttpError(400, "unknown submission type");
+  if (kind === "bug" || !SUBMISSION_KINDS.includes(kind)) throw new HttpError(400, "unknown submission type");
 
   // ── eligibility (live-ish reads: owner map ≤60s, tx count ≤10 min) ──
   const profile = await walletProfile(a);
@@ -499,10 +510,11 @@ async function submitPost(
   }
 }
 
-async function persistNew(s: Submission) {
+export async function persistNew(s: Submission) {
   await save(s);
   await store().zadd(K.subsPending(), s.createdAt, s.id);
   await store().zadd(K.subsUser(s.address), s.createdAt, s.id);
+  if (s.kind === "bug") await store().zadd(BUG_QUEUE, s.createdAt, s.id);
 }
 
 export async function mySubmissions(addr: string, limit = 30): Promise<Submission[]> {
@@ -511,13 +523,14 @@ export async function mySubmissions(addr: string, limit = 30): Promise<Submissio
 }
 
 /**
- * The admin pile. Alpha is the only kind that lands here now; X slips left
+ * The admin pile. Alpha and bug reports are what lands here now; X slips left
  * over from before auto-checking (2026-11-28) are listed apart as `legacy`
  * until an admin clears them (a pending season post blocks the freeze).
  */
 export async function adminPile(limit = 200): Promise<{ alpha: Submission[]; legacy: Submission[] }> {
   const all = await pendingQueue(limit);
-  return { alpha: all.filter((x) => x.kind === "alpha"), legacy: all.filter((x) => x.kind !== "alpha") };
+  const forReview = (x: Submission) => x.kind === "alpha" || x.kind === "bug";
+  return { alpha: all.filter(forReview), legacy: all.filter((x) => !forReview(x)) };
 }
 
 export async function pendingQueue(limit = 100): Promise<Submission[]> {
@@ -584,6 +597,12 @@ export async function approve(
       // counts for the season it was submitted in, whenever it's approved
       await store().set(K.seasonPost(s.season, s.address), s.id);
       await store().saddEach(K.seasonPosters(s.season), [s.address]);
+    } else if (s.kind === "bug") {
+      if (opts.double) throw new HttpError(400, "a bug report pays a flat reward");
+      if (await isForfeitedOrThrow(s.address)) throw new HttpError(403, "this wallet's points were forfeited", "forfeited");
+      // flat: no multiplier, no pacing; once per report
+      const r = await emit(s.bucket ?? LEGACY_BUCKET.bug, s.address, BUG_REWARD, "bug_report", `sub:${s.id}`, { submission: s.id });
+      paid = r.entry.amount;
     } else {
       // idempotent on the submission id — a retry can never double-pay
       const r = await payActivity(s.bucket ?? LEGACY_BUCKET[s.kind], s.address, amount, s.kind, `sub:${s.id}`, {
@@ -633,5 +652,6 @@ export async function reject(id: string, opts: { by: string; note?: string }): P
 async function finish(s: Submission) {
   await save(s);
   await store().zrem(K.subsPending(), s.id);
+  if (s.kind === "bug") await store().zrem(BUG_QUEUE, s.id);
   await store().zadd(K.subsDone(), s.reviewedAt ?? Date.now(), s.id);
 }

@@ -20,6 +20,7 @@ import { NORMAL, SHORT, type Timing } from "./ballPlan";
 import { POCKETS } from "../config";
 import { duck } from "../../../components/music/duck";
 import { BELL, bezier, buffer, cutBus, heardAt, hiss, makeBus, motionStart, once, rng, struck, tone, type Bus } from "../../shared/fireworks";
+import { quiet } from "../../blackjack/ui/quiet";
 
 const MUTE_KEY = "simp-roulette-muted";
 const LEVEL = 0.8;
@@ -555,3 +556,4 @@ export const sfx = {
   /** the spin failed: whatever the wheel had going stops */
   stop: silence,
 };
+quiet(sfx);

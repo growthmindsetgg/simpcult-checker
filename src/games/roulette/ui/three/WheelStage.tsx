@@ -29,6 +29,7 @@ import { assets, prepareJobs } from "./assets";
 import { CROUPIER, HAND_START, croupierAt, handRest, makeCues, makeMoveOut, type Cues } from "./croupierMoves";
 import { Post } from "./Post";
 import { Table, Wheel3D, wheelPrepJobs, type WheelHandle } from "./Wheel3D";
+import { DrawWatch } from "../../../blackjack/ui/three/DrawWatch";
 
 export type WheelStageProps = {
   quality: "high" | "mid";
@@ -698,6 +699,11 @@ export default function WheelStage({ quality, constrained, software, reducedMoti
     wheel.setReady(true);
     if (process.env.NODE_ENV !== "production") (window as unknown as { __rouletteReadyAt?: number }).__rouletteReadyAt = performance.now();
   }, []);
+  /** the canvas stopped drawing: the round goes to the flat wheel, as when the context is lost */
+  const onStall = useCallback(() => {
+    setReady(false);
+    wheel.setReady(false);
+  }, []);
   const busy = useCallback(() => (handle.current?.busy() ?? false) || performance.now() - focusAt.current < 900, []);
 
   const running = visible && compiled;
@@ -735,6 +741,7 @@ export default function WheelStage({ quality, constrained, software, reducedMoti
         <fogExp2 attach="fog" args={[FOG, 0.07]} />
         <CameraRig focusRef={focusRef} withCroupier />
         {running && <FrameDriver busy={busy} maxDpr={maxDpr} floorFps={floorFps} />}
+        {running && ready && <DrawWatch onStall={onStall} />}
         <Exposure value={EXPOSURE[quality]} />
         <Suspense fallback={null}>
           <PhaseStep phase={phase} advance={advance} quality={sceneQuality} />

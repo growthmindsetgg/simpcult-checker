@@ -22,6 +22,8 @@ import {
   type PoolId,
 } from "@/lib/points/config";
 import { nameTitle } from "@/lib/points/names";
+import { BOARD_POLL_MS, useBoardQuery, useMine, useOnScreen, withMySeason, withMyWeek } from "./liveBoards";
+import type { MineSeason, MineWeek } from "./boardMerge";
 import {
   api,
   ApiError,
@@ -956,7 +958,7 @@ function UnlockX({ me, step }: { me: Me; step: 1 | 2 | 3 }) {
 
 /* ───────────────────────────── submit a post ───────────────────────────── */
 
-export function slipTabs(me: Me): { id: SubmissionKind; label: string }[] {
+export function slipTabs(me: Me): { id: Exclude<SubmissionKind, "bug">; label: string }[] {
   const community = isCommunity(me);
   return [
     ...(me.seasonPost.open && me.category !== "none" ? [{ id: "season_post" as const, label: "Claim post" }] : []),
@@ -976,7 +978,7 @@ export function SlipDesk({
   onPick: (k: SubmissionKind) => void;
 }) {
   const tabs = slipTabs(me);
-  const tab = picked && tabs.some((t) => t.id === picked) ? picked : tabs[0].id;
+  const tab = tabs.find((t) => t.id === picked)?.id ?? tabs[0].id;
   const [last, setLast] = useState<Submission | null>(null);
   const step = useUnlockStep(me);
   const ids = tabs.map((t) => t.id);
@@ -2041,13 +2043,9 @@ function who(r: { address: string } & NameFields) {
 const whoText = (r: { address: string; name?: string }) => (r.name ? `@${r.name}` : short(r.address));
 
 function WeekPanel({ mine, warming }: { mine?: string; warming?: boolean }) {
-  const wk = useQuery({
-    queryKey: ["points", "leaderboard", "week"],
-    queryFn: () => api<WeekBoard>("/api/points/leaderboard?board=week"),
-    refetchInterval: 300_000,
-    retry: retryPolicy,
-    enabled: !warming,
-  });
+  const [ref, onScreen] = useOnScreen();
+  const wk = useBoardQuery<WeekBoard>("week", onScreen, !warming);
+  const own = useMine<MineWeek>("week", mine, onScreen);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
@@ -2062,13 +2060,13 @@ function WeekPanel({ mine, warming }: { mine?: string; warming?: boolean }) {
     ? "The board isn’t ready yet."
     : wk.isLoading
       ? "Loading the week…"
-      : wk.error
+      : wk.error && !d
         ? "We couldn’t load this week’s board. Please try again shortly."
         : !d?.rows.length
           ? "No games played this week yet. Win the most to take #1."
           : null;
   return (
-    <>
+    <div ref={ref}>
       <p className={s.weekHead}>
         <span>
           Resets in <b>{d ? timeLeft(d.endsAt, now) : "…"}</b> · Monday 00:00 UTC
@@ -2087,7 +2085,7 @@ function WeekPanel({ mine, warming }: { mine?: string; warming?: boolean }) {
         </p>
       )}
       <ol className={s.boardRows}>
-        {(d?.rows ?? []).map((r) => (
+        {withMyWeek(d?.rows ?? [], min, d?.week, own, wk.dataUpdatedAt).map((r) => (
           <li key={r.address} className={s.boardRow} data-top={!!r.prize && r.rank <= 3} data-rank={r.rank} data-me={r.address === mine} data-out={!r.qualifies}>
             <span className={s.boardRank}>{r.rank}</span>
             <span title={r.name ? short(r.address) : undefined}>
@@ -2124,7 +2122,7 @@ function WeekPanel({ mine, warming }: { mine?: string; warming?: boolean }) {
         After the Monday reset we check the top 5, then pay their bonus; if a wallet is left out, its bonus goes to the next one. Ties go
         to whoever played more rounds.
       </p>
-    </>
+    </div>
   );
 }
 
@@ -2145,26 +2143,25 @@ export function Board({
 }) {
   const [board, setBoard] = useState<BoardKind>("games");
   const isWeek = board === "week";
-  const lb = useQuery({
-    queryKey: ["points", "leaderboard", board],
-    queryFn: () => api<{ season: number; rows: LeaderRow[]; copyAt?: number }>(`/api/points/leaderboard?board=${board}`),
-    refetchInterval: 300_000,
-    retry: retryPolicy,
-    enabled: !warming && !isWeek,
-  });
-  const live = !warming && !lb.isLoading && !lb.error;
-  const rows = live && !isWeek ? (lb.data?.rows.slice(0, BOARD_SIZE) ?? []) : [];
+  const [ref, onScreen] = useOnScreen();
+  const lb = useBoardQuery<{ season: number; rows: LeaderRow[]; copyAt?: number }>(board, onScreen && !isWeek, !warming && !isWeek);
   const mine = me?.toLowerCase();
+  const own = useMine<MineSeason>(board, isWeek ? undefined : mine, onScreen);
+  // a failed refresh keeps the board on screen
+  const live = !warming && !!lb.data;
+  const which = board === "season" ? "season" : "games";
+  const rows = live && !isWeek ? withMySeason(lb.data!.rows, which, own, lb.dataUpdatedAt).slice(0, BOARD_SIZE) : [];
   const meOnBoard = rows.some((r) => r.address === mine);
-  const myPlace = board === "games" ? myRank?.gamesRank : myRank?.rank;
-  const myValue = (myRank?.points ?? 0) + (board === "games" ? (myRank?.games ?? 0) : 0);
+  const rank = own.data && own.at >= lb.dataUpdatedAt - BOARD_POLL_MS ? own.data : myRank;
+  const myPlace = board === "games" ? rank?.gamesRank : rank?.rank;
+  const myValue = (rank?.points ?? 0) + (board === "games" ? (rank?.games ?? 0) : 0);
   const extra = !meOnBoard && !!myPlace && !!me;
   const boards = ["games", "season", "week"] as const;
   const status = warming
     ? "The board isn’t ready yet."
     : lb.isLoading
       ? "Loading the board…"
-      : lb.error
+      : lb.error && !lb.data
         ? "We couldn’t load the leaderboard. Please try again shortly."
         : rows.length === 0
           ? board === "games"
@@ -2181,7 +2178,7 @@ export function Board({
     ) : null;
 
   return (
-    <div className={s.board}>
+    <div className={s.board} ref={ref}>
       <div className={s.panelHead}>
         <span className={s.foldSub}>Top simps</span>
         <span className="t-label">Season {lb.data?.season ?? Math.max(1, seasonAt())}</span>
@@ -2243,7 +2240,7 @@ export function Board({
                   <span className={s.dots} aria-hidden />
                   <span className={s.boardPts}>
                     {fmt(myValue)}
-                    {gamesNote(myRank?.games)}
+                    {gamesNote(rank?.games)}
                   </span>
                 </li>
               )}

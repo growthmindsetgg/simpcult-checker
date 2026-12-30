@@ -43,7 +43,8 @@ async function untilShowEnds(end: number) {
 
 async function api<T>(url: string, init?: RequestInit): Promise<ApiResult<T>> {
   try {
-    const r = await fetch(url, { ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
+    // a hung request ends as "offline" instead of leaving the round locked
+    const r = await fetch(url, { signal: AbortSignal.timeout(20_000), ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
     // an answer cut off half way is a lost answer (the catch below), never an empty "ok"
     const data = r.ok ? await r.json() : await r.json().catch(() => ({}));
     if (r.ok) return { ok: true, data: data as T };

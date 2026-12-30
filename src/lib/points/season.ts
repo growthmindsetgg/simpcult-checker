@@ -90,6 +90,8 @@ export async function seasonOverview(season = seasonAt()) {
     house: { out: stats.house_out ?? 0, in: -(stats.house_in ?? 0) },
     /** sPoints sold this season, and the ordinary Points given with them (shop/prices.ts, OFFER) */
     shop: { sPoints: stats.sp_sold ?? 0, points: stats.shop_bonus ?? 0 },
+    /** won by staked animals this season (lib/staking/stable.ts) */
+    staked: stats.stake_win ?? 0,
     simps,
   };
 }

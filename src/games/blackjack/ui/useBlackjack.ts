@@ -6,7 +6,7 @@ import type { Action } from "../engine";
 import { CLIENT_SEED_RE, randomHex, verifyHand } from "../fair";
 import type { BlackjackError, BlackjackState, HandResponse, RecentHand } from "../types";
 import { sayTotal, type TableView } from "../view";
-import { chipsFor, emitFx, getScene, presentDeal, presentStep, sceneFromView, setScene, T, type TableFx } from "./scene";
+import { chipsFor, emitFx, emptyScene, getScene, presentDeal, presentStep, sceneFromView, setScene, T, type TableFx } from "./scene";
 import { leave as leaveSound, loadMuted, setMuted as persistMuted, sfx, unlockAudio } from "./sound";
 import { celebrate, endCelebration } from "../../shared/bigWinRule";
 import { toast } from "@/components/Toast";
@@ -29,6 +29,10 @@ export type Verification = "none" | "checking" | "ok" | "fail";
 type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; err: BlackjackError };
 
 const RETRY_DELAY_MS = 450;
+/** "busy" is another request of this wallet still going (its lock lasts 8 s at most): wait it out */
+const BUSY_DELAYS_MS = [450, 1200, 2500, 4000];
+/** how soon to ask again when the table isn't known: a little later each time */
+export const resyncDelay = (tries: number) => Math.min(10_000, Math.round(1500 * 1.5 ** Math.min(tries, 6)));
 const MAX_PRESENT_MS = 15000;
 const BET_KEY = "simp-21-bet";
 
@@ -49,6 +53,10 @@ const LINES = {
   dealerBJ: ["The dealer has blackjack."],
   breather: ["Not this time. Taking a break is always a good move."],
 } as const;
+const OFFLINE_LINE = "Lost the connection. Checking the table again…";
+const OVER_LINE = "That hand is over. Your points are up to date.";
+/** "That hand is over: you got 100 back on 50." */
+const overLine = (r: RecentHand) => `That hand is over: you got ${fmt(r.returned)} back on ${fmt(r.staked)}.`;
 
 /** a request that hangs this long is treated as lost (and, for a move, sent once more: the server dedupes it) */
 const REQUEST_TIMEOUT_MS = 15000;
@@ -74,11 +82,19 @@ async function api<T>(url: string, body?: unknown): Promise<ApiResult<T>> {
   }
 }
 
-/** one retry of the identical request on a lost answer, 5xx or "busy": the server answers a repeat with the same result */
+/**
+ * The identical request again on a lost answer or 5xx (once), or while the server is busy (a few
+ * times): the server answers a repeat with the same result, so a hand is never charged twice.
+ */
 async function send<T>(url: string, body: unknown): Promise<ApiResult<T>> {
   let r = await api<T>(url, body);
-  if (!r.ok && (r.status === 0 || r.status >= 500 || r.err.code === "busy")) {
+  if (!r.ok && (r.status === 0 || r.status >= 500)) {
     await sleep(RETRY_DELAY_MS);
+    r = await api<T>(url, body);
+  }
+  for (const wait of BUSY_DELAYS_MS) {
+    if (r.ok || r.err.code !== "busy") break;
+    await sleep(wait);
     r = await api<T>(url, body);
   }
   return r;
@@ -134,6 +150,26 @@ export function useBlackjack() {
   const [busy, setBusy] = useState(false);
   /** the hand as the player currently sees it (updated once its cards have landed) */
   const [hand, setHand] = useState<HandResponse | null>(null);
+  /** the same for callbacks that outlive a render */
+  const handRef = useRef<HandResponse | null>(null);
+  const show = useCallback((h: HandResponse | null) => {
+    handRef.current = h;
+    setHand(h);
+  }, []);
+  /** counts deals, moves and changes of seat: a state answer asked for before one of them is out of date */
+  const turnRef = useRef(0);
+  const statusRef = useRef<Status>("loading");
+  /** the server may know something this page doesn't (a lost answer, a busy table): ask until it says */
+  const behindRef = useRef(false);
+  const [behind, setBehindState] = useState(false);
+  const [tries, setTries] = useState(0);
+  const setBehind = useCallback((v: boolean) => {
+    behindRef.current = v;
+    setBehindState(v);
+    if (!v) setTries(0);
+  }, []);
+  /** the seed of a deal whose answer never came */
+  const lostDeal = useRef<string | null>(null);
   const [say, setSay] = useState<string>(LINES.idle);
   const [banner, setBanner] = useState<{ title: string; amount: number; key: number } | null>(null);
   const [lastHand, setLastHand] = useState<HandResponse | null>(null);
@@ -198,25 +234,65 @@ export function useBlackjack() {
     };
   }, []);
 
-  const loadState = useCallback(async () => {
-    const r = guestRef.current ? await guestApi.state() : await api<BlackjackState>("/api/games/blackjack/state");
-    if (!alive.current) return;
+  /** the felt is cleared of a hand this page can't play any more (settled elsewhere, or signed out) */
+  const clearTable = useCallback(() => {
+    setScene({ ...emptyScene(), round: getScene().round });
+    show(null);
+    setBanner(null);
+  }, [show]);
+
+  /**
+   * What the server says is true now. `force`: asked from inside a deal or a move, which may redraw
+   * the table; any other answer leaves a table with a request in flight alone.
+   */
+  const loadState = useCallback(async (force = false) => {
+    const turn = turnRef.current;
+    const asGuest = guestRef.current;
+    const r = asGuest ? await guestApi.state() : await api<BlackjackState>("/api/games/blackjack/state");
+    if (!alive.current || turn !== turnRef.current || asGuest !== guestRef.current) return;
     if (r.ok) {
+      const free = force || !busyRef.current;
       setPurse(purseOf(r.data));
       setServerPurse(purseOf(r.data));
       setHash(r.data.serverSeedHash);
       setNonce(r.data.nonce);
       setRecent(r.data.recent);
       setStatus("ready");
-      if (r.data.hand && !busyRef.current) {
+      if (!free) return;
+      const mine = handRef.current;
+      if (r.data.hand) {
         // back mid-hand: the table as it stands, nothing re-dealt
         setScene(sceneFromView(r.data.hand.table, getScene().round + 1));
-        setHand(r.data.hand);
+        show(r.data.hand);
+        setLastNet(null);
         setSay(turnLine(r.data.hand.table));
-      }
-    } else if (r.status === 401) setStatus("signedOut");
-    else setStatus("error");
-  }, [guestApi]);
+        lostDeal.current = null;
+        setBehind(false);
+      } else if (r.data.serverSeedHash) {
+        // no hand on the server. One still on the felt, or one whose deal got no answer, has been settled
+        const rec = r.data.recent.find((x) => (mine?.table.phase === "player" ? x.handId === mine.handId : x.clientSeed === lostDeal.current));
+        if (mine?.table.phase === "player") clearTable();
+        if (mine?.table.phase === "player" || rec) {
+          setLastNet(rec ? rec.returned - rec.staked : null);
+          setSay(rec ? overLine(rec) : OVER_LINE);
+        } else if (behindRef.current) setSay(LINES.idle);
+        lostDeal.current = null;
+        setBehind(false);
+      } else setBehind(true); // a hand is there but the server is still on it: ask again shortly
+    } else if (r.status === 401) {
+      clearTable();
+      setBehind(false);
+      setStatus("signedOut");
+    } else if (statusRef.current === "ready") {
+      // a table already open stays open: the hand is safe on the server, and this asks again by itself
+      setSay(OFFLINE_LINE);
+      setBehind(true);
+    } else setStatus("error");
+  }, [guestApi, show, setBehind, clearTable]);
+
+  useEffect(() => {
+    statusRef.current = status;
+  }, [status]);
 
   useEffect(() => {
     void loadState(); // fetch on mount
@@ -227,12 +303,14 @@ export function useBlackjack() {
   useEffect(() => {
     if (status !== "signedOut" || guestRef.current || !guestCanPlay(guest, "blackjack")) return;
     guestRef.current = true;
+    turnRef.current++;
     /* eslint-disable react-hooks/set-state-in-effect -- entering guest mode once the server has said signed out */
+    clearTable(); // a signed-in hand stays on the server, never at the guest's table
     setGuestMode(true);
     if (guestPhase(guest) === "playing") setGuestShowing(true);
     void loadState();
     /* eslint-enable react-hooks/set-state-in-effect */
-  }, [status, guest, loadState]);
+  }, [status, guest, loadState, clearTable]);
 
   // signed in from this page (the menu's sign-in) after /state said signed out: back to the real
   // table, guest try or not (real points from here; the guest try stays used or unused as it was)
@@ -240,6 +318,8 @@ export function useBlackjack() {
   useEffect(() => {
     if (!signedInAs || (status !== "signedOut" && !guestRef.current)) return;
     guestRef.current = false;
+    turnRef.current++;
+    clearTable();
     setGuestMode(false);
     setGuestShowing(false);
     // a guest's pretend hand is not this wallet's last one
@@ -255,14 +335,31 @@ export function useBlackjack() {
     return () => clearInterval(t);
   }, [status, loadState]);
 
-  // no commitment and no hand: a hand is settling on the server; look again shortly
-  const [poll, setPoll] = useState(0);
+  // no commitment and no hand (a hand is settling on the server), or behind: look again shortly
   const live = hand?.table.phase === "player";
   useEffect(() => {
-    if (status !== "ready" || hash !== null || live || busy) return;
-    const t = setTimeout(() => void loadState().then(() => alive.current && setPoll((p) => p + 1)), 1500);
+    if (status !== "ready" || busy || !(behind || (hash === null && !live))) return;
+    const t = setTimeout(() => {
+      const next = () => alive.current && setTries((n) => n + 1);
+      if (document.hidden) next();
+      else void loadState().then(next);
+    }, resyncDelay(tries));
     return () => clearTimeout(t);
-  }, [status, hash, live, busy, poll, loadState]);
+  }, [status, hash, live, busy, behind, tries, loadState]);
+
+  // back in view or back online with a hand open: it may have moved (another tab, a sleeping phone)
+  useEffect(() => {
+    const back = () => {
+      if (document.hidden || busyRef.current || guestRef.current || statusRef.current !== "ready") return;
+      if (behindRef.current || handRef.current?.table.phase === "player") void loadState();
+    };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("online", back);
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("online", back);
+    };
+  }, [loadState]);
 
   const changeBet = (dir: 1 | -1) => {
     if (busyRef.current || live) return;
@@ -374,13 +471,13 @@ export function useBlackjack() {
   /** show whatever the server says is true now (after a refused or crossed request) */
   const adopt = async (h: HandResponse | null | undefined) => {
     if (!h) {
-      await loadState();
+      await loadState(true);
       return;
     }
     const before = getScene();
     if (hand && hand.handId === h.handId) await present(presentStep(before, hand.table, h.table, performance.now(), quick()), before);
     else setScene(sceneFromView(h.table, before.round + 1));
-    setHand(h);
+    show(h);
     if (h.table.phase === "done") settleHand(h);
     else setSay(turnLine(h.table));
   };
@@ -406,7 +503,10 @@ export function useBlackjack() {
     // a guest: storage as it is now
     if (guestRef.current && guestPhase(guestStoreOf("blackjack").get()) !== "ready") return;
     busyRef.current = true;
+    turnRef.current++;
     setBusy(true);
+    setBehind(false);
+    lostDeal.current = null;
     if (guestRef.current) setGuestShowing(true);
     // whatever happens (a thrown error, a remount mid-hand), the table never stays locked
     let failed = false;
@@ -422,18 +522,25 @@ export function useBlackjack() {
       const seedNow = clientSeed;
       setClientSeed(newSeed());
       let sentNonce = nonce;
+      let sentSeed = seedNow;
       // a guest's hand is dealt here, by the local table (nothing sent)
       const dealOn = (seed: string, h: string, n: number) =>
         guestRef.current ? guestApi.deal(bet, seed, h, n) : send<HandResponse>("/api/games/blackjack/deal", { bet, clientSeed: seed, serverSeedHash: h, nonce: n, ...(sp ? { sp: true } : {}) });
       let r = await dealOn(seedNow, hash, nonce);
       if (!r.ok && r.err.code === "stale-commit" && r.err.serverSeedHash && typeof r.err.nonce === "number") {
         sentNonce = r.err.nonce;
-        r = await dealOn(newSeed(), r.err.serverSeedHash, r.err.nonce);
+        sentSeed = newSeed();
+        r = await dealOn(sentSeed, r.err.serverSeedHash, r.err.nonce);
       }
       if (!alive.current) return;
       if (!r.ok) {
         setPurse(before);
         sfx.error();
+        // no answer, or one that doesn't say: the hand may have been dealt, so find out
+        if (r.status === 0 || r.status >= 500) {
+          lostDeal.current = sentSeed;
+          setBehind(true);
+        }
         if (r.status === 401) setStatus("signedOut");
         else if (r.err.code === "hand-live" && r.err.hand) await adopt(r.err.hand);
         else void loadState();
@@ -459,7 +566,7 @@ export function useBlackjack() {
       const sceneBefore = getScene();
       await present(presentDeal(sceneBefore, h.table, performance.now(), quick()), sceneBefore);
       if (!alive.current) return;
-      setHand(h);
+      show(h);
       if (h.table.phase === "done") settleHand(h);
       else setSay(turnLine(h.table));
       busyRef.current = false;
@@ -485,7 +592,9 @@ export function useBlackjack() {
       return;
     }
     busyRef.current = true;
+    turnRef.current++;
     setBusy(true);
+    setBehind(false);
     // a guest's hand on this page: its result is shown here, so the try ends after it (not before)
     if (guestRef.current) setGuestShowing(true);
     let failed = false;
@@ -499,11 +608,15 @@ export function useBlackjack() {
       if (!r.ok) {
         setPurse(serverPurse);
         sfx.error();
-        if (r.status === 401) setStatus("signedOut");
-        else if (r.err.hand !== undefined) await adopt(r.err.hand);
+        if (r.status === 0 || r.status >= 500 || r.err.code === "busy") setBehind(true);
+        if (r.status === 401) {
+          clearTable();
+          setStatus("signedOut");
+          toast.warn("Signed out", "Your hand waits for you. Sign in to finish it.");
+        } else if (r.err.hand !== undefined) await adopt(r.err.hand);
         else void loadState();
         if (r.err.code === "insufficient") setSay(`Not enough ${unit} to ${action}.`);
-        else if (r.err.code !== "stale-seq") toast.bad("That move didn’t go through", r.err.error);
+        else if (r.err.code !== "stale-seq" && r.status !== 401) toast.bad("That move didn’t go through", r.err.error);
         busyRef.current = false;
         setBusy(false);
         return;
@@ -513,7 +626,7 @@ export function useBlackjack() {
       const sceneBefore = getScene();
       await present(presentStep(sceneBefore, hand.table, h.table, performance.now(), quick()), sceneBefore);
       if (!alive.current) return;
-      setHand(h);
+      show(h);
       if (h.table.phase === "done") settleHand(h);
       else setSay(turnLine(h.table));
       busyRef.current = false;
@@ -570,6 +683,7 @@ export function useBlackjack() {
     setClientSeed,
     newClientSeed: () => setClientSeed(newSeed()),
     retry: () => {
+      statusRef.current = "loading";
       setStatus("loading");
       void loadState();
     },

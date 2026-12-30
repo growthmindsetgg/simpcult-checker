@@ -5,6 +5,7 @@ import { scanSharedRounds } from "@/games/arena/live/sharedRounds";
 import { previousWeek } from "@/lib/points/gameweek";
 import { gameWeekId } from "@/lib/points/ledger";
 import { kv } from "@/lib/server/store";
+import { settleStables } from "@/lib/staking/server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -17,6 +18,8 @@ export const maxDuration = 60;
  *
  * Then it adds the day's rounds to the week's count of shared rounds (sharedRounds.ts), before their
  * stakes leave the store: last week's too, so a week's last rounds are in.
+ *
+ * Last, the staked animals' rounds (lib/staking/stable.ts), once staking is live.
  */
 export async function GET(req: Request) {
   if (!isCron(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -29,7 +32,8 @@ export async function GET(req: Request) {
         (r) => r.upToDate,
         (e) => (console.error("[cron/live-settle] shared rounds", e), false),
       );
-    return NextResponse.json({ ...swept, shared });
+    const staked = await settleStables();
+    return NextResponse.json({ ...swept, shared, staked });
   } catch (e) {
     console.error("[cron/live-settle]", e);
     return NextResponse.json({ error: "sweep failed" }, { status: 500 });

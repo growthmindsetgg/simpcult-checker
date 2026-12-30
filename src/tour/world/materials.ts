@@ -80,6 +80,7 @@ export function makeMaterials(tex: Textures, env: Texture) {
     gallery: flat(tex.gallery),
     board: flat(tex.board),
     monitors: flat(tex.monitors),
+    art: flat(tex.art),
     screen: flat(tex.screen),
     floor: floorMaterial(tex.tiles),
   };

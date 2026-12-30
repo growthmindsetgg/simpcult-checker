@@ -11,6 +11,7 @@ import { useReducedMotion, useTier } from "@/casino/quality";
 import { ThreeDToggle } from "@/casino/ThreeDToggle";
 import { useDialog } from "@/components/motion";
 import { RulesGate } from "@/components/RulesGate";
+import { StageGuard } from "../../arena/ui/StageGuard";
 import { DomTable } from "./DomTable";
 import { Fairness, Rules } from "./Drawers";
 import { getStage, setStage, subscribeStage } from "./scene";
@@ -97,11 +98,15 @@ export function BlackjackGame() {
   const bannerKey = game.banner?.key;
   useEffect(() => {
     if (!bannerKey || reduced || !stageEl.current?.animate) return;
-    const a = stageEl.current.animate([{ transform: "scale(1)" }, { transform: "scale(1.016)", offset: 0.22 }, { transform: "scale(1)" }], {
-      duration: 420,
-      easing: "cubic-bezier(0.23, 1, 0.32, 1)",
-    });
-    return () => a.cancel();
+    try {
+      const a = stageEl.current.animate([{ transform: "scale(1)" }, { transform: "scale(1.016)", offset: 0.22 }, { transform: "scale(1)" }], {
+        duration: 420,
+        easing: "cubic-bezier(0.23, 1, 0.32, 1)",
+      });
+      return () => a.cancel();
+    } catch {
+      return; // no punch: the banner still says it
+    }
   }, [bannerKey, reduced]);
 
   return (
@@ -109,14 +114,17 @@ export function BlackjackGame() {
       <BigWin sound={liveBus} />
       <div className={styles.stage} ref={stageEl}>
         <DomTable covered={wants3D && stage.ready} />
+        {/* a 3D table that can't be fetched or breaks goes away alone: the flat one under it plays on */}
         {tier && (
-          <TableLazy
-            enabled={wants3D}
-            quality={tier.quality === "high" ? "high" : "mid"}
-            constrained={tier.constrained}
-            reducedMotion={reduced}
-            className={styles.canvasWrap}
-          />
+          <StageGuard game={wants3D ? "on" : "off"}>
+            <TableLazy
+              enabled={wants3D}
+              quality={tier.quality === "high" ? "high" : "mid"}
+              constrained={tier.constrained}
+              reducedMotion={reduced}
+              className={styles.canvasWrap}
+            />
+          </StageGuard>
         )}
       </div>
 

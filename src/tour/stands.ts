@@ -23,6 +23,8 @@ const OWN: Partial<Record<SightId, Stand>> = {
   // a little air round the two walls of pictures
   board: { x: -6, z: 3, look: [-11, 2.45, 3.9], fit: 7.6 },
   gallery: { ...stop("gallery"), fit: 8.4 },
+  // back and wide enough for the whole of the words on the gate
+  office: { ...stop("office"), x: -6.6, fit: 7.2 },
 };
 
 export function standOf(id: SightId): Stand {

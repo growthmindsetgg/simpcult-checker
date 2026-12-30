@@ -5,13 +5,13 @@
  * brightest non-emitter (only the neon, the lamp's diffuser and a winning hand's glow pass it),
  * then Khronos PBR Neutral tone mapping.
  *
- * high: bloom + Neutral + a light vignette + fine grain; 4x MSAA below DPR 2, SMAA at DPR 2
+ * high: bloom + Neutral + a light vignette; 4x MSAA below DPR 2, SMAA at DPR 2
  * mid:  bloom + Neutral + SMAA (the stage paints a CSS vignette instead)
  * mid, constrained (phones): bloom over fewer mip levels + Neutral, no SMAA
  */
 import { useThree } from "@react-three/fiber";
-import { Bloom, EffectComposer, Noise, SMAA, ToneMapping, Vignette } from "@react-three/postprocessing";
-import { BlendFunction, ToneMappingMode, type EffectComposer as Composer } from "postprocessing";
+import { Bloom, EffectComposer, SMAA, ToneMapping, Vignette } from "@react-three/postprocessing";
+import { ToneMappingMode, type EffectComposer as Composer } from "postprocessing";
 import type { Ref } from "react";
 
 export const BLOOM_THRESHOLD = 1.1;
@@ -21,7 +21,7 @@ export function Post({ quality, constrained, composerRef }: { quality: "high" | 
   if (quality === "mid" && constrained) {
     return (
       <EffectComposer ref={composerRef} multisampling={0}>
-        <Bloom mipmapBlur luminanceThreshold={BLOOM_THRESHOLD} luminanceSmoothing={0.15} intensity={0.75} radius={0.62} levels={4} />
+        <Bloom mipmapBlur luminanceThreshold={BLOOM_THRESHOLD} luminanceSmoothing={0.15} intensity={0.55} radius={0.62} levels={4} />
         <ToneMapping mode={ToneMappingMode.NEUTRAL} />
       </EffectComposer>
     );
@@ -29,7 +29,7 @@ export function Post({ quality, constrained, composerRef }: { quality: "high" | 
   if (quality === "mid") {
     return (
       <EffectComposer ref={composerRef} multisampling={0}>
-        <Bloom mipmapBlur luminanceThreshold={BLOOM_THRESHOLD} luminanceSmoothing={0.15} intensity={0.75} radius={0.62} levels={6} />
+        <Bloom mipmapBlur luminanceThreshold={BLOOM_THRESHOLD} luminanceSmoothing={0.15} intensity={0.55} radius={0.62} levels={6} />
         <ToneMapping mode={ToneMappingMode.NEUTRAL} />
         <SMAA />
       </EffectComposer>
@@ -37,10 +37,9 @@ export function Post({ quality, constrained, composerRef }: { quality: "high" | 
   }
   return (
     <EffectComposer ref={composerRef} multisampling={msaa ? 4 : 0}>
-      <Bloom mipmapBlur luminanceThreshold={BLOOM_THRESHOLD} luminanceSmoothing={0.15} intensity={0.8} radius={0.62} levels={7} />
+      <Bloom mipmapBlur luminanceThreshold={BLOOM_THRESHOLD} luminanceSmoothing={0.15} intensity={0.55} radius={0.62} levels={7} />
       <ToneMapping mode={ToneMappingMode.NEUTRAL} />
       <Vignette offset={0.3} darkness={0.45} />
-      <Noise premultiply blendFunction={BlendFunction.SCREEN} opacity={0.12} />
       {msaa ? <></> : <SMAA />}
     </EffectComposer>
   );

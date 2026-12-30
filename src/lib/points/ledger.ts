@@ -239,7 +239,7 @@ async function apply(o: ApplyOpts): Promise<Receipt> {
           }
         : {}),
     statsKey: K.stats(season),
-    statsField: isEmission ? `${o.end ? "end" : "emit"}_${b}` : o.sp ? spStat(o) : o.reason === "shop:bonus" ? "shop_bonus" : o.delta > 0 ? "house_out" : "house_in",
+    statsField: isEmission ? `${o.end ? "end" : "emit"}_${b}` : o.sp ? spStat(o) : o.reason === "shop:bonus" ? "shop_bonus" : o.reason === "stake:win" ? "stake_win" : o.delta > 0 ? "house_out" : "house_in",
     ...boards,
     keep: POINTS_CONFIG.ledgerKeep,
   });

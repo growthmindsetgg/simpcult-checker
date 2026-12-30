@@ -4,7 +4,7 @@
  * with the keys. All of them go round the furniture (walk.ts), so nobody ends up inside a table.
  */
 import type { PerspectiveCamera } from "three";
-import { STOPS, type Stop, type StopId } from "../plan";
+import { HALL, STOPS, type Stop, type StopId, roomAt } from "../plan";
 import { EYE, type View, clamp, lensOf, viewOf } from "../view";
 import { type P, along, lengthOf, route, step, turn } from "../walk";
 
@@ -90,6 +90,8 @@ export class Player {
 
   /** walk to a spot on the floor; false when there is no way there */
   walkTo(p: P): P | null {
+    // a tap through the office glass walks up to the glass
+    if (roomAt(p.x) === "office") p = { x: HALL.x0 + 0.7, z: p.z };
     const path = route(this.p, p);
     if (!path) return null;
     const len = lengthOf(this.p, path);

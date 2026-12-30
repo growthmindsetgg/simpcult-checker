@@ -8,11 +8,12 @@
  * state writes the pose it wants and the body eases toward it, so any state can follow any other
  * without a cut. Whoever walks has their feet placed by gait.ts, which never lets one slide.
  *
- * The team are real people, so they only walk, look about and wave back. The crew and the dealers
+ * The team are real people, so they only walk, look about and wave back. One of them wears no mask:
+ * his head is modelled from his picture (figure.ts). The crew and the dealers
  * are nobody in particular, and they get the jokes.
  */
 import { Euler, Group, Matrix4, Quaternion, Vector3 } from "three";
-import { AT, DESKS } from "../plan";
+import { HALL, AT, DESKS } from "../plan";
 import { FOUNDERS } from "../data";
 import { type Emoji, type OfficeMode, type Reaction, STATE_EMOJI, type SeatState, seatState } from "../hours";
 import { type P, free, route, turn } from "../walk";
@@ -23,7 +24,7 @@ import { type Gait, STAND, makeGait, stepGait } from "./gait";
 import { makeBubbles, reach } from "./parts";
 import { skirt } from "./play";
 import { type Spot, crewSpot, founderSpot, moveSpot } from "./spots";
-import { FACE_CELL, FACE_COLS, FACE_ROWS, type Textures, emojiCell, skinOf } from "./textures";
+import { FACE_CELL, FACE_COLS, FACE_ROWS, type Textures, emojiCell, modelled, skinOf } from "./textures";
 import { crewDress, dealerDress, dressOf } from "./wardrobe";
 import type { World } from "./world";
 
@@ -157,7 +158,9 @@ export function makePeople(world: World, tex: Textures, o: { mode: OfficeMode; s
   const outfit = (p: Person): Outfit => {
     if (p.kind === "founder") {
       const d = dressOf(FOUNDERS[p.k].name, p.k);
-      return { ...d, cell: CELL, mask: { at: cellOf(FACE_CELL.founders + p.k), strap: d.strap } };
+      const at = cellOf(FACE_CELL.founders + p.k);
+      if (modelled(FOUNDERS[p.k].handle)) return { ...d, cell: CELL, own: at };
+      return { ...d, cell: CELL, mask: { at, strap: d.strap } };
     }
     const n = p.k + (p.kind === "dealer" ? 2 : 0);
     const face = cellOf(p.mood === "sleeping" ? FACE_CELL.asleep + (p.k % 2) : FACE_CELL.crew + (n % 6));
@@ -403,7 +406,8 @@ export function makePeople(world: World, tex: Textures, o: { mode: OfficeMode; s
     const here = Math.hypot(q.x - viewer.x, q.z - viewer.z);
     for (let i = 0; i < 14; i++) {
       const h = HAUNTS[Math.floor(rand() * HAUNTS.length)];
-      if (q.kind === "crew" && h.x > -11.5) continue;
+      // the office's gate is shut: whoever is in stays in, whoever is out stays out
+      if (h.x < HALL.x0 !== q.x < HALL.x0) continue;
       if (inTheWay(h.x, h.z) || Math.hypot(h.x - q.x, h.z - q.z) < 1.5 || near(h.x, h.z, q, 1.2)) continue;
       // round the animals' rug, not through their game
       const path = skirt(q, route(q, h, 0.3) ?? []);
