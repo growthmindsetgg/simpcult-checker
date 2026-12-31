@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import { GAMES, type GameEntry } from "@/games/registry";
@@ -106,7 +107,7 @@ export default function GamesHub() {
           ))}
         </div>
       )}
-      <p className={styles.house}>Points only, never money.</p>
+      <p className={styles.house}>Points only, never money. <Link className="link" href="/stake">Earn without playing: how staking will work</Link></p>
     </section>
   );
 }

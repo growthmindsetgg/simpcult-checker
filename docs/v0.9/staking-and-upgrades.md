@@ -2,7 +2,8 @@
 
 **Staking is not live.** Its status on the site is "under audit and control check – coming soon", the
 contracts are not deployed and nothing external has been audited. Everything else here is live.
-The request to the projects is on the site at `/stake`, under "For the projects".
+`/stake` explains all of it to players: what counts, how animals earn, the steps, the risks, what has to
+happen before it opens, and the request to each project. Its numbers come from the constants below.
 
 ## Staking rules
 
@@ -15,7 +16,8 @@ The request to the projects is on the site at `/stake`, under "For the projects"
 
 - **Taking back:** any time, in one transaction, by the wallet that staked and nobody else. The contracts
   have no owner, admin, pause, fee, lock or upgrade.
-- **Animals** play by themselves while they are sent in. Each game has a staked round every three hours.
+- **Animals** play by themselves while they are sent in. Each game has a staked round every three hours
+  (one live round in 30, at six minutes a round).
   The house puts 10,000 to 25,000 points on it, always shown as the house's. If a staked animal's runner
   wins, its owner gets 5,000 to 20,000 of them. A loss costs nothing.
 - **Energy:** a run costs 25 of 100, an hour gives back 5. A tired animal gets the long shots and a

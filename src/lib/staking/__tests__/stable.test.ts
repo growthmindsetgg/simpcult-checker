@@ -73,10 +73,10 @@ beforeEach(() => {
 });
 
 test("one staked round every three hours in each game, never two games in the same hour", () => {
-  const day = 288;
+  const day = 240; // one round every six minutes
   const seen = LIVE_GAMES.map((g) => Array.from({ length: day }, (_, i) => i + 5 * day).filter((s) => isStakedSlot(g, s)));
   for (const s of seen) assert.equal(s.length, 8);
-  assert.equal(new Set(seen.flat().map((s) => Math.floor(s / 12))).size, 24);
+  assert.equal(new Set(seen.flat().map((s) => Math.floor(s / 10))).size, 24);
   for (const g of LIVE_GAMES) for (let s = 1000; s < 1100; s++) {
     const n = nextStakedSlot(g, s);
     assert.ok(n > s && n <= s + STABLE.everySlots && isStakedSlot(g, n));

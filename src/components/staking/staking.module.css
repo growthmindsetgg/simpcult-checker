@@ -57,3 +57,50 @@
   .table tr { display: grid; gap: 2px; padding: 12px 0; border-bottom: 1px solid var(--line); }
   .table td { padding: 0; border: 0; }
 }
+
+/* the full page: facts, contents, pictures, energy, the road to opening and the questions */
+.desk [id], .desk[id], .letter { scroll-margin-top: calc(88px + var(--offer-strip, 0px)); }
+.facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; margin: 28px 0 0; border: 1px solid var(--line-strong); border-radius: var(--r-md); overflow: hidden; background: var(--line); }
+.facts > div { padding: 16px 18px; background: var(--ink-2); }
+.facts dt { font-size: 0.86rem; color: var(--text-2); }
+.facts dd { margin: 4px 0 0; font-size: 1.12rem; font-weight: 750; line-height: 1.25; color: var(--gold-hi); }
+.closed { margin-top: 18px; max-width: 75ch; line-height: 1.6; color: var(--text-2); }
+.closed b { color: var(--amber); }
+.nav { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+.nav a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: 0.9rem; color: var(--text); }
+.nav a:hover { background: var(--ink-3); }
+.nav a:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
+.card { overflow: hidden; }
+.card img { width: calc(100% + 44px); max-width: none; height: auto; aspect-ratio: 2; object-fit: cover; margin: -22px -22px 0; }
+.stake { font-size: 1.08rem; font-weight: 750; line-height: 1.3; color: var(--gold-hi); }
+
+.pays { width: 100%; border-collapse: collapse; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.pays th, .pays td { padding: 9px 0 9px 10px; text-align: right; vertical-align: bottom; border-bottom: 1px solid var(--line); }
+.pays th { font-weight: 600; color: var(--text-2); }
+.pays th:first-child { padding-left: 0; text-align: left; }
+.bars { display: grid; grid-template-columns: repeat(9, 1fr); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.bars li { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; min-width: 0; height: 128px; line-height: 1.4; font-size: 0.74rem; color: var(--text-2); }
+.bar { flex: none; width: 100%; border-radius: 4px 4px 0 0; background: var(--gold); }
+.bar[data-low] { background: var(--neon-hot); }
+
+.road { display: grid; gap: 0; margin: 18px 0 0; padding: 0; list-style: none; counter-reset: road; }
+.road li { position: relative; display: grid; gap: 2px; padding: 0 0 22px 48px; line-height: 1.5; counter-increment: road; }
+.road li::before { content: counter(road); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--line-strong); border-radius: 50%; font-size: 0.86rem; font-weight: 700; color: var(--text-2); background: var(--ink); z-index: 1; }
+.road li:not(:last-child)::after { content: ""; position: absolute; left: 15px; top: 30px; bottom: 0; width: 1px; background: var(--line-strong); }
+.road li[data-state="done"]::before { content: "✓"; color: var(--ink); background: var(--gold-hi); }
+.road li[data-state="now"]::before { color: var(--ink); background: var(--amber); }
+.road li[data-state="now"] b::after { content: " · now"; color: var(--amber); }
+.road span { color: var(--text-2); }
+
+.faq { margin-top: 14px; border-top: 1px solid var(--line); }
+.faq details { border-bottom: 1px solid var(--line); }
+.faq summary { padding: 15px 2px; font-weight: 650; text-align: left; cursor: pointer; }
+.faq summary:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
+.faq p { max-width: 70ch; padding: 0 2px 18px; line-height: 1.6; color: var(--text-2); }
+@media (max-width: 760px) { .facts { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 640px) {
+  .card img { width: calc(100% + 36px); margin: -18px -18px 0; }
+  .nav { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding: 2px 16px 6px; scrollbar-width: none; }
+  .nav a { flex: none; min-height: 44px; }
+  .table td[data-label]::before { content: attr(data-label) ": "; color: var(--text-2); }
+}

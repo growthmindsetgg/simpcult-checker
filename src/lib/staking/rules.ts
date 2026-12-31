@@ -10,7 +10,7 @@ import type { StakeAssetId } from "./config";
  */
 export const STABLE = {
   /** one round in this many is a staked round: every three hours in each game, an hour apart between the games */
-  everySlots: 36,
+  everySlots: 30,
   /** what the house puts on a staked round, always shown as the house's */
   house: { min: 10_000, max: 25_000, step: 500 },
   /** the winner's part of the house's stake, before how rested it was */
